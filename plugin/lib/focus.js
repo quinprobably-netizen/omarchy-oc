@@ -19,7 +19,15 @@
 //
 // "?" on a focused control opens the help of the section it belongs to:
 // helpFor() finds the InfoTip (an item with `isInfoTip`) nearest above
-// the control in the page, so pages need no wiring of their own.
+// the control in the page, so pages need no wiring of their own. A
+// Section's header carries one with `helpStop`: even without text it ends
+// the search, so a section with no help never shows the one above it.
+//
+// Sections (components/Section.qml): list a section's `header` and then
+// its own controls (`section.keys([a, b])`). The header is a control like
+// any other (Enter toggles, Right opens, Left closes); while the section
+// is closed its content is not visible, so usable() skips those controls
+// and the indices never shift as sections open and close.
 
 function usable(item) {
   if (!item) return false
@@ -116,13 +124,14 @@ function items(rep, key) {
   return out
 }
 
-// Every visible InfoTip with text under `item`, in tree order. A hidden
+// Every visible InfoTip with text under `item`, in tree order, and every
+// help stop (`helpStop`, a Section header's, text or not). A hidden
 // subtree (a collapsed section) is skipped whole.
 function collectTips(item, out) {
   out = out || []
   if (!item || item.visible === false) return out
   if (item.isInfoTip === true) {
-    if (typeof item.text === "string" && item.text !== "") out.push(item)
+    if ((typeof item.text === "string" && item.text !== "") || item.helpStop === true) out.push(item)
     return out
   }
   var kids = item.children
@@ -145,8 +154,9 @@ function nearestTip(entries, limit) {
 }
 
 // The help tip for `item` (a focused control) inside `page`: the InfoTip
-// nearest above the control's bottom edge. `rect(x)` gives an item's
-// {y, height} in page coordinates (mapToItem in QML).
+// nearest above the control's bottom edge; null when that is a help stop
+// with no text. `rect(x)` gives an item's {y, height} in page coordinates
+// (mapToItem in QML).
 function helpFor(page, item, rect) {
   if (!page || !item || typeof rect !== "function") return null
   var r = rect(item)
@@ -157,7 +167,8 @@ function helpFor(page, item, rect) {
     var t = rect(tips[i])
     if (t) entries.push({ tip: tips[i], top: t.y })
   }
-  return nearestTip(entries, r.y + r.height)
+  var best = nearestTip(entries, r.y + r.height)
+  return best && typeof best.text === "string" && best.text !== "" ? best : null
 }
 
 if (typeof module !== "undefined") {

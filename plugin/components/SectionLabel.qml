@@ -5,6 +5,8 @@ import qs.Commons as Commons
 // A section heading: a short bold noun on the left and, when there is one,
 // a plain dim hint on the right ("Power limits ............ set with Apply").
 // The gap above is larger than a row gap so groups read as groups.
+// The pre-A+B heading over an always-open group; a page moved to the A+B
+// design uses Section.qml (a collapsible summary line) instead.
 Item {
   id: sec
 

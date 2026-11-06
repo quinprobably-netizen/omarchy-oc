@@ -13,8 +13,10 @@ import "components"
 // Overclock: bar widget + panel for the omarchy-ocd tuning daemon.
 //
 // Talks to the daemon over its control socket (Client.qml), never through
-// a CLI. The panel is an icon rail on the left and one page on the right;
-// pages live in pages/ and get this item as `root`.
+// a CLI. The panel is a rail on the left (Home, CPU, GPU, Fans; Safety at
+// its foot) and one page on the right; pages live in pages/ and get this
+// item as `root`. Memory and Test are sub-pages: a page opens one
+// (root.openPage) and its header's back link returns (root.back).
 //
 //   left click    open the panel (Keep/Revert for pending settings is inside)
 //   right click   cycle the favourite profiles
@@ -22,7 +24,19 @@ import "components"
 // In the panel: ↑/↓ walk the rail, Tab/Shift+Tab move inside a page,
 // ←/→ adjust the control under the cursor, Enter keeps pending settings or
 // activates that control, ? (or F1) opens the help of the section that
-// control is in, Esc cancels what a page has open, else closes.
+// control is in, Esc cancels what a page has open, else goes back from a
+// sub-page, else closes.
+//
+// What pages read here (besides status and the edit plumbing):
+//   type     sansFamily (titles, names, labels, prose), fontFamily (the
+//            bar's mono: figures and values only), typeTitle / typeBody /
+//            typeSmall (pixel sizes, scaled by the theme's [font] base-size)
+//   colour   fg, dim, dim2, accent (state only), urgent (faults only),
+//            dataColor (marks), wellFill (an open Section), lineColor
+//            (hairlines), restFill / hoverFill (clickable surfaces)
+//   pages    page (the shown page's key), openPage(name, args), showPage(name),
+//            back(), backText ("‹ Home" on a sub-page, else ""), pageArgs
+//            (what the opener passed), ensureVisible(item)
 Panel {
   id: root
 
@@ -51,11 +65,38 @@ Panel {
   readonly property string active: Model.activeProfile(status)
   readonly property var stockGpuW: status && status.gpu ? status.gpu.stock_power_w : null
 
-  // ---- edit plumbing (safe keys live, risky keys staged) --------------------
+  // ---- pages (Model.js: PAGES, RAIL, navigate) -------------------------------
+  //
+  // `page` is the shown page's key (home, cpu, gpu, fans, safety, memory,
+  // test); `pageFrom` the page a sub-page was opened from ("" otherwise),
+  // the one-deep back stack. Write them through openPage / showPage /
+  // back, never directly.
+  property string page: "home"
+  property string pageFrom: ""
+  // What the opener passed to openPage (a test kind, a section to open);
+  // null after any other navigation. A page reads it when it loads.
+  property var pageArgs: null
+  // The rail button lit: a sub-page lights the page it belongs to.
+  readonly property string railPage: Model.railKey(page, pageFrom)
+  // The sub-page's back link ("‹ Home"); "" on a rail page. PageHeader
+  // shows it by default.
+  readonly property string backPage: Model.backTarget(page, pageFrom)
+  readonly property string backText: backPage !== "" ? strings.t("nav.back").arg(pageLabel(backPage)) : ""
 
-  property string page: "overview"
+  // A page's name as shown: the rail label for a rail page ("Home"), the
+  // page title for a sub-page ("Memory").
+  function pageLabel(key) {
+    var k = Model.pageKey(key)
+    return strings.t((Model.isRailPage(k) ? "rail." : "page.") + k, Model.pageEntry(k).label)
+  }
+
+  // The rail's keyboard cursor (an index into Model.RAIL), shown while
+  // ↑/↓ drive it.
   property int railCursor: 0
   property bool cursorActive: false
+
+  // ---- edit plumbing (safe keys live, risky keys staged) --------------------
+
   property var staged: Model.emptyStaged()
   property var liveChanges: ({})
   // Live batches sent but not yet reflected in a status (Model.addInflight):
@@ -86,7 +127,19 @@ Panel {
   // A second, fainter dim for the smallest print under a control (range
   // ends, "via Apply"): a colour, never an extra opacity on top of dim.
   readonly property color dim2: Qt.rgba(dim.r, dim.g, dim.b, 0.78)
+  // The bar's mono: figures, units next to them and values only.
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+
+  // Type (lib/tokens.js): a proportional sans for titles, section and row
+  // names, labels and prose; three sizes, all from the shell's Style.font
+  // so the theme's [font] base-size scales them (18 / 13 / 11 at 12).
+  //   typeTitle  the page title (medium weight)
+  //   typeBody   section and row names (fg), their summaries and figures
+  //   typeSmall  secondary text: captions, hints, info prose (dim)
+  readonly property string sansFamily: Tokens.SANS_FAMILY
+  readonly property int typeTitle: Tokens.titleSize(Style.font.body)
+  readonly property int typeBody: Style.font.subtitle
+  readonly property int typeSmall: Style.font.bodySmall
 
   // Interaction tokens (lib/tokens.js; the components read the same
   // values): a clickable surface rests at restFill, takes hoverFill under
@@ -96,6 +149,10 @@ Panel {
   readonly property color hoverFill: Qt.rgba(fg.r, fg.g, fg.b, Tokens.HOVER_FILL)
   readonly property real pressScale: Tokens.PRESS_SCALE
   readonly property real disabledOpacity: Tokens.DISABLED_OPACITY
+  // Surfaces: an open Section's well (the one box besides the profile
+  // tiles) and the hairline between sections.
+  readonly property color wellFill: Qt.rgba(fg.r, fg.g, fg.b, Tokens.WELL_FILL)
+  readonly property color lineColor: Qt.rgba(fg.r, fg.g, fg.b, Tokens.LINE_ALPHA)
 
   // Layout and colour roles shared by every page. Colours derive from the
   // theme so the panel follows it; each role means one thing everywhere.
@@ -104,8 +161,28 @@ Panel {
   // rows, GPU clients): label column labelWidth, then the bar, then a
   // right-aligned value column this wide.
   readonly property real meterValueWidth: Style.space(120)
-  // The right margin the body keeps while the scroll bar shows.
-  readonly property real scrollGutter: Style.space(8)
+  // The page column's inset from the rail's hairline (a Section's changed
+  // bar sits in it) and how far an open Section's well reaches past the
+  // column on each side (the scroll thumb runs in the right one, so the
+  // column keeps no margin for it).
+  readonly property real pageInset: Style.space(16)
+  readonly property real wellBleed: Style.space(8)
+
+  // The rail's words (en.json rail.*): a label under each icon and a
+  // tooltip naming what the page holds.
+  readonly property var railLabels: {
+    var o = {}
+    for (var i = 0; i < Model.RAIL.length; i++) o[Model.RAIL[i].key] = pageLabel(Model.RAIL[i].key)
+    return o
+  }
+  readonly property var railTips: {
+    var o = {}
+    for (var i = 0; i < Model.RAIL.length; i++) {
+      var k = Model.RAIL[i].key
+      o[k] = strings.t("rail." + k + ".tip", "")
+    }
+    return o
+  }
   // Data marks (sparklines, bars, slider fills) are a tinted accent so the
   // full accent stays for state: a toggle that is on, the active chip, the
   // primary button. Temperature is neutral and only urgent when hot.
@@ -243,25 +320,41 @@ Panel {
     oc.request("apply", { profile: String(name) }, wholeDone)
   }
 
-  function showPage(name) {
+  // Every page change goes through here: `how` is Model.navigate's
+  // ("open", "jump", "back"). The body scrolls back to the top and the bar
+  // cursor drops; the page's own cursor starts fresh with the new page.
+  function navigateTo(name, how, args) {
+    var s = Model.navigate({ page: page, from: pageFrom }, name, how)
     barCursor = -1
     scroller.contentY = 0
-    page = String(name)
-    railCursor = Model.pageIndex(page)
+    pageArgs = args === undefined ? null : args
+    pageFrom = s.from
+    page = s.page
+    railCursor = Model.railIndex(Model.railKey(s.page, s.from))
   }
 
-  function moveRail(delta) {
-    scroller.contentY = 0
-    var n = Model.PAGES.length
-    railCursor = (railCursor + delta + n) % n
-    page = Model.PAGES[railCursor].key
-  }
+  // From a page: a Home row, a "Test" action. A sub-page opened this way
+  // goes back to the page that opened it. `args` (optional) reaches the
+  // new page as root.pageArgs, e.g. openPage("test", { kind: "percore" }).
+  function openPage(name, args) { navigateTo(name, "open", args) }
+
+  // The rail, the keyboard and IPC: a sub-page opened this way goes back to
+  // its home. Every name works, old ones too (overview, auto).
+  function showPage(name) { navigateTo(name, "jump") }
+
+  // The sub-page's back link (and Esc on a sub-page).
+  function back() { navigateTo("", "back") }
+
+  // ↑/↓: the next rail page in rail order, wrapping.
+  function moveRail(delta) { navigateTo(Model.railStep(page, pageFrom, delta), "jump") }
 
   IpcHandler {
     target: "qqq.oc"
     function open(): void { root.open() }
     function close(): void { root.close() }
     function toggle(): void { root.toggle() }
+    // omarchy-shell qqq.oc page <name>: home|overview, cpu, gpu, fans,
+    // safety|auto, memory, test.
     function page(name: string): void { root.showPage(name); root.open() }
     function keep(): void { root.keep() }
     function revert(): void { root.revert() }
@@ -276,7 +369,7 @@ Panel {
     if (!opened) return
     textEditing = false
     cursorActive = false
-    railCursor = Model.pageIndex(page)
+    railCursor = Model.railIndex(railPage)
     clearPageCursor()
   }
 
@@ -367,14 +460,18 @@ Panel {
   readonly property bool urgentCard: pending !== null || alert !== ""
   onUrgentCardChanged: if (urgentCard) scroller.contentY = 0
 
-  // Scroll so `item` (a focused control) is inside the visible body.
+  // Scroll so `item` (a focused control, an opened Section) is inside the
+  // visible body. An item taller than the view shows from its top, so an
+  // opened section never scrolls its own header away.
   function ensureVisible(item) {
     if (!item || !scroller.interactive) return
-    var pt = item.mapToItem(body, 0, 0)
+    var pt = item.mapToItem(pageColumn, 0, 0)
     var pad = Style.space(12)
-    if (pt.y - pad < scroller.contentY) scroller.contentY = Math.max(0, pt.y - pad)
-    else if (pt.y + item.height + pad > scroller.contentY + scroller.height)
-      scroller.contentY = Math.min(scroller.contentHeight - scroller.height, pt.y + item.height + pad - scroller.height)
+    var top = pt.y - pad
+    var bottom = pt.y + item.height + pad
+    if (top < scroller.contentY) scroller.contentY = Math.max(0, top)
+    else if (bottom > scroller.contentY + scroller.height)
+      scroller.contentY = Math.max(0, Math.min(scroller.contentHeight - scroller.height, top, bottom - scroller.height))
   }
   function revealCursor() {
     var p = pageLoader.item
@@ -428,11 +525,13 @@ Panel {
   // Esc first lets go of the keyboard help, then closes what the page has
   // open (an armed chip, the add-rule card, a profile picker, an armed
   // calibrate): a page may offer `cancel()`, true when it closed
-  // something. Only then does Esc close the panel.
+  // something. Then a sub-page goes back to where it was opened from. Only
+  // then does Esc close the panel.
   function escapeKey() {
     if (helpTip) { hideHelp(); return }
     var p = pageLoader.item
     if (p && typeof p.cancel === "function" && p.cancel()) return
+    if (backPage !== "") { back(); return }
     close()
   }
 
@@ -495,7 +594,9 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(540))
+    // The rail (with its labels) plus a ~460 px page column, as the A+B
+    // mockups.
+    contentWidth: panel.fittedContentWidth(Style.space(560))
     // One height for every page, so a rail click never reflows the card:
     // a taller page scrolls inside (the Flickable), a shorter one leaves
     // room at the bottom. The shell still caps it at the screen.
@@ -542,21 +643,56 @@ Panel {
         event.accepted = true
       }
 
+      // The rail stands still on the left, full height, Safety at its foot;
+      // only the page column scrolls.
+      Rail {
+        id: rail
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        pages: Model.RAIL
+        labels: root.railLabels
+        tips: root.railTips
+        current: root.railPage
+        cursor: root.cursorActive ? root.railCursor : -1
+        // Level with the page title's caps; with a card or the result
+        // line above the page, level with that instead.
+        topPadding: offlineCard.visible || alertBar.shown || pendingBar.shown || stageBar.shown || resultLine.visible
+          ? 0 : Style.space(2)
+        // The hairline runs to the card's border, through its padding.
+        lineBleed: panel.padding
+        foreground: root.fg
+        accent: root.accent
+        fontFamily: root.fontFamily
+        sansFamily: root.sansFamily
+        labelSize: root.typeSmall
+        onSelected: function(name) { root.cursorActive = false; root.showPage(name) }
+      }
+
       // The body scrolls when a page is taller than the screen allows (the
       // shell caps the card at the available height). Keyboard focus and
-      // the cards that appear above the page scroll into view.
+      // the cards that appear above the page scroll into view. The view
+      // starts at the rail's hairline and reaches `wellBleed` into the
+      // card's right padding: the page column sits `pageInset` in, so an
+      // open Section's well and a changed bar (left of the column) are
+      // inside it; the scroll thumb runs in that right strip.
       Flickable {
         id: scroller
-        anchors.fill: parent
+        anchors.left: rail.right
+        anchors.right: parent.right
+        anchors.rightMargin: -root.wellBleed
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
         contentWidth: width
-        contentHeight: body.implicitHeight
+        contentHeight: pageColumn.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height + 1
         Behavior on contentY { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
-        // A thin themed thumb on no track. The body keeps a right margin
-        // for it while it shows, so it never sits on a right-aligned readout.
+        // A thin themed thumb on no track, at the view's right edge: in
+        // the well's bleed, right of the page column, so it never sits on a
+        // right-aligned readout.
         Controls.ScrollBar.vertical: Controls.ScrollBar {
           id: scrollBar
           policy: scroller.interactive ? Controls.ScrollBar.AsNeeded : Controls.ScrollBar.AlwaysOff
@@ -571,101 +707,81 @@ Panel {
           background: Item {}
         }
 
-        Row {
-          id: body
-          width: scroller.width - (scroller.interactive ? root.scrollGutter : 0)
-          spacing: Style.space(12)
+        // The cards (offline, alert, Keep/Revert, Apply) and the result
+        // line, then the page.
+        Column {
+          id: pageColumn
+          x: root.pageInset
+          width: scroller.width - root.pageInset - root.wellBleed
+          spacing: Style.space(10)
 
-          Rail {
-            id: rail
-            pages: Model.PAGES
-            current: root.page
-            cursor: root.cursorActive ? root.railCursor : -1
-            // Level with the page title's caps; with a card or the result
-            // line above the page, level with that instead.
-            topPadding: offlineCard.visible || alertBar.shown || pendingBar.shown || stageBar.shown || resultLine.visible
-              ? 0 : Style.space(8)
-            foreground: root.fg
-            accent: root.accent
-            fontFamily: root.fontFamily
-            onSelected: function(name) { root.cursorActive = false; root.showPage(name) }
+          // No daemon: one card above whichever page is open, with the
+          // command that starts it and the client's retry state.
+          OfflineCard {
+            id: offlineCard
+            visible: !root.alive
+            width: parent.width
+            root: root
+            reason: root.strings.t("offline.reason").arg(root.socketPath)
+            command: Model.OCD_START
+            retryText: oc.attempts > 0
+              ? root.strings.tn("offline.retry", oc.attempts).arg(Math.round(Model.RETRY_MS / 1000)).arg(oc.attempts)
+              : root.strings.t("offline.retry.plain").arg(Math.round(Model.RETRY_MS / 1000))
+            copyCursor: root.barCursorKey === "copy"
           }
 
-          // The cards (offline, alert, Keep/Revert, Apply) and the result
-          // line, then the page.
-          Column {
-            id: pageColumn
-            width: body.width - rail.width - body.spacing
-            spacing: Style.space(10)
+          // The daemon's alert, on every page (a watchdog fallback can
+          // happen while any page is open).
+          AlertBar {
+            id: alertBar
+            width: parent.width
+            cursorOn: root.barCursorKey === "clear" ? "clear" : ""
+            root: root
+            onClear: root.clearAlert()
+          }
 
-            // No daemon: one card above whichever page is open, with the
-            // command that starts it and the client's retry state.
-            OfflineCard {
-              id: offlineCard
-              visible: !root.alive
-              width: parent.width
-              root: root
-              reason: root.strings.t("offline.reason").arg(root.socketPath)
-              command: Model.OCD_START
-              retryText: oc.attempts > 0
-                ? root.strings.tn("offline.retry", oc.attempts).arg(Math.round(Model.RETRY_MS / 1000)).arg(oc.attempts)
-                : root.strings.t("offline.retry.plain").arg(Math.round(Model.RETRY_MS / 1000))
-              copyCursor: root.barCursorKey === "copy"
-            }
+          // Pending (Keep/Revert) and staged (Apply) changes sit at the top
+          // of every page, where the eye is, not under a long page.
+          PendingBar {
+            id: pendingBar
+            width: parent.width
+            cursorOn: root.barCursorKey === "keep" || root.barCursorKey === "revert" ? root.barCursorKey : ""
+            root: root
+            onKeep: root.keep()
+            onRevert: root.revert()
+          }
 
-            // The daemon's alert, on every page (a watchdog fallback can
-            // happen while any page is open).
-            AlertBar {
-              id: alertBar
-              width: parent.width
-              cursorOn: root.barCursorKey === "clear" ? "clear" : ""
-              root: root
-              onClear: root.clearAlert()
-            }
+          StageBar {
+            id: stageBar
+            width: parent.width
+            cursorOn: root.barCursorKey === "discard" || root.barCursorKey === "apply" ? root.barCursorKey : ""
+            root: root
+            onApply: root.applyStaged()
+            onDiscard: root.discardStaged()
+          }
 
-            // Pending (Keep/Revert) and staged (Apply) changes sit at the top
-            // of every page, where the eye is, not under a long page.
-            PendingBar {
-              id: pendingBar
-              width: parent.width
-              cursorOn: root.barCursorKey === "keep" || root.barCursorKey === "revert" ? root.barCursorKey : ""
-              root: root
-              onKeep: root.keep()
-              onRevert: root.revert()
-            }
+          // What the last request did, next to the bars that sent it: an
+          // apply error in urgent, the daemon's message dim.
+          // Else, once per session, how the wheel works over a slider.
+          Text {
+            id: resultLine
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: root.footerText !== "" ? root.footerText : root.wheelHintOn ? root.strings.t("slider.wheel.once") : ""
+            color: root.error !== "" ? root.urgent : root.dim
+            font.family: root.sansFamily
+            font.pixelSize: root.typeSmall
+          }
 
-            StageBar {
-              id: stageBar
-              width: parent.width
-              cursorOn: root.barCursorKey === "discard" || root.barCursorKey === "apply" ? root.barCursorKey : ""
-              root: root
-              onApply: root.applyStaged()
-              onDiscard: root.discardStaged()
-            }
-
-            // What the last request did, next to the bars that sent it: an
-            // apply error in urgent, the daemon's message dim.
-            // Else, once per session, how the wheel works over a slider.
-            Text {
-              id: resultLine
-              visible: text !== ""
-              width: parent.width
-              wrapMode: Text.Wrap
-              textFormat: Text.PlainText
-              text: root.footerText !== "" ? root.footerText : root.wheelHintOn ? root.strings.t("slider.wheel.once") : ""
-              color: root.error !== "" ? root.urgent : root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-
-            Loader {
-              id: pageLoader
-              width: parent.width
-              readonly property string src: Model.pageSource(root.page)
-              onSrcChanged: load()
-              Component.onCompleted: load()
-              function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
-            }
+          Loader {
+            id: pageLoader
+            width: parent.width
+            readonly property string src: Model.pageSource(root.page)
+            onSrcChanged: load()
+            Component.onCompleted: load()
+            function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
           }
         }
       }
@@ -676,7 +792,7 @@ Panel {
       // it never covers the page for good.
       Rectangle {
         id: pinnedBars
-        x: pageColumn.x
+        x: scroller.x + pageColumn.x
         width: pageColumn.width
         height: pinnedColumn.implicitHeight > 0 ? pinnedColumn.implicitHeight + Style.space(4) : 0
         visible: height > 0
@@ -717,8 +833,8 @@ Panel {
             textFormat: Text.PlainText
             text: root.strings.t("slider.wheel.once")
             color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            font.family: root.sansFamily
+            font.pixelSize: root.typeSmall
           }
         }
       }
@@ -726,10 +842,11 @@ Panel {
       // The key legend: only while a keyboard cursor is in use, pinned to
       // the panel's foot (never inline with a page). A page with nothing
       // to Tab to (Memory) gets the short form; while a text field has the
-      // keys (the Auto page's Find field), the field's own keys.
+      // keys (the Auto page's Find field), the field's own keys; on a
+      // sub-page Esc goes back rather than closing.
       Rectangle {
         id: keyLegend
-        x: pageColumn.x
+        x: scroller.x + pageColumn.x
         width: pageColumn.width
         anchors.bottom: parent.bottom
         height: legendText.implicitHeight + Style.space(4)
@@ -743,10 +860,11 @@ Panel {
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
           textFormat: Text.PlainText
-          text: root.strings.t(root.textEditing ? "keys.legend.edit" : root.hasFocusables() ? "keys.legend" : "keys.legend.short")
+          text: root.strings.t(root.textEditing ? "keys.legend.edit"
+            : (root.hasFocusables() ? "keys.legend" : "keys.legend.short") + (root.backPage !== "" ? ".sub" : ""))
           color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          font.family: root.sansFamily
+          font.pixelSize: root.typeSmall
         }
       }
     }

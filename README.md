@@ -7,7 +7,7 @@ Overclocking and tuning for an [Omarchy](https://omarchy.org) desktop, from the 
 - **`omarchy-ocd`**: Rust daemon (root, systemd). Samples everything once a second, applies profiles, serves a Unix control socket, and keeps the machine safe (Keep/Revert, crash guard, watchdog).
 - **`omarchy-oc`**: CLI for scripting, and the CPU stability tester. The panel never uses it.
 - **`omarchy-oc-gpustress`**: GPU stability tester (Vulkan via `wgpu`).
-- **`qqq.oc`**: Omarchy shell plugin. Bar widget with live temperatures or clocks, and a drop-down panel: an icon rail on the left, one page on the right. It replaces the `qqq.fans` widget; `omarchy-fand` stays as the fan backend.
+- **`qqq.oc`**: Omarchy shell plugin. Bar widget with live temperatures or clocks, and a drop-down panel: a rail on the left (Home, CPU, GPU, Fans, and Safety at its foot), one page on the right; Memory and Test are sub-pages opened from a page, with a back link. It replaces the `qqq.fans` widget; `omarchy-fand` stays as the fan backend.
 
 Pages:
 
@@ -19,9 +19,9 @@ Pages:
 - **Auto**: automation on/off, rules (add from running programs), fallback profile, apply at boot, watchdog, Keep/Revert window length.
 - **Test**: CPU all-core, CPU per-core, GPU; run length, live per-core grid, suggestions for a failing core, history.
 
-Bar widget: left click opens the panel (pending settings are kept or reverted from the bar under every page, or with Enter; a click on the bar never keeps an overclock by itself); right click cycles the favourite profiles (`eco,balanced,performance` by default). It turns urgent when the daemon is offline or has an alert. Settings in `~/.config/omarchy/shell.json` (`qqq.oc` entry): `barMode` is `Temps`, `Clocks` or `Icon`; `favourites`; `socketPath`. Shell IPC: `omarchy-shell qqq.oc toggle`, `open`, `page cpu`, `keep`.
+Bar widget: left click opens the panel (pending settings are kept or reverted from the bar under every page, or with Enter; a click on the bar never keeps an overclock by itself); right click cycles the favourite profiles (`eco,balanced,performance` by default). It turns urgent when the daemon is offline or has an alert. Settings in `~/.config/omarchy/shell.json` (`qqq.oc` entry): `barMode` is `Temps`, `Clocks` or `Icon`; `favourites`; `socketPath`. Shell IPC: `omarchy-shell qqq.oc toggle`, `open`, `page <name>` (`home` or `overview`, `cpu`, `gpu`, `fans`, `safety` or `auto`, `memory`, `test`), `keep`.
 
-Keyboard in the panel: ↑/↓ move through the pages; Tab and Shift+Tab move inside a page (a ring marks the control); ←/→ adjust it (pick an option, step a value, move a limit one step, move along the tiles, chips or rules); Enter keeps pending settings, otherwise activates it (flips a switch, presses a button, opens a tile, applies a profile chip); Esc closes.
+Keyboard in the panel: ↑/↓ move through the rail's pages; Tab and Shift+Tab move inside a page (a ring marks the control); ←/→ adjust it (pick an option, step a value, move a limit one step, move along the tiles, chips or rules); Enter keeps pending settings, otherwise activates it (flips a switch, presses a button, opens a tile, applies a profile chip; on a section line, opens or closes it); Esc goes back from a sub-page, otherwise closes.
 
 ## Install
 

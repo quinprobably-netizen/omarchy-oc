@@ -185,3 +185,38 @@ test("helpFor maps page positions and picks the heading above the control", () =
   // A control with no position has no help.
   assert.equal(F.helpFor(page, { visible: true }, rect), null)
 })
+
+test("a Section header's help stop ends the search even without text", () => {
+  // Section A (info), then Section B (no info) with a control inside.
+  const markA = tip("A help", { helpStop: true }), markB = tip("", { helpStop: true })
+  const ctlA = { visible: true }, headB = { visible: true }, ctlB = { visible: true }
+  const pos = new Map([[markA, 0], [ctlA, 20], [markB, 60], [headB, 50], [ctlB, 80]])
+  const page = box([markA, ctlA, markB, headB, ctlB])
+  const rect = (it) => (pos.has(it) ? { y: pos.get(it), height: 20 } : null)
+  assert.deepEqual(F.collectTips(page), [markA, markB], "a stop is collected without text")
+  assert.equal(F.helpFor(page, ctlA, rect), markA)
+  assert.equal(F.helpFor(page, headB, rect), null, "B's header: B has no help, not A's")
+  assert.equal(F.helpFor(page, ctlB, rect), null)
+  // An empty plain tip (no stop) is still skipped.
+  const page2 = box([markA, tip(""), ctlB])
+  assert.equal(F.helpFor(page2, ctlB, rect), markA)
+})
+
+test("a closed section's controls are skipped; the header is not; indices stay", () => {
+  // keys(): [header, ...inner]; QML reports a child of a hidden content
+  // column as visible: false.
+  const headA = ctl(), innerA = ctl({ visible: false }), headB = ctl(), innerB1 = ctl(), innerB2 = ctl()
+  const items = [headA, innerA, headB, innerB1, innerB2]
+  assert.equal(F.next(items, 0, 1), 2, "A closed: Tab from its header goes to B's header")
+  assert.equal(F.next(items, 2, 1), 3, "B open: Tab goes inside")
+  assert.equal(F.next(items, 2, -1), 0)
+  innerA.visible = true
+  assert.equal(F.next(items, 0, 1), 1, "A opened: its control joins, B's header keeps index 2")
+  const head = { visible: true, opened: false, keyActivate() { this.opened = !this.opened }, keyStep(dx) { this.opened = dx > 0 } }
+  assert.equal(F.activate(head), true)
+  assert.equal(head.opened, true, "Enter toggles")
+  F.step(head, -1)
+  assert.equal(head.opened, false, "Left closes")
+  F.step(head, 1)
+  assert.equal(head.opened, true, "Right opens")
+})

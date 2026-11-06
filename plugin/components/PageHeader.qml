@@ -1,11 +1,31 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "../lib/tokens.js" as Tokens
 
-// The one page header: title, a sentence-case caption under it, and an
-// optional headline figure on the right with a small label naming what it
-// measures ("51 °C" over "CPU"). Every page uses this so titles, captions
-// and the corner figure sit at the same size and place.
+// The one page header: the title, a caption under it, and an optional
+// figure on the right. Every page uses it so titles, captions and the
+// corner figure sit at the same size and place.
+//
+//   title        sans, root.typeTitle, medium weight, fg
+//   caption      sans, root.typeSmall, dim; wraps to two lines at most
+//   value        the corner figure ("52 °C"): figures mono in fg, units sans
+//                in dim (Tokens.parts); urgent while `valueUrgent`
+//   valueParts   instead of `value`, rich segments (Segments.qml kinds),
+//                e.g. [["52","n"],["°C","w"],["19","n"],["W","w"]]
+//   valueLabel   a small dim word under the figure ("CPU")
+//   backText     a back link over the title on a sub-page ("‹ Home"). It
+//                follows root.backText (Panel.qml sets it while a sub-page
+//                is shown), so a page needs no wiring; set it to override.
+//   back()       the link was clicked (or activated from the keyboard); by
+//                default this calls root.back(). Set `backToRoot: false` to
+//                handle it yourself.
+//   backItem     the link as a focusable (keyActivate), for a page that
+//                lists it in its `focusables`; Esc on a sub-page also goes
+//                back (Panel.escapeKey), so listing it is optional
+//   backCursor   the page's keyboard cursor is on the link
+//   (default)    extra items on the right, before the figure (a switch, a
+//                verdict line)
 Item {
   id: head
 
@@ -13,11 +33,24 @@ Item {
   property string title: ""
   property string caption: ""
   property string value: ""
+  property var valueParts: []
   property string valueLabel: ""
   property bool valueUrgent: false
-  // An extra item on the right instead of (or before) the figure, e.g. a
-  // switch. Parented into the right-hand row.
+  property string backText: root && root.backText !== undefined ? String(root.backText) : ""
+  property bool backToRoot: true
+  property bool backCursor: false
+  readonly property alias backItem: backLink
   default property alias extra: rightRow.data
+
+  signal back()
+  onBack: if (backToRoot && root && typeof root.back === "function") root.back()
+
+  readonly property var figureParts: {
+    var p = Tokens.normalize(valueParts)
+    if (!p.length) p = Tokens.parts(value)
+    if (!valueUrgent) return p
+    return p.map(function (x) { return { text: x.text, kind: "u" } })
+  }
 
   implicitHeight: Math.max(labels.implicitHeight, rightRow.implicitHeight)
 
@@ -29,13 +62,46 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     spacing: Style.space(2)
 
+    // "‹ Home": back to the page this sub-page was opened from.
+    Item {
+      id: backLink
+      visible: head.backText !== ""
+      width: backLabel.implicitWidth
+      height: backLabel.implicitHeight + Style.space(2)
+      function keyActivate() { head.back() }
+      Text {
+        id: backLabel
+        textFormat: Text.PlainText
+        text: head.backText
+        color: backMouse.containsMouse || head.backCursor ? head.root.fg : head.root.dim
+        font.family: head.root.sansFamily
+        font.pixelSize: head.root.typeSmall
+      }
+      MouseArea {
+        id: backMouse
+        anchors.fill: parent
+        anchors.margins: -Style.space(4)
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: head.back()
+      }
+      CursorRing {
+        visible: head.backCursor
+        baseRadius: Style.cornerRadius
+        foreground: head.root.fg
+        accent: head.root.accent
+      }
+    }
+
     Text {
+      width: parent.width
+      elide: Text.ElideRight
       textFormat: Text.PlainText
       text: head.title
       color: head.root.fg
-      font.family: head.root.fontFamily
-      font.pixelSize: Style.font.heading
-      font.bold: true
+      font.family: head.root.sansFamily
+      font.pixelSize: head.root.typeTitle
+      font.weight: Font.Medium
     }
     Text {
       visible: text !== ""
@@ -48,8 +114,8 @@ Item {
       textFormat: Text.PlainText
       text: head.caption
       color: head.root.dim
-      font.family: head.root.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: head.root.sansFamily
+      font.pixelSize: head.root.typeSmall
     }
   }
 
@@ -60,17 +126,14 @@ Item {
     spacing: Style.space(10)
 
     Column {
-      visible: head.value !== ""
+      visible: head.figureParts.length > 0
       anchors.verticalCenter: parent.verticalCenter
-      spacing: 0
-      Text {
+      spacing: Style.space(1)
+      Segments {
         anchors.right: parent.right
-        textFormat: Text.PlainText
-        text: head.value
-        color: head.valueUrgent ? head.root.urgent : head.root.fg
-        font.family: head.root.fontFamily
-        font.pixelSize: Style.font.display
-        font.bold: true
+        root: head.root
+        parts: head.figureParts
+        size: head.root.typeBody
       }
       Text {
         visible: head.valueLabel !== ""
@@ -78,8 +141,8 @@ Item {
         textFormat: Text.PlainText
         text: head.valueLabel
         color: head.root.dim
-        font.family: head.root.fontFamily
-        font.pixelSize: Style.font.caption
+        font.family: head.root.sansFamily
+        font.pixelSize: head.root.typeSmall
       }
     }
   }

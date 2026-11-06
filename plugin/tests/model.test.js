@@ -1016,11 +1016,112 @@ test("offline hint names the socket", () => {
 })
 
 test("pages", () => {
-  assert.deepEqual(M.PAGES.map(p => p.key), ["overview", "cpu", "gpu", "memory", "fans", "auto", "test"])
+  assert.deepEqual(M.PAGES.map(p => p.key), ["home", "cpu", "gpu", "fans", "safety", "memory", "test"])
   assert.equal(M.pageIndex("gpu"), 2)
   assert.equal(M.pageIndex("nope"), 0)
   assert.equal(M.pageSource("overview"), "pages/Overview.qml")
-  M.PAGES.forEach(function (p) { assert.ok(p.file, p.key + " has its page") })
+  assert.equal(M.pageSource("home"), "pages/Overview.qml")
+  assert.equal(M.pageSource("safety"), "pages/Auto.qml")
+  assert.equal(M.pageSource("auto"), "pages/Auto.qml")
+  assert.equal(M.pageSource("test"), "pages/Test.qml")
+  M.PAGES.forEach(function (p) {
+    assert.ok(p.file, p.key + " has its page")
+    assert.ok(p.icon && p.label, p.key + " has an icon and a label")
+    assert.ok(p.rail || p.home, p.key + " is on the rail or has a home")
+  })
+})
+
+test("the rail: Home, CPU, GPU, Fans, then Safety at the foot", () => {
+  assert.deepEqual(M.RAIL.map(p => p.key), ["home", "cpu", "gpu", "fans", "safety"])
+  assert.deepEqual(M.RAIL.filter(p => p.foot).map(p => p.key), ["safety"])
+  assert.equal(M.railIndex("home"), 0)
+  assert.equal(M.railIndex("safety"), 4)
+  assert.equal(M.railIndex("auto"), 4, "an alias")
+  assert.equal(M.railIndex("memory"), -1, "a sub-page is not on the rail")
+  assert.equal(M.isRailPage("fans"), true)
+  assert.equal(M.isRailPage("test"), false)
+  assert.equal(M.isSubPage("test"), true)
+  assert.equal(M.isSubPage("memory"), true)
+  assert.equal(M.isSubPage("cpu"), false)
+  assert.equal(M.isSubPage("nope"), false)
+})
+
+test("the rail's words, the sub-page titles and the back link are in en.json", () => {
+  const strings = require("../i18n/en.json")
+  M.RAIL.forEach(p => {
+    assert.ok(strings["rail." + p.key], "rail." + p.key)
+    assert.ok(strings["rail." + p.key + ".tip"], "rail." + p.key + ".tip")
+  })
+  M.PAGES.filter(p => !p.rail).forEach(p => assert.ok(strings["page." + p.key], "page." + p.key))
+  assert.ok(strings["nav.back"].indexOf("%1") >= 0)
+  for (const k of ["keys.legend", "keys.legend.short"]) assert.ok(/Esc back/.test(strings[k + ".sub"]), k + ".sub")
+})
+
+test("page names: every IPC name, aliases, any case; unknown opens Home", () => {
+  const names = { overview: "home", home: "home", cpu: "cpu", gpu: "gpu", memory: "memory", fans: "fans",
+    auto: "safety", safety: "safety", test: "test" }
+  Object.keys(names).forEach(n => assert.equal(M.pageKey(n), names[n], n))
+  assert.equal(M.pageKey(" CPU "), "cpu")
+  assert.equal(M.pageKey("Auto"), "safety")
+  assert.equal(M.pageKey("nope"), "home")
+  assert.equal(M.pageKey(""), "home")
+  assert.equal(M.pageKey(null), "home")
+  assert.equal(M.pageKeyOrEmpty("nope"), "")
+  assert.equal(M.pageEntry("auto").key, "safety")
+})
+
+test("back target and lit rail button of a sub-page", () => {
+  assert.equal(M.backTarget("cpu", ""), "", "a rail page has no back link")
+  assert.equal(M.backTarget("memory", ""), "home", "opened by name: its home")
+  assert.equal(M.backTarget("test", "cpu"), "cpu", "opened from CPU: back to CPU")
+  assert.equal(M.backTarget("test", "test"), "home")
+  assert.equal(M.backTarget("test", "nope"), "home")
+  assert.equal(M.railKey("gpu", ""), "gpu")
+  assert.equal(M.railKey("gpu", "home"), "gpu", "a rail page ignores an origin")
+  assert.equal(M.railKey("test", "cpu"), "cpu")
+  assert.equal(M.railKey("test", ""), "home")
+  assert.equal(M.railKey("test", "memory"), "home", "from a sub-page: that one's rail page")
+  assert.equal(M.railKey("overview", ""), "home")
+  assert.equal(M.railKey("auto", ""), "safety")
+})
+
+test("↑/↓ step along the rail order and wrap", () => {
+  assert.equal(M.railStep("home", "", 1), "cpu")
+  assert.equal(M.railStep("fans", "", 1), "safety")
+  assert.equal(M.railStep("safety", "", 1), "home")
+  assert.equal(M.railStep("home", "", -1), "safety")
+  assert.equal(M.railStep("memory", "", 1), "cpu", "a sub-page steps from its lit button")
+  assert.equal(M.railStep("test", "cpu", 1), "gpu")
+  assert.equal(M.railStep("test", "cpu", -1), "home")
+})
+
+test("navigate: a back stack of depth 1", () => {
+  let s = { page: "home", from: "" }
+  s = M.navigate(s, "memory", "open")
+  assert.deepEqual(s, { page: "memory", from: "home" })
+  assert.deepEqual(M.navigate(s, null, "back"), { page: "home", from: "" })
+
+  s = M.navigate({ page: "cpu", from: "" }, "test", "open")
+  assert.deepEqual(s, { page: "test", from: "cpu" })
+  assert.deepEqual(M.navigate(s, "test", "open"), s, "the page already shown keeps its origin")
+  assert.deepEqual(M.navigate(s, null, "back"), { page: "cpu", from: "" })
+
+  // Sub-page to sub-page: back returns one step, then to that one's home.
+  s = M.navigate({ page: "memory", from: "home" }, "test", "open")
+  assert.deepEqual(s, { page: "test", from: "memory" })
+  s = M.navigate(s, null, "back")
+  assert.deepEqual(s, { page: "memory", from: "" })
+  assert.deepEqual(M.navigate(s, null, "back"), { page: "home", from: "" })
+
+  // The rail, the keyboard and IPC jump: no origin kept.
+  assert.deepEqual(M.navigate({ page: "cpu", from: "" }, "memory", "jump"), { page: "memory", from: "" })
+  assert.deepEqual(M.navigate({ page: "test", from: "cpu" }, "gpu", "open"), { page: "gpu", from: "" })
+  assert.deepEqual(M.navigate({ page: "cpu", from: "" }, "auto", "jump"), { page: "safety", from: "" })
+  assert.deepEqual(M.navigate({ page: "cpu", from: "" }, "nope", "jump"), { page: "home", from: "" })
+  // Back on a rail page stays.
+  assert.deepEqual(M.navigate({ page: "gpu", from: "" }, null, "back"), { page: "gpu", from: "" })
+  // No state yet: from Home.
+  assert.deepEqual(M.navigate(null, "test", "open"), { page: "test", from: "home" })
 })
 
 test("takeLive holds a live batch until there is a profile to send it to", () => {
