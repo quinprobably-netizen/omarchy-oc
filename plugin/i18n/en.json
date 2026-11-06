@@ -72,7 +72,7 @@
   "core.fail": "failed its own test",
   "cpu.governor": "Governor",
   "cpu.epp.active": "active mode only",
-  "cpu.epp.fixed": "fixed by the governor",
+  "cpu.epp.fixed": "set by governor",
   "cpu.clocks": "Clocks",
   "cpu.clocks.live": "live",
   "cpu.clocks.live.custom": "live · saves to custom",

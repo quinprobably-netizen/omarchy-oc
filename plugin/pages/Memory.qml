@@ -264,17 +264,6 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.caption - 1
       }
-      Text {
-        anchors.right: parent.right
-        anchors.rightMargin: Style.space(3)
-        anchors.bottom: parent.verticalCenter
-        anchors.bottomMargin: 1
-        textFormat: Text.PlainText
-        text: page.strings.t("memory.history.mid")
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption - 1
-      }
     }
   }
 

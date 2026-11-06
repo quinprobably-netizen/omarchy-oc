@@ -249,31 +249,35 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       color: page.st && page.st.auto_switch ? page.accent : page.dim
     }
-    Text {
-      id: autoText
+    // The line and, when the watchdog is broken, its fault in urgent,
+    // laid out as one run of text that elides the neutral part first.
+    Row {
+      id: autoRow
       anchors.left: autoDot.right
       anchors.leftMargin: Style.space(8)
-      anchors.right: autoFault.left
-      anchors.verticalCenter: parent.verticalCenter
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: page.autoParts.text
-      color: page.fg
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
-    Text {
-      id: autoFault
       anchors.right: autoChevron.left
       anchors.rightMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
-      width: text === "" ? 0 : Math.min(implicitWidth, autoLine.width / 2)
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: page.autoParts.fault
-      color: page.urgent
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      spacing: 0
+      Text {
+        id: autoText
+        width: Math.min(implicitWidth, autoRow.width - autoFault.implicitWidth)
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: page.autoParts.text
+        color: page.fg
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+      Text {
+        id: autoFault
+        visible: text !== ""
+        textFormat: Text.PlainText
+        text: page.autoParts.fault
+        color: page.urgent
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
     }
     Chevron {
       id: autoChevron
