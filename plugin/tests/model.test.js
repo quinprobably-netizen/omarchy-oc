@@ -1340,11 +1340,11 @@ test("cpuIdleView: the deepest enabled C-state's share, every state in the toolt
   const idle = { window_s: 10, states: [{ name: "POLL", pct: 0.2 }, { name: "C1", pct: 2 }, { name: "C2", pct: 15.6 }, { name: "C3", pct: 82.2 }] }
   const st = { cpu: { idle, knobs: { idle_states: [{ name: "POLL" }, { name: "C1" }, { name: "C2" }, { name: "C3" }] } } }
   const v = M.cpuIdleView(st)
-  assert.equal(v.text, "idle C3 82 %")
+  assert.equal(v.text, "C3 82 %")
   assert.equal(v.tip, "Time in each C-state, last 10 s:\nPOLL 0 %\nC1 2 %\nC2 16 %\nC3 82 %")
   // C3 disabled (≤C2): the deepest state the cores may still enter.
   const capped = { cpu: { idle, knobs: { idle_states: [{ name: "C1" }, { name: "C2" }, { name: "C3", disabled: true }] } } }
-  assert.equal(M.cpuIdleView(capped).text, "idle C2 16 %")
+  assert.equal(M.cpuIdleView(capped).text, "C2 16 %")
   // The live daemon has no cpu.idle.
   assert.deepEqual(M.cpuIdleView({ cpu: { knobs: {} } }), { text: "", tip: "" })
   assert.deepEqual(M.cpuIdleView(null), { text: "", tip: "" })
@@ -1530,7 +1530,7 @@ test("limitReadout: heldOwn reads as the number over a plain \"until reboot\"", 
 test("cpuHeadline: core power after the package, and the session peak when the daemon has one", () => {
   const r = { ...status6.cpu.reading, temp: 52.9, package_w: 20.2, core_w: 9.4 }
   const st = { ...status6, cpu: { ...status6.cpu, reading: r } }
-  assert.equal(M.cpuHeadline(st).valueLabel, "Tctl · pkg 20 W · cores 9 W")
+  assert.equal(M.cpuHeadline(st).valueLabel, "Tctl · pkg 20 W · cores 9.4 W")
   assert.equal(M.cpuHeadline(st).peak, "", "an older daemon: no peaks")
   const pk = { ...st, peaks: { since: 1, cpu_temp: { value: 88.4, time: 5 }, cpu_mhz_max: { value: 5249.0, time: 6 }, gpu_temp: null } }
   assert.equal(M.cpuHeadline(pk).peak, "peak 88 °C · 5249 MHz")

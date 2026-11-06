@@ -1084,7 +1084,9 @@ function cpuHeadline(st) {
   var parts = []
   if (temp !== null) parts.push("Tctl")
   if (r && num(r.package_w) !== null) parts.push("pkg " + fmt(r.package_w, 0, " W"))
-  if (r && num(r.core_w) !== null) parts.push("cores " + fmt(r.core_w, 0, " W"))
+  // Core power idles below 1 W on this chip: one decimal under 10 W so
+  // it never reads "cores 0 W".
+  if (r && num(r.core_w) !== null) parts.push("cores " + fmt(r.core_w, num(r.core_w) < 10 ? 1 : 0, " W"))
   var spec = cpuSpec(st)
   var tjmax = spec && spec.tjmax ? spec.tjmax : 95
   return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: parts.join(" · "), urgent: temp !== null && temp >= tjmax - 5,
@@ -1202,7 +1204,7 @@ function cpuIdleView(st) {
   if (deepest === null) return { text: "", tip: "" }
   var w = num(idle.window_s)
   var span = w === null ? "" : w < 60 ? " " + Math.round(w) + " s" : " " + fmtDuration(w)
-  return { text: "idle " + deepest.name + " " + Math.round(deepest.pct) + " %",
+  return { text: deepest.name + " " + Math.round(deepest.pct) + " %",
     tip: "Time in each C-state" + (span !== "" ? ", last" + span : "") + ":\n" + lines.join("\n") }
 }
 
