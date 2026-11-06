@@ -275,7 +275,7 @@ Column {
   // a CPU/GPU profile) ----
   // The curve in force, and at the row's end the alternative to any of
   // them: the BIOS running the fans on its own curve (then no curve is
-  // selected and the caption says "BIOS mode").
+  // selected and the caption says "BIOS control").
   Item {
     visible: page.fansAlive
     width: parent.width
@@ -343,7 +343,7 @@ Column {
       readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
       readonly property bool resting: !modelData.stalled && Model.num(modelData.rpm) === 0
       // No calibrated maximum (the GPU fan): nothing to measure the rpm
-      // against, so there is no track, only a hairline keeping the grid.
+      // against, so the row is name and reading alone on the same grid.
       readonly property bool hasMax: Fans.hasMax(modelData)
       width: parent.width
       implicitHeight: Math.max(nameLabel.implicitHeight, rpm.implicitHeight, retestButton.visible ? retestButton.implicitHeight : 0, Style.space(18))
@@ -363,11 +363,12 @@ Column {
       }
 
       // The fill is what the fan measurably does (rpm over its calibrated
-      // maximum), empty at rest. A fan with no known maximum gets no bar,
-      // only a faint hairline that keeps the column grid: the scale is
-      // absent, not drawn empty.
+      // maximum), empty at rest. A fan with no known maximum gets no track
+      // at all: the scale is absent, not drawn empty. A stalled one keeps
+      // its track for the urgent dot.
       Rectangle {
         id: track
+        visible: fanRow.hasMax || fanRow.modelData.stalled
         anchors.left: nameLabel.right
         anchors.leftMargin: Style.space(8)
         anchors.right: retestButton.visible ? retestButton.left : rpm.left
@@ -375,17 +376,8 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         height: Style.space(6)
         radius: height / 2
-        color: fanRow.hasMax ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1) : "transparent"
+        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
         Rectangle {
-          visible: !fanRow.hasMax && !fanRow.modelData.stalled
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          height: 1
-          color: page.root.hoverFill
-        }
-        Rectangle {
-          visible: fanRow.hasMax || fanRow.modelData.stalled
           anchors.left: parent.left
           height: parent.height
           radius: parent.radius
@@ -479,8 +471,9 @@ Column {
 
   // The curve is fed omarchy-fand's smoothed temperature (with
   // hysteresis), which trails the sensor the header shows; the editor
-  // marks the smoothed one and names both in its readout, so the two
-  // readings never look like a disagreement.
+  // marks the smoothed one and names both in its readout when they print
+  // as different figures, so the two readings never look like a
+  // disagreement. The y ticks end in %, so the axis has no title.
   CurveEditor {
     id: curveEditor
     visible: page.fansAlive && page.tab !== null
@@ -493,8 +486,6 @@ Column {
     currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
     liveTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).temp) : NaN
     axisLabel: Fans.axisLabel(page.fst, page.tab)
-    // "fan %": the curve's share of the fan's calibrated range.
-    yAxisLabel: page.strings.t("fans.curve.yaxis")
     stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
     stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
     foreground: page.fg

@@ -31,7 +31,7 @@ test("the fans page is wired into the rail", () => {
 test("curve tabs skip sensors this machine lacks and roles without fans", () => {
   const tabs = F.curveTabs(status)
   assert.deepEqual(tabs.map(t => t.key), ["cpu:cpu", "case:cpu", "case:gpu"])
-  assert.deepEqual(tabs.map(t => t.label), ["CPU fan", "Case · CPU temp", "Case · GPU temp"], "plain words: the fan, then the sensor driving it")
+  assert.deepEqual(tabs.map(t => t.label), ["CPU ← CPU", "Case ← CPU", "Case ← GPU"], "every tab fan ← sensor, the fan by its row's name; five of them must fit the strip")
   const noCase = { ...status, fans: [status.fans[0]] }
   assert.deepEqual(F.curveTabs(noCase).map(t => t.key), ["cpu:cpu"])
   assert.equal(F.findTab(tabs, "missing").key, "cpu:cpu")
@@ -64,9 +64,11 @@ test("curve request carries integer points for omarchy-fand", () => {
   assert.equal(F.curveRequest(null, [[1, 1]]), null)
 })
 
-test("fans copy: 'fan %' on the y axis, BIOS beside the curve strip, no on-screen 'profile' (a CPU/GPU word)", () => {
+test("fans copy: no y axis title (the ticks end in %), BIOS beside the curve strip, no on-screen 'profile' (a CPU/GPU word)", () => {
   const strings = require("../i18n/en.json")
-  assert.equal(strings["fans.curve.yaxis"], "fan %")
+  assert.equal(strings["fans.curve.yaxis"], undefined)
+  const editor = require("fs").readFileSync(require("path").join(__dirname, "../components/CurveEditor.qml"), "utf8")
+  assert.ok(!/yAxisLabel/.test(editor), "the editor draws no y axis title")
   assert.equal(strings["fans.bios"], "BIOS", "short: it sits at the end of the Fan curve row")
   assert.match(strings["fans.bios.info"], /motherboard's own curve/)
   assert.equal(strings["fans.bios.tip"], undefined, "folded into the Curve heading's ?")
@@ -109,9 +111,11 @@ test("rpm and percent text", () => {
   assert.equal(F.commandText({ percent: 35.3 }), "PWM 35 %", "the commanded duty: tooltip text only, no mark on the rpm bar")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
-  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature; the y axis title says fan %")
-  assert.equal(F.liveReadoutText(65.4, 20.2, 61), "now 61 °C · smoothed 65 °C → 20 %", "the sensor now, in front, when it sits apart from the smoothed value")
-  assert.equal(F.liveReadoutText(65.4, 20.2, 65.2), "smoothed 65 °C → 20 %", "within half a degree: one figure")
+  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature")
+  assert.equal(F.liveReadoutText(65.4, 20.2, 61), "now 61 °C · smoothed 65 °C → 20 %", "the sensor now, in front, when it prints as a different figure")
+  assert.equal(F.liveReadoutText(65.4, 20.2, 65.2), "smoothed 65 °C → 20 %", "same rounded degree: one figure")
+  assert.equal(F.liveReadoutText(44.6, 0, 45.4), "smoothed 45 °C → 0 %", "0.8 apart but both print 45: one figure, never 'now 45 · smoothed 45'")
+  assert.equal(F.liveReadoutText(65.4, 20.2, 64.4), "now 64 °C · smoothed 65 °C → 20 %", "one degree apart once rounded: both")
   assert.equal(F.liveReadoutText(65.4, 20.2, NaN), "smoothed 65 °C → 20 %")
   assert.equal(F.liveReadoutText(NaN, 0, 61), "now 61 °C · smoothed NaN °C → 0 %".replace("NaN", "NaN"), "no smoothed value yet: the sensor still reads")
 })
@@ -156,10 +160,13 @@ test("no on-screen note about what an edit does; the caption stays identity only
   assert.equal(F.caption(status, true).indexOf("edit"), -1)
 })
 
-test("header caption (sentence case) and calibration text", () => {
-  assert.equal(F.caption(status, true), "Balanced · curve mode")
-  assert.equal(F.caption({ ...status, mode: "auto" }, true), "Balanced · BIOS mode")
-  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true), "Balanced · calibrating 40 %")
+test("header caption: the curve by its chip's name, BIOS control, and calibration text", () => {
+  assert.equal(F.caption(status, true), "Balanced curve")
+  assert.equal(F.caption({ ...status, profile: "performance" }, true), "Perf curve", "the chip's short name, no 'curve mode'")
+  assert.equal(F.profileShort({ ...status, profile: "performance" }), "Perf")
+  assert.equal(F.caption({ ...status, mode: "auto" }, true), "BIOS control", "the BIOS switch is the alternative to a curve")
+  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true), "Balanced curve · calibrating", "the progress is the button's")
+  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true), "Balanced curve · re-testing")
   assert.equal(F.caption(null, true), "Offline")
   assert.equal(F.calibrationText(status), "")
   assert.equal(F.calibrationText({ ...status, calibration: { kind: "calibrate", step: "CPU fan: finding start", progress: 0.3 } }), "CPU fan: finding start · 30 %")
@@ -183,9 +190,9 @@ test("fan names match the Overview's (one name per fan everywhere)", () => {
     { label: "CPU fan", role: "cpu" }, { label: "System fan 1", role: "case" }, { label: "System fan 2", role: "case" },
     { label: "GPU fan", role: "gpu" }, { label: "", id: "", role: "gpu" }, { label: "<i>x</i> fan" },
   ]
-  assert.deepEqual(fans.map(F.fanName), ["CPU", "Sys1", "Sys2", "GPU", "GPU", "‹i›x‹/i›"])
+  assert.deepEqual(fans.map(F.fanName), ["CPU", "Case 1", "Case 2", "GPU", "GPU", "‹i›x‹/i›"], "the case fans named as the curve tabs name them")
   assert.deepEqual(fans.map(F.fanName), fans.map(M.fanName))
-  assert.deepEqual(F.fanRows(status, null).map(r => r.name), ["CPU", "Sys1"])
+  assert.deepEqual(F.fanRows(status, null).map(r => r.name), ["CPU", "Case 1"])
 })
 
 test("the CPU fan's calibrated maximum for the Overview sparkline", () => {
@@ -295,7 +302,7 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
     ],
   }
   assert.deepEqual(F.connectedFans(st).map(f => f.id), ["it/pwm1", "xe/gpu"])
-  assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU fan", "GPU fan", "GPU · VRAM temp"])
+  assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU ← CPU", "GPU ← GPU", "GPU ← VRAM"])
   assert.equal(F.fanTag(st.fans[1]), "", "no calibrated max: the row reads just \"off\"; the tooltip says why there is no bar")
   assert.match(F.fanTip({ ...st.fans[1], percent: 0 }), /^No bar: the card reports no rpm ceiling[^\n]*\nPWM 0 % commanded$/)
   assert.equal(F.rpmText(st.fans[1]), "off")
@@ -306,7 +313,7 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
 test("fan labels from the daemon are shown as plain text, markup neutralised", () => {
   const st = { ...status, fans: [{ ...status.fans[0], label: "<img src=x>" }] }
   assert.equal(F.fanRows(st, null)[0].label, "‹img src=x›")
-  assert.equal(F.curveTabs({ ...st, sensors: [{ id: "cpu", label: "<b>CPU</b>" }] })[0].label, "CPU fan")
+  assert.equal(F.curveTabs({ ...st, sensors: [{ id: "cpu", label: "<b>CPU</b>" }] })[0].label, "CPU ← ‹b›CPU‹/b›")
 })
 
 test("keyboard on the curve: select the nearest point, nudge by 1 °C or 5 % within the daemon's rules", () => {

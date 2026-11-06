@@ -8,14 +8,14 @@ import "../lib/auto.js" as Auto
 import "../lib/focus.js" as Focus
 import "../components"
 
-// Auto page: the auto-switch toggle, the rules list (first match wins) with
-// a per-rule profile pick and an "add from running programs" picker, the
-// "Default profile" base, apply-at-boot, the watchdog (trip points, errors,
-// fallback) and the Keep/Revert window. Everything here is a plain daemon
-// request that takes effect at once; nothing is staged. Every row is one
-// line, so its label sits level with its control. Explanations live in
-// each section's one "?" (after its heading), never on screen or beside a
-// row.
+// Auto page: the rules list (first match wins, its Auto switch in the
+// section heading) with a per-rule profile pick and an "add from running
+// programs" picker, the "Default profile" base, apply-at-boot, the watchdog
+// (trip points, errors, fallback) and the Revert-after window. Everything
+// here is a plain daemon request that takes effect at once; nothing is
+// staged. Every row is one line, so its label sits level with its control.
+// Explanations live in each section's one "?" (after its heading), never
+// on screen or beside a row.
 Column {
   id: page
 
@@ -330,15 +330,30 @@ Column {
   }
 
   // ---- header ----
+  // The caption is the Overview strip's line ("Stock · Auto off", "Auto →
+  // Max"); the right slot holds nothing on this page.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("page.auto")
     caption: page.caption
+  }
+
+  // ---- rules ----
+  // The Auto switch sits where a section's hint would: it is the rules'
+  // state (off: they are listed but nothing applies them), so no hint
+  // repeats it.
+  SectionLabel {
+    visible: page.alive
+    root: page.root
+    width: parent.width
+    text: page.strings.t("auto.rules")
+    info: page.strings.t("auto.rules.info")
 
     Toggle {
       id: autoToggle
-      anchors.verticalCenter: parent.verticalCenter
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
       hasCursor: page.focused === autoToggle
       label: page.strings.t("auto.toggle")
       checked: page.autoOn
@@ -346,20 +361,6 @@ Column {
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onToggled: function(on) { page.request("auto", { enabled: on }) }
     }
-  }
-
-
-  // ---- rules ----
-  // The one hint: "instant" (a rule takes effect as soon as it is added),
-  // or "not running" while Auto is off with rules on the list (the rules
-  // exist but nothing applies them; a state, so dim, not urgent).
-  SectionLabel {
-    visible: page.alive
-    root: page.root
-    width: parent.width
-    text: page.strings.t("auto.rules")
-    hint: page.strings.t(Auto.rulesHint(page.st) === "off" ? "auto.rules.hint.off" : "auto.instant")
-    info: page.strings.t("auto.rules.info")
   }
 
   Text {
@@ -597,7 +598,7 @@ Column {
   // Every control here is a plain daemon request that takes effect at
   // once (boot, watchdog, confirm-seconds), hence "instant". The section's
   // one "?" explains its rows (what "kept" is, what an error is, where a
-  // fallback lands and what it cannot undo, the Keep/Revert window).
+  // fallback lands and what it cannot undo, what Revert after counts).
   SectionLabel {
     visible: page.alive
     root: page.root
@@ -815,6 +816,8 @@ Column {
     }
   }
 
+  // "Revert after": how long a risky profile runs before the Keep/Revert
+  // bar reverts it on its own (the daemon's confirm_seconds).
   SettingRow {
     visible: page.alive
     label: page.strings.t("auto.confirm")
