@@ -19,6 +19,11 @@ Row {
   property string clearText: ""
   property string valueText: Model.fmtCo(value)
   property bool highlight: false
+  // `compact`: smaller buttons, tighter spacing and a narrower value at
+  // bodySmall, for several steppers on one row. `valueWidth` sets the
+  // value column (the default fits "100 °C" compact, "−30" otherwise).
+  property bool compact: false
+  property real valueWidth: compact ? Style.space(44) : Style.space(40)
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
@@ -28,7 +33,7 @@ Row {
 
   readonly property color dim: Qt.darker(foreground, 1.4)
 
-  spacing: Style.space(6)
+  spacing: compact ? Style.space(4) : Style.space(6)
   opacity: enabled ? 1 : 0.45
 
   function stepBy(d) {
@@ -40,8 +45,8 @@ Row {
     id: btn
     property string glyph: ""
     property int delta: 0
-    width: Style.space(24)
-    height: Style.space(22)
+    width: stepper.compact ? Style.space(18) : Style.space(24)
+    height: stepper.compact ? Style.space(20) : Style.space(22)
     radius: Style.cornerRadius
     color: area.pressed ? Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.18)
       : area.containsMouse ? Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.12)
@@ -85,7 +90,7 @@ Row {
   StepButton { glyph: "−"; delta: -1; anchors.verticalCenter: parent.verticalCenter }
 
   Text {
-    width: Style.space(40)
+    width: stepper.valueWidth
     anchors.verticalCenter: parent.verticalCenter
     horizontalAlignment: Text.AlignHCenter
     textFormat: Text.PlainText
@@ -93,7 +98,7 @@ Row {
     // Stock ("±0") sits back like the core tiles do.
     color: stepper.highlight ? stepper.accent : stepper.value === 0 ? stepper.dim : stepper.foreground
     font.family: stepper.fontFamily
-    font.pixelSize: Style.font.body
+    font.pixelSize: stepper.compact ? Style.font.bodySmall : Style.font.body
     font.bold: stepper.highlight
   }
 

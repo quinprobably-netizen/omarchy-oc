@@ -11,7 +11,8 @@ import "../components"
 // a per-rule profile pick and an "add from running programs" picker, the
 // "Otherwise use" base profile, apply-at-boot, the watchdog (trip points,
 // errors, fallback) and the Keep/Revert window. Everything here is a plain
-// daemon request; nothing is staged.
+// daemon request that takes effect at once; nothing is staged. Every row
+// is one line, so its label sits level with its control.
 Column {
   id: page
 
@@ -147,9 +148,22 @@ Column {
     RowLabel { id: lbl; root: page.root; anchors.verticalCenter: parent.verticalCenter }
   }
 
+  // A dim caption beside a control, vertically centred in its row.
   component Hint: Text {
     anchors.verticalCenter: parent.verticalCenter
     elide: Text.ElideRight
+    textFormat: Text.PlainText
+    color: page.dim
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.caption
+  }
+
+  // A dim note under a row, starting at the control column (a plain child
+  // of the page Column: no vertical anchors).
+  component Note: Text {
+    x: page.controlX
+    width: parent.width - x
+    wrapMode: Text.Wrap
     textFormat: Text.PlainText
     color: page.dim
     font.family: page.fontFamily
@@ -351,11 +365,14 @@ Column {
   }
 
   // ---- safety ----
+  // Every control here is a plain daemon request that takes effect at
+  // once (boot, watchdog, confirm-seconds), hence "live".
   SectionLabel {
     visible: page.alive
     root: page.root
     width: parent.width
     text: page.strings.t("auto.safety")
+    hint: page.strings.t("auto.safety.hint")
   }
 
   SettingRow {
@@ -371,7 +388,7 @@ Column {
   }
 
   // The watchdog, written as the sentence it is: "Watchdog [on] · trips at
-  // CPU 98° GPU 100° for 5 s · hardware errors [on] · fall back to Stock".
+  // CPU 95 °C GPU 100 °C for 5 s · on errors [on] · fall back to Stock".
   SettingRow {
     visible: page.alive
     label: page.strings.t("auto.watchdog")
@@ -383,28 +400,36 @@ Column {
     }
   }
 
+  // One line: three compact steppers fit the control column, so the label
+  // sits on the same line as every value.
   SettingRow {
     visible: page.alive
     label: page.strings.t("auto.watchdog.trips")
-    // A Flow: at a narrow width "for [5 s]" moves to a second line that
-    // still starts at the control column.
-    Flow {
-      width: parent.width - page.root.labelWidth - parent.spacing
-      spacing: Style.space(14)
+    // Widths add up to ~340 px at scale 1 (label, 18 px buttons, the
+    // value column), inside the ~360 px control column.
+    Row {
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(8)
+      // Capped at the throttle point: above it the CPU holds its own
+      // temperature and the trip can never fire. A stored value above the
+      // cap still shows (the note under the row says why it is moot).
       Stepper {
+        compact: true
+        valueWidth: Style.space(38)
         label: page.strings.t("auto.watchdog.cpu")
         value: page.wdCpuC
-        valueText: value + "°"
+        valueText: Auto.fmtTempC(value)
         from: Auto.WATCHDOG_BOUNDS.cpu_max_c[0]
-        to: Auto.WATCHDOG_BOUNDS.cpu_max_c[1]
+        to: Auto.cpuTripMax(page.st)
         enabled: page.wdOn
         foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
         onChanged: function(v) { page.stepWatchdog("cpu_max_c", v) }
       }
       Stepper {
+        compact: true
         label: page.strings.t("auto.watchdog.gpu")
         value: Auto.watchdogShown(page.wdEdits, page.wd, "gpu_max_c")
-        valueText: value + "°"
+        valueText: Auto.fmtTempC(value)
         from: Auto.WATCHDOG_BOUNDS.gpu_max_c[0]
         to: Auto.WATCHDOG_BOUNDS.gpu_max_c[1]
         enabled: page.wdOn
@@ -412,6 +437,8 @@ Column {
         onChanged: function(v) { page.stepWatchdog("gpu_max_c", v) }
       }
       Stepper {
+        compact: true
+        valueWidth: Style.space(36)
         label: page.strings.t("auto.watchdog.for")
         value: Auto.watchdogShown(page.wdEdits, page.wd, "seconds")
         valueText: value + " s"
@@ -424,18 +451,12 @@ Column {
     }
   }
 
-  // A CPU trip point the CPU's own throttling keeps it under.
-  Text {
-    visible: page.alive && Auto.cpuTripMoot(page.wdCpuC, page.cpuThrottleC)
-    x: page.controlX
-    width: parent.width - x
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
+  // A stored CPU trip point above the throttle point (the daemon's default
+  // is 98 °C; the 8500G throttles at 95 °C): it can never fire.
+  Note {
+    visible: page.alive && Auto.cpuTripAbove(page.wdCpuC, page.cpuThrottleC)
     text: page.strings.t("auto.watchdog.cpuhint").arg(page.cpuThrottleC)
-    color: page.dim
     opacity: page.wdOn ? 1 : 0.45
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
   }
 
   SettingRow {
@@ -463,6 +484,16 @@ Column {
     }
   }
 
+  // What a fallback cannot undo on this machine: with no PM table the
+  // stock power limits were never read, so the daemon has nothing to put
+  // back (smu.rs needs_reboot). Curve Optimizer goes to 0 and the GPU's
+  // sysfs values to their originals regardless.
+  Note {
+    visible: page.alive && Auto.limitsStickOnFallback(page.st)
+    text: page.strings.t("auto.watchdog.fallback.hint")
+    opacity: page.wdOn ? 1 : 0.45
+  }
+
   SettingRow {
     visible: page.alive
     label: page.strings.t("auto.confirm")
@@ -476,5 +507,6 @@ Column {
         if (s !== null) page.request("confirm-seconds", { seconds: s })
       }
     }
+    Hint { text: page.strings.t("auto.confirm.hint") }
   }
 }

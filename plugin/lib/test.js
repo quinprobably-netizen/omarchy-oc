@@ -22,6 +22,10 @@ var LENGTHS = [
 // Shortest per-core phase, as testrun::MIN_CORE_SECONDS.
 var MIN_CORE_SECONDS = 10
 
+// A run under this is tagged "short": it catches a gross fault, not the
+// rare error a long run would.
+var SHORT_SECONDS = 1800
+
 function num(v) {
   if (typeof v === "number") return isFinite(v) ? v : null
   if (typeof v === "string" && v.trim() !== "") { var n = Number(v); return isFinite(n) ? n : null }
@@ -300,9 +304,74 @@ function tileStates(tiles, view) {
   })
 }
 
+function isShort(seconds) {
+  var s = num(seconds)
+  return s !== null && s < SHORT_SECONDS
+}
+
+// Whether a profile's tune sets any Curve Optimizer value.
+function hasCo(tune) {
+  var smu = tune && tune.smu ? tune.smu : null
+  if (!smu) return false
+  var all = num(smu.co_all)
+  if (all !== null && all !== 0) return true
+  var cores = smu.co_cores && typeof smu.co_cores === "object" ? smu.co_cores : {}
+  for (var k in cores) { var v = num(cores[k]); if (v !== null && v !== 0) return true }
+  return false
+}
+
+// One recorded result as the page lists it. `coHint`: a short all-core CPU
+// pass on a profile with Curve Optimizer set says little about the
+// per-core margins, so the page points at the per-core test.
+function resultRow(p, kind, r, now) {
+  var short = isShort(r.seconds)
+  var passed = r.passed === true
+  return {
+    profile: plain(p.name),
+    kind: kind,
+    time: num(r.time) || 0,
+    seconds: num(r.seconds),
+    passed: passed,
+    errors: num(r.errors) || 0,
+    detail: fmtDetail(r.detail),
+    length: fmtLength(r.seconds),
+    ago: fmtAgo(now, r.time),
+    short: short,
+    coHint: kind === "cpu" && passed && short && hasCo(p.tune)
+  }
+}
+
+// The profile's recorded results (CPU, then GPU): [] when it has none or
+// is unknown. The same rows as testHistory, for the "Last result" card.
+function profileResults(st, name) {
+  var profiles = st && st.profiles ? st.profiles : []
+  for (var i = 0; i < profiles.length; i++) {
+    var p = profiles[i]
+    if (!p || String(p.name) !== String(name)) continue
+    var out = []
+    if (p.cpu_test && typeof p.cpu_test === "object") out.push(resultRow(p, "cpu", p.cpu_test, st.time))
+    if (p.gpu_test && typeof p.gpu_test === "object") out.push(resultRow(p, "gpu", p.gpu_test, st.time))
+    return out
+  }
+  return []
+}
+
+// The profile's verdict for the header figure: "fail" when any recorded
+// result failed, "pass" when one passed and none failed, "" when untested.
+function profileVerdict(st, name) {
+  var rows = profileResults(st, name)
+  var pass = false
+  for (var i = 0; i < rows.length; i++) {
+    if (!rows[i].passed) return "fail"
+    pass = true
+  }
+  return pass ? "pass" : ""
+}
+
 // Every profile's recorded CPU and GPU result, newest first:
-// [{profile, kind, time, seconds, passed, errors, detail, label, ago}].
-// `ago` is relative to status.time ("2 h ago"; "" when unknown).
+// [{profile, kind, time, seconds, passed, errors, detail, label, ago,
+// short}]. `ago` is relative to status.time ("2 h ago"; "" when unknown);
+// `short` tags a run under SHORT_SECONDS.
 function testHistory(st) {
   var out = []
   var profiles = st && st.profiles ? st.profiles : []
@@ -313,18 +382,9 @@ function testHistory(st) {
     for (var j = 0; j < pair.length; j++) {
       var r = pair[j][1]
       if (!r || typeof r !== "object") continue
-      var name = plain(p.name)
-      out.push({
-        profile: name,
-        kind: pair[j][0],
-        time: num(r.time) || 0,
-        seconds: num(r.seconds),
-        passed: r.passed === true,
-        errors: num(r.errors) || 0,
-        detail: fmtDetail(r.detail),
-        label: name + " · " + pair[j][0].toUpperCase() + " " + fmtLength(r.seconds),
-        ago: fmtAgo(now, r.time)
-      })
+      var row = resultRow(p, pair[j][0], r, now)
+      row.label = row.profile + " · " + row.kind.toUpperCase() + " " + row.length
+      out.push(row)
     }
   }
   out.sort(function(a, b) { return b.time - a.time })
@@ -333,7 +393,8 @@ function testHistory(st) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, MAX_EVENTS: MAX_EVENTS,
+    KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
+    isShort: isShort, hasCo: hasCo, profileResults: profileResults, profileVerdict: profileVerdict,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor
