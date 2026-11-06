@@ -40,6 +40,10 @@ Item {
     Text {
       visible: text !== ""
       width: parent.width
+      // Two lines at most: a long hardware caption plus "edits save to
+      // custom" wraps instead of losing the note.
+      wrapMode: Text.Wrap
+      maximumLineCount: 2
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: head.caption

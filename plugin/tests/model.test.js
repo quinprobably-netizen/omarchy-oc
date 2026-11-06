@@ -826,7 +826,7 @@ test("gpuTile reads idle while xe reports act_mhz 0 (rc6)", () => {
 
 test("tileSeries: 0 MHz (rc6) stays a flat floor on the GPU sparkline; only missing samples are gaps", () => {
   const st = { ...status, history: { series: { gpu_mhz: [700, 0, 700, null, 0], cpu_mhz: [4000, 0, 4500], fan_cpu: [0, 0, 900] } } }
-  assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [700, 0, 700, NaN, 0])
+  assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [700, 700, 700, NaN, 0])
   assert.deepEqual(M.tileSeries(st, M.cpuTile(st)), [4000, 0, 4500])
   assert.deepEqual(M.tileSeries(st, M.fansTile(st)), [0, 0, 900])
   assert.deepEqual(M.tileSeries(null, M.gpuTile(null)), [])
@@ -869,4 +869,9 @@ test("editNote: built-ins fork into custom, user profiles take edits", () => {
   assert.equal(M.editNote(st), "edits save to custom")
   assert.equal(M.editNote({ ...st, active: "mine" }), "")
   assert.equal(M.editNote(null), "")
+})
+
+test("tileSeries: GPU rc6 blips of 1-2 samples hold the clock; longer idle stays 0", () => {
+  const st = { gpu: {}, history: { t: [1,2,3,4,5,6,7,8,9], series: { gpu_mhz: [800, 0, 0, 900, 0, 0, 0, 0, 700] } } }
+  assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [800, 800, 800, 900, 0, 0, 0, 0, 700])
 })

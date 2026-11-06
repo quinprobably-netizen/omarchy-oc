@@ -249,8 +249,10 @@ Column {
 
       width: parent.width
       labelWidth: page.root.labelWidth
-      // Room for "auto · 88 W spec" and "60 / 90 A held".
-      readoutWidth: Style.space(108)
+      // "auto" over a dim "88 W spec" line; room for "60 / 90 A held".
+      readoutWidth: Style.space(92)
+      readonly property string fullReadout: Model.limitReadout(view, modelData.unit, modelData.pair ? page.edcView.value : null, page.readoutWords)
+      readonly property int splitAt: view.value === null && !view.held ? fullReadout.indexOf(" · ") : -1
       label: modelData.label
       value: view.value
       stock: view.stock
@@ -259,7 +261,8 @@ Column {
       to: view.max
       unit: modelData.unit
       showRange: true
-      readout: Model.limitReadout(view, modelData.unit, modelData.pair ? page.edcView.value : null, page.readoutWords)
+      readout: splitAt >= 0 ? fullReadout.substring(0, splitAt) : fullReadout
+      note: splitAt >= 0 ? fullReadout.substring(splitAt + 3) : ""
       // Held until reboot: the readout and fill go urgent, with the reason
       // on the line under it (the slot a staged value uses).
       staged: isStaged || view.held

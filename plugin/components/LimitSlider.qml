@@ -39,6 +39,8 @@ Item {
   // The shown value is staged (waits for Apply): the readout says so.
   property bool staged: false
   property string stagedText: "staged"
+  // A dim second line under the readout ("88 W spec") when nothing is staged.
+  property string note: ""
   // Range ends printed small under the track so an unset limit still has
   // a scale to aim at.
   property bool showRange: false
@@ -117,12 +119,12 @@ Item {
         }
       }
 
-      // Stock / spec value: a tick through the track. With no value set it
-      // is the only mark on the track, so it is drawn taller.
+      // Stock / spec value: a tick through the track, taller than the knob so
+      // it still shows when the value sits on stock.
       Rectangle {
         visible: Model.num(slider.stock) !== null
         width: Math.max(2, Style.space(2))
-        height: parent.height + (slider.hasValue ? Style.space(4) : Style.space(8))
+        height: slider.knobSize + Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width * slider.frac(slider.stock) - width / 2
         radius: 1
@@ -248,6 +250,17 @@ Item {
       font.family: slider.fontFamily
       font.pixelSize: Style.font.bodySmall
       font.bold: slider.staged
+    }
+    Text {
+      visible: !slider.staged && slider.note !== ""
+      width: parent.width
+      horizontalAlignment: Text.AlignRight
+      elide: Text.ElideLeft
+      textFormat: Text.PlainText
+      text: slider.note
+      color: slider.dim
+      font.family: slider.fontFamily
+      font.pixelSize: Style.font.caption - 1
     }
     Text {
       visible: slider.staged

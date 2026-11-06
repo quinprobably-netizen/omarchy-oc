@@ -35,7 +35,6 @@ Column {
   readonly property string dimmHint: Mem.dimmHint(info)
   readonly property var spd: Mem.spdRows(info)
   readonly property string caption: Mem.memCaption(info)
-  readonly property var ramSeries: Mem.ramSeries(st)
 
   // The slot column is as wide as its widest name ("A1", or a long
   // locator on a board without channels); the part column takes the rest
@@ -51,7 +50,7 @@ Column {
     { key: "slot", label: strings.t("memory.dimm.slot"), width: Math.ceil(slotMetrics.width) + Style.space(2), right: false },
     { key: "size", label: strings.t("memory.dimm.size"), width: Style.space(46), right: false },
     { key: "type", label: strings.t("memory.dimm.type"), width: Style.space(36), right: false },
-    { key: "speed", label: strings.t("memory.dimm.speed"), width: Style.space(126), right: false },
+    { key: "speed", label: strings.t("memory.dimm.speed"), width: Style.space(158), right: false },
     { key: "part", label: strings.t("memory.dimm.part"), width: 0, right: true }
   ]
   readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width + Style.space(6) }, 0)
@@ -185,43 +184,6 @@ Column {
     }
   }
 
-  // RAM used over the samples the status carries (one a second), pinned
-  // 0 to 100 % like the Overview tile, so a creeping leak shows as a slope.
-  Item {
-    visible: page.alive && page.ramSeries.length > 1
-    width: parent.width
-    implicitHeight: Style.space(28)
-
-    RowLabel {
-      id: historyLabel
-      root: page.root
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      text: page.strings.t("memory.history")
-    }
-    Sparkline {
-      anchors.left: historyLabel.right
-      anchors.leftMargin: Style.space(8)
-      anchors.right: historyNote.left
-      anchors.rightMargin: Style.space(8)
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      values: page.ramSeries
-      min: 0
-      max: 100
-      color: page.accent
-    }
-    Text {
-      id: historyNote
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: Mem.ramHistoryNote(page.st)
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-  }
 
   // ---- DIMM table ----
   SectionLabel {
@@ -288,8 +250,8 @@ Column {
             Text {
               id: cellText
               anchors.left: parent.left
-              anchors.right: tagText.visible ? tagText.left : parent.right
-              anchors.rightMargin: tagText.visible ? Style.space(4) : 0
+              width: Math.min(implicitWidth, parent.width - (tagText.visible ? tagText.implicitWidth + Style.space(4) : 0))
+              anchors.right: cellItem.modelData.right ? parent.right : undefined
               horizontalAlignment: cellItem.modelData.right ? Text.AlignRight : Text.AlignLeft
               elide: Text.ElideRight
               textFormat: Text.PlainText
@@ -301,7 +263,8 @@ Column {
             Text {
               id: tagText
               visible: cellItem.tag !== ""
-              anchors.right: parent.right
+              anchors.left: cellText.right
+              anchors.leftMargin: Style.space(4)
               anchors.baseline: cellText.baseline
               textFormat: Text.PlainText
               text: cellItem.tag

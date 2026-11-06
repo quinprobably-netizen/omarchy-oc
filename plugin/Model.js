@@ -419,14 +419,29 @@ function gpuTile(st, idleText) {
     sub: sub,
     idle: idle,
     seriesName: "gpu_mhz",
+    holdBlips: true,
     min: 0,
     max: ceiling
   }
 }
 
 // A tile's sparkline samples (missing samples are gaps, zeros stay zeros).
+// A GPU in rc6 reads 0 MHz for a sample or two between frames even under
+// load; on a 2-minute sparkline those blips draw as a comb of spikes. A run
+// of at most two zeros between busy samples holds the previous clock; a
+// longer run is real idle and stays at 0.
 function tileSeries(st, tile) {
-  return series(st, tile ? tile.seriesName : "")
+  var vals = series(st, tile ? tile.seriesName : "")
+  if (!tile || !tile.holdBlips) return vals
+  var out = vals.slice()
+  for (var i = 1; i < out.length; i++) {
+    if (out[i] !== 0 || !(out[i - 1] > 0)) continue
+    var j = i
+    while (j < out.length && out[j] === 0) j++
+    if (j < out.length && j - i <= 2 && out[j] > 0) for (var k = i; k < j; k++) out[k] = out[i - 1]
+    i = j - 1
+  }
+  return out
 }
 
 function memTile(st) {
