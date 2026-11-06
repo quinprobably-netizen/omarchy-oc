@@ -109,6 +109,9 @@ Item {
   // during a drag as soon as the value passes it, so a staged edit shows
   // before release. null: nothing on this row stages.
   property var stagedFrom: null
+  // The caption under the label of a staging row ("via Apply", or "above
+  // stock: Apply" where only part of the range stages). "" hides it.
+  property string applyText: Model.num(stagedFrom) !== null && Number(stagedFrom) <= from ? "via Apply" : Model.num(stagedFrom) !== null ? "above stock: Apply" : ""
   readonly property bool stagingNow: dragging && Model.num(stagedFrom) !== null && Number(liveValue) > Number(stagedFrom) - (Number(stagedFrom) === from ? 1 : 0)
   // Values above this (a spec or rated limit) tint the track's tail.
   property var warnFrom: null
@@ -132,6 +135,21 @@ Item {
     font.family: slider.fontFamily
     font.pixelSize: Style.font.bodySmall
   }
+  // Rows whose edits wait for Apply say so under the label, so the row is
+  // known to stage before it is touched (the section hint says it too).
+  Text {
+    visible: slider.applyText !== "" && Model.num(slider.stagedFrom) !== null
+    anchors.left: labelText.left
+    anchors.top: labelText.bottom
+    width: slider.labelWidth
+    elide: Text.ElideRight
+    textFormat: Text.PlainText
+    text: slider.applyText
+    color: slider.dim
+    opacity: 0.75
+    font.family: slider.fontFamily
+    font.pixelSize: Style.font.caption - 1
+  }
 
   Item {
     id: area
@@ -153,9 +171,9 @@ Item {
       radius: height / 2
       color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, slider.hasValue ? 0.1 : 0.06)
 
-      // Past spec: the tail of the track beyond `warnFrom`. Barely there at
-      // rest (a range hint, not an alarm); it strengthens only while the
-      // value is actually past it.
+      // Past spec: the tail of the track beyond `warnFrom`. Hidden at rest
+      // (nothing is wrong at stock), faint while hovering or dragging, and
+      // urgent once the value is actually past it.
       Rectangle {
         readonly property bool past: slider.hasValue && Number(slider.shownValue) > Number(slider.warnFrom)
         visible: Model.num(slider.warnFrom) !== null && slider.frac(slider.warnFrom) < 1
@@ -163,7 +181,7 @@ Item {
         width: parent.width - x
         height: parent.height
         radius: parent.radius
-        color: Qt.rgba(slider.warnColor.r, slider.warnColor.g, slider.warnColor.b, past ? 0.22 : 0.07)
+        color: Qt.rgba(slider.warnColor.r, slider.warnColor.g, slider.warnColor.b, past ? 0.22 : slider.dragging || mouse.containsMouse ? 0.08 : 0)
       }
 
       Rectangle {
@@ -195,11 +213,12 @@ Item {
       }
     }
 
-    // Unset: no knob at rest (no value is claimed); on hover a hollow knob
-    // shows where a drag starts (the stock tick), so the row still reads as
-    // an input.
+    // Unset: a faint hollow knob on the stock/spec tick says "an input
+    // sitting at stock"; it strengthens on hover. With no reference value
+    // there is no knob at all (a knob at the track's end would claim a value).
     Rectangle {
-      visible: !slider.hasValue && slider.active && (mouse.containsMouse || slider.hasCursor)
+      visible: !slider.hasValue && slider.active && (Model.num(slider.stock) !== null || mouse.containsMouse || slider.hasCursor)
+      opacity: mouse.containsMouse || slider.hasCursor ? 1 : 0.45
       width: slider.knobSize
       height: slider.knobSize
       radius: width / 2

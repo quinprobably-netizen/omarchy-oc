@@ -207,7 +207,7 @@ function hasMax(f) {
 // says so: its meter is an empty outline, not a different quantity.
 function fanTag(f) {
   if (ignoresPwm(f)) return "ignores PWM"
-  if (f && f.kind === "gpu") return hasMax(f) ? "" : "no max"
+  if (f && f.kind === "gpu") return hasMax(f) ? "" : "uncalibrated"
   return f && f.connected && !f.calibrated ? "uncalibrated" : ""
 }
 

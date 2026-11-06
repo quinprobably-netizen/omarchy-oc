@@ -7,7 +7,7 @@
   "overview.reboot": "CPU limits held until reboot: %1",
   "overview.reboot.tip": "The stock values could not be read back, so these limits from an earlier profile stay in force. Click for the CPU page.",
   "overview.profiles": "Profiles",
-  "overview.profiles.hint": "click to apply · ○ never kept",
+  "overview.profiles.hint": "click to apply · ○ risky, never kept",
   "overview.profiles.armed": "%1 sets CPU limits that stay until reboot · click again to apply",
   "overview.live": "Live",
   "overview.live.hint": "last %1",
@@ -16,7 +16,7 @@
   "pending.revert": "Revert",
   "alert.clear": "Clear",
   "keys.legend": "Tab controls · ←→ adjust · Enter activates · ↑↓ pages · Esc closes",
-  "profiles.neverkept": "Never kept through a Keep/Revert window",
+  "profiles.neverkept": "Risky and never kept through a Keep/Revert window",
   "profiles.armed.tip": "Sets CPU power limits whose stock values cannot be read back: they stay until reboot, Keep/Revert cannot undo them.",
   "stage.changes": {
     "one": "%1 change: %2",

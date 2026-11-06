@@ -439,7 +439,11 @@ function cpuTile(st) {
   // states, not the 5273 MHz a core's sysfs max may read), else the
   // hardware max.
   var spec = cpuSpec(st)
-  var ceiling = spec && num(spec.fmax) ? num(spec.fmax) : k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
+  // The higher of the rated Fmax and the driver's ceiling: a board boost
+  // override runs past spec, and the line must not clip at the top.
+  var hw = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
+  var rated = spec && num(spec.fmax) ? num(spec.fmax) : null
+  var ceiling = rated !== null && hw !== null ? Math.max(rated, hw) : rated !== null ? rated : hw
   // The value is the mean over all cores (mhz_avg), and the title says so.
   return {
     title: "CPU" + (cores ? " · " + cores + "c" : "") + " · avg clock",
@@ -552,13 +556,19 @@ function fanName(f) {
 // The other fans on one line: "Sys1 864 rpm · Sys2 224 rpm · GPU off".
 // Every reading carries its unit (the tile elides the line when it is
 // too long rather than drop a unit).
+// "Sys1 903 · Sys2 289 rpm · GPU off": the unit once, after the last
+// spinning fan, so three fans fit a tile without eliding the last state.
 function fanList(fans) {
-  var parts = []
+  var parts = [], lastSpin = -1
   for (var i = 0; i < fans.length; i++) {
     var rpm = num(fans[i].rpm)
-    parts.push(fanName(fans[i]) + (rpm === 0 ? " off" : " " + fmt(rpm, 0, " rpm")))
+    if (rpm !== 0) lastSpin = i
+    parts.push({ name: fanName(fans[i]), rpm: rpm })
   }
-  return parts.join(" · ")
+  return parts.map(function(p, j) {
+    if (p.rpm === 0) return p.name + " off"
+    return p.name + " " + fmt(p.rpm, 0) + (j === lastSpin ? " rpm" : "")
+  }).join(" · ")
 }
 
 // The headline is the CPU fan's speed ("507 rpm"); the title names the fan
@@ -889,13 +899,15 @@ function clockReadout(view, words) {
   var v = view ? num(view.value) : null
   var stock = view ? num(view.stock) : null
   var spec = view ? num(view.spec) : null
-  var specText = spec !== null ? words.spec.replace("%1", (spec / 1000).toFixed(1) + " GHz") : ""
+  // One unit per cell: the spec in MHz like the value above it.
+  var specText = spec !== null ? words.spec.replace("%1", fmt(spec, 0) + " MHz") : ""
   if (v === null) return { readout: words.stock, note: specText }
   var readout = fmt(v, 0) + " MHz"
   var untouched = !view.set && !view.staged && stock !== null && v === stock
   if (untouched) {
     if (specText === "") return { readout: readout, note: words.stock }
-    return { readout: readout, note: view.which === "max" ? words.driverMax + " · " + specText : specText }
+    // Both maxima sit at the driver's shared ceiling; say so on both.
+    return { readout: readout, note: view.which === "min" ? specText : words.driverMax + " · " + specText }
   }
   if (specText !== "") return { readout: readout, note: specText }
   return { readout: readout, note: stock !== null ? words.boot.replace("%1", fmt(stock, 0) + " MHz") : "" }

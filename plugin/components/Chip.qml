@@ -76,9 +76,10 @@ Rectangle {
     anchors.verticalCenter: parent.verticalCenter
     anchors.left: label.right
     anchors.leftMargin: Style.space(4)
+    // Risky and never kept: a ring in the urgent colour (a mark, not a fill).
     color: "transparent"
-    border.width: 1
-    border.color: chip.on ? Commons.Color.background : Qt.darker(chip.foreground, 1.4)
+    border.width: Math.max(1, Style.space(1.5))
+    border.color: chip.on ? Commons.Color.background : chip.warnColor
   }
 
   ToolTip {

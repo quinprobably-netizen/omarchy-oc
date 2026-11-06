@@ -9,7 +9,7 @@ import qs.Commons as Commons
 // `min`/`max` pin the sparkline's scale so the line's height means
 // magnitude (Sparkline falls back to the data's range without them), and
 // `ceiling` prints that scale's top ("5.0 GHz") in the sparkline's corner
-// so the reader knows what full height means. A faint rule marks half.
+// so the reader knows what full height means, on a faint rule at the top.
 // The sparkline is a data mark, drawn in `dataColor` (the panel's tinted
 // accent); `accent` is only the cursor ring. `hasCursor` rings it as the
 // page's keyboard cursor.
@@ -97,19 +97,14 @@ Rectangle {
       font.family: tile.fontFamily
       font.pixelSize: Style.font.caption
     }
+    // The ceiling sits in its own row above the plot, at the right end of
+    // a faint rule marking the scale top, so data never crosses the label.
     Item {
       width: parent.width
       height: tile.sparkHeight
 
-      Sparkline {
-        anchors.fill: parent
-        values: tile.values
-        min: tile.min
-        max: tile.max
-        midRule: tile.ceiling !== ""
-        color: tile.dataColor
-      }
       Text {
+        id: ceilingText
         visible: tile.ceiling !== ""
         anchors.right: parent.right
         anchors.top: parent.top
@@ -117,7 +112,26 @@ Rectangle {
         text: tile.ceiling
         color: tile.dim
         font.family: tile.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Style.font.caption - 1
+      }
+      Rectangle {
+        visible: tile.ceiling !== ""
+        anchors.left: parent.left
+        anchors.right: ceilingText.left
+        anchors.rightMargin: Style.space(4)
+        anchors.verticalCenter: ceilingText.verticalCenter
+        height: 1
+        color: Qt.rgba(tile.foreground.r, tile.foreground.g, tile.foreground.b, 0.1)
+      }
+      Sparkline {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.top: tile.ceiling !== "" ? ceilingText.verticalCenter : parent.top
+        values: tile.values
+        min: tile.min
+        max: tile.max
+        color: tile.dataColor
       }
     }
   }

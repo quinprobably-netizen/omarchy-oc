@@ -277,7 +277,7 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
   }
   assert.deepEqual(F.connectedFans(st).map(f => f.id), ["it/pwm1", "xe/gpu"])
   assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU fan", "GPU fan", "GPU · VRAM temp"])
-  assert.equal(F.fanTag(st.fans[1]), "no max", "no calibrated max: the meter is empty and the command column says why")
+  assert.equal(F.fanTag(st.fans[1]), "uncalibrated", "no calibrated max: the meter is empty and the command column says why")
   assert.equal(F.fanTag({ ...st.fans[1], max_rpm: 3000 }), "", "with a max the GPU fan reads like any other")
 })
 

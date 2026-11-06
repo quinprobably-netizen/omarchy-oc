@@ -188,7 +188,10 @@ Column {
     readonly property real slotWidth: slot.childrenRect.width
     readonly property real slotHeight: slot.childrenRect.height
     readonly property real hintSpace: wrapHint.text !== "" ? wrapHint.implicitWidth + Style.space(8) : 0
-    readonly property bool wraps: slotWidth + hintSpace > width - page.controlX
+    // Always label-above-control (the two profile pickers use it so they
+    // start at the same x whether or not either would fit inline).
+    property bool forceWrap: false
+    readonly property bool wraps: forceWrap || slotWidth + hintSpace > width - page.controlX
     width: parent.width
     implicitHeight: wraps ? wrapLabel.implicitHeight + Style.space(6) + slotHeight : Math.max(wrapLabel.implicitHeight, slotHeight)
     RowLabel {
@@ -470,6 +473,7 @@ Column {
   // picking one applies it at once, hence the hint.
   WrapRow {
     visible: page.alive
+    forceWrap: true
     label: page.strings.t("auto.otherwise")
     hint: page.strings.t("auto.otherwise.hint")
     Segmented {
@@ -649,6 +653,7 @@ Column {
 
   WrapRow {
     visible: page.alive
+    forceWrap: true
     label: page.strings.t("auto.watchdog.fallback")
     Segmented {
       id: fallbackSeg

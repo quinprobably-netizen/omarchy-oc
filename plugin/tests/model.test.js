@@ -595,13 +595,13 @@ test("cpuClockView/clockReadout: amd-pstate's 5273 MHz against the 8500G's rated
   assert.deepEqual([view("max_dense").spec, view("max_dense").tick], [3700, 3700])
   assert.deepEqual([view("min").spec, view("min").tick], [null, 2394])
   // Untouched: the clock, then what it is.
-  assert.deepEqual(M.clockReadout(view("max"), w), { readout: "5273 MHz", note: "driver max · 5.0 GHz spec" })
-  assert.deepEqual(M.clockReadout(view("max_dense"), w), { readout: "5273 MHz", note: "3.7 GHz spec" })
+  assert.deepEqual(M.clockReadout(view("max"), w), { readout: "5273 MHz", note: "driver max · 5000 MHz spec" })
+  assert.deepEqual(M.clockReadout(view("max_dense"), w), { readout: "5273 MHz", note: "driver max · 3700 MHz spec" })
   assert.deepEqual(M.clockReadout(view("min"), w), { readout: "2394 MHz", note: "stock" })
   // Set: the clock, then the rating (or the stock clock) for reference.
   const tune = { cpu: { max_mhz: 4500, min_mhz: 1000 } }
-  assert.deepEqual(M.clockReadout(view("max", tune), w), { readout: "4500 MHz", note: "5.0 GHz spec" })
-  assert.deepEqual(M.clockReadout(view("max_dense", tune), w), { readout: "4500 MHz", note: "3.7 GHz spec" }, "following Max")
+  assert.deepEqual(M.clockReadout(view("max", tune), w), { readout: "4500 MHz", note: "5000 MHz spec" })
+  assert.deepEqual(M.clockReadout(view("max_dense", tune), w), { readout: "4500 MHz", note: "3700 MHz spec" }, "following Max")
   assert.deepEqual(M.clockReadout(view("min", tune), w), { readout: "1000 MHz", note: "2394 MHz stock" })
   // A part not in CPU_SPECS: no rating, the tick stays on the stock clock.
   const other = { ...clockSt, cpu: { ...clockSt.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" } }
@@ -799,7 +799,7 @@ test("tile summaries", () => {
   const fans = M.fansTile(status)
   assert.equal(fans.title, "Fans · CPU · performance curve", "the fan named in the title, the curve not a second OC profile")
   assert.equal(fans.value, "1662 rpm", "the headline is the reading alone")
-  assert.equal(fans.sub, "Sys1 1599 rpm · GPU 3059 rpm", "the same short names as the Fans page, a unit on every reading")
+  assert.equal(fans.sub, "Sys1 1599 · GPU 3059 rpm", "the same short names as the Fans page, a unit on every reading")
   assert.equal(M.gpuTile({ ...status, gpu: null }).value, "—")
   assert.equal(M.fansTile({ ...status, fans: { available: false, fans: [] } }).value, "—")
 })
@@ -823,7 +823,7 @@ test("fans tile: a resting fan reads off, the sparkline runs 0 to the calibrated
   ] } }
   const t = M.fansTile(st, 1650)
   assert.equal(t.value, "507 rpm")
-  assert.equal(t.sub, "Sys1 864 rpm · Sys2 224 rpm · GPU off", "every reading with its unit; a resting fan reads off")
+  assert.equal(t.sub, "Sys1 864 · Sys2 224 rpm · GPU off", "every reading with its unit; a resting fan reads off")
   assert.equal(t.title, "Fans · CPU · silent curve")
   assert.equal(M.fanList([st.fans.fans[1]]), "Sys1 864 rpm")
   assert.equal(M.fanList([st.fans.fans[3]]), "GPU off", "no reading, no unit")
@@ -1163,13 +1163,15 @@ test("tileSeries: GPU rc6 blips of 1-2 samples hold the clock; longer idle stays
   assert.deepEqual(lead([0, 0]), [0, 0])
 })
 
-test("cpuTile: the sparkline ceiling is the part's rated Fmax when CPU_SPECS states one", () => {
+test("cpuTile: the sparkline ceiling is the higher of the rated Fmax and the driver max", () => {
   const part = { model: "Test Part 1", limits: {}, tjmax: 95, fmax: 4700 }
   M.CPU_SPECS.push(part)
   try {
     const st = { ...status, cpu: { ...status.cpu, model: "AMD Test Part 1", knobs: { hw_max_mhz: 5273 } } }
-    assert.equal(M.cpuTile(st).max, 4700, "the rated Fmax, not the sysfs max")
-    assert.equal(M.cpuTile(st).ceiling, "4.7 GHz")
+    assert.equal(M.cpuTile(st).max, 5273, "a boost override above spec must not clip")
+    assert.equal(M.cpuTile(st).ceiling, "5.3 GHz")
+    const low = { ...st, cpu: { ...st.cpu, knobs: { hw_max_mhz: 4200 } } }
+    assert.equal(M.cpuTile(low).max, 4700, "the rated Fmax when the driver reports less")
     part.fmax = null
     assert.equal(M.cpuTile(st).max, 5273, "a spec without Fmax: the hardware max")
   } finally {

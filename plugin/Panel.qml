@@ -217,8 +217,15 @@ Panel {
     function edit(key: string, value: string): void { root.edit(key, Model.ipcValue(value)) }
   }
 
+  // The key legend shows for a few seconds after the panel opens, so a
+  // mouse user learns the keys exist, then again whenever a cursor is in use.
+  property bool legendIntro: false
+  Timer { id: legendTimer; interval: 4000; onTriggered: root.legendIntro = false }
+
   onOpenedChanged: {
     if (!opened) return
+    legendIntro = true
+    legendTimer.restart()
     cursorActive = false
     railCursor = Model.pageIndex(page)
     clearPageCursor()
@@ -336,8 +343,8 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(540))
-    // A floor so short pages keep a steady frame; tall pages grow past it.
-    contentHeight: panel.fittedContentHeight(Math.max(body.implicitHeight, Style.space(470)))
+    // Pages take their own height (a low floor keeps an offline page sane).
+    contentHeight: panel.fittedContentHeight(Math.max(body.implicitHeight, Style.space(360)))
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -429,7 +436,7 @@ Panel {
 
           // While a keyboard cursor is in use, say which keys do what.
           Text {
-            visible: root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
+            visible: root.legendIntro || root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
             width: parent.width
             elide: Text.ElideRight
             textFormat: Text.PlainText
