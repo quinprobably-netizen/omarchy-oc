@@ -163,11 +163,11 @@ test("clock band: the requested clock beside the actual when they differ", () =>
   const labels = { idle: "idle", req: "req" }
   const at = (act, cur) => ({ ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, act_mhz: act, cur_mhz: cur } },
     history: { series: { gpu_mhz: [act], gpu_temp: [40], gpu_w: [40] } } })
-  assert.equal(G.chartSeries(at(700, 2400), {}, labels)[0].value, "700 MHz · req 2400 · 630 mV")
+  assert.equal(G.chartSeries(at(700, 2400), {}, labels)[0].value, "700 · req 2400 MHz · 630 mV")
   assert.equal(G.chartSeries(at(700, 700), {}, labels)[0].value, "700 MHz · 630 mV", "the same: only the actual")
   assert.equal(G.chartSeries(at(0, 700), {}, labels)[0].value, "idle · 630 mV", "asleep in rc6: the request means nothing")
   assert.equal(G.chartSeries({ ...at(700, 2400), gpu: { ...at(700, 2400).gpu, reading: { act_mhz: 700 } } }, {}, labels)[0].value, "700 MHz", "an older daemon: no request")
-  assert.equal(G.chartSeries(at(700, 2400), {}, {})[0].value, "700 MHz · req 2400 · 630 mV", "default word")
+  assert.equal(G.chartSeries(at(700, 2400), {}, {})[0].value, "700 · req 2400 MHz · 630 mV", "default word")
 })
 
 test("throttle: reasons in the panel's words, the last one latched, counts in the tooltip", () => {

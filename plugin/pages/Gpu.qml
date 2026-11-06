@@ -54,7 +54,7 @@ Column {
   readonly property string throttle: Gpu.throttleText(st)
   // The last throttle the daemon latched ("PL1, 4 min ago") and the
   // per-reason counts behind it (tooltip); both "" from an older daemon.
-  readonly property string throttleLast: Gpu.throttleLast(st)
+  readonly property string throttleLast: Gpu.throttleLastWhen(st)
   readonly property string throttleTip: Gpu.throttleTip(st)
   readonly property string throttleLine: page.strings.t("gpu.throttle").arg(throttle !== "" ? throttle
     : page.strings.t("gpu.throttle.none") + (throttleLast !== "" ? " · " + page.strings.t("gpu.throttle.last").arg(throttleLast) : ""))

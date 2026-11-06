@@ -493,11 +493,13 @@ function profileCrashes(st, name) {
 // pass on a profile with Curve Optimizer set says little about the
 // per-core margins, so the page points at the per-core test. `peaks`:
 // peaksLine ("" for a result recorded without them).
-function resultRow(p, kind, r, now) {
+function resultRow(p, kind, r, now, labelFn) {
   var short = isShort(r.seconds)
   var passed = r.passed === true
   return {
-    profile: plain(p.name),
+    // The profile's display name ("Max", "Perf") when the page passes
+    // Model.profileLabel; the raw name otherwise.
+    profile: plain(typeof labelFn === "function" ? labelFn(p.name) : p.name),
     kind: kind,
     time: num(r.time) || 0,
     seconds: num(r.seconds),
@@ -518,14 +520,14 @@ function resultRow(p, kind, r, now) {
 
 // The profile's recorded results (CPU, then GPU): [] when it has none or
 // is unknown. The same rows as testHistory, for the "Last result" card.
-function profileResults(st, name) {
+function profileResults(st, name, labelFn) {
   var profiles = st && st.profiles ? st.profiles : []
   for (var i = 0; i < profiles.length; i++) {
     var p = profiles[i]
     if (!p || String(p.name) !== String(name)) continue
     var out = []
-    if (p.cpu_test && typeof p.cpu_test === "object") out.push(resultRow(p, "cpu", p.cpu_test, st.time))
-    if (p.gpu_test && typeof p.gpu_test === "object") out.push(resultRow(p, "gpu", p.gpu_test, st.time))
+    if (p.cpu_test && typeof p.cpu_test === "object") out.push(resultRow(p, "cpu", p.cpu_test, st.time, labelFn))
+    if (p.gpu_test && typeof p.gpu_test === "object") out.push(resultRow(p, "gpu", p.gpu_test, st.time, labelFn))
     return out
   }
   return []
@@ -572,7 +574,7 @@ function verdictLine(st, name, label, words) {
 // [{profile, kind, time, seconds, passed, errors, detail, label, ago,
 // short}]. `ago` is relative to status.time ("2 h ago"; "" when unknown);
 // `short` tags a run under SHORT_SECONDS.
-function testHistory(st) {
+function testHistory(st, labelFn) {
   var out = []
   var profiles = st && st.profiles ? st.profiles : []
   var now = st ? st.time : null
@@ -582,7 +584,7 @@ function testHistory(st) {
     for (var j = 0; j < pair.length; j++) {
       var r = pair[j][1]
       if (!r || typeof r !== "object") continue
-      var row = resultRow(p, pair[j][0], r, now)
+      var row = resultRow(p, pair[j][0], r, now, labelFn)
       row.label = row.profile + " · " + row.kind.toUpperCase() + " " + row.length
       out.push(row)
     }

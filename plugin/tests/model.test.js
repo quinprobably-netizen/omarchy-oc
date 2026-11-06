@@ -1319,7 +1319,7 @@ test("cpuLiveHeading: the collapsed Live row reads clock, session peak, temperat
     platform: { reading: { volts } },
   }
   const h = M.cpuLiveHeading(st)
-  assert.equal(h.text, "2675 MHz avg · peak 5147 · 54 °C · 13 W · 0.86 V")
+  assert.equal(h.text, "2675 MHz avg · session peak 5147 MHz · 54 °C · 13 W · Vcore 0.86 V")
   assert.ok(h.tip.includes("board sensor"))
   // An older daemon: no peaks, no board sensor.
   assert.deepEqual(M.cpuLiveHeading({ history: st.history }), { text: "2675 MHz avg · 54 °C · 13 W", tip: "" })
@@ -1340,11 +1340,11 @@ test("cpuIdleView: the deepest enabled C-state's share, every state in the toolt
   const idle = { window_s: 10, states: [{ name: "POLL", pct: 0.2 }, { name: "C1", pct: 2 }, { name: "C2", pct: 15.6 }, { name: "C3", pct: 82.2 }] }
   const st = { cpu: { idle, knobs: { idle_states: [{ name: "POLL" }, { name: "C1" }, { name: "C2" }, { name: "C3" }] } } }
   const v = M.cpuIdleView(st)
-  assert.equal(v.text, "C3 82 %")
+  assert.equal(v.text, "idle C3 82 %")
   assert.equal(v.tip, "Time in each C-state, last 10 s:\nPOLL 0 %\nC1 2 %\nC2 16 %\nC3 82 %")
   // C3 disabled (≤C2): the deepest state the cores may still enter.
   const capped = { cpu: { idle, knobs: { idle_states: [{ name: "C1" }, { name: "C2" }, { name: "C3", disabled: true }] } } }
-  assert.equal(M.cpuIdleView(capped).text, "C2 16 %")
+  assert.equal(M.cpuIdleView(capped).text, "idle C2 16 %")
   // The live daemon has no cpu.idle.
   assert.deepEqual(M.cpuIdleView({ cpu: { knobs: {} } }), { text: "", tip: "" })
   assert.deepEqual(M.cpuIdleView(null), { text: "", tip: "" })
@@ -1396,7 +1396,7 @@ test("tileSampleText: a tile's hovered sample in its own unit", () => {
   assert.equal(M.tileSampleText({ seriesName: "fan_cpu" }, 0), "off")
   assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, NaN), "—")
   // With the fastest core's sample: both, one unit at the end.
-  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, 2900, "idle", 5147), "2.9 · peak 5.1 GHz")
+  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, 2900, "idle", 5147), "2.9 · busiest core 5.1 GHz")
   assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, 2900, "idle", NaN), "2.9 GHz")
 })
 

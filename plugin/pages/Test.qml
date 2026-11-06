@@ -99,13 +99,13 @@ Column {
   readonly property var tiles: T.tileStates(Model.coreTiles(st, run ? run.tune : tune, null, null), view,
     { pending: strings.t("test.core.pending"), testing: strings.t("test.core.testing") })
   readonly property bool showRun: view.running || view.done !== null
-  readonly property var history: T.testHistory(st)
+  readonly property var history: T.testHistory(st, Model.profileLabel)
   // The profile the page is about: the running test's, else the active one.
   readonly property string shownProfile: running && run ? run.profile : root.active
   readonly property string shownProfileLabel: Model.plain(Model.profileLabel(shownProfile))
   // Its recorded results (the "Last result" card) and their verdict (the
   // header figure while no test runs).
-  readonly property var lastResults: T.profileResults(st, shownProfile)
+  readonly property var lastResults: T.profileResults(st, shownProfile, Model.profileLabel)
   // A recorded per-core run with each core's clock: its grid is in the
   // card, so the "results appear here" line goes.
   readonly property bool lastHasCoreGrid: lastResults.some(function(r) {
@@ -448,21 +448,22 @@ Column {
             Verdict { anchors.verticalCenter: parent.verticalCenter; passed: lastRow.modelData.passed }
             Text {
               anchors.verticalCenter: parent.verticalCenter
-              width: Math.min(implicitWidth, parent.width - x - (lastTag.visible ? lastTag.width + parent.spacing : 0))
+              width: Math.min(implicitWidth, parent.width - x)
               elide: Text.ElideRight
               textFormat: Text.PlainText
+              // Line 1 like the History rows: what, how long, when, and
+              // "short" as a word (the figures go to line 2, never elided).
               text: [
                 page.strings.t("test.last." + lastRow.modelData.kind),
                 lastRow.modelData.length,
-                lastRow.modelData.detail,
                 lastRow.modelData.errors > 0 ? page.strings.tn("test.errors", lastRow.modelData.errors).arg(lastRow.modelData.errors) : "",
-                lastRow.modelData.ago
+                lastRow.modelData.ago,
+                lastRow.modelData.short ? page.strings.t("test.short.word") : ""
               ].filter(function(s) { return s !== "" }).join(" · ")
               color: page.dim
               font.family: page.fontFamily
               font.pixelSize: Style.font.caption
             }
-            Tag { id: lastTag; anchors.verticalCenter: parent.verticalCenter; visible: lastRow.modelData.short; text: page.shortTag }
           }
 
           // What the hardware did during the run (a newer daemon only):
@@ -471,7 +472,7 @@ Column {
           Caption {
             visible: text !== ""
             width: parent.width
-            text: T.resultLines("", lastRow.modelData.peakPart, lastRow.modelData.clockPart,
+            text: T.resultLines(lastRow.modelData.detail, lastRow.modelData.peakPart, lastRow.modelData.clockPart,
               function(s) { return captionMetrics.advanceWidth(s) }, width).join("\n")
           }
 
@@ -662,6 +663,8 @@ Column {
         primary: false
         anchors.verticalCenter: parent.verticalCenter
         text: page.suggestionStaged ? page.strings.t("test.staged") : page.strings.t("test.set").arg(page.suggestion ? T.fmtCo(page.suggestion.co) : "")
+        // Staging is harmless mid-run, but Apply waits for the run to end.
+        tooltipText: page.running ? page.strings.t("test.set.after") : ""
         compact: true
         foreground: page.fg
         accent: page.accent

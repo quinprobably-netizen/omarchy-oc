@@ -359,7 +359,7 @@ function chartSeries(st, colors, labels, hold) {
   // not make a difference of its own.
   var req = r ? num(r.cur_mhz) : null, act = r ? num(r.act_mhz) : null
   var reqText = !idle && act !== null && act > 0 && req !== null && req > 0 && Math.round(req) !== Math.round(act)
-    ? " · " + (l.req || "req") + " " + fmt(req, 0) : ""
+    ? " · " + (l.req || "req") + " " + fmt(req, 0, " MHz") : ""
   var rp0 = k ? num(k.rp0_mhz) : null
   var clockTop = rp0 !== null ? rp0 : CLOCK_BOUNDS[1]
   var pl1 = k ? num(k.power_w) : null
@@ -381,7 +381,8 @@ function chartSeries(st, colors, labels, hold) {
     // Like Temp and Power, the ceiling is a tagged line inside the band
     // (rp0, the top clock), not a number in the header.
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
-      value: (idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz") + reqText) + mvText, min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
+      // Like values share one unit at the end: "2150 · req 2400 MHz · 633 mV".
+      value: (idle ? (l.idle || "idle") : (reqText !== "" ? fmt(lastMhz, 0) : fmt(lastMhz, 0, " MHz")) + reqText) + mvText, min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
       limit: (l.clockMax || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop,
       unit: " MHz", digits: 0, idle: l.idle || "idle" },
     // The temperature line is named for what it is, like the other two:
@@ -535,6 +536,14 @@ function throttleLast(st) {
   return (reasons.length > 0 ? reasons.join(", ") : "throttled") + (when !== "" ? ", " + when : "")
 }
 
+// Just when, for the one-line "Throttle: none · last 4 min ago" (the
+// reasons are in the tooltip); "" when none.
+function throttleLastWhen(st) {
+  var g = gpu(st)
+  var tl = g && g.throttle_last && typeof g.throttle_last === "object" ? g.throttle_last : null
+  return tl ? ago(tl.time, st.time) : ""
+}
+
 function fmtSeconds(sec) {
   var n = Math.round(num(sec) || 0)
   if (n < 120) return n + " s"
@@ -567,7 +576,7 @@ if (typeof module !== "undefined") {
     BLIP_RUN: BLIP_RUN, POWER_BAND_RATIO: POWER_BAND_RATIO,
     windowSeconds: windowSeconds, windowText: windowText,
     offStock: offStock, powerNote: powerNote, heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText,
-    cpuGpuLanes: cpuGpuLanes, pcieNote: pcieNote, reasonLabel: reasonLabel, ago: ago, throttleLast: throttleLast,
+    cpuGpuLanes: cpuGpuLanes, pcieNote: pcieNote, reasonLabel: reasonLabel, ago: ago, throttleLast: throttleLast, throttleLastWhen: throttleLastWhen,
     fmtSeconds: fmtSeconds, throttleTip: throttleTip
   }
 }

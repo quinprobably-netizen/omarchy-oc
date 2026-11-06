@@ -570,7 +570,7 @@ function cpuChartSeries(st, tune, colors, labels) {
   var peakMhz = series(st, "cpu_mhz_max")
   var hasPeak = peakMhz.some(function(v) { return isFinite(v) })
   var lastPeak = lastOf(peakMhz)
-  var peakWord = l.peakCore || "peak core"
+  var peakWord = l.peakCore || "busiest core"
   return [
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
       value: lastPeak !== null && lastOf(mhz) !== null ? fmt(lastOf(mhz), 0, " MHz") + " · " + peakWord + " " + fmt(lastPeak, 0, " MHz") : fmt(lastOf(mhz), 0, " MHz"),
@@ -677,7 +677,7 @@ function tileSampleText(tile, v, idleText, extraV) {
   var name = tile ? tile.seriesName : ""
   // With the fastest core's sample beside it: "2.9 · peak 5.1 GHz".
   var x = extraV === undefined ? null : num(extraV)
-  if (name === "cpu_mhz" && x !== null && x > 0) return (n / 1000).toFixed(1) + " · peak " + (x / 1000).toFixed(1) + " GHz"
+  if (name === "cpu_mhz" && x !== null && x > 0) return (n / 1000).toFixed(1) + " · busiest core " + (x / 1000).toFixed(1) + " GHz"
   if (name === "cpu_mhz") return (n / 1000).toFixed(1) + " GHz"
   if (name === "gpu_mhz") return n === 0 ? (idleText || "idle") : fmt(n, 0, " MHz")
   if (name === "mem_used_pct") return fmt(n, 0, " %")
@@ -1161,11 +1161,14 @@ function cpuLiveHeading(st) {
   var vc = cpuVcore(st)
   var parts = []
   if (mhz !== null) parts.push(fmt(mhz, 0, " MHz") + " avg")
-  if (peak !== null && peak > 0) parts.push("peak " + fmt(peak, 0))
+  if (peak !== null && peak > 0) parts.push("session peak " + fmt(peak, 0, " MHz"))
   if (t !== null) parts.push(fmt(t, 0, " °C"))
   if (w !== null) parts.push(fmt(w, 0, " W"))
-  if (vc.text !== "") parts.push(vc.text.replace(/^Vcore /, ""))
-  return { text: parts.join(" · "), tip: vc.tip }
+  if (vc.text !== "") parts.push(vc.text)
+  var tips = []
+  if (peak !== null && peak > 0) tips.push("Peak: the fastest core clock since the daemon started")
+  if (vc.tip !== "") tips.push(vc.tip)
+  return { text: parts.join(" · "), tip: tips.join("\n") }
 }
 
 // The CPU "Live" section opens by itself while a CPU stress test runs or
@@ -1199,7 +1202,7 @@ function cpuIdleView(st) {
   if (deepest === null) return { text: "", tip: "" }
   var w = num(idle.window_s)
   var span = w === null ? "" : w < 60 ? " " + Math.round(w) + " s" : " " + fmtDuration(w)
-  return { text: deepest.name + " " + Math.round(deepest.pct) + " %",
+  return { text: "idle " + deepest.name + " " + Math.round(deepest.pct) + " %",
     tip: "Time in each C-state" + (span !== "" ? ", last" + span : "") + ":\n" + lines.join("\n") }
 }
 

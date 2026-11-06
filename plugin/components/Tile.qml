@@ -155,8 +155,21 @@ Rectangle {
         font.family: tile.fontFamily
         font.pixelSize: Style.font.caption
       }
+      // A backing like the chart's limit tags, so a line at the scale top
+      // (a boosting core on the peak-core line) passes behind the label.
+      Rectangle {
+        visible: ceilingText.visible
+        z: 1
+        x: ceilingText.x - Style.space(2)
+        y: ceilingText.y
+        width: ceilingText.implicitWidth + Style.space(2)
+        height: ceilingText.implicitHeight
+        radius: Style.cornerRadius
+        color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 0.8)
+      }
       Text {
         id: ceilingText
+        z: 2
         visible: tile.ceiling !== ""
         anchors.right: parent.right
         anchors.top: parent.top

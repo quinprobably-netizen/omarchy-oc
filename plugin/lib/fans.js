@@ -432,8 +432,10 @@ function fanRows(st, oc) {
     out.label = plain(f.label || f.id)
     out.name = fanName(f)
     if (l) {
-      if (l.rpm !== undefined) out.rpm = l.rpm
-      if (l.percent !== undefined) out.percent = l.percent
+      // The push carries the newest reading, but a null there (not read
+      // yet this tick) must not hide fand's own value.
+      if (l.rpm !== undefined && l.rpm !== null) out.rpm = l.rpm
+      if (l.percent !== undefined && l.percent !== null) out.percent = l.percent
     }
     return out
   })
