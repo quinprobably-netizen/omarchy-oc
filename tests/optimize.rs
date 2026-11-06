@@ -1,0 +1,314 @@
+//! The Curve Optimizer search wired into the daemon, against the fake sysfs
+//! tree, a fake SMU and a scripted tester: steps through the daemon's own
+//! test machinery, the result profile and its record, stop, the guards
+//! while it runs, the watchdog, and a crash mid-step.
+
+mod common;
+
+use common::{Fake, FakeSmu, stock_limits};
+use omarchy_oc::daemon::Core;
+use omarchy_oc::smu::{cmd, co_core_arg};
+use serde_json::{Value, json};
+use std::fs;
+use std::time::{Duration, Instant};
+
+/// A tester that takes its verdict from the first line of `$OUT/plan`
+/// (and drops it): `pass`, `fail` (errors blamed on core 1), `wait` (runs
+/// until SIGINT), anything else exits 2 without a done line (could not
+/// run). Each call's arguments are appended to `$OUT/calls`.
+///
+/// The trap comes first: bash drops a SIGINT that lands while it waits for
+/// a foreground child (the `head`) which itself carries on.
+const TESTER: &str = r#"trap 'kill $SLP 2>/dev/null; echo "{\"t\":1,\"done\":true,\"passed\":false,\"errors\":0,\"message\":\"stopped before the end\"}"; exit 0' INT TERM
+echo "$@" >> "$OUT/calls"
+V=$(head -n 1 "$OUT/plan" 2>/dev/null)
+sed -i 1d "$OUT/plan" 2>/dev/null
+case "$V" in
+pass)
+  echo '{"t":1,"phase":"core 0","blocks":5,"errors":0,"done":false}'
+  echo '{"t":2,"phase":"done","blocks":10,"errors":0,"done":true,"passed":true,"isa":"Avx2"}' ;;
+fail)
+  echo '{"t":2,"phase":"done","blocks":10,"errors":3,"done":true,"passed":false,"message":"computation errors on core 1","cores":[{"core":0,"errors":0},{"core":1,"errors":3}]}'
+  exit 1 ;;
+wait)
+  echo '{"t":0,"phase":"core 0","blocks":1,"errors":0}'
+  sleep 30 >/dev/null 2>&1 & SLP=$!
+  wait $SLP ;;
+*) exit 2 ;;
+esac
+"#;
+
+fn setup(name: &str) -> (Fake, Core, FakeSmu) {
+    let f = Fake::new(name);
+    f.tester("omarchy-oc", TESTER);
+    let (c, smu) = core(&f);
+    (f, c, smu)
+}
+
+/// The daemon (again, after a restart) with a fresh fake SMU.
+fn core(f: &Fake) -> (Core, FakeSmu) {
+    let mut c = f.core();
+    let smu = FakeSmu::with_table(stock_limits());
+    c.set_smu(Box::new(smu.clone()), Some(stock_limits()));
+    (c, smu)
+}
+
+fn plan(f: &Fake, steps: &[&str]) {
+    fs::write(f.dir.join("plan"), steps.iter().map(|s| format!("{s}\n")).collect::<String>()).unwrap();
+}
+
+fn call(c: &mut Core, v: Value) -> Result<Value, String> {
+    c.handle(&v)
+}
+
+fn opt(c: &Core) -> Value {
+    c.status(1)["optimize"].clone()
+}
+
+/// Tick until `done` holds for the status, panicking after 15 s.
+fn tick_until(c: &mut Core, what: &str, done: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        c.tick();
+        let st = c.status(1);
+        if done(&st) {
+            return st;
+        }
+        assert!(Instant::now() < deadline, "no {what} within 15 s; stress = {}, message = {}, optimize = {}", st["stress"], st["message"], st["optimize"]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn trials(o: &Value, core: usize) -> Vec<(i64, bool)> {
+    o["cores"][core]["trials"].as_array().unwrap().iter().map(|t| (t["offset"].as_i64().unwrap(), t["passed"].as_bool().unwrap())).collect()
+}
+
+fn calls(f: &Fake) -> Vec<String> {
+    fs::read_to_string(f.dir.join("calls")).unwrap_or_default().lines().map(String::from).collect()
+}
+
+const SMALL: &str = r#"{"cmd": "optimize-start", "floor": -10, "step": 5, "seconds": 10, "confirm_seconds": 12, "final_seconds": 30}"#;
+
+fn start(c: &mut Core) -> Value {
+    call(c, serde_json::from_str(SMALL).unwrap()).unwrap()
+}
+
+#[test]
+fn search_finds_each_core_and_records_a_per_core_result() {
+    let (f, mut c, smu) = setup("opt-search");
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    let idle = opt(&c);
+    assert_eq!(idle["state"], json!("idle"), "{idle}");
+    assert_eq!(idle["available"], json!(true));
+    // Default options on 2 cores: 2 × (7 search steps + a confirmation) + the final run.
+    assert_eq!(idle["estimate"], json!(2.0 * (7.0 * 125.0 + 305.0) + 605.0), "{idle}");
+    // Core 0: 0 ✓ −5 ✓ −10 ✗ → confirm −5 ✓. Core 1: down to the floor,
+    // confirm −10 ✓. Then all cores together ✓.
+    plan(&f, &["pass", "pass", "fail", "pass", "pass", "pass", "pass", "pass", "pass"]);
+    let r = start(&mut c);
+    assert_eq!(r["state"], json!("running"), "{r}");
+    assert_eq!(r["from"], json!("balanced"));
+    let st = tick_until(&mut c, "the end of the search", |st| st["optimize"]["state"] == json!("done") && st["stress"].is_null() && st["active"] == json!("balanced"));
+    let o = &st["optimize"];
+    assert_eq!(o["result"], json!({"0": -5, "1": -10}), "{o}");
+    assert_eq!(trials(o, 0), [(0, true), (-5, true), (-10, false), (-5, true)]);
+    assert_eq!(trials(o, 1), [(0, true), (-5, true), (-10, true), (-10, true)]);
+    assert_eq!(o["final"]["attempts"], json!(0));
+    assert_eq!(o["eta"], json!(0.0));
+    // Each step loaded one core alone; the last one both, at the result.
+    let calls = calls(&f);
+    assert_eq!(calls.len(), 9, "{calls:?}");
+    assert_eq!(calls[0], "stress cpu --json --seconds 0 --per-core --core-seconds 10 --cores 0");
+    assert_eq!(calls[3], "stress cpu --json --seconds 0 --per-core --core-seconds 12 --cores 0", "the longer confirmation");
+    assert_eq!(calls[4], "stress cpu --json --seconds 0 --per-core --core-seconds 10 --cores 1");
+    assert_eq!(calls[8], "stress cpu --json --seconds 30");
+    // The result profile: a per-core value for every core, recorded as
+    // passed by the search; never the base, never kept by itself.
+    let t = &c.cfg.profiles["auto-co"];
+    assert_eq!(t.smu.co_all, None);
+    assert_eq!(t.smu.co_cores.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>(), [(0, -5), (1, -10)]);
+    assert_eq!(t.cpu.governor.as_deref(), Some("powersave"), "the rest comes from the pre-job profile (balanced)");
+    let p = st["profiles"].as_array().unwrap().iter().find(|p| p["name"] == "auto-co").unwrap().clone();
+    assert_eq!(p["cpu_test"]["passed"], json!(true), "{p}");
+    assert!(p["cpu_test"]["detail"].as_str().unwrap().contains("Curve Optimizer search"), "{p}");
+    assert_eq!(p["cpu_test"]["seconds"], json!(18.0), "the load of every step (9 × 2 s), not just the final run's");
+    assert_eq!(p["confirmed"], json!(false));
+    assert_eq!(c.cfg.base, "balanced");
+    assert!(!f.dir.join("state/dirty").exists());
+    // "Use auto-co": the normal Keep/Revert flow.
+    let sent_before = smu.state().sent.len();
+    let r = call(&mut c, json!({"cmd": "apply", "profile": "auto-co"})).unwrap();
+    assert_eq!(r["pending"], json!(true), "{r}");
+    let sent: Vec<(u32, u32)> = smu.state().sent[sent_before..].to_vec();
+    assert!(sent.contains(&(cmd::CO_PER_CORE, co_core_arg(0, -5))), "{sent:?}");
+    assert!(sent.contains(&(cmd::CO_PER_CORE, co_core_arg(1, -10))), "{sent:?}");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let p = c.status(1)["profiles"].as_array().unwrap().iter().find(|p| p["name"] == "auto-co").unwrap().clone();
+    assert_eq!(p["confirmed"], json!(true));
+    assert_eq!(p["cpu_test"]["passed"], json!(true), "Keep leaves the search's record: {p}");
+}
+
+#[test]
+fn crash_mid_step_never_reapplies_that_offset() {
+    let (f, mut c, _) = setup("opt-crash");
+    plan(&f, &["pass", "wait"]);
+    start(&mut c);
+    let st = tick_until(&mut c, "the second step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    assert_eq!(st["optimize"]["current"]["core"], json!(0));
+    // Saved before the offset went on, and the crash guard is armed.
+    let saved: Value = serde_json::from_slice(&fs::read(f.dir.join("state/optimize.json")).unwrap()).unwrap();
+    assert_eq!(saved["current"]["offset"], json!(-5), "{saved}");
+    assert!(f.dir.join("state/dirty").exists());
+    assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores[&0], -5);
+    // The machine dies under −5: no shutdown().
+    drop(c);
+    f.reboot();
+    let (mut c, smu) = core(&f);
+    assert_eq!(c.active, "stock", "the crash guard boots to stock");
+    let o = opt(&c);
+    assert_eq!(o["state"], json!("paused"), "{o}");
+    assert_eq!(o["current"], Value::Null);
+    assert_eq!(trials(&o, 0), [(0, true), (-5, false)]);
+    assert_eq!(o["cores"][0]["trials"][1]["crashed"], json!(true));
+    assert_eq!(o["cores"][0]["state"], json!("confirm"), "backed off to the last pass");
+    assert_eq!(o["cores"][0]["offset"], json!(0));
+    let alert = c.status(1)["alert"].as_str().unwrap_or("").to_string();
+    assert!(alert.contains("Cut off while core 0 ran at −5"), "{alert}");
+    assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores[&0], 0, "the profile keeps only safe values");
+    // Paused: nothing is applied until the user resumes.
+    for _ in 0..3 {
+        c.tick();
+    }
+    assert_eq!(smu.count(cmd::CO_PER_CORE), 0);
+    assert_eq!(c.status(1)["stress"], Value::Null);
+    // Resumed: the next step confirms 0; −5 is never applied again.
+    plan(&f, &["wait"]);
+    call(&mut c, json!({"cmd": "optimize-resume"})).unwrap();
+    let st = tick_until(&mut c, "the confirmation", |st| !st["optimize"]["current"].is_null());
+    assert_eq!(st["optimize"]["current"]["phase"], json!("confirm"));
+    assert_eq!(st["optimize"]["current"]["offset"], json!(0));
+    assert!(!smu.state().sent.contains(&(cmd::CO_PER_CORE, co_core_arg(0, -5))));
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    tick_until(&mut c, "the stop", |st| st["stress"].is_null());
+}
+
+#[test]
+fn clean_daemon_stop_mid_step_also_counts_against_the_offset() {
+    let (f, mut c, _) = setup("opt-restart");
+    plan(&f, &["wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the first step", |st| !st["optimize"]["current"].is_null());
+    c.shutdown();
+    drop(c);
+    let (c, _) = core(&f);
+    let o = opt(&c);
+    assert_eq!(o["state"], json!("failed"), "core 0 failed at its ceiling (0): {o}");
+    assert_eq!(o["cores"][0]["trials"][0]["crashed"], json!(true));
+    assert_eq!(c.active, "stock");
+}
+
+#[test]
+fn stop_restores_the_pre_job_profile_and_guards_hold_while_running() {
+    let (f, mut c, _) = setup("opt-stop");
+    call(&mut c, json!({"cmd": "apply", "profile": "performance"})).unwrap();
+    plan(&f, &["pass", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5) && st["active"] == json!("auto-co"));
+    let refused = |c: &mut Core, v: Value, word: &str| {
+        let e = call(c, v.clone()).unwrap_err();
+        assert!(e.contains(word), "{v}: {e}");
+    };
+    refused(&mut c, json!({"cmd": "apply", "profile": "eco"}), "Curve Optimizer");
+    refused(&mut c, json!({"cmd": "edit", "profile": "stock", "changes": {"cpu.epp": "power"}}), "Curve Optimizer");
+    refused(&mut c, json!({"cmd": "test-start", "kind": "cpu"}), "Curve Optimizer");
+    refused(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"}), "Curve Optimizer");
+    refused(&mut c, json!({"cmd": "delete", "profile": "auto-co"}), "Curve Optimizer");
+    refused(&mut c, json!({"cmd": "rename", "from": "auto-co", "to": "mine"}), "Curve Optimizer");
+    refused(&mut c, serde_json::from_str(SMALL).unwrap(), "already under way");
+    // The Test page's Stop stops the search.
+    call(&mut c, json!({"cmd": "test-stop"})).unwrap();
+    let st = tick_until(&mut c, "the restore", |st| st["stress"].is_null() && st["active"] == json!("performance"));
+    assert_eq!(st["optimize"]["state"], json!("stopped"));
+    assert_eq!(trials(&st["optimize"], 0), [(0, true)], "a stopped step is not a verdict");
+    assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores[&0], 0, "the untested −5 left the profile");
+    assert!(!f.dir.join("state/dirty").exists());
+    // Over: everything is allowed again, and a new search can start.
+    call(&mut c, json!({"cmd": "apply", "profile": "eco"})).unwrap();
+    plan(&f, &["wait"]);
+    start(&mut c);
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    tick_until(&mut c, "the second stop", |st| st["stress"].is_null() && st["active"] == json!("eco"));
+}
+
+#[test]
+fn machine_check_fails_the_step_and_the_search_goes_on() {
+    let (f, mut c, _) = setup("opt-mce");
+    plan(&f, &["pass", "wait", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    c.health_note("mce: [Hardware Error]: Machine check events logged");
+    let st = tick_until(&mut c, "the confirmation", |st| st["optimize"]["current"]["phase"] == json!("confirm"));
+    let o = &st["optimize"];
+    assert_eq!(trials(o, 0), [(0, true), (-5, false)], "{o}");
+    assert_eq!(o["cores"][0]["trials"][1]["errors"], json!(1), "the kernel's error counts");
+    assert_eq!(o["state"], json!("running"));
+    assert_eq!(o["current"]["offset"], json!(0));
+    assert_eq!(st["watchdog"]["last_trip"]["reason"], json!("mce"), "the watchdog still stepped in");
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    tick_until(&mut c, "the stop", |st| st["stress"].is_null());
+}
+
+#[test]
+fn heat_trip_pauses_without_a_verdict() {
+    let (f, mut c, _) = setup("opt-heat");
+    call(&mut c, json!({"cmd": "watchdog", "gpu_max_c": 60, "seconds": 1})).unwrap();
+    plan(&f, &["pass", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    common::w(&f.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/hwmon/hwmon2/temp2_input", "70000");
+    let st = tick_until(&mut c, "the pause", |st| st["optimize"]["state"] == json!("paused") && st["stress"].is_null());
+    let o = &st["optimize"];
+    assert_eq!(trials(o, 0), [(0, true)], "heat says nothing about the offset: {o}");
+    assert!(o["message"].as_str().unwrap().contains("Watchdog"), "{o}");
+    assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores[&0], 0, "the profile is back on values that passed");
+    assert_eq!(st["active"], json!("stock"), "the watchdog's fallback stays");
+    // Resume tests −5 again.
+    common::w(&f.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/hwmon/hwmon2/temp2_input", "50000");
+    plan(&f, &["wait"]);
+    call(&mut c, json!({"cmd": "optimize-resume"})).unwrap();
+    let st = tick_until(&mut c, "the retry", |st| !st["optimize"]["current"].is_null());
+    assert_eq!(st["optimize"]["current"]["offset"], json!(-5));
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    tick_until(&mut c, "the stop", |st| st["stress"].is_null());
+}
+
+#[test]
+fn tester_that_cannot_run_pauses_and_restores() {
+    let (f, mut c, _) = setup("opt-norun");
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    plan(&f, &["broken"]);
+    start(&mut c);
+    let st = tick_until(&mut c, "the pause", |st| st["optimize"]["state"] == json!("paused") && st["active"] == json!("balanced"));
+    assert!(st["optimize"]["cores"][0]["trials"].as_array().unwrap().is_empty(), "{}", st["optimize"]);
+    assert!(st["optimize"]["message"].as_str().unwrap().contains("could not run"), "{}", st["optimize"]);
+}
+
+#[test]
+fn start_is_refused_without_the_smu_or_with_bad_options() {
+    let f = Fake::new("opt-refuse");
+    let mut c = f.core();
+    let e = call(&mut c, json!({"cmd": "optimize-start"})).unwrap_err();
+    assert!(e.contains("SMU"), "{e}");
+    assert_eq!(opt(&c)["available"], json!(false));
+    let (mut c, _) = core(&f);
+    let e = call(&mut c, json!({"cmd": "optimize-start", "floor": -60})).unwrap_err();
+    assert!(e.contains("floor"), "{e}");
+    let e = call(&mut c, json!({"cmd": "optimize-start", "cores": [9]})).unwrap_err();
+    assert!(e.contains("core 9"), "{e}");
+    assert!(call(&mut c, json!({"cmd": "optimize-resume"})).is_err());
+    assert!(call(&mut c, json!({"cmd": "optimize-stop"})).is_err());
+    // Not while settings wait for Keep/Revert.
+    call(&mut c, json!({"cmd": "apply", "profile": "max"})).unwrap();
+    let e = call(&mut c, json!({"cmd": "optimize-start"})).unwrap_err();
+    assert!(e.contains("confirm or revert"), "{e}");
+}

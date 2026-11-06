@@ -118,6 +118,12 @@ The panel starts tests through the daemon (`test-start` with `cpu`, `cpu-per-cor
 
 When a core fails, the Test page says which core, how many errors, and at what Curve Optimizer value, and offers **Set −N**: the core's value moved 5 closer to zero, staged as `smu.co_cores.<n>` behind Apply.
 
+### Curve Optimizer search
+
+`omarchy-oc optimize start [--floor -30] [--step 5] [--seconds 120] [--confirm-seconds 300] [--final-seconds 600] [--cores 0,2]` (also the Test page's **Optimize CO** tab, and **Optimize…** in the CPU page's Curve Optimizer section) finds each core's most negative stable offset, CoreCycler-style, as a job of the daemon (`src/optimize.rs`, driven by `src/optimize_glue.rs`). One core at a time, from its value in the active profile, it steps down by `step` to `floor`, each step that core loaded alone for `seconds`; the first error stops the descent at the last passing value, which is then confirmed with a longer run (an error there backs it off by `step` and confirms again). With every core found, all cores run together for `final_seconds`; errors there back off the cores they were seen on (every core if none is named) and the run repeats, at most 3 times. The defaults take up to about 2 h on the 8500G. Each step is written into the user profile **auto-co** (created or overwritten; the rest of its settings come from the profile active at the start) and applied without a Keep/Revert window, never as the boot profile; the result stays in auto-co with the job's record as its CPU test, and the profile from before comes back. **Use auto-co** applies it the normal way (Keep/Revert).
+
+Safety: the job is saved to `/var/lib/omarchy-oc/optimize.json` (fsynced) with the step under test *before* the offset is applied, and the crash guard's dirty marker is set. If the machine crashes or reboots (or the daemon restarts) under a step, the next start boots at stock, records that offset as failed for that core, backs it off, keeps only passing values in auto-co and leaves the job paused until `omarchy-oc optimize resume`; that offset is never applied again. A machine check during a step fails it (the watchdog still falls back, and the search goes on backed off); a heat trip or GPU hang pauses it on the watchdog's profile. While it runs, applies, edits of the active profile and other tests are refused; `optimize stop` (or the Test page's Stop) ends it and restores the profile from before. Status: `status.optimize` (`state`, `current`, per-core `cores[].trials`, `result`, `eta`, `estimate`).
+
 ## Automation
 
 ```

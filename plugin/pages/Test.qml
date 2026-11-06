@@ -5,6 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
 import "../lib/test.js" as T
+import "../lib/optimize.js" as Opt
 import "../lib/focus.js" as Focus
 import "../lib/gpu.js" as Gpu
 import "../lib/chart.js" as ChartLib
@@ -23,6 +24,10 @@ import "../components"
 //              loaded part's temperature and clock trace, progress with
 //              error ticks, the per-core verdicts and Stop. A failing
 //              core's safer Curve Optimizer value follows the card.
+//   optimize   the "Optimize CO" tab (CPU's "Optimize…", pageArgs.kind
+//              "optimize"): the daemon's Curve Optimizer search in the
+//              card's place (components/OptimizeCard.qml); it takes the
+//              tab over while it runs or waits.
 //   read       Results: one line per profile with its CPU, GPU and memory verdict
 //              ("✓ 40 min", "✗ 3 errors"), the active profile
 //              first ("Perf active") with what its last run measured. Each
@@ -137,13 +142,21 @@ Column {
   property string seconds: String(T.DEFAULT_SECONDS)
   // The user's pick (or the opener's, root.pageArgs.kind); until there is
   // one, the kind the profile calls for.
-  property string pickedKind: T.kindArg(root.pageArgs)
+  property string pickedKind: T.kindArg(root.pageArgs) || Opt.viewArg(root.pageArgs)
   readonly property string kind: pickedKind !== "" ? pickedKind : T.defaultKind(tune)
   property string startError: ""
   readonly property var kindOptions: T.KINDS.map(function(k) { return { value: k, label: strings.t("test.kind." + k) } })
-  // What the pickers show: the running test's kind and length, else the
-  // choice for the next one.
-  readonly property string shownKind: running && run !== null ? run.kind : kind
+  // The Curve Optimizer search (lib/optimize.js): a tab after the test
+  // kinds when the daemon has one; it holds the tab while it runs or waits.
+  readonly property var optJob: Opt.job(st)
+  readonly property bool optActive: Opt.active(st)
+  property string optError: ""
+  readonly property var tabOptions: optJob === null ? kindOptions
+    : kindOptions.concat([{ value: Opt.VIEW, label: strings.t("test.kind." + Opt.VIEW) }])
+  // What the pickers show: the search while it runs or waits, the running
+  // test's kind and length, else the choice for the next one.
+  readonly property string shownKind: optActive ? Opt.VIEW : running && run !== null ? run.kind : kind
+  readonly property bool isOpt: shownKind === Opt.VIEW && optJob !== null
   readonly property real shownSeconds: running && run !== null && run.seconds !== null ? run.seconds : (Number(seconds) || T.DEFAULT_SECONDS)
   readonly property bool perCore: shownKind === "cpu-per-core"
   // The live trace: the GPU's series for a GPU run, else the CPU's, in the
@@ -176,6 +189,13 @@ Column {
 
   function stop() {
     root.client.request("test-stop", null, function(ok, r) { if (!ok) page.startError = Model.requestError(ok, r) })
+  }
+
+  // The search's requests (optimize-start / -stop / -resume, the daemon's
+  // defaults); "Use auto-co" is the normal apply, so Keep/Revert follows.
+  function optimize(action) {
+    optError = ""
+    root.client.request("optimize-" + action, null, function(ok, r) { if (!ok) page.optError = Model.requestError(ok, r) })
   }
 
   // "Set −15": a Curve Optimizer value is risky, so root.edit stages it.
@@ -262,7 +282,7 @@ Column {
   // while a test runs; Stop takes Start's place), the suggestion's Set,
   // then the live trace.
   property int cursor: -1
-  readonly property var focusables: [kindTabs, lengthSeg, actionButton, stopButton, setButton, traceChart]
+  readonly property var focusables: [kindTabs, lengthSeg, actionButton, stopButton, setButton, traceChart].concat(optCard.focusItems)
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -342,7 +362,7 @@ Column {
 
     readonly property bool keyEnabled: enabled
     function keyStep(dx) {
-      var v = Focus.optionStep(Focus.optionValues(page.kindOptions), page.shownKind, dx)
+      var v = Focus.optionStep(Focus.optionValues(page.tabOptions), page.shownKind, dx)
       if (v !== null) page.pickedKind = v
     }
 
@@ -352,7 +372,7 @@ Column {
       id: tabRow
       spacing: 0
       Repeater {
-        model: page.kindOptions
+        model: page.tabOptions
         Item {
           id: tab
           required property var modelData
@@ -401,10 +421,28 @@ Column {
     }
   }
 
+  // ---- the Curve Optimizer search, in the card's place ----
+  OptimizeCard {
+    id: optCard
+    visible: page.alive && page.isOpt
+    root: page.root
+    width: parent.width
+    job: page.optJob
+    coreTiles: Model.coreTiles(page.st, page.tune, null, null)
+    hasDense: page.hasDense
+    canUse: Opt.canUse(page.st)
+    error: page.optError
+    cursor: page.focused
+    onStartRequested: page.optimize("start")
+    onStopRequested: page.optimize("stop")
+    onResumeRequested: page.optimize("resume")
+    onUseRequested: page.root.applyProfile(page.optJob ? String(page.optJob.profile || "auto-co") : "auto-co")
+  }
+
   // ---- the run card ----
   Item {
     id: card
-    visible: page.alive
+    visible: page.alive && !page.isOpt
     width: parent.width
     implicitHeight: cardBody.implicitHeight + 2 * pad
     readonly property real pad: Style.space(12)
@@ -642,9 +680,9 @@ Column {
 
   // ---- suggestion ----
   // A failing core: its safer Curve Optimizer value, one click to stage.
-  Item { visible: page.suggestion !== null; width: 1; height: Style.space(10) }
+  Item { visible: page.suggestion !== null && !page.isOpt; width: 1; height: Style.space(10) }
   Rectangle {
-    visible: page.alive && page.suggestion !== null
+    visible: page.alive && page.suggestion !== null && !page.isOpt
     x: -page.root.wellBleed
     width: parent.width + 2 * page.root.wellBleed
     implicitHeight: suggestRow.implicitHeight + Style.space(18)
