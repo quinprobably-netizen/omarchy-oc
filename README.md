@@ -19,7 +19,7 @@ Pages:
 - **Auto**: automation on/off, rules (add from running programs), fallback profile, apply at boot, watchdog, Keep/Revert window length.
 - **Test**: CPU all-core, CPU per-core, GPU; run length, live per-core grid, suggestions for a failing core, history.
 
-Bar widget: left click opens the panel, or keeps pending settings while they count down; right click cycles the favourite profiles (`eco,balanced,performance` by default). It turns urgent when the daemon is offline or has an alert. Settings in `~/.config/omarchy/shell.json` (`qqq.oc` entry): `barMode` is `Temps`, `Clocks` or `Icon`; `favourites`; `socketPath`. Shell IPC: `omarchy-shell qqq.oc toggle`, `open`, `page cpu`, `keep`.
+Bar widget: left click opens the panel (pending settings are kept or reverted from the bar under every page, or with Enter; a click on the bar never keeps an overclock by itself); right click cycles the favourite profiles (`eco,balanced,performance` by default). It turns urgent when the daemon is offline or has an alert. Settings in `~/.config/omarchy/shell.json` (`qqq.oc` entry): `barMode` is `Temps`, `Clocks` or `Icon`; `favourites`; `socketPath`. Shell IPC: `omarchy-shell qqq.oc toggle`, `open`, `page cpu`, `keep`.
 
 ## Install
 
