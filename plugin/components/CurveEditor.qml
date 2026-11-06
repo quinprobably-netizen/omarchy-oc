@@ -22,8 +22,9 @@ Item {
   // What the curve is evaluated at: omarchy-fand's smoothed (held)
   // temperature. The readout names it "smoothed".
   property real currentTemp: NaN
-  // The sensor's reading now, which the smoothed value trails: a fainter
-  // dashed line labelled "now" at its top when the two are apart.
+  // The sensor's reading now, which the smoothed value trails: named in
+  // the live readout ("now 52 °C · smoothed 56 °C → 9 %") when the two are
+  // apart; the chart marks only the smoothed one.
   property real liveTemp: NaN
   // What the x axis measures: the sensor driving this curve ("GPU °C").
   property string axisLabel: ""
@@ -133,7 +134,6 @@ Item {
   }
   onShownChanged: canvas.requestPaint()
   onCurrentTempChanged: canvas.requestPaint()
-  onLiveTempChanged: canvas.requestPaint()
   onAxisLabelChanged: canvas.requestPaint()
   onStopEndChanged: canvas.requestPaint()
   onStopLabelChanged: canvas.requestPaint()
@@ -227,31 +227,6 @@ Item {
       ctx.lineWidth = Math.max(2, Style.space(2))
       ctx.strokeStyle = ac
       ctx.stroke()
-
-      // the sensor now: a fainter dashed line with "now" at its top, just
-      // under the readout band (its foot is where the handles sit), only
-      // when it sits apart from the smoothed temperature. It drops a line
-      // when it would run into the axis title.
-      if (isFinite(root.liveTemp) && (!isFinite(root.currentTemp) || Math.abs(root.liveTemp - root.currentTemp) >= 0.5)) {
-        var lt = Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.liveTemp))
-        var lx = root.xOf(lt)
-        var nowY = root.padT + Style.space(3)
-        var nowHalf = ctx.measureText("now").width / 2
-        if (root.axisLabel !== "") {
-          var titleEnd = root.padL + Style.space(4) + ctx.measureText(root.axisLabel + " →").width + Style.space(4)
-          if (lx - nowHalf < titleEnd) nowY += Style.font.caption + Style.space(4)
-        }
-        ctx.fillStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.45)
-        ctx.textAlign = "center"
-        ctx.textBaseline = "top"
-        ctx.fillText("now", lx, nowY)
-        // The line starts under its label.
-        ctx.setLineDash([2, 4])
-        ctx.lineWidth = 1
-        ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.28)
-        ctx.beginPath(); ctx.moveTo(lx, nowY + Style.font.caption + Style.space(3)); ctx.lineTo(lx, root.padT + root.plotH); ctx.stroke()
-        ctx.setLineDash([])
-      }
 
       // the pointer's temperature: a faint solid hairline
       if (isFinite(root.probeTemp)) {
@@ -360,7 +335,7 @@ Item {
       // band's height steady.
       text: readout.has ? (readout.keyed ? Fans.keyReadoutText(readout.pt[0], readout.pt[1], root.keyMode, root.keyWords) : Fans.readoutText(readout.pt[0], readout.pt[1]))
         : readout.probe ? Fans.readoutText(root.probeTemp, Fans.interp(root.shown, root.probeTemp))
-        : readout.live ? Fans.liveReadoutText(root.currentTemp, readout.liveP) : Fans.liveReadoutText(0, 0)
+        : readout.live ? Fans.liveReadoutText(root.currentTemp, readout.liveP, root.liveTemp) : Fans.liveReadoutText(0, 0)
       color: readout.has ? Color.tooltip.text : Qt.darker(root.foreground, 1.4)
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption

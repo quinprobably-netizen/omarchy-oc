@@ -92,10 +92,14 @@ test("rpm and percent text", () => {
   assert.equal(F.rpmText({ rpm: 0, stalled: true }), "stalled")
   assert.equal(F.percentText({ percent: 35.3 }), "35 %")
   assert.equal(F.percentText({ percent: null }), "")
-  assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "the command column: text only, no mark on the rpm bar")
+  assert.equal(F.commandText({ percent: 35.3 }), "PWM 35 %", "the commanded duty: tooltip text only, no mark on the rpm bar")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
   assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature; the y axis title says % of range")
+  assert.equal(F.liveReadoutText(65.4, 20.2, 61), "now 61 °C · smoothed 65 °C → 20 %", "the sensor now, in front, when it sits apart from the smoothed value")
+  assert.equal(F.liveReadoutText(65.4, 20.2, 65.2), "smoothed 65 °C → 20 %", "within half a degree: one figure")
+  assert.equal(F.liveReadoutText(65.4, 20.2, NaN), "smoothed 65 °C → 20 %")
+  assert.equal(F.liveReadoutText(NaN, 0, 61), "now 61 °C · smoothed NaN °C → 0 %".replace("NaN", "NaN"), "no smoothed value yet: the sensor still reads")
 })
 
 test("the meter is measured rpm over the calibrated max; a fan without a max has an empty meter", () => {
@@ -133,11 +137,8 @@ test("labels", () => {
   assert.equal(F.cpuFanRpm(status), 812)
 })
 
-test("the profile row's note says what an edit does; the caption stays identity only", () => {
-  assert.equal(F.forkNote(status), "edits fork Balanced into Custom")
-  assert.equal(F.forkNote({ ...status, profile: "custom" }), "", "edits land in Custom itself")
-  assert.equal(F.forkNote({ ...status, profile: "" }), "")
-  assert.equal(F.forkNote(null), "")
+test("no on-screen note about what an edit does; the caption stays identity only", () => {
+  assert.equal(F.forkNote, undefined, "no on-screen fork note: the Curve heading's info says edits to a built-in curve save as Custom")
   assert.equal(F.caption(status, true).indexOf("edit"), -1)
 })
 
@@ -181,9 +182,7 @@ test("the CPU fan's calibrated maximum for the Overview sparkline", () => {
 })
 
 test("curve section: source, axis label, stop zone and what 0 % means", () => {
-  assert.equal(F.curveSource(status), "Balanced profile")
-  assert.equal(F.curveSource({ ...status, profile: "custom", profiles: [...status.profiles, { id: "custom", label: "Custom" }] }), "Custom profile")
-  assert.equal(F.curveSource(null), "")
+  assert.equal(F.curveSource, undefined, "the Curve heading's hint is the commit model (instant), not the curve's name: the selector shows that")
   const tabs = F.curveTabs(status)
   assert.equal(F.axisLabel(status, tabs[0]), "CPU temperature", "the editor appends the arrow")
   assert.equal(F.axisLabel(status, tabs[2]), "GPU temperature")
@@ -247,7 +246,7 @@ test("PWM-deaf fans stay listed (they still report RPM)", () => {
   assert.equal(F.connectedFans(st).length, 1)
 })
 
-test("PWM-deaf fans get a tag, a fix hint and a re-test state", () => {
+test("PWM-deaf fans get a tag, a fix hint (in the row's tooltip) and a re-test state", () => {
   const deaf = { id: "it/pwm2", label: "System fan 1", connected: true, responsive: false, calibrated: false }
   const ok = { id: "it/pwm3", connected: true, responsive: true, calibrated: true }
   const empty = { id: "it/pwm4", connected: false, responsive: true, calibrated: false }
@@ -259,6 +258,11 @@ test("PWM-deaf fans get a tag, a fix hint and a re-test state", () => {
   assert.equal(F.fanTag({ connected: true, calibrated: false }), "uncalibrated")
   assert.match(F.fanHint(deaf), /Voltage mode in the BIOS/)
   assert.equal(F.fanHint(ok), "")
+  assert.match(F.fanTip(deaf), /^Ignores PWM\. 3-pin fan: set this header to Voltage mode/, "the tooltip carries the fix; nothing under the row")
+  assert.equal(F.fanTip({ ...ok, rpm: 903, max_rpm: 1580, percent: 35 }), "903 of 1580 rpm\nPWM 35 % commanded")
+  assert.equal(F.fanTip({ ...ok, rpm: 903, max_rpm: 1580, percent: null }), "903 of 1580 rpm", "BIOS mode: no command to name")
+  assert.equal(F.fanTip({ connected: true, calibrated: false, rpm: 500, percent: 20 }), "No bar: uncalibrated, no maximum to measure the rpm against\nPWM 20 % commanded")
+  assert.equal(F.fanTip(null), "")
   const st = { calibration: { kind: "retest", progress: 0.5, fans: ["it/pwm2"] } }
   assert.equal(F.retestRunning(st, "it/pwm2"), true)
   assert.equal(F.retestRunning(st, "it/pwm3"), false)
@@ -278,8 +282,11 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
   }
   assert.deepEqual(F.connectedFans(st).map(f => f.id), ["it/pwm1", "xe/gpu"])
   assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU fan", "GPU fan", "GPU · VRAM temp"])
-  assert.equal(F.fanTag(st.fans[1]), "max unknown", "no calibrated max: the meter is empty and the command column says why")
+  assert.equal(F.fanTag(st.fans[1]), "", "no calibrated max: the row reads just \"off\"; the tooltip says why there is no bar")
+  assert.match(F.fanTip({ ...st.fans[1], percent: 0 }), /^No bar: the card reports no rpm ceiling[^\n]*\nPWM 0 % commanded$/)
+  assert.equal(F.rpmText(st.fans[1]), "off")
   assert.equal(F.fanTag({ ...st.fans[1], max_rpm: 3000 }), "", "with a max the GPU fan reads like any other")
+  assert.equal(F.fanTip({ ...st.fans[1], max_rpm: 3000, rpm: 1500 }), "1500 of 3000 rpm")
 })
 
 test("fan labels from the daemon are shown as plain text, markup neutralised", () => {

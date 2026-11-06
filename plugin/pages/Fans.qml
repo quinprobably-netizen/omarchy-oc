@@ -175,15 +175,6 @@ Column {
   function stepFocused(dx) { Focus.step(focused, dx) }
   function activate() { Focus.activate(focused) }
 
-  component Hint: Text {
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-  }
-
   // ---- header ----
   PageHeader {
     root: page.root
@@ -224,13 +215,13 @@ Column {
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
     }
+    // A reading is data: fg, plain weight; urgent only lost or critical.
     Text {
       textFormat: Text.PlainText
       text: parent.value
       color: parent.urgent ? page.urgent : page.fg
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
-      font.bold: true
     }
   }
 
@@ -280,7 +271,8 @@ Column {
     readings: page.boardSensors
   }
 
-  // ---- profile ----
+  // ---- fan curve (omarchy-fand's profile; "profile" on this panel means
+  // a CPU/GPU profile) ----
   Item {
     visible: page.fansAlive
     width: parent.width
@@ -299,21 +291,6 @@ Column {
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.setProfile(v) }
     }
-    // What a curve edit does to a built-in profile (omarchy-fand forks it
-    // into Custom), right of the strip, only when the row has the room;
-    // the hint under the chart says the same at length.
-    Text {
-      id: forkNote
-      readonly property real room: parent.width - profileSeg.x - profileSeg.width - Style.space(10)
-      visible: text !== "" && implicitWidth <= room
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: Fans.forkNote(page.fst)
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-    }
   }
 
   // ---- fans ----
@@ -322,7 +299,7 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("fans.fans")
-    hint: page.strings.t("fans.fans.hint")
+    info: page.strings.t("fans.fans.info")
   }
 
   Repeater {
@@ -341,156 +318,106 @@ Column {
     function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, deafIds.length, dx) }
     function keyActivate() { if (keyAt >= 0) page.retest(deafIds[keyAt]) }
 
-    // One fan: name | meter | rpm (bold: what the meter shows) | "cmd 7 %"
-    // (dim: what omarchy-fand asks). The name is a RowLabel and the meter
-    // starts at root.labelWidth and stretches, so this column lines up
-    // with every other settings row in the panel.
+    // One fan on the panel's meter grid: name (label column) | bar (rpm
+    // over the calibrated maximum) | "549 rpm" right-aligned in the value
+    // column. One quantity per bar: the commanded PWM, the maximum the bar
+    // is measured on and why a bar is missing are the row's tooltip.
     Item {
       id: fanRow
       required property var modelData
       readonly property bool deaf: Fans.ignoresPwm(modelData)
       readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
-      readonly property string tag: Fans.fanTag(modelData)
       readonly property bool resting: !modelData.stalled && Model.num(modelData.rpm) === 0
       // No calibrated maximum (the GPU fan): nothing to measure the rpm
-      // against, so the track is an empty outline and the command column
-      // says "no max".
+      // against, so there is no track, only a hairline keeping the grid.
       readonly property bool hasMax: Fans.hasMax(modelData)
       width: parent.width
-      implicitHeight: line.implicitHeight + (fanHint.visible ? Style.space(2) + fanHint.implicitHeight : 0)
+      implicitHeight: Math.max(nameLabel.implicitHeight, rpm.implicitHeight, retestButton.visible ? retestButton.implicitHeight : 0, Style.space(18))
 
-      Item {
-        id: line
-        width: parent.width
-        implicitHeight: Math.max(nameLabel.implicitHeight, readouts.implicitHeight, Style.space(18))
+      HoverHandler { id: fanHover }
+      Controls.ToolTip.visible: fanHover.hovered && fanTip !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: fanTip
+      readonly property string fanTip: Fans.fanTip(modelData)
 
-        RowLabel {
-          id: nameLabel
-          root: page.root
-          anchors.left: parent.left
-          anchors.verticalCenter: parent.verticalCenter
-          text: fanRow.modelData.name
-        }
+      RowLabel {
+        id: nameLabel
+        root: page.root
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        text: fanRow.modelData.name
+      }
 
-        // A read-only meter, the same anatomy as the Memory usage bars: the
-        // fill is what the fan measurably does (rpm over its calibrated
-        // maximum), empty at rest. The commanded duty is the "cmd" column
-        // only: a duty mark on an rpm track is a different scale and reads
-        // as a fault (omarchy-fand's status carries no floor rpm, so the
-        // rpm a duty should give cannot be placed). The tooltip says so.
-        // A fan with no known maximum gets no bar, only a faint hairline
-        // that keeps the column grid: the scale is absent, not drawn empty
-        // (the row says "max unknown").
+      // The fill is what the fan measurably does (rpm over its calibrated
+      // maximum), empty at rest. A fan with no known maximum gets no bar,
+      // only a faint hairline that keeps the column grid: the scale is
+      // absent, not drawn empty.
+      Rectangle {
+        id: track
+        anchors.left: nameLabel.right
+        anchors.leftMargin: Style.space(8)
+        anchors.right: retestButton.visible ? retestButton.left : rpm.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        height: Style.space(6)
+        radius: height / 2
+        color: fanRow.hasMax ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1) : "transparent"
         Rectangle {
-          id: track
-          anchors.left: nameLabel.right
-          anchors.leftMargin: Style.space(8)
-          anchors.right: readouts.left
-          anchors.rightMargin: Style.space(8)
-          anchors.verticalCenter: parent.verticalCenter
-          height: Style.space(6)
-          radius: height / 2
-          color: fanRow.hasMax ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1) : "transparent"
-          border.width: 0
-          border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.22)
-          Rectangle {
-            visible: !fanRow.hasMax && !fanRow.modelData.stalled
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: 1
-            color: page.root.hoverFill
-          }
-          Rectangle {
-            visible: fanRow.hasMax || fanRow.modelData.stalled
-            anchors.left: parent.left
-            height: parent.height
-            radius: parent.radius
-            color: fanRow.modelData.stalled ? page.urgent : page.root.dataColor
-            // Empty at rest; a stalled fan (0 rpm when it should spin) keeps
-            // an urgent dot so the empty track is not mistaken for rest.
-            width: fanRow.modelData.stalled ? height : parent.width * Fans.speedShare(fanRow.modelData)
-            Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-          }
-          MouseArea {
-            anchors.fill: parent
-            anchors.topMargin: -Style.space(5)
-            anchors.bottomMargin: -Style.space(5)
-            hoverEnabled: true
-            acceptedButtons: Qt.NoButton
-            Controls.ToolTip.visible: containsMouse
-            Controls.ToolTip.delay: 400
-            // "903 of 1580 rpm" (the maximum the bar is measured on), then
-            // what the bar and cmd are.
-            Controls.ToolTip.text: fanRow.hasMax
-              ? [Fans.meterText(fanRow.modelData), page.strings.t("fans.bar.tip")].filter(function(s) { return s !== "" }).join("\n")
-              : page.strings.t("fans.bar.nomax.tip")
-          }
-        }
-
-        Row {
-          id: readouts
+          visible: !fanRow.hasMax && !fanRow.modelData.stalled
+          anchors.left: parent.left
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(8)
-
-          Text {
-            id: rpm
-            width: Style.space(64)
-            anchors.verticalCenter: parent.verticalCenter
-            horizontalAlignment: Text.AlignRight
-            textFormat: Text.PlainText
-            text: Fans.rpmText(fanRow.modelData)
-            color: fanRow.modelData.stalled ? page.urgent : fanRow.resting ? page.dim : page.fg
-            font.family: page.fontFamily
-            font.pixelSize: Style.font.bodySmall
-            font.bold: !fanRow.resting
-          }
-
-          // The command ("cmd 7 %"), or why there is none to compare with
-          // ("uncalibrated", "ignores PWM", "no max": the meter has no
-          // scale to fill).
-          Text {
-            id: cmd
-            width: Style.space(80)
-            anchors.verticalCenter: parent.verticalCenter
-            horizontalAlignment: Text.AlignRight
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: fanRow.tag !== "" ? fanRow.tag : Fans.commandText(fanRow.modelData)
-            color: page.dim
-            font.family: page.fontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          // Fans that ignored PWM: check again on demand (omarchy-fand also
-          // does this at every start, e.g. after a BIOS change).
-          ActionButton {
-            id: retestButton
-            primary: false
-            visible: fanRow.deaf
-            anchors.verticalCenter: parent.verticalCenter
-            iconText: "󰑓"
-            iconSpinning: fanRow.retesting
-            text: fanRow.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
-            tooltipText: page.strings.t("fans.retest.tip")
-            compact: true
-            foreground: page.fg
-            accent: page.accent
-            fontFamily: page.fontFamily
-            enabled: !page.calibrating
-            hasCursor: page.focused === fanRepeater && fanRepeater.deafIds[fanRepeater.keyAt] === String(fanRow.modelData.id)
-            onClicked: page.retest(fanRow.modelData.id)
-          }
+          height: 1
+          color: page.root.hoverFill
+        }
+        Rectangle {
+          visible: fanRow.hasMax || fanRow.modelData.stalled
+          anchors.left: parent.left
+          height: parent.height
+          radius: parent.radius
+          color: fanRow.modelData.stalled ? page.urgent : page.root.dataColor
+          // Empty at rest; a stalled fan (0 rpm when it should spin) keeps
+          // an urgent dot so the empty track is not mistaken for rest.
+          width: fanRow.modelData.stalled ? height : parent.width * Fans.speedShare(fanRow.modelData)
+          Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         }
       }
 
-      Hint {
-        id: fanHint
+      // Fans that ignored PWM: check again on demand (omarchy-fand also
+      // does this at every start, e.g. after a BIOS change).
+      ActionButton {
+        id: retestButton
+        primary: false
         visible: fanRow.deaf
-        anchors.top: line.bottom
-        anchors.topMargin: Style.space(2)
-        text: Fans.fanHint(fanRow.modelData)
+        anchors.right: rpm.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        iconText: "󰑓"
+        iconSpinning: fanRow.retesting
+        text: fanRow.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
+        tooltipText: page.strings.t("fans.retest.tip")
+        compact: true
+        foreground: page.fg
+        accent: page.accent
+        fontFamily: page.fontFamily
+        enabled: !page.calibrating
+        hasCursor: page.focused === fanRepeater && fanRepeater.deafIds[fanRepeater.keyAt] === String(fanRow.modelData.id)
+        onClicked: page.retest(fanRow.modelData.id)
+      }
+
+      // "549 rpm"; "off" at rest (dim), "stalled" when it should spin.
+      Text {
+        id: rpm
+        width: page.root.meterValueWidth
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        horizontalAlignment: Text.AlignRight
+        textFormat: Text.PlainText
+        text: Fans.rpmText(fanRow.modelData)
+        color: fanRow.modelData.stalled ? page.urgent : fanRow.resting ? page.dim : page.fg
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        font.bold: !fanRow.resting
       }
     }
   }
@@ -507,12 +434,20 @@ Column {
   }
 
   // ---- curve editor ----
+  // Edits land on omarchy-fand as they are made ("instant"); how to edit,
+  // that an edit to a built-in curve saves as Custom, what 0 % does and how
+  // a role with several curves picks one are the heading's "?".
   SectionLabel {
     visible: page.fansAlive && page.tab !== null
     root: page.root
     width: parent.width
     text: page.strings.t("fans.curve")
-    hint: Fans.curveSource(page.fst)
+    hint: page.strings.t("fans.hint.instant")
+    info: (page.fansAlive && page.fst.profile !== "custom"
+      ? page.strings.t("fans.curve.hint.fork").arg(Fans.profileLabel(page.fst))
+      : page.strings.t("fans.curve.hint"))
+      + (page.stopText !== "" ? " " + page.stopText : "")
+      + (page.followsText !== "" ? " " + page.followsText + "." : "")
   }
 
   Segmented {
@@ -528,7 +463,8 @@ Column {
 
   // The curve is fed omarchy-fand's smoothed temperature (with
   // hysteresis), which trails the sensor the header shows; the editor
-  // marks both so the two readings never look like a disagreement.
+  // marks the smoothed one and names both in its readout, so the two
+  // readings never look like a disagreement.
   CurveEditor {
     id: curveEditor
     visible: page.fansAlive && page.tab !== null
@@ -551,17 +487,6 @@ Column {
     fontFamily: page.fontFamily
     editable: page.fansAlive && !page.calibrating
     onEdited: function(points) { page.saveCurve(points) }
-  }
-
-  Hint {
-    visible: page.fansAlive && page.tab !== null
-    text: (page.fansAlive && page.fst.profile !== "custom"
-      ? page.strings.t("fans.curve.hint.fork").arg(Fans.profileLabel(page.fst))
-      : page.strings.t("fans.curve.hint"))
-      + (page.stopText !== "" ? " " + page.stopText : "")
-      // A role with several curves runs at the highest of them; said here,
-      // in the explanatory slot, rather than as a line above the plot.
-      + (page.followsText !== "" ? " " + page.followsText + "." : "")
   }
 
   // ---- actions ----
