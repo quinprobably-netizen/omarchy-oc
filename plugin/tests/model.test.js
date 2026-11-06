@@ -862,7 +862,7 @@ test("tile summaries", () => {
   assert.equal(mem.value, "57 %")
   assert.equal(mem.sub, "8.8 / 15.2 GiB · VRAM 6.8 GiB")
   const fans = M.fansTile(status)
-  assert.equal(fans.title, "Fans · CPU · Perf curve", "the fan named in the title, the curve as the Fans page chip names it")
+  assert.equal(fans.title, "Fans · CPU · Cool curve", "the fan named in the title, the curve as the Fans page chip names it")
   assert.equal(fans.value, "1662 rpm", "the headline is the reading alone")
   assert.equal(fans.sub, "Case 1 1599 · GPU 3059", "the same short names as the Fans page; the unit is the headline's")
   assert.equal(M.gpuTile({ ...status, gpu: null }).value, "—")
@@ -889,21 +889,23 @@ test("fans tile: a resting fan reads off, the sparkline runs 0 to the calibrated
   const t = M.fansTile(st, 1650)
   assert.equal(t.value, "507 rpm")
   assert.equal(t.sub, "Case 1 864 · Case 2 224 · GPU fan off", "no unit (the headline has it); a resting fan reads 'fan off'")
-  assert.equal(t.title, "Fans · CPU · Silent curve", "the token in sentence case without the chip's label")
-  assert.equal(M.fansTile(st, 1650, "Quiet").title, "Fans · CPU · Quiet curve", "the chip's label when known")
+  assert.equal(t.title, "Fans · CPU · Quiet curve", "the token's display name without the chip's label")
+  assert.equal(M.fansTile(st, 1650, "Normal").title, "Fans · CPU · Normal curve", "the chip's label when known")
   assert.equal(M.fansTile(st, 1650, "<b>").title, "Fans · CPU · ‹b› curve", "neutralised")
-  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, profile: "performance" } }, 1650).title, "Fans · CPU · Perf curve", "the chip's short name before omarchy-fand's profiles arrive")
+  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, profile: "performance" } }, 1650).title, "Fans · CPU · Cool curve", "the display name before omarchy-fand's profiles arrive")
   assert.equal(M.fanList([st.fans.fans[1]]), "Case 1 864")
   assert.equal(M.fanList([st.fans.fans[3]]), "GPU fan off", "no reading, no unit; 'fan' in full so it is not the GPU that is off")
   assert.equal(M.fanList([]), "")
-  assert.deepEqual([t.min, t.max], [0, 1650])
+  assert.deepEqual([t.min, t.max], [0, 2000], "1650 rounded up to the 500 grid")
   assert.equal(t.ceiling, undefined, "no ceiling tag: the scale is pinned, not printed")
   assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 0 }] } }).value, "off")
-  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [st.fans.fans[1]] } }).title, "Fans · Silent curve", "no CPU fan: no name")
+  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [st.fans.fans[1]] } }).title, "Fans · Quiet curve", "no CPU fan: no name")
   // No calibrated maximum: the floor is still 0, the ceiling the series' peak rounded up.
   const peak = { ...st, history: { series: { fan_cpu: [500, 1234, 900] } } }
   assert.deepEqual([M.fansTile(peak).min, M.fansTile(peak).max], [0, 1500])
-  assert.deepEqual([M.fansTile(status).min, M.fansTile(status).max], [0, 1000], "no series: a sane floor")
+  assert.deepEqual([M.fansTile(status).min, M.fansTile(status).max], [0, 3500], "no series: the fastest fan's rpm (GPU 3059) rounded up, one scale for all")
+  assert.equal(M.fansTile(st, 2100).max, 2500, "the largest calibrated maximum among the fans, rounded up to 500")
+  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 100 }] } }).max, 1000, "a sane floor")
 })
 
 test("tiles print no ceiling tag and carry no second series", () => {
@@ -1225,6 +1227,12 @@ test("tileSeries: GPU rc6 blips of 1-2 samples hold the clock; longer idle stays
   assert.deepEqual(lead([0, 0, 700]), [700, 700, 700])
   assert.deepEqual(lead([0, 0, 0, 700]), [0, 0, 0, 700])
   assert.deepEqual(lead([0, 0]), [0, 0])
+  // A lone idle sample at the window's end, or beside a gap, holds the floor
+  // too: no notch below the firmware floor while the GPU is awake.
+  assert.deepEqual(lead([700, 700, 0]), [700, 700, 700])
+  assert.deepEqual(lead([700, 0, 0]), [700, 700, 700])
+  assert.deepEqual(lead([700, 0, null, 700]), [700, 700, NaN, 700])
+  assert.deepEqual(lead([700, 0, 0, 0]), [700, 0, 0, 0], "three is idle")
 })
 
 test("cpuTile: the sparkline ceiling is the higher of the rated Fmax and the driver max", () => {

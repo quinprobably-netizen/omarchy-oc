@@ -10,7 +10,7 @@ import "../lib/chart.js" as ChartLib
 import "../components"
 
 // Overview page: is the machine healthy, and which profile is it on? The
-// header with the CPU temperature, the limits-held-until-reboot line, the
+// header (no figure: the CPU tile has it), the limits-held-until-reboot line, the
 // status strip ("Stock · Auto off", the health counts when there are
 // any), live tiles with pinned sparklines and the profile chips. The held
 // line, the strip and every tile open a page, and each ends with a "›"
@@ -40,7 +40,8 @@ Column {
   readonly property color urgent: root.urgent
   readonly property string fontFamily: root.fontFamily
 
-  // The CPU fan's calibrated maximum, the fans sparkline's ceiling. Only
+  // The largest calibrated fan maximum, with the fastest rpm seen the one
+  // rpm scale of the fans sparkline (as on the Fans page). Only
   // omarchy-fand knows it (the pushed status carries rpm, not max_rpm), so
   // it is asked once per panel open, and again now and then while open.
   property var fanMax: null
@@ -66,8 +67,6 @@ Column {
   // Seconds per history sample: the tiles' hover captions ("−32 s · 3.1 GHz").
   readonly property real tick: ChartLib.historyTick(st ? st.history : null)
   readonly property string held: Model.heldUntilReboot(st)
-  readonly property var cpuTemp: st ? Model.cpuTemp(st) : null
-  readonly property var cpuMax: st && st.watchdog ? Model.num(st.watchdog.cpu_max_c) : null
   readonly property string span: Model.historySpan(st)
   // The status strip: the base profile and the auto switch. A watchdog
   // that cannot fire is the Auto page's to say.
@@ -143,7 +142,7 @@ Column {
     root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
       if (!page) return
       var good = ok && r && typeof r === "object"
-      page.fanMax = good ? Fans.maxRpm(r, "cpu") : null
+      page.fanMax = good ? Fans.maxRpm(r) : null
       page.fanProfiles = good && Array.isArray(r.profiles) ? r.profiles : null
     })
   }
@@ -155,9 +154,6 @@ Column {
     width: parent.width
     title: page.strings.t("page.overview")
     caption: page.st ? "" : page.strings.t("overview.offline")
-    value: page.st ? Model.fmt(page.cpuTemp, 0, " °C") : ""
-    valueLabel: page.strings.t("page.cpu")
-    valueUrgent: page.cpuMax !== null && Model.num(page.cpuTemp) !== null && page.cpuTemp >= page.cpuMax
   }
 
   // The Keep/Revert window and the alert are cards above every page

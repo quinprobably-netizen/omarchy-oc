@@ -102,8 +102,8 @@ function ratedFromPart(part) {
 
 // The speed cell: the configured speed first, then the maximum it is under
 // in brackets, "4800 (max 6000)"; alone otherwise. Above the part's rated
-// speed it is the number alone too: the row's `oc` tag names the rating
-// ("6400  above 6000 rating").
+// speed it is the number alone too: the page caption names the rating
+// ("DDR5-6400 (above 6000 rating)").
 function speedText(configured, max, rated) {
   if (configured === null) return max !== null ? String(max) : ""
   if (rated !== null && configured > rated) return String(configured)
@@ -251,7 +251,9 @@ function memCaption(info) {
     var kind = plain(first.memory_type)
     var speed = num(first.configured_speed_mts)
     if (speed === null) speed = num(first.speed_mts)
+    var rated = ratedFromPart(first.part_number)
     if (speed !== null) kind = kind !== "" ? kind + "-" + speed : speed + " MT/s"
+    if (kind !== "" && speed !== null && rated !== null && speed > rated) kind += " (above " + rated + " rating)"
     if (kind !== "") parts.push(kind)
   }
   var layout = channelText(dimms)

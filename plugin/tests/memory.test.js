@@ -88,7 +88,6 @@ test("dimmRows: repeated locators get the channel in front; a configured speed a
   assert.equal(rows[1].oc, true)
   assert.equal(rows[1].rated, 6000)
   assert.equal(rows[0].oc, false)
-  assert.equal(require("../i18n/en.json")["memory.dimm.oc"].replace("%1", rows[1].rated), "above 6000 rating")
   assert.equal(Mem.widestSlot(rows, "Slot"), "Slot", "the header when the names are shorter")
   assert.equal(Mem.widestSlot([{ populated: true, short: "BANK 0 · DIMM 0" }], "Slot"), "BANK 0 · DIMM 0")
   // No channel anywhere but a bank locator: that goes in front instead.
@@ -169,7 +168,7 @@ test("memCaption: sentence case, from SMBIOS when present: size, type-speed, cha
   assert.equal(Mem.memCaption(userInfo), "15.2 GiB", "no SMBIOS without root: the size alone")
   assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · dual channel")
   // SMBIOS's configured voltage is the JEDEC nominal, not an EXPO kit's real VDD: left out.
-  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · single channel", "this board: one DIMM on channel A")
+  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 (above 6000 rating) · single channel", "this board: one DIMM on channel A")
   assert.equal(Mem.memCaption(null), "")
   assert.equal(Mem.memCaption({ mem: { meminfo_total_mib: 1024, slots_total: 0 } }), "1 GiB")
   // No channel named, no type: each part is simply left out, never guessed.
