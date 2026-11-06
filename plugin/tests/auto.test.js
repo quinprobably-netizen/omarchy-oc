@@ -130,17 +130,41 @@ test("the watchdog's strings: the broken CPU trip line, its fix, and what an err
   assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C · 30 s")
   assert.match(strings["auto.watchdog.cpu.at"], /^Full load sits at %1 °C/)
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
-  assert.equal(strings["auto.watchdog.errors.hint"], "MCE or GPU reset under an overclock")
+  // Said on hover (the "?" after the toggle), not on screen.
+  assert.match(strings["auto.watchdog.errors.info"], /MCE or a GPU reset/)
+  assert.equal(strings["auto.watchdog.errors.hint"], undefined, "no on-screen hint")
+  assert.equal(strings["auto.watchdog.errors.hint.short"], undefined)
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
 })
 
-test("hints are one short fact each (≤ 30 characters)", () => {
+test("the broken CPU trip is config advice, not a fault: a dim line, the value in the normal colour", () => {
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
+  const row = page.slice(page.indexOf('t("auto.watchdog.cpu.cant")') - 400, page.indexOf('t("auto.watchdog.cpu.cant")'))
+  assert.ok(!/color: page\.urgent/.test(row), "the can't-fire line is not urgent")
+  assert.ok(!/highlight: page\.cpuTripAbove/.test(page), "the stepper value keeps its normal colour")
+  assert.ok(!/accent: page\.cpuTripAbove \? page\.urgent/.test(page))
+})
+
+test("hints are one short fact each (≤ 20 characters); explanations moved behind the '?'", () => {
   const strings = require("../i18n/en.json")
-  for (const k of ["auto.rules.hint", "auto.rules.hint.off", "auto.add.hint", "auto.boot.hint", "auto.safety.hint", "auto.confirm.hint", "auto.otherwise.hint"]) {
-    assert.ok(strings[k].length <= 30, k + " is " + strings[k].length + " characters: " + strings[k])
+  for (const k of ["auto.rules.hint.off", "auto.instant"]) {
+    assert.ok(strings[k].length <= 20, k + " is " + strings[k].length + " characters: " + strings[k])
   }
-  // "Otherwise use" applies the profile at once (root.applyProfile).
-  assert.equal(strings["auto.otherwise.hint"], "applies now")
+  // The commit-model hint: everything on the page takes effect at once.
+  assert.equal(strings["auto.instant"], "instant")
+  // Gone from the screen: on-screen explanations and the "applies now" variant.
+  for (const k of ["auto.rules.hint", "auto.add.hint", "auto.boot.hint", "auto.boot.note", "auto.safety.hint", "auto.confirm.hint",
+    "auto.otherwise.hint", "auto.watchdog.fallback.when"]) {
+    assert.equal(strings[k], undefined, k + " is no longer on screen")
+  }
+  // Their content lives in the info texts.
+  assert.match(strings["auto.rules.info"], /first match wins/)
+  assert.match(strings["auto.rules.info"], /running/)
+  assert.match(strings["auto.boot.info"], /^Kept profiles only\. Kept: survived a Keep\/Revert window, not a stress test\.$/)
+  assert.match(strings["auto.confirm.info"], /risky profile/)
+  assert.match(strings["auto.watchdog.fallback.info"], /trip or an error/)
+  assert.equal(strings["auto.otherwise"], "Default profile")
+  assert.equal(strings["auto.rules.none"], "No rules yet")
 })
 
 test("the profile pickers are pick-one strips, not the Overview's apply chips", () => {
@@ -159,14 +183,15 @@ test("rulesHint: 'off' only when rules exist but Auto is off", () => {
   assert.equal(A.rulesHint({ ...status, auto_switch: false, rules: [] }), "", "no rules: nothing is not running")
   assert.equal(A.rulesHint({ rules: null }), "")
   assert.equal(A.rulesHint(null), "")
-  assert.equal(strings["auto.rules.hint.off"], "off · rules not running")
-  assert.equal(strings["auto.rules.hint"], "first match wins")
+  // A state, not a fault: short and dim; the plain hint is "instant".
+  assert.equal(strings["auto.rules.hint.off"], "not running")
+  assert.equal(strings["auto.rules.hint"], undefined, "'first match wins' lives in auto.rules.info")
 })
 
-test("boot vocabulary: kept, never confirmed, with the caption saying what kept means", () => {
+test("boot vocabulary: kept, never confirmed, with the info saying what kept means", () => {
   const strings = require("../i18n/en.json")
-  assert.equal(strings["auto.boot.hint"], "kept profiles only")
-  assert.equal(strings["auto.boot.note"], "Kept: survived a Keep/Revert window, not a stress test.")
+  assert.match(strings["auto.boot.info"], /^Kept profiles only/)
+  assert.match(strings["auto.boot.info"], /Kept: survived a Keep\/Revert window, not a stress test\./)
   for (const k of Object.keys(strings)) {
     if (k.indexOf("auto.") === 0) assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
   }
@@ -214,7 +239,7 @@ test("cpuTripMax caps the CPU stepper at the throttle point, within the daemon's
 })
 
 test("cpuTripAbove: only a trip point strictly above the throttle point gets the note", () => {
-  assert.equal(A.cpuTripAbove(98, 95), true, "the daemon's default can never fire")
+  assert.equal(A.cpuTripAbove(98, 95), true, "an older daemon's 98 °C default can never fire")
   assert.equal(A.cpuTripAbove(95, 95), false, "at the throttle point it trips on sustained throttling")
   assert.equal(A.cpuTripAbove(90, 95), false)
   assert.equal(A.cpuTripAbove(NaN, 95), false)
@@ -332,8 +357,9 @@ test("round 11 copy: the split trip captions stay one line, the counts pluralise
     const s = strings[k].replace("%1", "95")
     assert.ok(s.length <= 56, k + " is " + s.length + " characters: " + s)
   }
-  assert.equal(strings["auto.watchdog.errors.hint.short"] + " · " + strings["auto.health.mce"].replace("%1", 2) + " · " + strings["auto.health.gpu"].other.replace("%1", 3),
-    "under an overclock · 2 MCE · 3 GPU resets")
+  // Kernel counts above 0 are the only on-screen text of the On errors row.
+  assert.equal(strings["auto.health.mce"].replace("%1", 2) + " · " + strings["auto.health.gpu"].other.replace("%1", 3),
+    "2 MCE · 3 GPU resets")
   // The fallback note runs as one wide line from the label column: no
   // hard break in it.
   assert.ok(!strings["auto.watchdog.fallback.hint"].includes("\n"))

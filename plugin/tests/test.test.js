@@ -385,9 +385,23 @@ test("the default run: 30 min (not short), per core when the profile sets Curve 
   assert.equal(T.defaultKind(resultsStatus.profiles[1].tune), "cpu-per-core", "the live co-test profile")
   const strings = require("../i18n/en.json")
   assert.match(strings["test.idle.co"], /Curve Optimizer/)
-  assert.equal(strings["test.last.none.cpu"].replace("%1", "Stock").replace("%2", T.fmtLength(T.DEFAULT_SECONDS)),
-    "No test yet on Stock. A 30 min run checks the CPU for silent errors.")
-  assert.equal(strings["test.grid.preview"], "Per-core results appear here after a per-core run")
+  // The Last-result card collapses to one line while untested; the
+  // per-core placeholder line is gone.
+  assert.equal(strings["test.last.none"], "No result yet")
+  assert.equal(strings["test.last.none.cpu"], undefined)
+  assert.equal(strings["test.last.none.gpu"], undefined)
+  assert.equal(strings["test.grid.preview"], undefined)
+})
+
+test("the profile is named once on the page: the header verdict, never the caption or the card heading", () => {
+  const strings = require("../i18n/en.json")
+  assert.ok(!strings["test.profile"].includes("%1"), "the caption does not repeat the profile")
+  assert.equal(strings["test.last"], "Last result")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
+  assert.ok(!/t\("test\.profile"\)\.arg/.test(page))
+  assert.ok(!/t\("test\.last"\)\.arg/.test(page))
+  // What the Start button does is on the "?" beside it, not under it.
+  assert.ok(/InfoTip \{[^}]*test\.idle/.test(page), "test.idle is InfoTip text")
 })
 
 test("testHistory carries the short flag (the Last-result card tags it; history rows say the length in the label)", () => {

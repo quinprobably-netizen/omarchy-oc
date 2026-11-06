@@ -381,7 +381,7 @@ fn watchdog_rejects_risky_fallback() {
     assert_eq!(c.cfg.watchdog.fallback, "stock", "nothing saved");
     // Nothing else in a refused request is half-applied either.
     assert!(call(&mut c, json!({"cmd": "watchdog", "fallback": "max", "seconds": 9})).is_err());
-    assert_eq!(c.cfg.watchdog.seconds, 5);
+    assert_eq!(c.cfg.watchdog.seconds, 30, "the default stands");
     let res = call(&mut c, json!({"cmd": "watchdog", "fallback": "eco"})).unwrap();
     assert_eq!(res["fallback"], json!("eco"));
 }
