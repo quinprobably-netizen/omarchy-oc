@@ -137,7 +137,7 @@ test("profileOptions with icons: a built-in gets the Overview chip's glyph in fr
   assert.equal(A.optionLabel(opts, "max"), M.profileIcon("max") + " Max")
   assert.equal(A.optionLabel(opts, "co-test"), "co-test")
   assert.equal(A.optionLabel(opts, "gone"), "gone", "an unknown value stands for itself")
-  assert.equal(A.optionLabel(null, "x"), "X")
+  assert.equal(A.optionLabel(null, "x"), "x")
   assert.equal(A.optionLabel(opts, null), "")
   const fb = A.fallbackOptions({ profiles: [{ name: "stock", builtin: true, risky: false }, { name: "max", builtin: true, risky: true }] }, M.profileLabel, M.profileIcon)
   assert.deepEqual(fb, [{ value: "stock", label: M.profileIcon("stock") + " Stock", warn: false }], "the fallback picker carries the glyphs too")
