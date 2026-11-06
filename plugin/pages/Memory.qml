@@ -7,11 +7,14 @@ import "../lib/tokens.js" as Tokens
 import "../components"
 
 // Memory page (a sub-page: Home's memory readout). One question, "am I
-// running out?": the RAM figure large with its bar, the page's dominant
-// element; swap and VRAM as a bar each under it; then the fitted modules
-// (SMBIOS, root only) and SPD profiles when the daemon can read them, with
-// the one paragraph on what this page cannot show. Nothing here is
-// tunable; the page reads `info` once and the status stream after that.
+// running out?": RAM, swap and VRAM as one bar each, all three on one
+// geometry (the same track x and width; the figures end on the page's
+// right edge, where the table's Part column and the section lines end);
+// the percent is each row's tooltip, never on a bar. Then the fitted
+// modules (SMBIOS, root only) and SPD profiles when the daemon can read
+// them, with the one paragraph on what this page cannot show. Nothing
+// here is tunable; the page reads `info` once and the status stream after
+// that.
 // A full bar is not a fault (a full VRAM is llama-server working as
 // intended), so nothing on this page is urgent.
 Column {
@@ -32,8 +35,6 @@ Column {
   property bool infoFailed: false
 
   readonly property var usage: Mem.usageRows(st, info)
-  readonly property var ram: usage.length > 0 ? usage[0] : null
-  readonly property var others: usage.slice(1)
   readonly property var dimms: Mem.dimmRows(info)
   readonly property var populated: dimms.filter(function(r) { return r.populated })
   readonly property string dimmHint: Mem.dimmHint(info)
@@ -79,7 +80,21 @@ Column {
     { key: "speed", label: strings.t("memory.dimm.speed"), width: Math.ceil(Math.max(speedHead.width, speedMetrics.width)) + Style.space(12), right: false, mono: true },
     { key: "part", label: strings.t("memory.dimm.part"), width: 0, right: true, mono: false }
   ]
-  readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width + Style.space(6) }, 0)
+  // The fixed columns and the gaps between all five: the Part column takes
+  // exactly the rest, so it ends on the page's right edge.
+  readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width }, 0) + (columns.length - 1) * Style.space(6)
+
+  // The usage rows' one geometry: a name column, the track, a figure
+  // column as wide as the widest figure (measured in the mono, a little
+  // wider than Segments draws the units), so every track ends on one edge.
+  readonly property real usageNameWidth: Style.space(64)
+  TextMetrics {
+    id: usageMetrics
+    font.family: page.fontFamily
+    font.pixelSize: page.root.typeBody
+    text: page.usage.reduce(function(a, r) { return String(r.text).length > a.length ? String(r.text) : a }, "")
+  }
+  readonly property real usageFigureWidth: Math.max(Style.space(116), Math.ceil(usageMetrics.width))
 
   function fetchInfo() {
     root.client.request("info", null, function(ok, r) {
@@ -149,80 +164,17 @@ Column {
 
   Item { width: 1; height: Style.space(18) }
 
-  // ---- RAM: the page's figure ----
-  // "RAM" over "8.7 / 15.2 GiB" (the used figure large) and the percent
-  // on the right, then a full-width bar.
-  Item {
-    id: ramBlock
-    visible: page.alive && page.ram !== null
-    width: parent.width
-    implicitHeight: ramFigure.y + ramFigure.height + Style.space(10) + ramBar.height
-
-    HoverHandler { id: ramHover }
-    Controls.ToolTip.visible: ramHover.hovered && page.ram !== null && page.usageTip(page.ram) !== ""
-    Controls.ToolTip.delay: 400
-    Controls.ToolTip.text: page.ram !== null ? page.usageTip(page.ram) : ""
-
-    readonly property var figure: Mem.splitFigure(page.ram ? page.ram.text : "")
-
-    Text {
-      id: ramName
-      textFormat: Text.PlainText
-      text: page.strings.t("memory.ram")
-      color: page.dim
-      font.family: page.sans
-      font.pixelSize: page.root.typeBody
-    }
-    Row {
-      id: ramFigure
-      y: ramName.height + Style.space(2)
-      spacing: Style.space(8)
-      Text {
-        id: ramUsed
-        textFormat: Text.PlainText
-        text: ramBlock.figure.used
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Math.round(page.root.typeTitle * 1.3)
-        font.weight: Font.DemiBold
-      }
-      Segments {
-        anchors.baseline: ramUsed.baseline
-        root: page.root
-        parts: Tokens.parts(ramBlock.figure.rest)
-        wordColor: page.dim
-        numberColor: page.dim
-      }
-    }
-    Segments {
-      anchors.right: parent.right
-      anchors.baseline: ramFigure.bottom
-      anchors.baselineOffset: -Style.space(4)
-      root: page.root
-      parts: page.ram ? Tokens.parts(String(page.ram.value)) : []
-      wordColor: page.dim
-    }
-    Meter {
-      id: ramBar
-      anchors.bottom: parent.bottom
-      width: parent.width
-      height: Style.space(8)
-      frac: page.ram && page.ram.frac !== null ? Number(page.ram.frac) : 0
-    }
-  }
-
-  Item { width: 1; height: Style.space(14) }
-
-  // Swap and VRAM: the name, the bar, the figure ("4.7 / 30.5 GiB").
-  // Hovering a row says the percent (and, for VRAM, who holds the most).
+  // ---- usage: RAM, swap, VRAM ----
+  // The name, the bar, the figure ("8.4 / 15.2 GiB"). Hovering a row says
+  // the percent (and, for VRAM, who holds the most).
   Repeater {
-    model: page.alive ? page.others : []
+    model: page.alive ? page.usage : []
 
     Item {
       id: usageRow
       required property var modelData
       width: parent.width
-      implicitHeight: Style.space(34)
+      implicitHeight: Style.space(36)
 
       HoverHandler { id: usageHover }
       Controls.ToolTip.visible: usageHover.hovered && page.usageTip(modelData) !== ""
@@ -231,7 +183,7 @@ Column {
 
       Text {
         id: usageLabel
-        width: Style.space(64)
+        width: page.usageNameWidth
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         text: page.strings.t("memory." + usageRow.modelData.key)
@@ -240,25 +192,16 @@ Column {
         font.pixelSize: page.root.typeBody
       }
       Meter {
-        anchors.left: usageLabel.right
-        anchors.right: usageValue.left
-        anchors.rightMargin: Style.space(14)
+        x: page.usageNameWidth
+        width: Math.max(0, parent.width - page.usageNameWidth - page.usageFigureWidth - Style.space(14))
         anchors.verticalCenter: parent.verticalCenter
         frac: usageRow.modelData.frac === null ? 0 : Number(usageRow.modelData.frac)
       }
-      // One value column, so the bars end on one edge.
-      Item {
-        id: usageValue
+      Segments {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(Style.space(116), usageFigure.implicitWidth)
-        height: usageFigure.implicitHeight
-        Segments {
-          id: usageFigure
-          anchors.right: parent.right
-          root: page.root
-          parts: Tokens.parts(String(usageRow.modelData.text))
-        }
+        root: page.root
+        parts: Tokens.parts(String(usageRow.modelData.text))
       }
     }
   }
@@ -357,7 +300,7 @@ Column {
               // Module data is data: fg, never the state accent.
               color: cellItem.modelData.key === "slot" ? page.dim : page.fg
               font.family: cellItem.modelData.mono ? page.fontFamily : page.sans
-              font.pixelSize: cellItem.modelData.mono ? page.root.typeSmall : page.root.typeBody
+              font.pixelSize: page.root.typeSmall
             }
             Text {
               id: tagText

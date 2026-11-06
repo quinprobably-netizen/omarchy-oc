@@ -193,13 +193,16 @@ Panel {
   readonly property color stockColor: Qt.rgba(fg.r, fg.g, fg.b, 0.7) // the stock tick on a track
   readonly property color okColor: fg                                // passed (with a ✓ glyph)
 
-  // The result line under the Apply bar, next to the action that caused
-  // it: an error stays until the next request; a daemon message ("Applied
-  // "stock"") shows for a few seconds after it changes, then clears, so it
-  // never reads as a stale status.
+  // An error stays in the result line under the Apply bar, next to the
+  // action that caused it, until the next request. A daemon message
+  // ("Applied "performance"", shown as "Applied Perf": Model.daemonMessage)
+  // is a toast at the panel's foot for a few seconds after it changes, then
+  // clears, so it never reads as a stale status and never pushes the page
+  // down. An error outranks it (an apply with failed writes says so in both).
   property string recentMessage: ""
   property string _lastMessage: ""
-  readonly property string footerText: error !== "" ? error : recentMessage
+  readonly property string footerText: error
+  readonly property string toastText: error !== "" ? "" : Model.daemonMessage(status, recentMessage)
   Timer { id: messageTimer; interval: 6000; onTriggered: root.recentMessage = "" }
 
   // Per-row failures ("not applied" on a CPU row), keyed like the edit
@@ -761,8 +764,9 @@ Panel {
           }
 
           // What the last request did, next to the bars that sent it: an
-          // apply error in urgent, the daemon's message dim.
-          // Else, once per session, how the wheel works over a slider.
+          // apply error in urgent (the daemon's message is the toast at
+          // the foot). Else, once per session, how the wheel works over a
+          // slider.
           Text {
             id: resultLine
             visible: text !== ""
@@ -836,6 +840,49 @@ Panel {
             font.family: root.sansFamily
             font.pixelSize: root.typeSmall
           }
+        }
+      }
+
+      // The daemon's message ("Applied Perf"): a toast pinned to the
+      // panel's foot over the page, above the key legend while that shows;
+      // it fades out when the message clears (the text stays for the fade).
+      Rectangle {
+        id: messageToast
+        property string shown: ""
+        readonly property bool on: root.toastText !== ""
+        Connections {
+          target: root
+          function onToastTextChanged() { if (root.toastText !== "") messageToast.shown = root.toastText }
+        }
+        x: scroller.x + pageColumn.x
+        width: pageColumn.width
+        anchors.bottom: keyLegend.visible ? keyLegend.top : parent.bottom
+        anchors.bottomMargin: Style.space(4)
+        height: toastLabel.implicitHeight + Style.space(16)
+        radius: Style.cornerRadius
+        color: Commons.Color.popups.background
+        border.width: 1
+        border.color: root.lineColor
+        opacity: on ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+        z: 3
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: parent.radius; color: root.restFill }
+        Text {
+          id: toastLabel
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: Style.space(12)
+          anchors.rightMargin: Style.space(12)
+          anchors.verticalCenter: parent.verticalCenter
+          elide: Text.ElideRight
+          maximumLineCount: 2
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: messageToast.shown
+          color: root.fg
+          font.family: root.sansFamily
+          font.pixelSize: root.typeSmall
         }
       }
 

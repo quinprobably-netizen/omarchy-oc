@@ -277,7 +277,7 @@ function usageRow(key, frac, text) {
 // bar is empty and only the used figure shows). `text` is the row's
 // figure ("8.9 / 15.2 GiB"), `frac` its bar, `value` the percent for the
 // row's tooltip. No pressure colour: a full VRAM is llama-server working as
-// intended, and a full RAM is the header's figure, not a fault.
+// intended, and a full RAM is a full bar, not a fault.
 function usageRows(st, info) {
   var r = st && st.mem && st.mem.reading ? st.mem.reading : null
   var g = st && st.gpu && st.gpu.reading ? st.gpu.reading : null
@@ -304,23 +304,6 @@ function usageRows(st, info) {
   return rows
 }
 
-// A usage figure split for the RAM readout: "8.7 / 15.2 GiB" → {used:
-// "8.7", rest: "/ 15.2 GiB"}; a figure without a total ("7.5 GiB") →
-// {used: "7.5", rest: "GiB"}; "—" stays whole.
-function splitFigure(text) {
-  var s = String(text === null || text === undefined ? "" : text).trim()
-  var m = /^([\d.]+)\s+(.*)$/.exec(s)
-  return m ? { used: m[1], rest: m[2] } : { used: s, rest: "" }
-}
-
-// The header figure: RAM used as a percent, labelled "RAM used" (the
-// absolute figures are on the RAM row right under it). `label` is the
-// translated "RAM used".
-function memHeadline(st, label) {
-  var ram = usageRows(st, null)[0]
-  return { value: ram.value, valueLabel: label }
-}
-
 // The VRAM row's tooltip: the program holding the most VRAM, from the
 // GPU's client list ("llama-server holds 6.7 GiB (GPU page)"); "" when
 // none holds any. `words` = "%1 holds %2 (GPU page)".
@@ -339,9 +322,9 @@ function vramTopText(st, words) {
 if (typeof module !== "undefined") {
   module.exports = {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
-    usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
+    usageRows: usageRows, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, widestSlot: widestSlot,
-    dimmTemps: dimmTemps, vramTopText: vramTopText, splitFigure: splitFigure
+    dimmTemps: dimmTemps, vramTopText: vramTopText
   }
 }
