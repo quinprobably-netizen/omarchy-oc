@@ -70,6 +70,8 @@ Rectangle {
   // One ←/→ press moves this many seconds (a 2-minute window in 24 steps).
   property real keySeconds: 5
   function keyEnter() { keyIndex = sampleCount - 1 }
+  // Enter jumps the scrub back to "now" (the newest sample).
+  function keyActivate() { keyIndex = sampleCount - 1 }
   function keyStep(dx) {
     var n = sampleCount
     if (n < 1) return
@@ -80,6 +82,8 @@ Rectangle {
   onHasCursorChanged: if (!hasCursor) keyIndex = -1
 
   readonly property color dim: Qt.darker(foreground, 1.4)
+  // The fainter print (limit labels, the axis row): root.dim2 in Panel.qml.
+  property color dim2: Qt.rgba(dim.r, dim.g, dim.b, 0.78)
   readonly property var list: series || []
   readonly property bool showAxis: note !== "" || nowText !== ""
   readonly property real axisHeight: showAxis ? axisMetrics.height + Style.space(2) : 0
@@ -320,15 +324,14 @@ Rectangle {
         y: band.limitY === null ? 0 : Math.max(0, Math.min(band.geom.height - height, Math.round(band.limitY - height / 2)))
         width: limitText.width + Style.space(4)
         height: limitText.height
-        radius: Style.cornerRadius > 0 ? Style.space(2) : 0
+        radius: Style.cornerRadius
         color: chart.tagColor
         Text {
           id: limitText
           x: Style.space(2)
           textFormat: Text.PlainText
           text: String(band.modelData.limit || "")
-          color: chart.dim
-          opacity: 0.8
+          color: chart.dim2
           font.family: chart.fontFamily
           font.pixelSize: Style.font.caption
         }
@@ -352,8 +355,7 @@ Rectangle {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: chart.note
-      color: chart.dim
-      opacity: 0.8
+      color: chart.dim2
       font.family: chart.fontFamily
       font.pixelSize: Style.font.caption
     }
@@ -368,8 +370,7 @@ Rectangle {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: mark ? mark.text : ""
-      color: chart.dim
-      opacity: 0.8
+      color: chart.dim2
       font.family: chart.fontFamily
       font.pixelSize: Style.font.caption
     }
@@ -380,8 +381,7 @@ Rectangle {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: chart.hoverIndex >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(chart.hoverIndex, chart.sampleCount, chart.tick), chart.nowText) : chart.nowText
-      color: chart.hoverIndex >= 0 ? chart.foreground : chart.dim
-      opacity: 0.8
+      color: chart.hoverIndex >= 0 ? chart.foreground : chart.dim2
       font.family: chart.fontFamily
       font.pixelSize: Style.font.caption
     }

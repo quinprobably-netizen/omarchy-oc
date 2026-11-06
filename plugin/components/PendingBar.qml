@@ -17,12 +17,17 @@ Item {
 
   // Keyboard cursor from Panel.qml: "" or one of the button keys.
   property string cursorOn: ""
+  // The slim copy Panel.qml pins over the viewport while this bar is
+  // scrolled away: a short question with the seconds left ("Keep
+  // "custom"? 14 s"), less padding. It shows only while `allowed`.
+  property bool compact: false
+  property bool allowed: true
 
   signal keep()
   signal revert()
 
   readonly property var info: Model.pendingInfo(root.status)
-  readonly property bool shown: info !== null
+  readonly property bool shown: info !== null && allowed
   readonly property var fraction: Model.pendingFraction(root.status)
   readonly property color fg: root.fg
   readonly property color accent: root.accent
@@ -37,7 +42,7 @@ Item {
   Rectangle {
     id: card
     width: parent.width
-    implicitHeight: row.implicitHeight + Style.space(14)
+    implicitHeight: row.implicitHeight + Style.space(bar.compact ? 8 : 14)
     radius: Style.cornerRadius
     color: Qt.rgba(bar.accent.r, bar.accent.g, bar.accent.b, 0.14)
     border.width: 1
@@ -64,7 +69,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: bar.info ? bar.root.strings.t("pending.bar").arg(bar.info.label).arg(bar.info.remaining) : ""
+        text: bar.info ? bar.root.strings.t(bar.compact ? "pending.short" : "pending.bar").arg(bar.info.label).arg(bar.info.remaining) : ""
         color: bar.fg
         font.family: bar.fontFamily
         font.pixelSize: Style.font.bodySmall

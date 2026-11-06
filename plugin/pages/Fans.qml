@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import qs.Commons
-import qs.Ui as Ui
 import "../Model.js" as Model
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
@@ -151,12 +150,16 @@ Column {
 
   Timer { id: confirmTimer; interval: 4000; onTriggered: page.confirmCalibrate = false }
 
-  // Esc disarms Calibrate before it closes the panel (Panel.qml).
+  // Esc disarms Calibrate, then takes the curve editor's keyboard out of
+  // a move or a selected point (CurveEditor.keyCancel), before it closes
+  // the panel (Panel.qml).
   function cancel() {
-    if (!confirmCalibrate) return false
-    confirmCalibrate = false
-    confirmTimer.stop()
-    return true
+    if (confirmCalibrate) {
+      confirmCalibrate = false
+      confirmTimer.stop()
+      return true
+    }
+    return curveEditor.keyCancel()
   }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
@@ -395,7 +398,7 @@ Column {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             height: 1
-            color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.14)
+            color: page.root.hoverFill
           }
           Rectangle {
             visible: fanRow.hasMax || fanRow.modelData.stalled
@@ -461,8 +464,9 @@ Column {
 
           // Fans that ignored PWM: check again on demand (omarchy-fand also
           // does this at every start, e.g. after a BIOS change).
-          Ui.Button {
+          ActionButton {
             id: retestButton
+            primary: false
             visible: fanRow.deaf
             anchors.verticalCenter: parent.verticalCenter
             iconText: "󰑓"
@@ -471,10 +475,10 @@ Column {
             tooltipText: page.strings.t("fans.retest.tip")
             fontSize: Style.font.caption
             foreground: page.fg
+            accent: page.accent
             fontFamily: page.fontFamily
             horizontalPadding: Style.space(6)
             verticalPadding: Style.space(2)
-            bordered: true
             enabled: !page.calibrating
             hasCursor: page.focused === fanRepeater && fanRepeater.deafIds[fanRepeater.keyAt] === String(fanRow.modelData.id)
             onClicked: page.retest(fanRow.modelData.id)
@@ -567,8 +571,9 @@ Column {
     width: parent.width
     spacing: Style.space(14)
 
-    Ui.Button {
+    ActionButton {
       id: calibrateButton
+      primary: false
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === calibrateButton
       iconText: page.calibrating ? "󰑓" : "󰔛"
@@ -579,10 +584,10 @@ Column {
       tooltipText: page.strings.t("fans.calibrate.tip")
       fontSize: Style.font.caption
       foreground: page.confirmCalibrate ? page.urgent : page.fg
+      accent: page.accent
       fontFamily: page.fontFamily
       horizontalPadding: Style.space(8)
       verticalPadding: Style.space(3)
-      bordered: true
       enabled: !page.calibrating
       onClicked: page.calibrate()
     }

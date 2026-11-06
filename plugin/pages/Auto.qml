@@ -161,25 +161,28 @@ Column {
   }
 
   // ---- the picker's filter field ----
-  // Typed text stays in the field; Tab, Up/Down, Enter and Esc pass through
-  // it to the panel (Panel.qml's key catcher), so the cursor flow is the
-  // same as everywhere else. The field holds the active focus only while
-  // the page cursor is on it; `focusHome` is what had the focus before
-  // (the panel's key catcher), and gets it back.
+  // While the field has the keyboard, root.textEditing stands the panel's
+  // key catcher aside (h/j/k/l, x, Space and the arrows are text or caret
+  // keys here, not cursor keys), and the field itself sends Tab/Shift+Tab
+  // on round the panel's ring, Enter to addSingle() and Esc to cancel().
+  // The field holds the active focus only while the page cursor is on it;
+  // letting go hands the keyboard back to the key catcher.
   property string filterText: ""
   readonly property var pickView: Auto.filterMatchers(matchers, filterText, Auto.PICK_LIMIT)
-  property Item focusHome: null
-  function focusFilter() {
-    var cur = page.Window.activeFocusItem
-    if (cur && cur !== filterField) focusHome = cur
-    filterField.forceActiveFocus()
-  }
+  function focusFilter() { filterField.forceActiveFocus() }
   function releaseFilter() {
-    if (filterField.activeFocus && focusHome) focusHome.forceActiveFocus()
+    if (filterField.activeFocus) root.restoreKeys()
+    root.textEditing = false
   }
   // Enter in the field adds the one program left, if one is.
   function addSingle() {
     if (pickView.single !== null) addRule(pickView.single.matcher)
+  }
+  // Tab out of the field: let go of the keyboard first, then move on
+  // round the panel's ring (the bars, then the page's controls).
+  function tabFromFilter(direction) {
+    releaseFilter()
+    root.tabKey(direction)
   }
   onFocusedChanged: {
     if (focused === filterField) { if (!filterField.activeFocus) focusFilter() }
@@ -434,16 +437,18 @@ Column {
     width: parent.width
     spacing: Style.space(8)
 
-    Button {
+    ActionButton {
       id: addButton
+      primary: false
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === addButton
       text: page.strings.t("auto.add")
       fontSize: Style.font.bodySmall
+      horizontalPadding: Style.space(10)
+      verticalPadding: Style.space(4)
       foreground: page.fg
       accent: page.accent
       fontFamily: page.fontFamily
-      bordered: true
       onClicked: page.openAdd()
     }
     Hint { text: page.strings.t("auto.add.hint") }
@@ -483,10 +488,29 @@ Column {
           font.pixelSize: Style.font.bodySmall
           verticalPadding: Style.space(3)
           onTextChanged: page.filterText = text
-          // A click into the field puts the page cursor on it.
-          onActiveFocusChanged: if (filterField.activeFocus && page.focused !== filterField) page.cursor = page.focusables.indexOf(filterField)
-          // Return passes through the field to the panel, which activates
-          // the page cursor: this.
+          // A click into the field puts the page cursor on it. Holding the
+          // keyboard, it stands the panel's key catcher aside.
+          onActiveFocusChanged: {
+            page.root.textEditing = filterField.activeFocus
+            if (filterField.activeFocus && page.focused !== filterField) page.cursor = page.focusables.indexOf(filterField)
+          }
+          // The keys the catcher would have taken: Tab/Shift+Tab move on
+          // (and let go of the field), Enter adds the one program left, Esc
+          // closes the card. Up/Down do nothing here.
+          Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+              page.tabFromFilter(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+              page.addSingle()
+            } else if (event.key === Qt.Key_Escape) {
+              if (!page.cancel()) page.root.escapeKey()
+            } else if (event.key !== Qt.Key_Up && event.key !== Qt.Key_Down) {
+              return
+            }
+            event.accepted = true
+          }
+          // Enter with the page cursor on the field but the keyboard back
+          // with the panel (after a click elsewhere): the same as in it.
           function keyActivate() { page.addSingle() }
         }
       }
@@ -558,14 +582,17 @@ Column {
         font.pixelSize: Style.font.caption
       }
 
-      Button {
+      ActionButton {
         id: cancelButton
+        primary: false
         hasCursor: page.focused === cancelButton
         text: page.strings.t("auto.add.cancel")
         fontSize: Style.font.caption
+        horizontalPadding: Style.space(10)
+        verticalPadding: Style.space(3)
         foreground: page.fg
+        accent: page.accent
         fontFamily: page.fontFamily
-        bordered: true
         onClicked: page.closeAdd()
       }
     }
@@ -723,16 +750,18 @@ Column {
       font.family: page.fontFamily
       font.pixelSize: Style.font.caption
     }
-    Button {
+    ActionButton {
       id: setTripButton
+      primary: false
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === setTripButton
       text: page.strings.t("auto.watchdog.cpu.set").arg(page.cpuThrottleC)
       fontSize: Style.font.caption
+      horizontalPadding: Style.space(10)
+      verticalPadding: Style.space(3)
       foreground: page.fg
       accent: page.accent
       fontFamily: page.fontFamily
-      bordered: true
       enabled: page.wdOn
       // One click sets the whole fix: the trip at the throttle point and a
       // hold long enough that a stress test at Tjmax doesn't trip it.

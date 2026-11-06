@@ -65,8 +65,9 @@ Column {
   // The automation line, with a watchdog that cannot fire split off so it
   // can be drawn in urgent.
   readonly property var autoParts: Model.automationParts(st, Auto.cpuThrottleC(st))
-  // Its health segment ("0 MCE · 0 GPU resets"), urgent once either count
-  // is above 0, and the kernel reports behind it for the tooltip.
+  // Its health segment ("1 MCE · 0 GPU resets", urgent), only once either
+  // count is above 0; the tooltip has the counts at 0 and the kernel
+  // reports behind them.
   readonly property var health: Model.healthParts(st)
   readonly property string healthTip: Model.healthTip(st)
 
@@ -213,8 +214,9 @@ Column {
 
   // ---- automation line (a door to the Auto page) ----
   // Three Texts: the line, a fault segment in urgent ("watchdog can't
-  // fire"), then the dim health counts (urgent once one is above 0); the
-  // last two keep their width while the line elides.
+  // fire"), then the health counts in urgent (only while one is above 0;
+  // at 0 they stay in the tooltip); the last two keep their width while
+  // the line elides.
   Rectangle {
     id: autoLine
     visible: page.alive

@@ -17,6 +17,11 @@ Item {
 
   // Keyboard cursor from Panel.qml: "" or one of the button keys.
   property string cursorOn: ""
+  // The slim copy Panel.qml pins over the viewport while this bar is
+  // scrolled away: the count alone ("1 change"), less padding. It shows
+  // only while `allowed`.
+  property bool compact: false
+  property bool allowed: true
 
   signal apply()
   signal discard()
@@ -24,7 +29,7 @@ Item {
   readonly property int count: Model.stagedCount(root.staged)
   readonly property string summary: Model.stagedSummary(root.staged)
   readonly property string profile: root.staged ? Model.plain(String(root.staged.profile || "")) : ""
-  readonly property bool shown: count > 0
+  readonly property bool shown: count > 0 && allowed
   readonly property color fg: root.fg
   readonly property color accent: root.accent
   readonly property string fontFamily: root.fontFamily
@@ -38,7 +43,7 @@ Item {
   Rectangle {
     id: card
     width: parent.width
-    implicitHeight: row.implicitHeight + Style.space(14)
+    implicitHeight: row.implicitHeight + Style.space(bar.compact ? 8 : 14)
     radius: Style.cornerRadius
     color: Qt.rgba(bar.accent.r, bar.accent.g, bar.accent.b, 0.16)
     border.width: 1
@@ -65,7 +70,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: bar.root.strings.tn("stage.changes", bar.count).arg(bar.count).arg(bar.summary)
+        text: bar.compact ? bar.root.strings.tn("stage.count", bar.count).arg(bar.count)
+          : bar.root.strings.tn("stage.changes", bar.count).arg(bar.count).arg(bar.summary)
         color: bar.fg
         font.family: bar.fontFamily
         font.pixelSize: Style.font.bodySmall

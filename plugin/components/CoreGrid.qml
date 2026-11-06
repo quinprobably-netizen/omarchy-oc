@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
+import "../lib/tokens.js" as Tokens
 
 // One tile per physical core:
 //
@@ -82,9 +83,9 @@ Grid {
       implicitHeight: col.implicitHeight + Style.space(10)
       radius: Style.cornerRadius
       color: tile.on ? Style.selectedFillFor(grid.foreground, grid.accent)
-        : area.containsMouse && grid.interactive ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
-        : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.06)
-      scale: area.pressed ? 0.97 : 1 // root.pressScale (fills are root.hoverFill / restFill)
+        : area.containsMouse && grid.interactive ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, Tokens.HOVER_FILL)
+        : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, Tokens.REST_FILL)
+      scale: area.pressed ? Tokens.PRESS_SCALE : 1
       // Every tile has a faint outline. The accent is state: the selected
       // core in full, a staged or overridden one fainter, so the change
       // shows at the core before Apply.
@@ -142,7 +143,7 @@ Grid {
               text: tile.tier
               color: grid.dim
               font.family: grid.fontFamily
-              font.pixelSize: Style.font.caption - 1
+              font.pixelSize: Style.font.caption
             }
           }
         }

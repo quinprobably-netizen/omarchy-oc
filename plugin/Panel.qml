@@ -64,6 +64,20 @@ Panel {
   property string error: ""
   property var lastReport: null
 
+  // A page's text field has the keyboard (the Auto page's Find field):
+  // the key catcher stands aside so every key reaches the field (the
+  // arrows, Enter and Esc would otherwise walk the rail, activate or
+  // close), and the field handles Tab, Enter and Esc itself. Cleared
+  // whenever the page changes or the panel opens.
+  property bool textEditing: false
+  onPageChanged: textEditing = false
+  // The keyboard back to the panel's key catcher (a field letting go).
+  function restoreKeys() { keyCatcher.forceActiveFocus() }
+
+  // Session state of the CPU page's "Live" section: collapsed by default,
+  // so the page's controls start near the top.
+  property bool cpuLiveOpen: false
+
   readonly property color fg: bar ? bar.barForeground : Commons.Color.foreground
   readonly property color accent: Commons.Color.accent
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
@@ -85,6 +99,8 @@ Panel {
   // Layout and colour roles shared by every page. Colours derive from the
   // theme so the panel follows it; each role means one thing everywhere.
   readonly property real labelWidth: Style.space(96)
+  // The right margin the body keeps while the scroll bar shows.
+  readonly property real scrollGutter: Style.space(8)
   // Data marks (sparklines, bars, slider fills) are a tinted accent so the
   // full accent stays for state: a toggle that is on, the active chip, the
   // primary button. Temperature is neutral and only urgent when hot.
@@ -259,6 +275,7 @@ Panel {
     if (!opened) return
     legendIntro = true
     legendTimer.restart()
+    textEditing = false
     cursorActive = false
     railCursor = Model.pageIndex(page)
     clearPageCursor()
@@ -317,6 +334,19 @@ Panel {
     }
     if (p && typeof p.tabRequested === "function") p.tabRequested(d)
   }
+
+  // Tab from the key catcher or from a page's text field: the bars, then
+  // the page's controls, and the cursor scrolled into view.
+  function tabKey(direction) {
+    cursorActive = false
+    tabAll(direction)
+    Qt.callLater(revealCursor)
+  }
+
+  // The body is taller than the card, so the wheel scrolls it: a slider
+  // under the pointer leaves plain notches to the page (Shift or
+  // Ctrl+wheel still steps it).
+  readonly property bool scrollable: scroller.interactive
 
   // A Keep/Revert window or an alert is urgent: bring the top into view
   // when one appears (not for the stage bar, which appears mid-drag; the
@@ -426,6 +456,7 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
+      blocked: root.textEditing
       // Up/Down walk the rail (and drop the page cursor). Tab and Shift+Tab
       // move the page's cursor; while it is on a control, Left/Right adjust
       // that control, otherwise they walk the rail too. Enter keeps pending
@@ -453,11 +484,7 @@ Panel {
         else if (root.pending) root.keep()
       }
       onCloseRequested: root.escapeKey()
-      onTabRequested: function(direction) {
-        root.cursorActive = false
-        root.tabAll(direction)
-        Qt.callLater(root.revealCursor)
-      }
+      onTabRequested: function(direction) { root.tabKey(direction) }
 
       // The body scrolls when a page is taller than the screen allows (the
       // shell caps the card at the available height). Keyboard focus and
@@ -472,13 +499,25 @@ Panel {
         interactive: contentHeight > height + 1
         Behavior on contentY { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
+        // A thin themed thumb on no track. The body keeps a right margin
+        // for it while it shows, so it never sits on a right-aligned readout.
         Controls.ScrollBar.vertical: Controls.ScrollBar {
+          id: scrollBar
           policy: scroller.interactive ? Controls.ScrollBar.AsNeeded : Controls.ScrollBar.AlwaysOff
+          padding: Style.space(1)
+          contentItem: Rectangle {
+            implicitWidth: Math.max(2, Style.space(3))
+            implicitHeight: Style.space(24)
+            radius: width / 2
+            color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, scrollBar.pressed || scrollBar.hovered ? 0.45 : 0.25)
+            Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+          }
+          background: Item {}
         }
 
         Row {
           id: body
-          width: scroller.width
+          width: scroller.width - (scroller.interactive ? root.scrollGutter : 0)
           spacing: Style.space(12)
 
           Rail {
@@ -499,6 +538,7 @@ Panel {
           // The cards (offline, alert, Keep/Revert, Apply) and the result
           // line, then the page, then the key legend.
           Column {
+            id: pageColumn
             width: body.width - rail.width - body.spacing
             spacing: Style.space(10)
 
@@ -581,6 +621,45 @@ Panel {
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
             }
+          }
+        }
+      }
+
+      // The Keep/Revert and Apply bars scrolled out of view: a slim copy
+      // of each pinned to the top of the viewport, over the page column,
+      // with the same actions. Only while the real bar is out of sight, so
+      // it never covers the page for good.
+      Rectangle {
+        id: pinnedBars
+        x: pageColumn.x
+        width: pageColumn.width
+        height: pinnedColumn.implicitHeight > 0 ? pinnedColumn.implicitHeight + Style.space(4) : 0
+        visible: height > 0
+        color: Commons.Color.popups.background
+        z: 2
+
+        Column {
+          id: pinnedColumn
+          width: parent.width
+          spacing: Style.space(4)
+
+          PendingBar {
+            width: parent.width
+            compact: true
+            allowed: pendingBar.shown && scroller.contentY > pageColumn.y + pendingBar.y + pendingBar.height
+            cursorOn: pendingBar.cursorOn
+            root: root
+            onKeep: root.keep()
+            onRevert: root.revert()
+          }
+          StageBar {
+            width: parent.width
+            compact: true
+            allowed: stageBar.shown && scroller.contentY > pageColumn.y + stageBar.y + stageBar.height
+            cursorOn: stageBar.cursorOn
+            root: root
+            onApply: root.applyStaged()
+            onDiscard: root.discardStaged()
           }
         }
       }

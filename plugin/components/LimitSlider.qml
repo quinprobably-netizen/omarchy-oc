@@ -59,6 +59,12 @@ Item {
   property real labelWidth: Style.space(96)
   property real readoutWidth: Style.space(70)
   property bool hasCursor: false
+  // The page scrolls under the wheel (root.scrollable): a plain notch
+  // over the track scrolls it, and only Shift+wheel (or Ctrl+wheel) steps
+  // the value. `wheelHint` says so in a hover tooltip. Not scrolling,
+  // every notch steps, as before.
+  property bool wheelScrolls: false
+  property string wheelHint: ""
 
   signal moved(real v)
 
@@ -190,7 +196,7 @@ Item {
         width: parent.width - x
         height: parent.height
         radius: parent.radius
-        color: Qt.rgba(slider.warnColor.r, slider.warnColor.g, slider.warnColor.b, past ? 0.22 : slider.dragging || mouse.containsMouse ? 0.08 : 0)
+        color: Qt.rgba(slider.warnColor.r, slider.warnColor.g, slider.warnColor.b, past ? 0.22 : slider.dragging || mouse.containsMouse ? Tokens.REST_FILL : 0)
       }
 
       Rectangle {
@@ -280,7 +286,7 @@ Item {
       y: track.y + track.height + Style.space(3)
       height: Style.space(4)
       radius: height / 2
-      color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, 0.08)
+      color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, Tokens.REST_FILL)
 
       Rectangle {
         anchors.left: parent.left
@@ -356,8 +362,14 @@ Item {
       onReleased: slider.dragging = false
       onCanceled: slider.dragging = false
       onWheel: function(w) {
+        var stepKey = (w.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
+        // A plain notch on a scrolling page goes on to the Flickable.
+        if (slider.wheelScrolls && !stepKey) { w.accepted = false; return }
+        // Shift+wheel may arrive as a horizontal delta.
+        var d = w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x
+        if (d === 0) return
         var base = slider.baseValue()
-        var v = slider.snap(base + (w.angleDelta.y > 0 ? slider.step : -slider.step))
+        var v = slider.snap(base + (d > 0 ? slider.step : -slider.step))
         if (v !== base) slider.moved(v)
       }
     }
@@ -396,7 +408,7 @@ Item {
         text: slider.note
         color: slider.dim
         font.family: slider.fontFamily
-        font.pixelSize: Style.font.caption - 1
+        font.pixelSize: Style.font.caption
       }
       Text {
         id: resetLink
@@ -405,7 +417,7 @@ Item {
         text: slider.resetText
         color: resetMouse.containsMouse ? slider.foreground : slider.dim
         font.family: slider.fontFamily
-        font.pixelSize: Style.font.caption - 1
+        font.pixelSize: Style.font.caption
         font.underline: true
         MouseArea {
           id: resetMouse
@@ -425,11 +437,11 @@ Item {
       text: slider.stagedText
       color: slider.accent
       font.family: slider.fontFamily
-      font.pixelSize: Style.font.caption - 1
+      font.pixelSize: Style.font.caption
     }
   }
 
-  // Why the control is off, on hover.
+  // Hover over a disabled control (the track's area is off then).
   MouseArea {
     id: hover
     anchors.fill: parent
@@ -438,12 +450,14 @@ Item {
     acceptedButtons: Qt.NoButton
   }
 
+  // Why the control is off, or (on a scrolling page) how the wheel works.
   ToolTip {
-    visible: slider.disabledReason !== "" && hover.containsMouse
-    delay: 400
+    readonly property bool why: slider.disabledReason !== "" && hover.containsMouse
+    visible: why || (slider.wheelScrolls && slider.wheelHint !== "" && mouse.containsMouse && !slider.dragging)
+    delay: why ? 400 : 900
     contentItem: Text {
       textFormat: Text.PlainText
-      text: slider.disabledReason
+      text: slider.disabledReason !== "" ? slider.disabledReason : slider.wheelHint
       color: Commons.Color.tooltip.text
       font.family: slider.fontFamily
       font.pixelSize: Style.font.bodySmall

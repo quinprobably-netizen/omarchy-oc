@@ -319,7 +319,7 @@ Column {
         text: page.strings.t("memory.history.ceiling")
         color: page.dim
         font.family: page.fontFamily
-        font.pixelSize: Style.font.caption - 1
+        font.pixelSize: Style.font.caption
       }
 
       // The hairline at the hovered sample.

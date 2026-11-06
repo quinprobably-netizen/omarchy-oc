@@ -84,7 +84,8 @@ Column {
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   property int cursor: -1
-  readonly property var focusables: [chart, powerSlider, maxSlider, minSlider, profileSeg]
+  // Controls first, the reading (the chart) last.
+  readonly property var focusables: [powerSlider, maxSlider, minSlider, profileSeg, chart]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -154,6 +155,7 @@ Column {
     id: chart
     visible: page.shown
     hasCursor: page.focused === chart
+    dim2: page.root.dim2
     tick: ChartLib.historyTick(page.st ? page.st.history : null)
     accent: page.accent
     width: parent.width
@@ -182,6 +184,8 @@ Column {
     visible: page.shown
     width: parent.width
     hasCursor: page.focused === powerSlider
+    wheelScrolls: page.root.scrollable
+    wheelHint: page.strings.t("slider.wheel")
     label: page.strings.t("gpu.power")
     value: Model.shownLimit(page.stagedChanges, "gpu.power_w", page.gpuTune ? page.gpuTune.power_w : null, page.powerRow.value)
     staged: Model.stagedHas(page.stagedChanges, "gpu.power_w")
@@ -222,6 +226,8 @@ Column {
     visible: page.shown
     width: parent.width
     hasCursor: page.focused === maxSlider
+    wheelScrolls: page.root.scrollable
+    wheelHint: page.strings.t("slider.wheel")
     label: page.strings.t("gpu.max_clock")
     value: page.shownMax
     stock: page.maxRow.stock
@@ -248,6 +254,8 @@ Column {
     visible: page.shown
     width: parent.width
     hasCursor: page.focused === minSlider
+    wheelScrolls: page.root.scrollable
+    wheelHint: page.strings.t("slider.wheel")
     label: page.strings.t("gpu.min_clock")
     value: page.shownMin
     stock: page.minRow.stock

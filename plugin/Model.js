@@ -414,7 +414,9 @@ function heldUntilReboot(st) {
 // (`fault`) for the page to draw in urgent. `text` is the rest of the line
 // (it ends with the separator when a fault follows). With a fault the line
 // is kept short enough not to elide: the fault is "watchdog can't fire"
-// and "no rules" is left out of the neutral part.
+// and "no rules" is left out of the neutral part; the base profile goes
+// too, but only while the health counts follow (healthParts: shown only
+// above 0).
 function automationParts(st, cpuThrottleC) {
   if (!st) return { text: "", fault: "" }
   var rules = st.rules ? st.rules.length : 0
@@ -429,9 +431,12 @@ function automationParts(st, cpuThrottleC) {
   if (st.auto_switch && st.auto_profile) head = "Auto → " + profileLabel(st.auto_profile)
   else head = (st.auto_switch ? "Auto on" : "Auto off") + " · base " + profileLabel(st.base)
   // With a fault the line must keep the fault (and the health counts after
-  // it) whole: drop the base profile rather than eliding mid-word.
+  // it) whole: drop the base profile rather than eliding mid-word. Without
+  // health counts on the line there is room for it.
   if (fault !== "") {
-    var shortHead = st.auto_switch && st.auto_profile ? head : (st.auto_switch ? "Auto on" : "Auto off")
+    var shortHead = st.auto_switch && st.auto_profile ? head
+      : healthParts(st).text === "" ? head
+      : (st.auto_switch ? "Auto on" : "Auto off")
     return { text: shortHead + " · " + (rules === 0 ? "" : ruleText + " · "), fault: fault }
   }
   return { text: head + " · " + ruleText + " · " + wd, fault: fault }
@@ -765,15 +770,24 @@ function ago(t, now) {
 }
 
 // The automation line's health segment, from the kernel log the daemon
-// follows: "0 MCE · 0 GPU resets", urgent once either count is above 0.
-// "" when the daemon reports no health.
+// follows: "1 MCE · 0 GPU resets", only once either count is above 0 (then
+// urgent). All clear ("0 MCE · 0 GPU resets", healthCounts) is left to the
+// tooltip, so the line keeps its room. "" when the daemon reports no health.
 function healthParts(st) {
+  var text = healthCounts(st)
+  var h = st && st.health ? st.health : null
+  var bad = text !== "" && ((num(h.mce) || 0) > 0 || (num(h.gpu_hangs) || 0) > 0)
+  return bad ? { text: text, urgent: true } : { text: "", urgent: false }
+}
+
+// "0 MCE · 1 GPU reset", or "" when the daemon reports no health.
+function healthCounts(st) {
   var h = st && st.health ? st.health : null
   var mce = h ? num(h.mce) : null, gpu = h ? num(h.gpu_hangs) : null
-  if (mce === null && gpu === null) return { text: "", urgent: false }
+  if (mce === null && gpu === null) return ""
   mce = mce || 0
   gpu = gpu || 0
-  return { text: mce + " MCE · " + gpu + (gpu === 1 ? " GPU reset" : " GPU resets"), urgent: mce > 0 || gpu > 0 }
+  return mce + " MCE · " + gpu + (gpu === 1 ? " GPU reset" : " GPU resets")
 }
 
 var HEALTH_TIP_LINES = 5
@@ -800,7 +814,7 @@ function healthTip(st) {
   } else if (Array.isArray(h.recent)) {
     for (var j = h.recent.length - 1; j >= 0 && lines.length < HEALTH_TIP_LINES; j--) lines.push(clip(h.recent[j]))
   }
-  if (lines.length === 0) return "No machine checks or GPU resets since the daemon started"
+  if (lines.length === 0) return healthCounts(st) + " since the daemon started"
   return "Kernel log, newest first:\n" + lines.join("\n")
 }
 
@@ -1063,6 +1077,23 @@ function cpuPeakLine(st) {
   return parts.length ? "peak " + parts.join(" · ") : ""
 }
 
+// The CPU page's collapsed "Live" row: the newest sample of each chart
+// band, "3386 MHz avg · 57 °C · 20 W" (a missing one is left out; "" with
+// none). Short enough for a section hint.
+function cpuLiveSummary(st) {
+  var last = function(name) {
+    var vals = series(st, name)
+    for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
+    return null
+  }
+  var mhz = last("cpu_mhz"), t = last("cpu_temp"), w = last("cpu_w")
+  var parts = []
+  if (mhz !== null) parts.push(fmt(mhz, 0, " MHz") + " avg")
+  if (t !== null) parts.push(fmt(t, 0, " °C"))
+  if (w !== null) parts.push(fmt(w, 0, " W"))
+  return parts.join(" · ")
+}
+
 // AMD's published limits for parts whose stock table can't be read, so a
 // slider still has a stock tick. Matched on the exact model name
 // (cpuModel). Only values AMD states for the part; a missing one draws no
@@ -1237,9 +1268,10 @@ function coBeyondBios(v) {
 
 // The tier tag on a core tile: only the Zen 4 cores of a hybrid part are
 // tagged; the Zen 4c majority carries no tag (the header caption counts
-// both).
+// both). Short ("Z4"): the tag shares a narrow tile with "C0 ★" at
+// caption size.
 function tierTag(tier, hasDense) {
-  return hasDense && tier === "fast" ? tierLabel("fast", true) : ""
+  return hasDense && tier === "fast" ? "Z4" : ""
 }
 
 // A value typed on the omarchy-shell command line: numbers and booleans as
@@ -1672,7 +1704,7 @@ if (typeof module !== "undefined") {
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileChips: profileChips,
     automationLine: automationLine, automationParts: automationParts, ceilingGhz: ceilingGhz, ceilingRpm: ceilingRpm, series: series, cpuTile: cpuTile, gpuTile: gpuTile, memTile: memTile,
     fansTile: fansTile, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
-    profileChipTip: profileChipTip, chipAction: chipAction, ago: ago, healthParts: healthParts, healthTip: healthTip, tilePeaks: tilePeaks,
+    profileChipTip: profileChipTip, chipAction: chipAction, ago: ago, healthParts: healthParts, healthCounts: healthCounts, healthTip: healthTip, tilePeaks: tilePeaks,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
@@ -1680,7 +1712,7 @@ if (typeof module !== "undefined") {
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, tierTag: tierTag, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
-    fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
+    fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuLiveSummary: cpuLiveSummary, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, clockReadout: clockReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote,
