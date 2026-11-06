@@ -106,11 +106,6 @@ Column {
   // Its recorded results (the "Last result" card) and their verdict (the
   // header figure while no test runs).
   readonly property var lastResults: T.profileResults(st, shownProfile, Model.profileLabel)
-  // A recorded per-core run with each core's clock: its grid is in the
-  // card, so the "results appear here" line goes.
-  readonly property bool lastHasCoreGrid: lastResults.some(function(r) {
-    return r.kind === "cpu" && T.resultCoreTiles([{ core: -1 }], r.result).length > 0
-  })
   // Boots that went down with its settings live (profiles[i].crashes).
   readonly property int lastCrashes: T.profileCrashes(st, shownProfile)
   // "Stock · untested", "Stock · ✓ passed 1 h ago", "Max · ✗ failed".
@@ -275,14 +270,13 @@ Column {
   // verdict, named like the other pages' figures (no pill: it is a reading,
   // not a button): "Stock · untested" dim, "Stock · ✓ passed 1 h ago" in
   // root.okColor, "Max · ✗ failed" urgent. Words and ✓/✗ only; the hollow
-  // ring is the Overview's never-kept mark.
+  // ring is the Overview's never-kept mark. The verdict is the one place
+  // the page names the profile; the caption does not repeat it.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("test.title")
-    caption: page.st
-      ? page.strings.t("test.profile").arg(page.shownProfileLabel)
-      : page.strings.t("overview.offline")
+    caption: page.st ? page.strings.t("test.profile") : page.strings.t("overview.offline")
     value: page.st && page.running ? T.fmtClock(page.elapsed) : ""
     valueLabel: page.strings.t("test.elapsed")
 
@@ -356,29 +350,33 @@ Column {
       .arg(T.fmtSpan(T.perCoreSeconds(page.shownSeconds, page.coreList.length)))
   }
 
-  ActionButton {
-    id: actionButton
+  // The one start/stop button; what it does (and, when the per-core test
+  // was picked for the profile, why) is on the "?" beside it.
+  Row {
     visible: page.alive
     x: page.controlX
-    hasCursor: page.focused === actionButton
-    text: page.running
-      ? page.strings.t("test.stop")
-      : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
-    primary: !page.running
-    enabled: page.alive
-    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-    onClicked: page.running ? page.stop() : page.start(page.kind)
-  }
+    spacing: Style.space(8)
 
-  // What the button does, under it in the control column; when the
-  // per-core test was picked for the profile, why.
-  Caption {
-    visible: page.alive && !page.showRun
-    x: page.controlX
-    width: parent.width - x
-    text: page.hasCo && page.pickedKind === "" && page.perCore
-      ? page.strings.t("test.idle.co").arg(page.shownProfileLabel)
-      : page.strings.t("test.idle")
+    ActionButton {
+      id: actionButton
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === actionButton
+      text: page.running
+        ? page.strings.t("test.stop")
+        : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
+      primary: !page.running
+      enabled: page.alive
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onClicked: page.running ? page.stop() : page.start(page.kind)
+    }
+    InfoTip {
+      root: page.root
+      anchors.verticalCenter: parent.verticalCenter
+      text: page.running ? ""
+        : page.hasCo && page.pickedKind === "" && page.perCore
+          ? page.strings.t("test.idle.co").arg(page.shownProfileLabel)
+          : page.strings.t("test.idle")
+    }
   }
 
   // test-start refusals (pending settings, a test already running) and a
@@ -399,8 +397,7 @@ Column {
   // The profile's recorded results while no test is shown: verdict, kind,
   // length, the tester's figure, when, and a "short" tag on a run under
   // 30 min. A short all-core pass on a Curve Optimizer profile points at
-  // the per-core test. An untested profile keeps the card, with what a
-  // run would check in place of the results.
+  // the per-core test. An untested profile keeps the card, one line.
   Rectangle {
     visible: page.alive && !page.showRun
     width: parent.width
@@ -418,7 +415,7 @@ Column {
 
       Text {
         textFormat: Text.PlainText
-        text: page.strings.t("test.last").arg(page.shownProfileLabel)
+        text: page.strings.t("test.last")
         color: page.fg
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
@@ -428,9 +425,7 @@ Column {
       Caption {
         visible: page.lastResults.length === 0
         width: parent.width
-        text: page.strings.t(page.kind === "gpu" ? "test.last.none.gpu" : "test.last.none.cpu")
-          .arg(page.shownProfileLabel)
-          .arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
+        text: page.strings.t("test.last.none")
       }
 
       Repeater {
@@ -511,15 +506,6 @@ Column {
         color: page.urgent
         font.family: page.fontFamily
         font.pixelSize: Style.font.caption
-      }
-
-      // No core grid until a run reports per-core results (live clocks in
-      // the CPU page's tiles would look editable and mean nothing here):
-      // the card's last line says where the results will go.
-      Caption {
-        visible: page.coreList.length > 0 && !page.lastHasCoreGrid
-        width: parent.width
-        text: page.strings.t("test.grid.preview")
       }
     }
   }

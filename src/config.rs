@@ -31,8 +31,12 @@ pub struct Watchdog {
 }
 
 impl Default for Watchdog {
+    /// The CPU trip sits at the throttle point (Tjmax, 95 °C on the 8500G):
+    /// a point above it can never fire, since the CPU holds itself there.
+    /// The 30 s hold lets a stress test sit at Tjmax without tripping.
+    /// Fresh configs only; a stored config keeps its own values.
     fn default() -> Self {
-        Watchdog { enabled: true, cpu_max_c: 98.0, gpu_max_c: 100.0, seconds: 5, on_errors: true, fallback: "stock".into(), last_trip: None }
+        Watchdog { enabled: true, cpu_max_c: 95.0, gpu_max_c: 100.0, seconds: 30, on_errors: true, fallback: "stock".into(), last_trip: None }
     }
 }
 
@@ -336,6 +340,15 @@ mod tests {
         assert_eq!(Config::load(&q).base, "stock");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watchdog_default_can_fire_on_a_cpu_that_holds_tjmax() {
+        let w = Watchdog::default();
+        assert_eq!((w.cpu_max_c, w.seconds), (95.0, 30), "at Tjmax, with a hold a stress test survives");
+        // A stored config is not migrated: its own values stand.
+        let kept: Config = serde_json::from_str(r#"{"version":1,"watchdog":{"cpu_max_c":98,"seconds":5}}"#).unwrap();
+        assert_eq!((kept.watchdog.cpu_max_c, kept.watchdog.seconds), (98.0, 5));
     }
 
     #[test]

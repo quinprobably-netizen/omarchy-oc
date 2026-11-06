@@ -10,10 +10,11 @@ import "../components"
 
 // Auto page: the auto-switch toggle, the rules list (first match wins) with
 // a per-rule profile pick and an "add from running programs" picker, the
-// "Otherwise use" base profile, apply-at-boot, the watchdog (trip points,
-// errors, fallback) and the Keep/Revert window. Everything here is a plain
-// daemon request that takes effect at once; nothing is staged. Every row
-// is one line, so its label sits level with its control.
+// "Default profile" base, apply-at-boot, the watchdog (trip points, errors,
+// fallback) and the Keep/Revert window. Everything here is a plain daemon
+// request that takes effect at once; nothing is staged. Every row is one
+// line, so its label sits level with its control. Explanations live in the
+// section "?" and the InfoTips beside the controls, not on screen.
 Column {
   id: page
 
@@ -242,11 +243,13 @@ Column {
   // strip with seven names and their glyphs): then the control drops under
   // the label and takes the row's full width instead of running past the
   // edge. Otherwise it is a SettingRow. A `hint` sits after the control,
-  // or on the label's line in the control column once the row wraps.
+  // or on the label's line in the control column once the row wraps; an
+  // `info` is the "?" after the label.
   component WrapRow: Item {
     id: wrap
     property alias label: wrapLabel.text
     property alias hint: wrapHint.text
+    property alias info: wrapTip.text
     default property alias content: slot.data
     readonly property real slotWidth: slot.childrenRect.width
     readonly property real slotHeight: slot.childrenRect.height
@@ -260,7 +263,16 @@ Column {
     RowLabel {
       id: wrapLabel
       root: page.root
+      // On its own line the label has the row's width, not the column's.
+      width: wrap.wraps ? wrap.width : page.root.labelWidth
       y: wrap.wraps ? 0 : Math.round((wrap.implicitHeight - implicitHeight) / 2)
+    }
+    // After the label's text (the label itself spans the label column).
+    InfoTip {
+      id: wrapTip
+      root: page.root
+      x: Math.min(wrapLabel.contentWidth, wrapLabel.width) + Style.space(4)
+      anchors.verticalCenter: wrapLabel.verticalCenter
     }
     Text {
       id: wrapHint
@@ -286,21 +298,6 @@ Column {
   component Hint: Text {
     anchors.verticalCenter: parent.verticalCenter
     elide: Text.ElideRight
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-  }
-
-  // A dim note under a row, starting at the control column (a plain child
-  // of the page Column: no vertical anchors).
-  component Note: Text {
-    // `wide`: from the label column, for a sentence that would otherwise
-    // wrap one word onto a second line.
-    property bool wide: false
-    x: wide ? 0 : page.controlX
-    width: parent.width - x
-    wrapMode: Text.Wrap
     textFormat: Text.PlainText
     color: page.dim
     font.family: page.fontFamily
@@ -360,15 +357,16 @@ Column {
 
 
   // ---- rules ----
-  // With Auto off and rules on the list, the hint says they are not
-  // running, in urgent: the rules exist but nothing applies them.
+  // The one hint: "instant" (a rule takes effect as soon as it is added),
+  // or "not running" while Auto is off with rules on the list (the rules
+  // exist but nothing applies them; a state, so dim, not urgent).
   SectionLabel {
     visible: page.alive
     root: page.root
     width: parent.width
     text: page.strings.t("auto.rules")
-    hint: page.strings.t(Auto.rulesHint(page.st) === "off" ? "auto.rules.hint.off" : "auto.rules.hint")
-    hintColor: Auto.rulesHint(page.st) === "off" ? page.urgent : page.dim
+    hint: page.strings.t(Auto.rulesHint(page.st) === "off" ? "auto.rules.hint.off" : "auto.instant")
+    info: page.strings.t("auto.rules.info")
   }
 
   Text {
@@ -427,25 +425,17 @@ Column {
     }
   }
 
-  // "Add a rule" (a bordered button with its hint), or the picker in its
-  // place.
-  Row {
+  // "Add a rule" (a bordered button), or the picker in its place.
+  ActionButton {
+    id: addButton
     visible: page.alive && !page.adding
-    width: parent.width
-    spacing: Style.space(8)
-
-    ActionButton {
-      id: addButton
-      primary: false
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === addButton
-      text: page.strings.t("auto.add")
-      foreground: page.fg
-      accent: page.accent
-      fontFamily: page.fontFamily
-      onClicked: page.openAdd()
-    }
-    Hint { text: page.strings.t("auto.add.hint") }
+    primary: false
+    hasCursor: page.focused === addButton
+    text: page.strings.t("auto.add")
+    foreground: page.fg
+    accent: page.accent
+    fontFamily: page.fontFamily
+    onClicked: page.openAdd()
   }
 
   Rectangle {
@@ -591,13 +581,12 @@ Column {
     }
   }
 
-  // A setting, so a pick-one strip (the Overview's chips mean "apply");
-  // picking one applies it at once, hence the hint.
+  // The base profile: a setting, so a pick-one strip (the Overview's chips
+  // mean "apply"); picking one applies it at once, like everything here.
   WrapRow {
     visible: page.alive
     forceWrap: true
     label: page.strings.t("auto.otherwise")
-    hint: page.strings.t("auto.otherwise.hint")
     Segmented {
       id: otherwiseSeg
       hasCursor: page.focused === otherwiseSeg
@@ -612,15 +601,16 @@ Column {
 
   // ---- safety ----
   // Every control here is a plain daemon request that takes effect at
-  // once (boot, watchdog, confirm-seconds), hence "live".
+  // once (boot, watchdog, confirm-seconds), hence "instant".
   SectionLabel {
     visible: page.alive
     root: page.root
     width: parent.width
     text: page.strings.t("auto.safety")
-    hint: page.strings.t("auto.safety.hint")
+    hint: page.strings.t("auto.instant")
   }
 
+  // Kept profiles only, and what "kept" is (and is not): on hover.
   SettingRow {
     visible: page.alive
     label: page.strings.t("auto.boot")
@@ -632,13 +622,7 @@ Column {
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onToggled: function(on) { page.request("boot", { enabled: on }) }
     }
-    Hint { text: page.strings.t("auto.boot.hint") }
-  }
-
-  // What "kept" is (and is not), under the row it qualifies.
-  Note {
-    visible: page.alive
-    text: page.strings.t("auto.boot.note")
+    InfoTip { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("auto.boot.info") }
   }
 
   // The watchdog, written as the sentence it is: "Watchdog [on] · trips at
@@ -676,9 +660,8 @@ Column {
       spacing: Style.space(8)
       // Capped at the throttle point: above it the CPU holds its own
       // temperature and the trip can never fire. A stored value above the
-      // cap still shows, in urgent (the stepper's highlight colour is its
-      // accent, so the accent is the urgent colour while it is broken), and
-      // the line under the row says why and offers the fix.
+      // cap (an older daemon's 98 °C default) still shows, in the normal
+      // colour: the dim line under the row says why and offers the fix.
       Stepper {
         id: cpuTripStepper
         hasCursor: page.focused === cpuTripStepper
@@ -690,8 +673,7 @@ Column {
         from: Auto.WATCHDOG_BOUNDS.cpu_max_c[0]
         to: Auto.cpuTripMax(page.st)
         enabled: page.wdOn
-        highlight: page.cpuTripAbove
-        foreground: page.fg; accent: page.cpuTripAbove ? page.urgent : page.accent; fontFamily: page.fontFamily
+        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
         onChanged: function(v) { page.stepWatchdog("cpu_max_c", v) }
       }
       Stepper {
@@ -727,10 +709,11 @@ Column {
     }
   }
 
-  // A stored CPU trip point above the throttle point (the daemon's default
-  // is 98 °C; the 8500G throttles at 95 °C): it can never fire. One urgent
-  // line says so, with the one-click fix beside it; the dim line under it
-  // says what the fix means.
+  // A stored CPU trip point above the throttle point (an older daemon's
+  // default was 98 °C; the 8500G throttles at 95 °C): it can never fire.
+  // Config advice, not a fault, so one quiet dim line with the one-click
+  // fix beside it; what the fix means is on the "?" after the button (the
+  // GPU trip's note is its stepper's tooltip).
   Row {
     visible: page.alive && page.cpuTripAbove
     x: page.controlX
@@ -738,15 +721,9 @@ Column {
     spacing: Style.space(8)
     opacity: page.wdOn ? 1 : page.root.disabledOpacity
 
-    Text {
-      anchors.verticalCenter: parent.verticalCenter
-      width: Math.min(implicitWidth, parent.width - setTripButton.width - parent.spacing)
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
+    Hint {
+      width: Math.min(implicitWidth, parent.width - setTripButton.width - tripTip.width - parent.spacing * 2)
       text: page.strings.t("auto.watchdog.cpu.cant").arg(page.cpuThrottleC)
-      color: page.urgent
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
     }
     ActionButton {
       id: setTripButton
@@ -766,14 +743,12 @@ Column {
           page.stepWatchdog("seconds", Auto.SAFE_HOLD_S)
       }
     }
-  }
-
-  // One caption under the trips: what the CPU fix means, only while the
-  // CPU trip can't fire (the GPU trip's note is its stepper's tooltip).
-  Note {
-    visible: page.alive && page.cpuTripAbove
-    text: page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC)
-    opacity: page.wdOn ? 1 : page.root.disabledOpacity
+    InfoTip {
+      id: tripTip
+      root: page.root
+      anchors.verticalCenter: parent.verticalCenter
+      text: page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC)
+    }
   }
 
   SettingRow {
@@ -789,35 +764,33 @@ Column {
       onToggled: function(on) { page.request("watchdog", { on_errors: on }) }
     }
     // What the daemon counts as an error (daemon.rs watchdog): a machine
-    // check or a GPU hang/reset, and only while a risky profile is active.
-    // A kernel count above 0 (status.health) names its kind, in urgent:
-    // "under an overclock · 2 MCE"; at 0 nothing is said beyond the hint
-    // (Auto.errorCountsShown).
-    Row {
+    // check or a GPU hang/reset, and only while a risky profile is active:
+    // on hover. A kernel count above 0 (status.health) is a real fault and
+    // names its kind, in urgent: "2 MCE · 1 GPU reset"; at 0 nothing is
+    // said (Auto.errorCountsShown).
+    Hint {
       readonly property var counts: Auto.errorCountsShown(page.health)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: 0
-      Hint {
-        text: page.strings.t(parent.counts !== null ? "auto.watchdog.errors.hint.short" : "auto.watchdog.errors.hint")
-      }
-      Hint {
-        visible: parent.counts !== null && parent.counts.mce > 0
-        text: parent.counts !== null ? " · " + page.strings.t("auto.health.mce").arg(parent.counts.mce) : ""
-        color: page.urgent
-      }
-      Hint {
-        visible: parent.counts !== null && parent.counts.gpu > 0
-        text: parent.counts !== null ? " · " + page.strings.tn("auto.health.gpu", parent.counts.gpu).arg(parent.counts.gpu) : ""
-        color: page.urgent
-      }
+      visible: text !== ""
+      text: counts === null ? "" : [
+        counts.mce > 0 ? page.strings.t("auto.health.mce").arg(counts.mce) : "",
+        counts.gpu > 0 ? page.strings.tn("auto.health.gpu", counts.gpu).arg(counts.gpu) : ""
+      ].filter(function(s) { return s !== "" }).join(" · ")
+      color: page.urgent
     }
+    InfoTip { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("auto.watchdog.errors.info") }
   }
 
+  // Where a trip or an error lands and, on this machine, what a fallback
+  // cannot undo: with no PM table the stock power limits were never read,
+  // so the daemon has nothing to put back (smu.rs needs_reboot); Curve
+  // Optimizer goes to 0 and the GPU's sysfs values to their originals
+  // regardless. Both on the "?" after the label.
   WrapRow {
     visible: page.alive
     forceWrap: true
     label: page.strings.t("auto.watchdog.fallback")
-    hint: page.strings.t("auto.watchdog.fallback.when")
+    info: page.strings.t("auto.watchdog.fallback.info")
+      + (Auto.limitsStickOnFallback(page.st) ? " " + page.strings.t("auto.watchdog.fallback.hint") : "")
     Segmented {
       id: fallbackSeg
       hasCursor: page.focused === fallbackSeg
@@ -827,18 +800,6 @@ Column {
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.request("watchdog", { fallback: v }) }
     }
-  }
-
-  // What a fallback cannot undo on this machine: with no PM table the
-  // stock power limits were never read, so the daemon has nothing to put
-  // back (smu.rs needs_reboot). Curve Optimizer goes to 0 and the GPU's
-  // sysfs values to their originals regardless.
-  // One line from the label column, like the fallback strip above it.
-  Note {
-    visible: page.alive && Auto.limitsStickOnFallback(page.st)
-    wide: true
-    text: page.strings.t("auto.watchdog.fallback.hint")
-    opacity: page.wdOn ? 1 : page.root.disabledOpacity
   }
 
   SettingRow {
@@ -856,6 +817,6 @@ Column {
         if (s !== null) page.request("confirm-seconds", { seconds: s })
       }
     }
-    Hint { text: page.strings.t("auto.confirm.hint") }
+    InfoTip { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("auto.confirm.info") }
   }
 }
