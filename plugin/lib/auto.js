@@ -126,6 +126,26 @@ function watchdogShown(edits, wd, key) {
   return b ? b[0] : 0
 }
 
+// Where the CPU throttles itself: the Tctl limit the SMU reports (or the
+// one applied, when the PM table is not readable), else the 8500G's Tjmax.
+var CPU_TJMAX_C = 95
+
+function cpuThrottleC(st) {
+  var smu = st && st.smu ? st.smu : null
+  var lim = smu && smu.limits ? Number(smu.limits.tctl_limit) : NaN
+  if (isFinite(lim) && lim > 0) return Math.round(lim)
+  var applied = smu && smu.applied ? Number(smu.applied.tctl_c) : NaN
+  if (isFinite(applied) && applied > 0) return Math.round(applied)
+  return CPU_TJMAX_C
+}
+
+// A CPU trip point at or above the throttle point is one the CPU itself
+// keeps the temperature under, so the watchdog rarely sees it.
+function cpuTripMoot(cpuMaxC, throttleC) {
+  var trip = Number(cpuMaxC), t = Number(throttleC)
+  return isFinite(trip) && isFinite(t) && t > 0 && trip >= t
+}
+
 // The edits the daemon has not caught up with yet.
 function watchdogSettled(edits, wd) {
   var out = {}
@@ -169,6 +189,7 @@ if (typeof module !== "undefined") {
     ruleLabel: ruleLabel, ruleRows: ruleRows, matcherOptions: matcherOptions, listChanged: listChanged,
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
+    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot,
     profileOptions: profileOptions, fallbackOptions: fallbackOptions
   }
 }

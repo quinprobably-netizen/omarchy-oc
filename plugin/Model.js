@@ -121,6 +121,43 @@ function stagedCount(staged) {
   return Object.keys(staged.changes).length
 }
 
+// Readable names for the staged keys (tune::key_is_risky lists them): the
+// stem and its unit, with a Curve Optimizer value as a signed count.
+var STAGED_LABELS = {
+  "smu.fast_w": ["PPT fast", " W"], "smu.slow_w": ["PPT slow", " W"], "smu.stapm_w": ["STAPM", " W"],
+  "smu.tctl_c": ["Tctl", " °C"], "smu.tdc_a": ["TDC", " A"], "smu.edc_a": ["EDC", " A"],
+  "smu.soc_tdc_a": ["SoC TDC", " A"], "smu.soc_edc_a": ["SoC EDC", " A"],
+  "smu.co_all": ["CO all cores", null],
+  "gpu.power_w": ["GPU power", " W"], "gpu.min_mhz": ["GPU min", " MHz"], "gpu.max_mhz": ["GPU max", " MHz"],
+  "gpu.power_window_ms": ["GPU window", " ms"]
+}
+
+// One staged change as the stage bar lists it: "PPT fast 65 W", "Core 2
+// −15", "GPU power 190 W", "Tctl stock" for a clear. Keys with no label
+// print as themselves. The value is neutralised: it may be typed text.
+function stagedLabel(key, value) {
+  var k = String(key)
+  var parts = k.split(".")
+  var name, unit = null, co = false
+  if (parts.length === 3 && parts[0] === "smu" && parts[1] === "co_cores") { name = "Core " + parts[2]; co = true }
+  else if (STAGED_LABELS[k]) { name = STAGED_LABELS[k][0]; unit = STAGED_LABELS[k][1]; co = unit === null }
+  else name = k
+  if (clears(value)) return name + " stock"
+  var n = num(value)
+  if (n === null) return name + " " + plain(value)
+  if (co) return name + " " + fmtCo(n)
+  return name + " " + (Math.round(n * 10) / 10) + (unit || "")
+}
+
+// What is staged, in one line: "PPT fast 65 W · Core 2 −15 · GPU power
+// 190 W", in the order the keys were staged. "" when nothing is.
+function stagedSummary(staged) {
+  if (!staged || !staged.changes) return ""
+  var out = []
+  for (var k in staged.changes) out.push(stagedLabel(k, staged.changes[k]))
+  return out.join(" · ")
+}
+
 // Returns a new staged set without `key` (a key that went live instead,
 // such as Curve Optimizer back to 0, must not be applied twice).
 function unstage(staged, key) {
@@ -622,6 +659,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     RISKY_PREFIXES: RISKY_PREFIXES, RETRY_MS: RETRY_MS, PAGES: PAGES, pageIndex: pageIndex, pageSource: pageSource,
     clears: clears, num: num, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
+    stagedLabel: stagedLabel, stagedSummary: stagedSummary,
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileChips: profileChips,
     automationLine: automationLine, series: series, cpuTile: cpuTile, gpuTile: gpuTile, memTile: memTile,

@@ -59,6 +59,46 @@ function fmtLength(seconds) {
   return Math.round(s) + " s"
 }
 
+// An exact span for the per-core note: "100 s", "10 min", "2 h". Only a
+// whole number of minutes or hours changes unit, so nothing is rounded.
+function fmtSpan(seconds) {
+  var s = num(seconds)
+  if (s === null) return ""
+  s = Math.round(s)
+  if (s >= 3600 && s % 3600 === 0) return (s / 3600) + " h"
+  if (s >= 60 && s % 60 === 0) return (s / 60) + " min"
+  return s + " s"
+}
+
+// The per-core phase length of a `cpu-per-core` run: seconds / cores,
+// never under MIN_CORE_SECONDS.
+function perCoreSeconds(seconds, cores) {
+  var s = num(seconds)
+  if (s === null) return null
+  var n = Math.max(1, num(cores) || 0)
+  return Math.max(MIN_CORE_SECONDS, Math.floor(s / n))
+}
+
+// A test's detail line as the panel spells it: the tester's ISA tag
+// ("Avx512", "avx2") becomes the vendor spelling.
+function fmtDetail(detail) {
+  return plain(detail)
+    .replace(/\bavx[-_ ]?512\b/gi, "AVX-512")
+    .replace(/\bavx[-_ ]?2\b/gi, "AVX2")
+}
+
+// "just now", "5 min ago", "2 h ago", "3 d ago"; "" when either time is
+// unknown. Both are epoch seconds (status.time and a result's `time`).
+function fmtAgo(now, then) {
+  var a = num(now), b = num(then)
+  if (a === null || b === null || b <= 0) return ""
+  var d = Math.max(0, Math.round(a - b))
+  if (d < 60) return "just now"
+  if (d < 3600) return Math.floor(d / 60) + " min ago"
+  if (d < 86400) return Math.floor(d / 3600) + " h ago"
+  return Math.floor(d / 86400) + " d ago"
+}
+
 // The whole run in seconds, as testrun::command plans it: `cpu-per-core`
 // is one all-core phase of `seconds` and then each of `cores` alone for
 // seconds / cores, never under MIN_CORE_SECONDS. Null when the length is
@@ -68,7 +108,7 @@ function totalSeconds(kind, seconds, cores) {
   if (s === null) return null
   if (kind !== "cpu-per-core") return s
   var n = Math.max(1, num(cores) || 0)
-  return s + n * Math.max(MIN_CORE_SECONDS, Math.floor(s / n))
+  return s + n * perCoreSeconds(s, n)
 }
 
 // The core a "core N" phase runs, or null.
@@ -261,10 +301,12 @@ function tileStates(tiles, view) {
 }
 
 // Every profile's recorded CPU and GPU result, newest first:
-// [{profile, kind, time, seconds, passed, errors, detail, label}].
+// [{profile, kind, time, seconds, passed, errors, detail, label, ago}].
+// `ago` is relative to status.time ("2 h ago"; "" when unknown).
 function testHistory(st) {
   var out = []
   var profiles = st && st.profiles ? st.profiles : []
+  var now = st ? st.time : null
   for (var i = 0; i < profiles.length; i++) {
     var p = profiles[i]
     var pair = [["cpu", p.cpu_test], ["gpu", p.gpu_test]]
@@ -279,8 +321,9 @@ function testHistory(st) {
         seconds: num(r.seconds),
         passed: r.passed === true,
         errors: num(r.errors) || 0,
-        detail: plain(r.detail),
-        label: name + " · " + pair[j][0].toUpperCase() + " " + fmtLength(r.seconds)
+        detail: fmtDetail(r.detail),
+        label: name + " · " + pair[j][0].toUpperCase() + " " + fmtLength(r.seconds),
+        ago: fmtAgo(now, r.time)
       })
     }
   }
@@ -292,6 +335,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, MAX_EVENTS: MAX_EVENTS,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
+    perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor
   }
 }

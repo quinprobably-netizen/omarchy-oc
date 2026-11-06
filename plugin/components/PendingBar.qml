@@ -4,10 +4,12 @@ import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
 
-// "Keep "custom"? 14 s · Keep · Revert": the Keep/Revert window, read from
-// root.status.pending, under every page (the spec wants the countdown on
-// the page and in the bar). Collapses to nothing while nothing is pending.
-// Panel.qml wires keep() to root.keep() and revert() to root.revert().
+// "Keep "custom"? Reverts in 14 s · Keep · Revert": the Keep/Revert
+// window, read from root.status.pending, under every page (the spec wants
+// the countdown on the page and in the bar). Keep is the selected button:
+// it is the answer the question expects. Collapses to nothing while
+// nothing is pending. Panel.qml wires keep() to root.keep() and revert()
+// to root.revert().
 Item {
   id: bar
 

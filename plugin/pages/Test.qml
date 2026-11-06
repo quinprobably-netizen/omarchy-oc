@@ -30,7 +30,8 @@ Column {
   readonly property color accent: root.accent
   readonly property color urgent: root.urgent
   readonly property string fontFamily: root.fontFamily
-  readonly property color okColor: "#8fd694"
+  readonly property color okColor: root.okColor
+  readonly property real controlX: root.labelWidth + Style.space(8)
 
   readonly property var stress: st && st.stress ? st.stress : null
   readonly property bool running: stress !== null
@@ -92,10 +93,18 @@ Column {
   readonly property bool suggestionStaged: suggestion !== null && Model.stagedHas(stagedChanges, suggestionKey) && Model.num(stagedChanges[suggestionKey]) === suggestion.co
 
   property string seconds: "600"
+  property string kind: "cpu"
   property string startError: ""
+  readonly property var kindOptions: T.KINDS.map(function(k) { return { value: k, label: strings.t("test.kind." + k) } })
+  // What the pickers show: the running test's kind and length, else the
+  // choice for the next one.
+  readonly property string shownKind: running && run !== null ? run.kind : kind
+  readonly property real shownSeconds: running && run !== null && run.seconds !== null ? run.seconds : (Number(seconds) || 600)
+  readonly property bool perCore: shownKind === "cpu-per-core"
 
   function start(kind) {
     startError = ""
+    page.kind = String(kind)
     root.client.request("test-start", { kind: String(kind), seconds: Math.round(Number(seconds)) || 600 }, function(ok, r) {
       if (!ok) { page.startError = Model.requestError(ok, r); return }
       page.events = []
@@ -136,7 +145,7 @@ Column {
 
   function detail() {
     var v = view
-    if (v.done !== null) return v.done.detail
+    if (v.done !== null) return T.fmtDetail(v.done.detail)
     var parts = []
     if (v.gpu !== null) parts.push(strings.tn("test.iterations", v.gpu.iterations).arg(v.gpu.iterations))
     if (v.message !== "") parts.push(v.message)
@@ -147,6 +156,7 @@ Column {
     target: "qqq.oc.test"
     function start(kind: string, minutes: string): void {
       page.seconds = String(Math.round(Number(minutes) * 60) || 600)
+      page.kind = kind
       page.start(kind)
     }
     function stop(): void { page.stop() }
@@ -154,17 +164,6 @@ Column {
   }
 
   spacing: Style.space(8)
-
-  component Section: Text {
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-    font.bold: true
-    font.letterSpacing: 1.2
-    topPadding: Style.space(4)
-  }
 
   component Caption: Text {
     wrapMode: Text.Wrap
@@ -175,51 +174,15 @@ Column {
   }
 
   // ---- header ----
-  Item {
+  PageHeader {
+    root: page.root
     width: parent.width
-    implicitHeight: Math.max(headLabels.implicitHeight, headRight.implicitHeight)
-
-    Column {
-      id: headLabels
-      anchors.left: parent.left
-      anchors.right: headRight.left
-      anchors.rightMargin: Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: page.strings.t("test.title")
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.title
-        font.bold: true
-      }
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        elide: Text.ElideRight
-        text: (page.st
-          ? page.strings.t("test.profile").arg(Model.plain(page.running && page.run ? page.run.profile : page.root.active))
-          : page.strings.t("overview.offline")).toUpperCase()
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-      }
-    }
-
-    Text {
-      id: headRight
-      textFormat: Text.PlainText
-      text: page.running ? T.fmtClock(page.elapsed) : ""
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-    }
+    title: page.strings.t("test.title")
+    caption: page.st
+      ? page.strings.t("test.profile").arg(Model.plain(Model.profileLabel(page.running && page.run ? page.run.profile : page.root.active)))
+      : page.strings.t("overview.offline")
+    value: page.running ? T.fmtClock(page.elapsed) : ""
+    valueLabel: page.strings.t("test.elapsed")
   }
 
   // ---- offline ----
@@ -234,29 +197,20 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  // ---- start buttons and length ----
+  // ---- what to run: kind, length, the one start/stop button ----
   Row {
     visible: page.alive
     width: parent.width
-    spacing: Style.space(6)
+    spacing: Style.space(8)
 
-    Repeater {
-      model: T.KINDS
-
-      Button {
-        required property string modelData
-        readonly property bool mine: page.running && page.run !== null && page.run.kind === modelData
-        text: page.strings.t("test.kind." + modelData)
-        fontSize: Style.font.bodySmall
-        foreground: page.fg
-        accent: page.accent
-        fontFamily: page.fontFamily
-        bordered: true
-        selected: mine
-        enabled: page.alive && !page.running
-        opacity: enabled || mine ? 1 : 0.45
-        onClicked: page.start(modelData)
-      }
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("test.test") }
+    Segmented {
+      anchors.verticalCenter: parent.verticalCenter
+      options: page.kindOptions
+      value: page.shownKind
+      enabled: page.alive && !page.running
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onChanged: function(v) { page.kind = v }
     }
   }
 
@@ -265,24 +219,42 @@ Column {
     width: parent.width
     spacing: Style.space(8)
 
-    Text {
-      width: Style.space(52)
-      anchors.verticalCenter: parent.verticalCenter
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: page.strings.t("test.length")
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("test.length") }
     Segmented {
       anchors.verticalCenter: parent.verticalCenter
       options: T.LENGTHS
-      value: page.seconds
+      value: page.running && page.run !== null ? String(page.run.seconds === null ? "" : page.run.seconds) : page.seconds
       enabled: page.alive && !page.running
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.seconds = v }
     }
+  }
+
+  // A per-core run is the all-core phase and then each core alone: the
+  // real total, so the length picked is not taken for the whole run.
+  Caption {
+    visible: page.alive && page.perCore
+    x: page.controlX
+    width: parent.width - x
+    text: page.strings.t("test.length.percore")
+      .arg(T.fmtSpan(T.totalSeconds("cpu-per-core", page.shownSeconds, page.coreList.length)))
+      .arg(T.fmtSpan(T.perCoreSeconds(page.shownSeconds, page.coreList.length)))
+  }
+
+  Button {
+    visible: page.alive
+    x: page.controlX
+    text: page.running
+      ? page.strings.t("test.stop")
+      : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || 600))
+    fontSize: Style.font.bodySmall
+    foreground: page.fg
+    accent: page.accent
+    fontFamily: page.fontFamily
+    bordered: true
+    selected: true
+    enabled: page.alive
+    onClicked: page.running ? page.stop() : page.start(page.kind)
   }
 
   // test-start refusals (pending settings, a test already running) and a
@@ -305,34 +277,17 @@ Column {
   }
 
   // ---- progress ----
-  Item {
+  Text {
     visible: page.alive && page.showRun
     width: parent.width
-    implicitHeight: Math.max(runHead.implicitHeight, stopButton.implicitHeight)
-
-    Section {
-      id: runHead
-      anchors.left: parent.left
-      anchors.right: stopButton.visible ? stopButton.left : parent.right
-      anchors.rightMargin: Style.space(8)
-      anchors.verticalCenter: parent.verticalCenter
-      topPadding: 0
-      text: page.headline().toUpperCase()
-      color: page.view.done !== null && !page.view.done.passed && !page.view.done.interrupted ? page.urgent : page.dim
-    }
-    Button {
-      id: stopButton
-      visible: page.running
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      text: page.strings.t("test.stop")
-      fontSize: Style.font.caption
-      foreground: page.fg
-      accent: page.accent
-      fontFamily: page.fontFamily
-      bordered: true
-      onClicked: page.stop()
-    }
+    elide: Text.ElideRight
+    textFormat: Text.PlainText
+    text: page.headline()
+    color: page.view.done !== null && !page.view.done.passed && !page.view.done.interrupted ? page.urgent
+      : page.view.done !== null && page.view.done.passed ? page.okColor : page.fg
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.bodySmall
+    font.bold: true
   }
 
   Rectangle {
@@ -416,10 +371,11 @@ Column {
   }
 
   // ---- history ----
-  Section {
+  SectionLabel {
     visible: page.alive
+    root: page.root
     width: parent.width
-    text: page.strings.t("test.history").toUpperCase()
+    text: page.strings.t("test.history")
   }
 
   Caption {
@@ -436,6 +392,7 @@ Column {
       required property var modelData
       width: parent.width
       implicitHeight: Math.max(historyLabel.implicitHeight, historyVerdict.implicitHeight)
+      readonly property bool passed: modelData.passed === true
 
       Text {
         id: historyLabel
@@ -450,7 +407,7 @@ Column {
       Text {
         anchors.left: historyLabel.right
         anchors.leftMargin: Style.space(8)
-        anchors.right: historyVerdict.left
+        anchors.right: historyAgo.left
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
@@ -461,14 +418,27 @@ Column {
         font.pixelSize: Style.font.caption
       }
       Text {
+        id: historyAgo
+        anchors.right: historyVerdict.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: historyRow.modelData.ago
+        color: page.dim
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      // "✓ passed" / "✗ failed · 3 errors": the glyph carries the verdict
+      // without the colour.
+      Text {
         id: historyVerdict
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
-        text: historyRow.modelData.passed
+        text: historyRow.passed
           ? page.strings.t("test.result.pass")
           : page.strings.t("test.result.fail") + (historyRow.modelData.errors > 0 ? " · " + page.strings.tn("test.errors", historyRow.modelData.errors).arg(historyRow.modelData.errors) : "")
-        color: historyRow.modelData.passed ? page.okColor : page.urgent
+        color: historyRow.passed ? page.okColor : page.urgent
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
