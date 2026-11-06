@@ -20,7 +20,7 @@ fn safe_profile_applies_and_restores() {
     let cpu = "/sys/devices/system/cpu";
     assert_eq!(r(&f.root, &format!("{cpu}/cpu0/cpufreq/scaling_governor")), "performance");
     assert_eq!(r(&f.root, "/sys/module/pcie_aspm/parameters/policy"), "performance");
-    assert_eq!(r(&f.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/tile0/gt0/freq0/min_freq"), "1000");
+    assert_eq!(r(&f.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/tile0/gt0/freq0/min_freq"), "600", "performance leaves the GPU floor alone (a raised floor only costs idle power)");
     // Back to stock restores the snapshot.
     call(&mut c, json!({"cmd": "apply", "profile": "stock"})).unwrap();
     assert_eq!(r(&f.root, &format!("{cpu}/cpu0/cpufreq/scaling_governor")), "powersave");

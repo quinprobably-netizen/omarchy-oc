@@ -344,7 +344,6 @@ pub fn builtins() -> BTreeMap<String, Tune> {
     perf.cpu.governor = Some("performance".into());
     perf.cpu.boost = Some(true);
     perf.gpu.power_profile = Some("base".into());
-    perf.gpu.min_mhz = Some(1000);
     perf.platform.aspm = Some("performance".into());
     perf.fans.profile = Some("performance".into());
     m.insert("performance".to_string(), perf);
