@@ -160,8 +160,9 @@ test("safetyInfo: the Safety heading's ?, one line per row", () => {
   const t = k => strings[k]
   const stuck = { caps: { smu: true, pm_table: false }, smu: { stock: null } }
   const lines = A.safetyInfo(t, stuck, 95).split("\n")
-  assert.deepEqual(lines.map(l => l.split(":")[0]), ["Apply at boot", "Watchdog", "On errors", "Fall back to", "Keep/Revert"])
-  assert.equal(lines[0], "Apply at boot: kept profiles only. Kept: survived a Keep/Revert window, not a stress test.")
+  assert.deepEqual(lines.map(l => l.split(":")[0]), ["Apply at boot", "Watchdog", "On errors", "Fall back to", "Revert after"])
+  assert.equal(lines[0], "Apply at boot: kept profiles only. Kept: Keep pressed before its revert window ran out; a stress test does not count.")
+  assert.match(lines[4], /^Revert after: how long a risky profile runs before it reverts on its own, unless Keep is pressed/, "the row's explanation is in the ?")
   assert.equal(lines[1], "Watchdog: the CPU trip sits above the 95 °C limit the CPU holds under load, so it fires only if that limit stops holding.")
   assert.match(lines[3], /trip or an error.*power limits stay until reboot/, "what a fallback cannot undo, on this machine")
   assert.match(lines[4], /risky profile/)
@@ -171,7 +172,7 @@ test("safetyInfo: the Safety heading's ?, one line per row", () => {
 
 test("hints are one short fact each (≤ 20 characters); explanations moved behind the '?'", () => {
   const strings = require("../i18n/en.json")
-  for (const k of ["auto.rules.hint.off", "auto.instant"]) {
+  for (const k of ["auto.instant"]) {
     assert.ok(strings[k].length <= 20, k + " is " + strings[k].length + " characters: " + strings[k])
   }
   // The commit-model hint: everything on the page takes effect at once.
@@ -184,7 +185,7 @@ test("hints are one short fact each (≤ 20 characters); explanations moved behi
   // Their content lives in the info texts.
   assert.match(strings["auto.rules.info"], /first match wins/)
   assert.match(strings["auto.rules.info"], /running/)
-  assert.match(strings["auto.boot.info"], /^Kept profiles only\. Kept: survived a Keep\/Revert window, not a stress test\.$/)
+  assert.match(strings["auto.boot.info"], /^Kept profiles only\. Kept: Keep pressed before its revert window ran out; a stress test does not count\.$/)
   assert.match(strings["auto.confirm.info"], /risky profile/)
   assert.match(strings["auto.watchdog.fallback.info"], /trip or an error/)
   assert.equal(strings["auto.otherwise"], "Default profile")
@@ -200,22 +201,29 @@ test("the profile pickers are pick-one strips, not the Overview's apply chips", 
   for (const m of page.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
 })
 
-test("rulesHint: 'off' only when rules exist but Auto is off", () => {
+test("the Auto switch is the Rules heading's right side; the header's right slot and the rules hints are gone", () => {
   const strings = require("../i18n/en.json")
-  assert.equal(A.rulesHint(status), "", "auto on: the plain hint")
-  assert.equal(A.rulesHint({ ...status, auto_switch: false }), "off", "rules that will not run")
-  assert.equal(A.rulesHint({ ...status, auto_switch: false, rules: [] }), "", "no rules: nothing is not running")
-  assert.equal(A.rulesHint({ rules: null }), "")
-  assert.equal(A.rulesHint(null), "")
-  // A state, not a fault: short and dim; the plain hint is "instant".
-  assert.equal(strings["auto.rules.hint.off"], "not running")
+  assert.equal(A.rulesHint, undefined, "the switch itself says whether the rules run")
+  assert.equal(strings["auto.rules.hint.off"], undefined)
   assert.equal(strings["auto.rules.hint"], undefined, "'first match wins' lives in auto.rules.info")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
+  const header = page.slice(page.indexOf("PageHeader {"), page.indexOf("// ---- rules ----"))
+  assert.ok(!/Toggle/.test(header), "nothing in the header's right slot")
+  const rulesAt = page.indexOf("// ---- rules ----")
+  const rules = page.slice(rulesAt, page.indexOf("id: ruleRepeater", rulesAt))
+  assert.match(rules, /SectionLabel \{[^]*id: autoToggle[^]*anchors\.right: parent\.right/, "the Auto toggle inside the Rules SectionLabel, on its right")
+  assert.ok(!/hint:/.test(rules), "no hint beside the switch")
+  // The caption takes the Overview strip's form: the base, then the state.
+  assert.equal(strings["auto.caption.off"], "%1 · Auto off")
+  assert.equal(strings["auto.caption.idle"], "%1 · Auto on")
+  assert.equal(strings["auto.caption.on"], "Auto → %1")
+  assert.equal(strings["auto.confirm"], "Revert after")
 })
 
 test("boot vocabulary: kept, never confirmed, with the info saying what kept means", () => {
   const strings = require("../i18n/en.json")
   assert.match(strings["auto.boot.info"], /^Kept profiles only/)
-  assert.match(strings["auto.boot.info"], /Kept: survived a Keep\/Revert window, not a stress test\./)
+  assert.match(strings["auto.boot.info"], /Kept: Keep pressed before its revert window ran out; a stress test does not count\./)
   for (const k of Object.keys(strings)) {
     if (k.indexOf("auto.") === 0) assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
   }

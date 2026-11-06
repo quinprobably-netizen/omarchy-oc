@@ -23,15 +23,12 @@ Item {
   // temperature. The readout names it "smoothed".
   property real currentTemp: NaN
   // The sensor's reading now, which the smoothed value trails: named in
-  // the live readout ("now 52 °C · smoothed 56 °C → 9 %") when the two are
-  // apart; the chart marks only the smoothed one.
+  // the live readout ("now 52 °C · smoothed 56 °C → 9 %") when the two
+  // print as different degrees; the chart marks only the smoothed one.
   property real liveTemp: NaN
-  // What the x axis measures: the sensor driving this curve ("GPU °C").
+  // What the x axis measures: the sensor driving this curve ("GPU
+  // temperature"). The y axis has no title: its ticks end in %.
   property string axisLabel: ""
-  // What the y axis measures ("fan %": a share of the fan's calibrated
-  // speed range, not PWM duty). Drawn at the top-left of the readout band,
-  // over the "100 %" label, and hidden while the readout box sits on it.
-  property string yAxisLabel: ""
   // The 0 % region is shaded up to `stopEnd` (°C; NaN for none) and
   // labelled with what 0 % does to the fan ("off" / "slowest").
   property real stopEnd: NaN
@@ -280,22 +277,6 @@ Item {
         border.color: Style.focusBorderFor(root.foreground, root.accent)
       }
     }
-  }
-
-  // The y axis title, left of the readout band. The readout keeps its
-  // place; the title steps aside (hides) while the box covers it.
-  Text {
-    id: yTitle
-    visible: root.yAxisLabel !== ""
-      && (!readout.visible || readout.x >= width + Style.space(6) || readout.y >= height + Style.space(2))
-    x: 0
-    // Centred in the band like the live readout's text.
-    y: Math.max(0, (readout.height - height) / 2)
-    textFormat: Text.PlainText
-    text: root.yAxisLabel
-    color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.55)
-    font.family: root.fontFamily
-    font.pixelSize: Style.font.caption
   }
 
   // Value readout: the point under the cursor (or being dragged) above its

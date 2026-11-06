@@ -650,11 +650,12 @@ function memTile(st) {
 }
 
 // A fan's short name, the same on every page: the daemon's label without
-// the word "fan" ("CPU fan" → "CPU", "System fan 1" → "Sys1"). The number
-// is glued to the name so that "Sys1 864" reads as a name and a reading.
+// the word "fan" ("CPU fan" → "CPU", "System fan 1" → "Case 1": omarchy-fand
+// drives the board's "System fan" headers with its case curves, and the
+// Fans page's curve tabs say "Case").
 function fanName(f) {
   var s = plain(f && (f.label || f.id) || "")
-  s = s.replace(/^System fan\s*/i, "Sys").replace(/\s*\bfan\b/i, "").trim()
+  s = s.replace(/^System fan\s*/i, "Case ").replace(/\s*\bfan\b/i, "").trim()
   return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
 }
 

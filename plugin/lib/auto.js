@@ -1,5 +1,5 @@
-// Pure helpers for the Auto page (rules, boot apply, watchdog, Keep/Revert
-// window). No QML types and no Model.js import: QML's `.import` directive
+// Pure helpers for the Auto page (rules, boot apply, watchdog, the
+// Revert-after window). No QML types and no Model.js import: QML's `.import` directive
 // would not parse under node, so what needs a profile label takes it as an
 // argument. tests/auto.test.js loads this file under node.
 
@@ -81,7 +81,7 @@ function listChanged(prev, next) {
   return JSON.stringify(prev) !== JSON.stringify(next)
 }
 
-// ---- Keep/Revert window ---------------------------------------------------
+// ---- Revert-after window (the panel's Keep/Revert bar) --------------------
 
 function confirmValue(st) {
   var s = st && st.confirm_seconds !== undefined && st.confirm_seconds !== null ? String(Math.round(Number(st.confirm_seconds))) : ""
@@ -175,8 +175,9 @@ function limitsStickOnFallback(st) {
 
 // The Safety heading's "?": the section's one place for help prose, one
 // line per row with the row's label in front ("Apply at boot: kept
-// profiles only. …"). `t` is the page's translator (strings.t). The
-// watchdog line says why the CPU trip sits above the throttle point.
+// profiles only. …", "Revert after: how long a risky profile runs …").
+// `t` is the page's translator (strings.t). The watchdog line says why
+// the CPU trip sits above the throttle point.
 function safetyInfo(t, st, throttleC) {
   function line(labelKey, text) {
     var s = String(text)
@@ -209,7 +210,7 @@ function watchdogSettled(edits, wd) {
 // glyph in front, as the Overview chips draw it; a user profile has none
 // there either, so the two kinds look the same everywhere.
 //
-// `warn` marks a risky profile never kept through its Keep/Revert window
+// `warn` marks a risky profile never kept through its revert window
 // (neverKept): the daemon will not apply it from a rule or at boot until
 // it is. With `mark` (" ○", the Overview's never-kept ring) such a
 // profile's label carries it, for a pick-one strip that has no marker of
@@ -230,8 +231,8 @@ function profileOptions(st, label, icon, mark) {
   return out
 }
 
-// A risky profile that has never been kept through its Keep/Revert window
-// (as Model.profileChips marks it).
+// A risky profile that has never been kept through its revert window (as
+// Model.profileChips marks it).
 function neverKept(p) {
   return !!p && p.risky === true && p.confirmed !== true
 }
@@ -352,14 +353,6 @@ function errorCountsShown(health) {
   return { mce: health.mce > 0 ? health.mce : 0, gpu: health.gpu > 0 ? health.gpu : 0 }
 }
 
-// The Rules section hint: "off" when rules exist but Auto is off (they
-// will not run: the page draws that urgent), "" otherwise (the plain
-// "first match wins" hint).
-function rulesHint(st) {
-  var rules = st && st.rules && st.rules.length !== undefined ? st.rules : []
-  return rules.length > 0 && !(st && st.auto_switch) ? "off" : ""
-}
-
 if (typeof module !== "undefined") {
   module.exports = {
     NAME_MAX: NAME_MAX, CONFIRM_OPTIONS: CONFIRM_OPTIONS, WATCHDOG_BOUNDS: WATCHDOG_BOUNDS, BUILTIN_MATCHERS: BUILTIN_MATCHERS,
@@ -369,7 +362,7 @@ if (typeof module !== "undefined") {
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, safetyInfo: safetyInfo,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
-    rulesHint: rulesHint, neverKept: neverKept, optionWarn: optionWarn,
+    neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,
     fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts, errorCountsShown: errorCountsShown
   }

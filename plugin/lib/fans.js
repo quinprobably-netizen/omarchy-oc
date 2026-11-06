@@ -8,10 +8,12 @@
 //
 // Nerd Font glyphs are surrogate-pair escapes (see Model.js).
 
-var ROLE_LABELS = { cpu: "CPU fan", case: "Case", gpu: "GPU fan" }
+// A role's fans by the name their rows carry (fanName): the CPU fan, the
+// case fans (omarchy-fand's "System fan N" headers), the GPU fan.
 var ROLE_SHORT = { cpu: "CPU", case: "Case", gpu: "GPU" }
 var PROFILE_ICONS = { silent: "\uDB82\uDD04", balanced: "\uDB83\uDF85", performance: "\uDB81\uDCC5", full: "\uDB80\uDE10", custom: "\uDB81\uDC93" }
-// Five profiles share one segmented row: "Performance" does not fit.
+// Five profiles share one segmented row: "Performance" does not fit. The
+// chip's short name is the curve's name everywhere else too ("Perf curve").
 var PROFILE_SHORT = { performance: "Perf" }
 
 // Chart range. Below 20°C nothing on a desktop is interesting; above 100°C
@@ -59,11 +61,12 @@ function sensorRows(st, skipId) {
 }
 
 // A fan's short name, the same as Model.fanName on the Overview: the
-// daemon's label without the word "fan" ("System fan 1" → "Sys1", the
-// number glued on so it never runs into a reading).
+// daemon's label without the word "fan". omarchy-fand calls the board's
+// chassis headers "System fan N" and drives them with the "case" curves,
+// so the rows say what the curve tabs say: "Case 1".
 function fanName(f) {
   var s = plain(f && (f.label || f.id) || "")
-  s = s.replace(/^System fan\s*/i, "Sys").replace(/\s*\bfan\b/i, "").trim()
+  s = s.replace(/^System fan\s*/i, "Case ").replace(/\s*\bfan\b/i, "").trim()
   return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
 }
 
@@ -108,9 +111,11 @@ function curveTabs(st) {
         key: role + ":" + sid,
         role: role,
         sensor: sid,
-        // Plain words, compact enough for five tabs in one strip: "CPU fan",
-        // "Case · GPU temp", "GPU · VRAM temp" (the fan, then what drives it).
-        label: sid === role ? ROLE_LABELS[role] : ROLE_SHORT[role] + " · " + plain(sen.label) + " temp",
+        // Every tab reads the same way, fan ← sensor: "CPU ← CPU",
+        // "Case ← GPU", "GPU ← VRAM". The fan by its row's name (fanName),
+        // the sensor by its name on the Sensors row; the unit is the
+        // chart's (five tabs with " °C" overrun the strip).
+        label: ROLE_SHORT[role] + " ← " + plain(sen.label),
         points: curves[sid]
       })
     }
@@ -238,6 +243,12 @@ function profileLabel(st) {
   return plain(st.profile || "")
 }
 
+// The profile's name as its chip spells it ("Perf" for Performance).
+function profileShort(st) {
+  if (!st) return ""
+  return PROFILE_SHORT[st.profile] || profileLabel(st)
+}
+
 // {value, label} per omarchy-fand profile, for the Segmented control.
 function profileOptions(st) {
   if (!st || !st.profiles) return []
@@ -246,11 +257,16 @@ function profileOptions(st) {
   })
 }
 
-// Under the title, sentence case, profile identity only: "Balanced ·
-// curve mode", "Balanced · BIOS mode", "Balanced · calibrating 40 %".
+// Under the title: the curve in force by its chip's name, "Perf curve";
+// "BIOS control" when the board runs the fans (the BIOS switch is the
+// alternative, so there is no "curve mode"); "· calibrating" or
+// "· re-testing" after it while omarchy-fand works (the progress is the
+// button's, not repeated here).
 function caption(st, alive) {
   if (!st || !alive) return "Offline"
-  return profileLabel(st) + " · " + modeLabel(st, alive) + (st.calibration ? "" : " mode")
+  var head = st.mode === "auto" ? "BIOS control" : profileShort(st) + " curve"
+  if (!st.calibration) return head
+  return head + " · " + (st.calibration.kind === "retest" ? "re-testing" : "calibrating")
 }
 
 function capitalise(s) {
@@ -282,13 +298,13 @@ function readoutText(t, p) {
 // The live readout: omarchy-fand feeds its curves a smoothed temperature
 // (with hysteresis), which trails the sensor, so the readout says which
 // one it reads: "smoothed 65 °C → 20 %". When the sensor's own reading
-// (`live`) sits apart from it, it goes in front: "now 61 °C · smoothed
-// 65 °C → 20 %" (the chart marks only the smoothed one). That the % is a
-// share of the fan's calibrated range, not PWM duty, the y axis title
-// says ("fan %").
+// (`live`) prints as a different figure, it goes in front: "now 61 °C ·
+// smoothed 65 °C → 20 %" (the chart marks only the smoothed one). Two
+// readings that round to the same degree are one figure: "now 45 °C ·
+// smoothed 45 °C" would read as a disagreement that is not there.
 function liveReadoutText(held, p, live) {
-  var l = Number(live)
-  var apart = isFinite(l) && (!isFinite(Number(held)) || Math.abs(l - Number(held)) >= 0.5)
+  var l = Number(live), h = Number(held)
+  var apart = isFinite(l) && (!isFinite(h) || Math.round(l) !== Math.round(h))
   return (apart ? "now " + formatTemp(l) + " · " : "") + "smoothed " + readoutText(held, p)
 }
 
@@ -517,8 +533,8 @@ function clamp01(s) {
 // Fill of the speed bar: what the fan measurably does, its rpm as a share
 // of its calibrated maximum. A fan without a calibrated maximum (the GPU
 // fan, whose driver reports no ceiling) has nothing to fill it with: 0,
-// and the page draws its track as an empty outline (the command is a
-// different quantity, so it does not stand in).
+// and the page draws no track for it at all (the command is a different
+// quantity, so it does not stand in).
 function speedShare(f) {
   if (!hasMax(f) || f.rpm === null || f.rpm === undefined) return 0
   return clamp01(Number(f.rpm) / Number(f.max_rpm))
@@ -548,12 +564,12 @@ function cpuFanRpm(st) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    ROLE_LABELS: ROLE_LABELS, ROLE_SHORT: ROLE_SHORT, PROFILE_ICONS: PROFILE_ICONS, T_MIN: T_MIN, T_MAX: T_MAX,
+    ROLE_SHORT: ROLE_SHORT, PROFILE_ICONS: PROFILE_ICONS, PROFILE_SHORT: PROFILE_SHORT, T_MIN: T_MIN, T_MAX: T_MAX,
     plain: plain, sensor: sensor, sensorTemp: sensorTemp, formatTemp: formatTemp, connectedFans: connectedFans,
     curveTabs: curveTabs, findTab: findTab, interp: interp, clonePoints: clonePoints, movePoint: movePoint,
     addPoint: addPoint, removePoint: removePoint, pointsArg: pointsArg, curveRequest: curveRequest,
     ignoresPwm: ignoresPwm, hasMax: hasMax, fanTag: fanTag, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
-    profileLabel: profileLabel, profileOptions: profileOptions, caption: caption, calibrationText: calibrationText,
+    profileLabel: profileLabel, profileShort: profileShort, profileOptions: profileOptions, caption: caption, calibrationText: calibrationText,
     fanRows: fanRows, rpmText: rpmText, percentText: percentText, speedShare: speedShare, hasStall: hasStall,
     hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,
     sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, axisLabel: axisLabel,
