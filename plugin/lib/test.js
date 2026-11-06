@@ -353,9 +353,42 @@ function defaultKind(tune) {
   return hasCo(tune) ? "cpu-per-core" : "cpu"
 }
 
+// What the hardware did during a recorded run (its `peaks`, from a newer
+// daemon) as one dim line: "peak 88 °C · 112 W · avg 4710 MHz (min 4380)"
+// for a CPU run, "peak 82 °C · 150 W · avg 2200 MHz" for a GPU one. The
+// average against the lowest clock is the tell of clock stretching. Any
+// missing figure is left out; "" when there are none.
+function peaksLine(peaks, kind) {
+  if (!peaks || typeof peaks !== "object") return ""
+  var gpu = kind === "gpu"
+  var temp = num(gpu ? peaks.gpu_temp : peaks.cpu_temp)
+  var watts = num(gpu ? peaks.gpu_w : peaks.cpu_w)
+  var avg = num(gpu ? peaks.gpu_mhz_avg : peaks.cpu_mhz_avg)
+  var min = gpu ? null : num(peaks.cpu_mhz_min)
+  var peak = []
+  if (temp !== null) peak.push(Math.round(temp) + " °C")
+  if (watts !== null) peak.push(Math.round(watts) + " W")
+  var parts = peak.length ? ["peak " + peak.join(" · ")] : []
+  if (avg !== null && avg > 0) parts.push("avg " + Math.round(avg) + " MHz" + (min !== null && min > 0 ? " (min " + Math.round(min) + ")" : ""))
+  else if (min !== null && min > 0) parts.push("min " + Math.round(min) + " MHz")
+  return parts.join(" · ")
+}
+
+// How many times the profile's settings were live when the machine went
+// down (profiles[i].crashes): 0 when unknown.
+function profileCrashes(st, name) {
+  var profiles = st && st.profiles ? st.profiles : []
+  for (var i = 0; i < profiles.length; i++) {
+    var p = profiles[i]
+    if (p && String(p.name) === String(name)) { var n = num(p.crashes); return n !== null && n > 0 ? Math.round(n) : 0 }
+  }
+  return 0
+}
+
 // One recorded result as the page lists it. `coHint`: a short all-core CPU
 // pass on a profile with Curve Optimizer set says little about the
-// per-core margins, so the page points at the per-core test.
+// per-core margins, so the page points at the per-core test. `peaks`:
+// peaksLine ("" for a result recorded without them).
 function resultRow(p, kind, r, now) {
   var short = isShort(r.seconds)
   var passed = r.passed === true
@@ -370,7 +403,8 @@ function resultRow(p, kind, r, now) {
     length: fmtLength(r.seconds),
     ago: fmtAgo(now, r.time),
     short: short,
-    coHint: kind === "cpu" && passed && short && hasCo(p.tune)
+    coHint: kind === "cpu" && passed && short && hasCo(p.tune),
+    peaks: peaksLine(r.peaks, kind)
   }
 }
 
@@ -520,6 +554,7 @@ if (typeof module !== "undefined") {
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
-    phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, traceBands: traceBands, startsRun: startsRun
+    phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, traceBands: traceBands, startsRun: startsRun,
+    peaksLine: peaksLine, profileCrashes: profileCrashes
   }
 }

@@ -465,3 +465,52 @@ test("traceBands: the run's temperature, then its clock", () => {
   assert.deepEqual(T.traceBands(s).map(x => x.key), ["temp", "clock"])
   assert.deepEqual(T.traceBands(null), [])
 })
+
+// ---- round 11: peaks, crashes, copy ------------------------------------------
+
+test("peaksLine: what the hardware did during a run, clock stretching visible", () => {
+  assert.equal(T.peaksLine({ cpu_temp: 88.4, cpu_w: 112.2, cpu_mhz_avg: 4712, cpu_mhz_min: 4380, samples: 120 }, "cpu"),
+    "peak 88 °C · 112 W · avg 4712 MHz (min 4380)")
+  assert.equal(T.peaksLine({ gpu_temp: 82, gpu_w: 150.3, gpu_mhz_avg: 2200, samples: 60 }, "gpu"), "peak 82 °C · 150 W · avg 2200 MHz")
+  // Keys may be missing.
+  assert.equal(T.peaksLine({ cpu_mhz_avg: 4700, samples: 3 }, "cpu"), "avg 4700 MHz")
+  assert.equal(T.peaksLine({ cpu_temp: 91.5, samples: 3 }, "cpu"), "peak 92 °C")
+  assert.equal(T.peaksLine({ cpu_mhz_min: 4380 }, "cpu"), "min 4380 MHz")
+  // A GPU run's line ignores CPU keys and the other way round.
+  assert.equal(T.peaksLine({ cpu_temp: 90 }, "gpu"), "")
+  assert.equal(T.peaksLine(null, "cpu"), "")
+  assert.equal(T.peaksLine(undefined, "gpu"), "")
+})
+
+test("results carry their peaks line; a result recorded without peaks has none", () => {
+  const st = { time: 1000, profiles: [{ name: "p", tune: null,
+    cpu_test: { passed: true, seconds: 1800, time: 900, errors: 0, peaks: { cpu_temp: 88, cpu_w: 112, cpu_mhz_avg: 4710, cpu_mhz_min: 4380 } },
+    gpu_test: { passed: true, seconds: 600, time: 950, errors: 0 } }] }
+  const r = T.profileResults(st, "p")
+  assert.equal(r[0].peaks, "peak 88 °C · 112 W · avg 4710 MHz (min 4380)")
+  assert.equal(r[1].peaks, "")
+  const h = T.testHistory(st)
+  assert.deepEqual(h.map(x => [x.kind, x.peaks !== ""]), [["gpu", false], ["cpu", true]])
+})
+
+test("profileCrashes: boots that went down with the profile live", () => {
+  const st = { profiles: [{ name: "max", crashes: 2 }, { name: "stock", crashes: 0 }, { name: "x" }] }
+  assert.equal(T.profileCrashes(st, "max"), 2)
+  assert.equal(T.profileCrashes(st, "stock"), 0)
+  assert.equal(T.profileCrashes(st, "x"), 0)
+  assert.equal(T.profileCrashes(st, "gone"), 0)
+  assert.equal(T.profileCrashes(null, "max"), 0)
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["test.crashes"].replace("%1", 2), "crashed 2× at boot")
+})
+
+test("round 11 Test copy: the suggestion names the core like the stage bar; a running length says so", () => {
+  const strings = require("../i18n/en.json")
+  const M = require("../Model.js")
+  const s = strings["test.suggest"].replace("%1", 3).replace("%2", 4).replace("%3", "−20").replace("%4", "−15")
+  assert.equal(s, "Core 3 made 4 computation errors at −20 → suggest −15")
+  assert.ok(M.stagedLabel("smu.co_cores.3", -15).indexOf("Core 3") === 0, "the stage bar's name for it")
+  assert.equal(strings["test.length.running"], "running")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
+  for (const m of page.matchAll(/strings\.tn?\("([a-z0-9_.-]+)"[),]/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
+})

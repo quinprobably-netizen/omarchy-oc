@@ -99,10 +99,10 @@ test("watchdog steps are clamped to the daemon's bounds", () => {
 test("profileOptions lists the daemon's profiles with their short labels", () => {
   const st = { profiles: [{ name: "stock" }, { name: "performance" }, { name: "custom" }] }
   assert.deepEqual(A.profileOptions(st, M.profileLabel), [
-    { value: "stock", label: "Stock" }, { value: "performance", label: "Perf" }, { value: "custom", label: "custom" },
+    { value: "stock", label: "Stock", warn: false }, { value: "performance", label: "Perf", warn: false }, { value: "custom", label: "custom", warn: false },
   ])
   assert.deepEqual(A.profileOptions(null, M.profileLabel), [])
-  assert.deepEqual(A.profileOptions({ profiles: [{ name: "<i>" }] }, M.profileLabel), [{ value: "<i>", label: "‹i›" }])
+  assert.deepEqual(A.profileOptions({ profiles: [{ name: "<i>" }] }, M.profileLabel), [{ value: "<i>", label: "‹i›", warn: false }])
 })
 
 test("profileOptions with icons: a built-in gets the Overview chip's glyph in front, a user profile none", () => {
@@ -121,14 +121,14 @@ test("profileOptions with icons: a built-in gets the Overview chip's glyph in fr
   assert.equal(A.optionLabel(null, "x"), "x")
   assert.equal(A.optionLabel(opts, null), "")
   const fb = A.fallbackOptions({ profiles: [{ name: "stock", builtin: true, risky: false }, { name: "max", builtin: true, risky: true }] }, M.profileLabel, M.profileIcon)
-  assert.deepEqual(fb, [{ value: "stock", label: M.profileIcon("stock") + " Stock" }], "the fallback picker carries the glyphs too")
+  assert.deepEqual(fb, [{ value: "stock", label: M.profileIcon("stock") + " Stock", warn: false }], "the fallback picker carries the glyphs too")
 })
 
 test("the watchdog's strings: the broken CPU trip line, its fix, and what an error is", () => {
   const strings = require("../i18n/en.json")
   assert.equal(strings["auto.watchdog.cpu.cant"].replace("%1", A.CPU_TJMAX_C), "Can't fire: the CPU holds 95 °C")
   assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C · 30 s")
-  assert.match(strings["auto.watchdog.cpu.at"], /^At %1 °C it trips on sustained full load/)
+  assert.match(strings["auto.watchdog.cpu.at"], /^Full load sits at %1 °C/)
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
   assert.equal(strings["auto.watchdog.errors.hint"], "MCE or GPU reset under an overclock")
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
@@ -242,4 +242,92 @@ test("cpuTripMoot: a trip point at or above the throttle point rarely trips", ()
   assert.equal(A.cpuTripMoot(90, 95), false)
   assert.equal(A.cpuTripMoot(NaN, 95), false)
   assert.equal(A.cpuTripMoot(98, null), false)
+})
+
+// ---- round 11: never-kept marks, picker filter, watchdog record, health ----
+
+test("profileOptions marks never-kept risky profiles: `warn`, and the ring after the label with `mark`", () => {
+  const st = { profiles: [
+    { name: "stock", builtin: true, risky: false, confirmed: false },
+    { name: "max", builtin: true, risky: true, confirmed: false },
+    { name: "co-test", risky: true, confirmed: true },
+  ] }
+  const plain = A.profileOptions(st, M.profileLabel)
+  assert.deepEqual(plain.map(o => o.warn), [false, true, false], "only risky and never kept")
+  assert.deepEqual(plain.map(o => o.label), ["Stock", "Max", "co-test"], "no mark without `mark`")
+  const marked = A.profileOptions(st, M.profileLabel, null, " ○")
+  assert.deepEqual(marked.map(o => o.label), ["Stock", "Max ○", "co-test"])
+  assert.equal(A.optionWarn(plain, "max"), true)
+  assert.equal(A.optionWarn(plain, "co-test"), false)
+  assert.equal(A.optionWarn(plain, "gone"), false)
+  assert.equal(A.optionWarn(null, "max"), false)
+  assert.equal(A.neverKept({ risky: true }), true)
+  assert.equal(A.neverKept({ risky: true, confirmed: true }), false)
+  assert.equal(A.neverKept(null), false)
+  // The fallback picker only lists safe profiles: nothing to mark there.
+  assert.ok(A.fallbackOptions(st, M.profileLabel).every(o => o.warn === false))
+})
+
+test("filterMatchers: built-ins plus the first matches, case-insensitive, the rest counted", () => {
+  const procs = Array.from({ length: 40 }, (_, i) => ({ name: "proc" + String(i).padStart(2, "0") })).concat([{ name: "Steam" }, { name: "firefox" }])
+  const opts = A.matcherOptions(procs, [])
+  const all = A.filterMatchers(opts, "", 24)
+  assert.equal(all.shown.length, 2 + 24, "both built-ins and 24 programs")
+  assert.deepEqual(all.shown.slice(0, 2).map(o => o.matcher), ["steam-game", "gamemode"])
+  assert.equal(all.more, 42 - 24)
+  assert.equal(all.single, null)
+  // Case-insensitive, on labels (built-ins too).
+  const steam = A.filterMatchers(opts, "STEAM", 24)
+  assert.deepEqual(steam.shown.map(o => o.label), ["Any Steam game", "Steam"])
+  assert.equal(steam.more, 0)
+  assert.equal(steam.single, null, "two matches: Enter adds nothing")
+  const fox = A.filterMatchers(opts, " fire ", 24)
+  assert.deepEqual(fox.shown.map(o => o.matcher), ["process:firefox"])
+  assert.equal(fox.single.matcher, "process:firefox", "one left: Enter adds it")
+  const none = A.filterMatchers(opts, "zzz", 24)
+  assert.deepEqual(none, { shown: [], more: 0, single: null })
+  assert.equal(A.filterMatchers(opts, "proc", 5).more, 35)
+  assert.equal(A.filterMatchers(opts, "", undefined).shown.length, 2 + A.PICK_LIMIT, "the default cap")
+  assert.deepEqual(A.filterMatchers(null, "x"), { shown: [], more: 0, single: null })
+})
+
+test("lastTrip: nothing from an older daemon, never, or when, what and where it went", () => {
+  assert.deepEqual(A.lastTrip({ enabled: true }, 1000, M.profileLabel), { state: "", text: "" }, "no last_trip key: show nothing")
+  assert.deepEqual(A.lastTrip(null, 1000, M.profileLabel), { state: "", text: "" })
+  assert.deepEqual(A.lastTrip({ last_trip: null }, 1000, M.profileLabel), { state: "never", text: "" })
+  const now = 1762430000 + 3 * 86400 + 50
+  const heat = { last_trip: { time: 1762430000.4, reason: "cpu_temp", value: 96.2, from: "max", to: "stock" } }
+  assert.deepEqual(A.lastTrip(heat, now, M.profileLabel), { state: "trip", text: "3 d ago · CPU 96 °C → Stock" })
+  const gpu = { last_trip: { time: now - 120, reason: "gpu_temp", value: 101, from: "max", to: "balanced" } }
+  assert.equal(A.lastTrip(gpu, now, M.profileLabel).text, "2 min ago · GPU 101 °C → Balanced")
+  assert.equal(A.lastTrip(gpu, null, M.profileLabel).text, "GPU 101 °C → Balanced", "no status time: no age")
+  assert.equal(A.tripCause({ reason: "mce", value: 2 }), "2 MCE")
+  assert.equal(A.tripCause({ reason: "gpu_hang", value: 1 }), "GPU reset")
+  assert.equal(A.tripCause({ reason: "gpu_hang", value: 3 }), "3 GPU resets")
+  assert.equal(A.tripCause({ reason: "<b>" }), "‹b›")
+  const noTo = { last_trip: { time: now - 10, reason: "mce", value: 1, from: "max", to: "" } }
+  assert.equal(A.lastTrip(noTo, now, M.profileLabel).text, "just now · 1 MCE")
+})
+
+test("healthCounts: the kernel's MCE and GPU reset counts, null without a health block", () => {
+  assert.deepEqual(A.healthCounts({ health: { gpu_hangs: 0, mce: 0, recent: [] } }), { mce: 0, gpu: 0 })
+  assert.deepEqual(A.healthCounts({ health: { gpu_hangs: 2, mce: 1 } }), { mce: 1, gpu: 2 })
+  assert.deepEqual(A.healthCounts({ health: {} }), { mce: 0, gpu: 0 })
+  assert.equal(A.healthCounts({}), null)
+  assert.equal(A.healthCounts(null), null)
+})
+
+test("round 11 copy: the split trip captions stay one line, the counts pluralise", () => {
+  const strings = require("../i18n/en.json")
+  // One line each in the ~59-character control column.
+  for (const k of ["auto.watchdog.cpu.at", "auto.watchdog.gpu.note"]) {
+    const s = strings[k].replace("%1", "95")
+    assert.ok(s.length <= 56, k + " is " + s.length + " characters: " + s)
+  }
+  assert.equal(strings["auto.watchdog.errors.hint.short"] + " · " + strings["auto.health.mce"].replace("%1", 0) + " · " + strings["auto.health.gpu"].other.replace("%1", 0),
+    "under an overclock · 0 MCE · 0 GPU resets")
+  assert.equal(strings["auto.health.gpu"].one.replace("%1", 1), "1 GPU reset")
+  assert.equal(strings["auto.rule.neverkept"], "Never kept: rules won't apply it until it is")
+  assert.equal(strings["auto.add.more"].replace("%1", 118), "+118 more · type to filter")
+  assert.ok(strings["auto.add.neverkept"].length <= 30)
 })

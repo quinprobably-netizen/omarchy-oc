@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
@@ -46,6 +47,7 @@ Column {
   readonly property bool hasDense: !!(knobs && knobs.has_dense)
   readonly property var readoutWords: ({
     held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
+    heldOwn: strings.t("cpu.limit.held_own"),
     stock: strings.t("cpu.stock"), spec: strings.t("cpu.limit.spec"), boot: strings.t("cpu.limit.stock"),
     noSpec: strings.t("cpu.limit.no_spec"), driverMax: strings.t("cpu.clock.driver_max"),
     driverDefault: strings.t("cpu.clock.driver_default")
@@ -158,7 +160,9 @@ Column {
     root: page.root
     width: parent.width
     title: page.strings.t("page.cpu")
-    caption: page.st ? page.head.caption : page.strings.t("overview.offline")
+    // The session peak (a newer daemon only) on the caption's second line.
+    caption: !page.st ? page.strings.t("overview.offline")
+      : page.head.caption + (page.head.peak !== "" ? "\n" + page.head.peak : "")
     value: page.head.value
     valueLabel: page.head.valueLabel
     valueUrgent: page.head.urgent
@@ -354,6 +358,7 @@ Column {
       readonly property bool failed: page.rowError(view.key) !== ""
       // Max Zen 4c only on a hybrid part.
       visible: modelData.which !== "max_dense" || page.hasDense
+      readonly property bool dense: modelData.which === "max_dense"
       width: parent.width
       hasCursor: page.focused === clock
       label: modelData.label
@@ -376,9 +381,20 @@ Column {
       accent: view.staged ? page.accent : page.urgent
       fillColor: page.root.dataColor
       stockColor: page.root.stockColor
+      // Zen 4c cores top out near their rated clock whatever the limit
+      // says: the track past the 3700 MHz tick is tinted "no effect" in
+      // the neutral dim (not a fault, so never urgent), and so is the fill
+      // above it on this row.
+      warnFrom: dense ? view.spec : null
+      warnColor: page.dim
       enabled: page.knobs !== null && Model.num(page.knobs.hw_max_mhz) !== null
       foreground: page.fg; fontFamily: page.fontFamily
       onMoved: function(v) { page.edit(view.key, Model.clampCpuClock(modelData.which, v, page.clockViews)) }
+
+      HoverHandler { id: clockHover }
+      Controls.ToolTip.visible: dense && clockHover.hovered && Model.num(view.spec) !== null
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.strings.t("cpu.clock.dense_tip")
     }
   }
 
@@ -478,9 +494,12 @@ Column {
         // clears the key, which is never risky, so it goes live at once.
         resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
         onReset: page.edit(modelData.key, null)
-        // Held until reboot or refused: the readout and fill go urgent,
-        // with the reason on the line under it (the slot a staged value
-        // uses). A new staged value takes the slot back.
+        // Held until reboot (left over from another profile) or refused:
+        // the readout and fill go urgent, with the reason on the line under
+        // it (the slot a staged value uses). A new staged value takes the
+        // slot back. The active profile's own value that only a reboot
+        // undoes (view.heldOwn) is not a fault: a neutral readout over a
+        // dim "until reboot".
         staged: view.staged || view.held || failed
         stagedText: view.staged ? page.strings.t("cpu.limit.staged")
           : failed ? page.strings.t("cpu.limit.failed")

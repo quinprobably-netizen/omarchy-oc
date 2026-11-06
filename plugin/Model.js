@@ -817,6 +817,13 @@ function fmtGhz(mhz) {
   return n === null ? "" : (n / 1000).toFixed(2) + " GHz"
 }
 
+// "2394 MHz" (a core tile's clock: the CPU page reads MHz throughout), ""
+// when unknown.
+function fmtMhz(mhz) {
+  var n = num(mhz)
+  return n === null ? "" : Math.round(n) + " MHz"
+}
+
 // A core tile's clock bar along its bottom edge: the clock as a share of
 // the driver ceiling (0..1), or null when either is unknown.
 function coreClockShare(mhz, ceilingMhz) {
@@ -880,11 +887,13 @@ function cpuModel(st) {
 
 // The page header: caption "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c", the
 // temperature as the corner figure ("51 °C") and what it is: the sensor
-// and the RAPL package power ("Tctl · pkg 21 W"). `urgent` within 5 °C of Tjmax
-// (95 °C when the part is not in CPU_SPECS).
+// and the RAPL package and core power ("Tctl · pkg 21 W · cores 9 W").
+// `urgent` within 5 °C of Tjmax (95 °C when the part is not in CPU_SPECS).
+// `peak`: the session's peak temperature and clock (cpuPeakLine), "" when
+// the daemon reports none.
 function cpuHeadline(st) {
   var c = st ? st.cpu : null
-  if (!c) return { caption: "", value: "", valueLabel: "", urgent: false }
+  if (!c) return { caption: "", value: "", valueLabel: "", urgent: false, peak: "" }
   var model = cpuModel(st)
   var cores = c.cores || []
   var fast = 0, dense = 0
@@ -901,9 +910,25 @@ function cpuHeadline(st) {
   var parts = []
   if (temp !== null) parts.push("Tctl")
   if (r && num(r.package_w) !== null) parts.push("pkg " + fmt(r.package_w, 0, " W"))
+  if (r && num(r.core_w) !== null) parts.push("cores " + fmt(r.core_w, 0, " W"))
   var spec = cpuSpec(st)
   var tjmax = spec && spec.tjmax ? spec.tjmax : 95
-  return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: parts.join(" · "), urgent: temp !== null && temp >= tjmax - 5 }
+  return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: parts.join(" · "), urgent: temp !== null && temp >= tjmax - 5,
+    peak: cpuPeakLine(st) }
+}
+
+// The session's CPU peaks since the daemon started (status.peaks, a newer
+// daemon only): "peak 88 °C · 5249 MHz", either half alone, "" when the
+// status has neither. A peak is {value, time} (a bare number is taken too).
+function cpuPeakLine(st) {
+  var pk = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
+  if (!pk) return ""
+  var val = function(x) { return x !== null && typeof x === "object" ? num(x.value) : num(x) }
+  var t = val(pk.cpu_temp), m = val(pk.cpu_mhz_max)
+  var parts = []
+  if (t !== null) parts.push(fmt(t, 0, " °C"))
+  if (m !== null && m > 0) parts.push(fmt(m, 0, " MHz"))
+  return parts.length ? "peak " + parts.join(" · ") : ""
 }
 
 // AMD's published limits for parts whose stock table can't be read, so a
@@ -952,7 +977,10 @@ function limitRange(stem, stock, tjmax) {
 //   set        the active profile asks for a value (the reset link shows)
 //   staged     the shown value waits for Apply
 //   held       the SMU keeps a value no profile asks for (stock unknown or
-//              refused); only a reboot restores it
+//              refused); only a reboot restores it: a fault (urgent)
+//   heldOwn    the active profile's own value, in force, with no stock to
+//              go back to (no PM table): deliberate, so not a fault, but
+//              it outlasts a profile switch until reboot
 function limitView(st, stem, key, tune, stagedChanges) {
   var smu = st ? st.smu : null
   var row = limitRow(smu, stem)
@@ -970,7 +998,9 @@ function limitView(st, stem, key, tune, stagedChanges) {
   var tuneV = tune && tune.smu ? num(tune.smu[field]) : null
   var staged = stagedHas(stagedChanges, key)
   var reboot = smu && smu.needs_reboot ? smu.needs_reboot : []
-  var held = !staged && tuneV === null && (reboot.indexOf(stem) >= 0 || reboot.indexOf(field) >= 0 || applied !== null)
+  var listed = reboot.indexOf(stem) >= 0 || reboot.indexOf(field) >= 0
+  var held = !staged && tuneV === null && (listed || applied !== null)
+  var heldOwn = !staged && tuneV !== null && row.stock === null && (applied !== null || listed)
   return {
     value: shownLimit(stagedChanges, key, tuneV, live),
     stock: stock,
@@ -981,7 +1011,8 @@ function limitView(st, stem, key, tune, stagedChanges) {
     warnFrom: stem === "tctl" ? null : stock,
     set: tuneV !== null,
     staged: staged,
-    held: held
+    held: held,
+    heldOwn: heldOwn
   }
 }
 
@@ -996,11 +1027,14 @@ function limitView(st, stem, key, tune, stagedChanges) {
 //   set, or moved       "120 W" / "88 W spec" (the reset link follows)
 //   held                "120 W" / "held until reboot" (the page draws it
 //                       urgent in the staged slot)
+//   heldOwn             "120 W" / "until reboot" (the active profile's own
+//                       value: neutral, the note dim; words.heldOwn)
 function limitReadout(view, unit, words) {
   var v = view ? num(view.value) : null
   var stock = view ? num(view.stock) : null
   var origin = stock === null ? "" : (view.stockSpec ? words.spec : words.boot).replace("%1", fmt(stock, 0) + unit)
   if (view && view.held) return { readout: v !== null ? fmt(v, 0) + unit : words.heldUnknown, note: words.held }
+  if (view && view.heldOwn && v !== null && words.heldOwn) return { readout: fmt(v, 0) + unit, note: words.heldOwn }
   if (v === null) return { readout: words.stock, note: stock === null ? (words.noSpec || "") : origin }
   var untouched = !view.set && !view.staged && stock !== null && v === stock
   return { readout: fmt(v, 0) + unit, note: untouched ? words.stock : origin }
@@ -1513,7 +1547,7 @@ if (typeof module !== "undefined") {
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, tierTag: tierTag, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
-    fmtGhz: fmtGhz, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
+    fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, clockReadout: clockReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote,

@@ -11,7 +11,7 @@ import "../Model.js" as Model
 //        −20            Curve Optimizer offset (accent: per-core override
 //                       or staged; "±0" dimmed at stock; urgent past −30,
 //                       outside the BIOS range)
-//     4.96 GHz ✓        the core's clock now, and a verdict when there is one
+//     4957 MHz ✓        the core's clock now, and a verdict when there is one
 //
 // `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
 // mhz, test, errors}); `mhz` may be null (the clock line is then empty). A
@@ -194,7 +194,7 @@ Grid {
             var n = tile.modelData.errors > 0 ? String(tile.modelData.errors) : ""
             var v = tile.modelData.test === "pass" ? "✓" : tile.modelData.test === "fail" ? n + "✗" : tile.modelData.test === "run" ? "…" : ""
             if (!grid.showClock) return tile.modelData.verdictText !== undefined ? String(tile.modelData.verdictText) : v
-            var clock = Model.fmtGhz(tile.modelData.mhz)
+            var clock = Model.fmtMhz(tile.modelData.mhz)
             return [clock, v].filter(function(s) { return s !== "" }).join(" ")
           }
           color: tile.modelData.test === "fail" ? grid.urgent : grid.dim
