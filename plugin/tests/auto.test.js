@@ -130,12 +130,12 @@ test("profileOptions with icons: a built-in gets the Overview chip's glyph in fr
   assert.deepEqual(opts.map(o => o.value), ["stock", "max", "co-test", "custom"])
   assert.equal(opts[0].label, M.profileIcon("stock") + " Stock")
   assert.equal(opts[1].label, M.profileIcon("max") + " Max")
-  assert.equal(opts[2].label, "Co-test", "no glyph on a user profile, as on the Overview chips; capitalised")
+  assert.equal(opts[2].label, "co-test", "no glyph on a user profile, as on the Overview chips; its name as typed")
   assert.equal(opts[3].label, "Custom")
-  assert.deepEqual(A.profileOptions(st, M.profileLabel).map(o => o.label), ["Stock", "Max", "Co-test", "Custom"], "no icon function: plain labels")
+  assert.deepEqual(A.profileOptions(st, M.profileLabel).map(o => o.label), ["Stock", "Max", "co-test", "Custom"], "no icon function: plain labels")
   // The rule pill shows the same text as the pickers.
   assert.equal(A.optionLabel(opts, "max"), M.profileIcon("max") + " Max")
-  assert.equal(A.optionLabel(opts, "co-test"), "Co-test")
+  assert.equal(A.optionLabel(opts, "co-test"), "co-test")
   assert.equal(A.optionLabel(opts, "gone"), "Gone", "an unknown value stands for itself, capitalised")
   assert.equal(A.optionLabel(null, "x"), "X")
   assert.equal(A.optionLabel(opts, null), "")
@@ -221,7 +221,7 @@ test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's 
   assert.equal(A.bootHint(t, null, ""), "")
   assert.equal(A.bootHint(t, { base: "stock" }, "Stock"), strings["safety.boot.stock"])
   assert.equal(A.bootHint(t, { base: "performance" }, "Perf"), "Perf (once kept)")
-  assert.equal(A.bootHint(t, { base: "co-test" }, "co-test"), "Co-test (once kept)", "a user profile's name, capitalised")
+  assert.equal(A.bootHint(t, { base: "co-test" }, "co-test"), "co-test (once kept)", "a user profile's name as typed")
   // The fallback hint is the sentence's, only where limits stick.
   assert.match(strings["auto.watchdog.fallback.hint"], /power limits stay until reboot/)
   assert.equal(A.safetyInfo, undefined, "the one '?' paragraph is gone")
@@ -362,7 +362,7 @@ test("profileOptions marks never-kept risky profiles: `warn`, and the ring after
   ] }
   const plain = A.profileOptions(st, M.profileLabel)
   assert.deepEqual(plain.map(o => o.warn), [false, true, false], "only risky and never kept")
-  assert.deepEqual(plain.map(o => o.label), ["Stock", "Max", "Co-test"], "no mark without `mark`; a user profile capitalised like the built-ins")
+  assert.deepEqual(plain.map(o => o.label), ["Stock", "Max", "co-test"], "no mark without `mark`; a user profile as typed")
   const marked = A.profileOptions(st, M.profileLabel, null, " ○")
   assert.deepEqual(marked.map(o => o.label), ["Stock", "Max ○", "Co-test"])
   assert.equal(A.displayName("co-test"), "Co-test")

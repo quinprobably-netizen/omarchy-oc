@@ -264,8 +264,10 @@ function bootHint(t, st, baseLabel) {
 // A profile's shown name with a capital first letter, as the built-ins'
 // ("co-test" → "Co-test"), so a user profile reads like the rest.
 function displayName(label) {
+  // The owner's own profile names stay as typed ("co-test"); only the
+  // panel's own fork profile reads as a name: "custom" -> "Custom".
   var s = String(label === null || label === undefined ? "" : label)
-  return s.charAt(0).toUpperCase() + s.slice(1)
+  return s === "custom" ? "Custom" : s
 }
 
 // The edits the daemon has not caught up with yet.
