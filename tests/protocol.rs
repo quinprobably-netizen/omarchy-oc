@@ -107,6 +107,10 @@ fn subscribe_pushes_status() {
         assert!(ev["health"]["recent"].is_array() && ev["health"]["recent_events"].is_array(), "{}", ev["health"]);
         assert!(ev["peaks"]["since"].is_number(), "{}", ev["peaks"]);
         assert!(ev["watchdog"].get("last_trip").is_some());
+        // DIMM sensors (none in the fake) and C-state residency (null until
+        // two cpuidle reads IDLE_EVERY apart) ride along too.
+        assert!(ev["mem"]["reading"]["dimm_temps"].is_array(), "{}", ev["mem"]);
+        assert!(ev["cpu"].get("idle").is_some(), "{}", ev["cpu"]);
     }
 }
 

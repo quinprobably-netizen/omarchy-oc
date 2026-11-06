@@ -12,7 +12,7 @@
 //! * settings are re-applied after suspend (the SMU forgets them).
 
 use crate::apply::{Applier, Report};
-use crate::config::{Config, Rule, Stability, TestPeaks, TestResult, Trip, glob, valid_name};
+use crate::config::{Config, CorePeak, Rule, Stability, TestPeaks, TestResult, Trip, glob, valid_name};
 use crate::cpu::Cpu;
 use crate::fans::Fans;
 use crate::gpu::Gpu;
@@ -21,7 +21,7 @@ use crate::history::{History, SERIES, SessionPeaks};
 use crate::mem::Mem;
 use crate::platform::Platform;
 use crate::smu::{PmLimits, Smu, SmuIo};
-use crate::testrun::TestRun;
+use crate::testrun::{LoadWindow, TestRun};
 use crate::tune::{SmuTune, Tune, key_is_risky, value_text};
 use crate::util::{Sys, now, round1, write_atomic};
 use serde_json::{Value, json};
@@ -78,6 +78,11 @@ struct StressState {
     /// The CLI's process, when it said (`stress-begin` with `pid`): a run
     /// whose process is gone (killed with -9) is dropped on the next tick.
     pid: Option<u32>,
+    /// When the daemon's own run loaded the machine (from its progress).
+    load: LoadWindow,
+    /// Each tick of a CPU test: (time, MHz of every thread in `Cpu::threads`
+    /// order, NaN when unread), for the per-core clocks of a per-core run.
+    clocks: Vec<(f64, Vec<f32>)>,
 }
 
 pub struct Core {
@@ -599,6 +604,11 @@ impl Core {
             }
         }
         self.push_history(t);
+        if let Some(st) = self.stress.as_mut().filter(|s| s.kind.starts_with("cpu"))
+            && st.clocks.len() < MAX_CLOCK_ROWS
+        {
+            st.clocks.push((t, self.cpu.reading.threads.iter().map(|r| r.mhz.map_or(f32::NAN, |m| m as f32)).collect()));
+        }
         if !self.manage {
             return;
         }
@@ -795,7 +805,7 @@ impl Core {
                 "gpu": self.gpu.is_some(),
                 "fans": self.fans.available(),
             },
-            "cpu": {"model": self.cpu.ident.model, "reading": self.cpu.reading, "knobs": self.cpu.knobs(),
+            "cpu": {"model": self.cpu.ident.model, "reading": self.cpu.reading, "knobs": self.cpu.knobs(), "idle": self.cpu.idle.share,
                     "cores": self.cpu.threads.iter().filter(|t| t.cpu == *self.cpu.threads.iter().filter(|u| u.core == t.core).map(|u| &u.cpu).min().unwrap_or(&t.cpu)).map(|t| json!({"core": t.core, "tier": t.tier, "cpu": t.cpu})).collect::<Vec<_>>()},
             "smu": {"limits": self.pm, "stock": self.smu_stock, "applied": self.smu_applied, "needs_reboot": self.needs_reboot},
             "gpu": self.gpu.as_ref().map(|g| {
@@ -871,7 +881,15 @@ impl Core {
             return Err("confirm or revert the pending settings first".into());
         }
         self.set_dirty(&self.active.clone());
-        self.stress = Some(StressState { kind: kind.to_string(), started: now(), profile: self.active.clone(), seconds, pid });
+        self.stress = Some(StressState {
+            kind: kind.to_string(),
+            started: now(),
+            profile: self.active.clone(),
+            seconds,
+            pid,
+            load: LoadWindow::default(),
+            clocks: Vec::new(),
+        });
         self.health_base = self.health.counts();
         Ok(json!({"profile": self.active}))
     }
@@ -900,7 +918,7 @@ impl Core {
             passed,
             errors,
             detail,
-            peaks: self.test_peaks(kind, st.started),
+            peaks: self.test_peaks(kind, r, &st),
         };
         let recorded = completed || !passed;
         if recorded && let Some(t) = self.cfg.profile(&st.profile) {
@@ -916,28 +934,18 @@ impl Core {
         Ok(json!({"profile": st.profile, "result": res, "recorded": recorded}))
     }
 
-    /// Peaks over a test that started at `from`, from the 1 Hz history: a
-    /// GPU run gets peak temperature and power and mean clock; a CPU run
-    /// peak temperature and package power, mean and lowest effective clock.
-    /// None when the window holds no sample.
-    fn test_peaks(&self, kind: &str, from: f64) -> Option<TestPeaks> {
-        let h = &self.history;
-        let max = |s: &str| h.stats(s, from).map(|x| round1(x.max));
-        let avg = |s: &str| h.stats(s, from).map(|x| round1(x.avg));
-        let n = |s: &str| h.stats(s, from).map_or(0, |x| x.n);
-        let p = if kind == "gpu" {
-            TestPeaks { gpu_temp: max("gpu_temp"), gpu_w: max("gpu_w"), gpu_mhz_avg: avg("gpu_mhz"), samples: n("gpu_mhz").max(n("gpu_temp")), ..Default::default() }
-        } else {
-            TestPeaks {
-                cpu_temp: max("cpu_temp"),
-                cpu_w: max("cpu_w"),
-                cpu_mhz_avg: avg("cpu_mhz"),
-                cpu_mhz_min: h.stats("cpu_mhz", from).map(|x| round1(x.min)),
-                samples: n("cpu_mhz"),
-                ..Default::default()
-            }
-        };
-        (p.samples > 0).then_some(p)
+    /// Peaks over the loaded part of a test (see [`LoadWindow`]): the
+    /// window the CLI sent in `r["load"]`, else the one the daemon read from
+    /// its own run's progress, else from `started` past the reference phase
+    /// (CPU) or the first non-idle GPU clock (GPU).
+    fn test_peaks(&self, kind: &str, r: &Value, st: &StressState) -> Option<TestPeaks> {
+        let load = r.get("load").and_then(|v| serde_json::from_value::<LoadWindow>(v.clone()).ok()).filter(|l| l.from.is_some());
+        let load = load.as_ref().unwrap_or(&st.load);
+        let (from, until) = test_window(&self.history, load, kind, st.started, now());
+        let per_core = kind == "cpu-per-core" || !load.cores.is_empty();
+        let cpus: Vec<u32> = self.cpu.threads.iter().map(|t| t.cpu).collect();
+        let cores = if kind == "gpu" { Vec::new() } else { core_clocks(load, until, &st.clocks, &cpus) };
+        test_peaks(&self.history, kind, from, until, per_core, cores)
     }
 
     /// Each tick: relay the daemon-run test's progress lines as
@@ -947,11 +955,18 @@ impl Core {
         let Some(run) = self.test.as_mut() else { return };
         let progress = run.poll();
         let fin = run.finished();
+        let seen = now();
         for mut ev in progress {
+            if let Some(st) = self.stress.as_mut() {
+                st.load.note(&ev, seen);
+            }
             ev["event"] = json!("test-progress");
             self.push_event(ev);
         }
         let Some(fin) = fin else { return };
+        if let Some(st) = self.stress.as_mut() {
+            st.load.note(&fin, seen);
+        }
         let run = self.test.take().expect("a run was polled");
         let kind = run.kind.clone();
         let exit = fin["exit"].as_i64().unwrap_or(2);
@@ -1357,6 +1372,89 @@ impl Core {
 
 /// Forward a fan request to omarchy-fand (the fan backend); only its
 /// control commands pass.
+/// Ticks of per-thread clocks kept for one CPU test (2 h at 1 Hz).
+const MAX_CLOCK_ROWS: usize = 7200;
+/// Without a load window: how long the CPU tester's light-load reference
+/// phase may take from `stress-begin`.
+const REFERENCE_SECONDS: f64 = 3.0;
+/// Samples this close to either end of a per-core phase are left out: the
+/// phase boundary is known to the millisecond, the sample time to the tick.
+const PHASE_MARGIN: f64 = 1.0;
+
+/// The history window `(from, until)` of a test that started at `started`
+/// and is recorded at `ended`, trimmed to its load.
+fn test_window(h: &History, load: &LoadWindow, kind: &str, started: f64, ended: f64) -> (f64, f64) {
+    let from = load.from.unwrap_or_else(|| {
+        if kind == "gpu" {
+            // The GPU sits in RC6 (0 MHz) until the load starts.
+            h.first_where("gpu_mhz", started, |v| v > 0.0).unwrap_or(started)
+        } else {
+            started + REFERENCE_SECONDS
+        }
+    });
+    (from.max(started), load.until.unwrap_or(ended).min(ended))
+}
+
+/// Each phase's tested core clock from the per-tick thread clocks
+/// (`clocks`, columns in `cpus` order), skipping [`PHASE_MARGIN`] at both
+/// ends. A phase with no sample is left out.
+fn core_clocks(load: &LoadWindow, until: f64, clocks: &[(f64, Vec<f32>)], cpus: &[u32]) -> Vec<CorePeak> {
+    load.cores
+        .iter()
+        .filter_map(|ph| {
+            let col = cpus.iter().position(|c| Some(*c) == ph.cpu)?;
+            let (lo, hi) = (ph.from + PHASE_MARGIN, ph.until.unwrap_or(until).min(until) - PHASE_MARGIN);
+            let v: Vec<f64> = clocks
+                .iter()
+                .filter(|(t, _)| *t >= lo && *t <= hi)
+                .filter_map(|(_, row)| row.get(col).map(|m| *m as f64))
+                .filter(|m| m.is_finite() && *m > 0.0)
+                .collect();
+            (!v.is_empty()).then(|| CorePeak {
+                core: ph.core,
+                cpu: ph.cpu,
+                mhz_avg: round1(v.iter().sum::<f64>() / v.len() as f64),
+                mhz_min: round1(v.iter().copied().fold(f64::MAX, f64::min)),
+                samples: v.len(),
+            })
+        })
+        .collect()
+}
+
+/// A test's figures over the history window `from..=until`: a GPU run gets
+/// peak temperature and power and mean clock; a CPU run peak temperature
+/// and package power, mean and lowest clock (of the fastest thread on a
+/// per-core run, the all-thread mean otherwise), and `cores`. None when the
+/// window holds no sample.
+fn test_peaks(h: &History, kind: &str, from: f64, until: f64, per_core: bool, cores: Vec<CorePeak>) -> Option<TestPeaks> {
+    let st = |s: &str| h.stats_between(s, from, until);
+    let max = |s: &str| st(s).map(|x| round1(x.max));
+    let n = |s: &str| st(s).map_or(0, |x| x.n);
+    let p = if kind == "gpu" {
+        TestPeaks {
+            gpu_temp: max("gpu_temp"),
+            gpu_w: max("gpu_w"),
+            gpu_mhz_avg: st("gpu_mhz").map(|x| round1(x.avg)),
+            samples: n("gpu_mhz").max(n("gpu_temp")),
+            ..Default::default()
+        }
+    } else {
+        let series = if per_core { "cpu_mhz_max" } else { "cpu_mhz" };
+        let mhz = st(series);
+        TestPeaks {
+            cpu_temp: max("cpu_temp"),
+            cpu_w: max("cpu_w"),
+            cpu_mhz_avg: mhz.map(|x| round1(x.avg)),
+            cpu_mhz_min: mhz.map(|x| round1(x.min)),
+            cpu_mhz_series: mhz.map(|_| series.to_string()),
+            cores,
+            samples: mhz.map_or(0, |x| x.n),
+            ..Default::default()
+        }
+    };
+    (p.samples > 0).then_some(p)
+}
+
 pub fn fans_proxy(fans: &Fans, req: &Value) -> Result<Value, String> {
     let inner = req.get("req").cloned().ok_or("missing \"req\"")?;
     let c = inner.get("cmd").and_then(Value::as_str).unwrap_or("");
@@ -1473,5 +1571,111 @@ mod tests {
         assert!(rule_matches(&Rule { matcher: "process:blend*".into(), profile: "max".into() }, &procs));
         assert!(!rule_matches(&Rule { matcher: "process:gimp".into(), profile: "max".into() }, &procs));
         assert!(!rule_matches(&Rule { matcher: "gamemode".into(), profile: "max".into() }, &procs));
+    }
+
+    fn col(n: &str) -> usize {
+        SERIES.iter().position(|s| *s == n).unwrap()
+    }
+
+    /// History at 1 Hz over t = 100..=112: a light-load reference sample
+    /// (t 100-101), load from 101.5 to 110.5, idle again after.
+    fn run_history() -> History {
+        let mut h = History::new(100);
+        for t in 100..=112 {
+            let loaded = (102..=110).contains(&t);
+            let mut v = [None; SERIES.len()];
+            v[col("cpu_mhz")] = Some(if loaded { 4800.0 } else { 1200.0 });
+            v[col("cpu_mhz_max")] = Some(if loaded { 5500.0 } else { 3000.0 });
+            v[col("cpu_temp")] = Some(if loaded { 80.0 } else { 45.0 });
+            v[col("gpu_mhz")] = Some(if loaded { 2400.0 } else { 0.0 });
+            v[col("gpu_temp")] = Some(50.0);
+            h.push(t as f64, v);
+        }
+        h
+    }
+
+    #[test]
+    fn test_peaks_skip_the_reference_phase() {
+        let h = run_history();
+        let load = LoadWindow { from: Some(101.5), until: Some(110.5), ..Default::default() };
+        let (from, until) = test_window(&h, &load, "cpu", 100.0, 112.4);
+        assert_eq!((from, until), (101.5, 110.5));
+        let p = test_peaks(&h, "cpu", from, until, false, vec![]).unwrap();
+        assert_eq!(p.cpu_mhz_min, Some(4800.0), "no idle sample from the reference phase or after the end");
+        assert_eq!(p.cpu_mhz_avg, Some(4800.0));
+        assert_eq!(p.cpu_mhz_series.as_deref(), Some("cpu_mhz"));
+        assert_eq!(p.samples, 9);
+        // No window known (an older CLI): skip REFERENCE_SECONDS.
+        let (from, until) = test_window(&h, &LoadWindow::default(), "cpu", 100.0, 110.0);
+        assert_eq!((from, until), (103.0, 110.0));
+        assert_eq!(test_peaks(&h, "cpu", from, until, false, vec![]).unwrap().cpu_mhz_min, Some(4800.0));
+        // The untrimmed window is what the bug looked like.
+        assert_eq!(h.stats_between("cpu_mhz", 100.0, 112.4).unwrap().min, 1200.0);
+    }
+
+    #[test]
+    fn gpu_peaks_skip_rc6_before_the_load() {
+        let h = run_history();
+        // From the progress lines.
+        let load = LoadWindow { from: Some(101.5), until: Some(110.5), ..Default::default() };
+        let (from, until) = test_window(&h, &load, "gpu", 100.0, 112.4);
+        assert_eq!(test_peaks(&h, "gpu", from, until, false, vec![]).unwrap().gpu_mhz_avg, Some(2400.0));
+        // Without: from the first non-zero clock.
+        let (from, until) = test_window(&h, &LoadWindow::default(), "gpu", 100.0, 110.0);
+        assert_eq!(from, 102.0);
+        let p = test_peaks(&h, "gpu", from, until, false, vec![]).unwrap();
+        assert_eq!(p.gpu_mhz_avg, Some(2400.0));
+        assert_eq!(p.samples, 9);
+        assert!(p.cpu_mhz_series.is_none());
+    }
+
+    #[test]
+    fn per_core_run_uses_the_fastest_thread_and_each_core_clock() {
+        let h = run_history();
+        let p = test_peaks(&h, "cpu-per-core", 101.5, 110.5, true, vec![]).unwrap();
+        // One core works, the rest idle: the all-thread mean (4800) is not
+        // the tested clock.
+        assert_eq!(p.cpu_mhz_avg, Some(5500.0));
+        assert_eq!(p.cpu_mhz_series.as_deref(), Some("cpu_mhz_max"));
+
+        // Two cores (CPUs 0 and 2; CPU 1 is core 0's sibling), 10 s each.
+        let load = LoadWindow {
+            from: Some(100.0),
+            until: Some(120.0),
+            cores: vec![
+                crate::testrun::CorePhase { core: 0, cpu: Some(0), from: 100.0, until: Some(110.0) },
+                crate::testrun::CorePhase { core: 1, cpu: Some(2), from: 110.0, until: None },
+            ],
+            ..Default::default()
+        };
+        let cpus = [0, 1, 2];
+        let clocks: Vec<(f64, Vec<f32>)> = (100..=121)
+            .map(|t| {
+                let t = t as f64;
+                let c0 = if (100.5..110.0).contains(&t) { 5600.0 } else { 600.0 };
+                let c2 = if (110.5..120.0).contains(&t) { 5400.0 } else { 600.0 };
+                // Ramp at core 0's first loaded tick; core 1 one unread tick.
+                let c0 = if t == 101.0 { 4000.0 } else { c0 };
+                let c2 = if t == 115.0 { f32::NAN } else { c2 };
+                (t, vec![c0, 3000.0, c2])
+            })
+            .collect();
+        let cores = core_clocks(&load, 120.0, &clocks, &cpus);
+        assert_eq!(cores.len(), 2);
+        // Core 0: ticks 101..=109; the boundary ticks (100, 110) are out.
+        assert_eq!(cores[0].core, 0);
+        assert_eq!(cores[0].cpu, Some(0));
+        assert_eq!(cores[0].samples, 9);
+        assert_eq!(cores[0].mhz_min, 4000.0);
+        assert_eq!(cores[0].mhz_avg, round1((4000.0 + 8.0 * 5600.0) / 9.0));
+        // Core 1 (open phase, closed by the run's end): 111..=119 less NaN.
+        assert_eq!((cores[1].core, cores[1].samples, cores[1].mhz_min, cores[1].mhz_avg), (1, 8, 5400.0, 5400.0));
+        // A phase whose CPU is unknown is left out.
+        let mut l2 = load.clone();
+        l2.cores[0].cpu = Some(7);
+        assert_eq!(core_clocks(&l2, 120.0, &clocks, &cpus).len(), 1);
+        let p = test_peaks(&h, "cpu-per-core", 101.5, 110.5, true, cores).unwrap();
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["cores"][1], json!({"core": 1, "cpu": 2, "mhz_avg": 5400.0, "mhz_min": 5400.0, "samples": 8}));
     }
 }

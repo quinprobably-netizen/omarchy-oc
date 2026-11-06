@@ -7,6 +7,7 @@
 //! The child runs with `OMARCHY_OC_CHILD=1`, which tells `omarchy-oc stress`
 //! not to report to the daemon itself (the daemon already tracks the run).
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader};
 use std::path::Path;
@@ -140,6 +141,84 @@ impl TestRun {
     }
 }
 
+/// When a test actually loaded the machine, read from its progress lines.
+/// The CPU tester first runs a light-load reference phase and a per-core
+/// run then loads one core at a time; the GPU tester sets up before its
+/// clock starts. Figures taken from the whole run would mix idle samples
+/// in. Sent by the CLI in `stress-end` as `load`; kept by the daemon for
+/// its own runs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoadWindow {
+    /// Unix time the load began: the first loaded phase.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<f64>,
+    /// Unix time it ended (from the done line), when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<f64>,
+    /// The per-core phases of a per-core run, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cores: Vec<CorePhase>,
+    /// When the last loaded progress line was read.
+    #[serde(skip)]
+    pub last_seen: Option<f64>,
+}
+
+/// One `core N` phase: that core's first thread ran alone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CorePhase {
+    pub core: u32,
+    /// The logical CPU that ran the load (the core's first thread).
+    #[serde(default)]
+    pub cpu: Option<u32>,
+    pub from: f64,
+    #[serde(default)]
+    pub until: Option<f64>,
+}
+
+impl LoadWindow {
+    /// One progress line `ev` of a tester (its JSON object) read at unix
+    /// time `seen`. The CPU tester stamps each phase (`phase_started`); the
+    /// GPU tester's `t` counts from the start of the load, so the load began
+    /// at `seen - t` or a little before. Without either, `seen` itself: late,
+    /// never early, so no idle sample gets in.
+    pub fn note(&mut self, ev: &Value, seen: f64) {
+        let started = ev["phase_started"].as_f64();
+        if ev["done"] == json!(true) {
+            // The CPU tester stamps the end of the load; otherwise the last
+            // progress line was printed less than a tick before it was read.
+            if let Some(from) = self.from {
+                self.until = started.or(self.last_seen.map(|s| s - 1.0)).map(|u| u.max(from));
+            }
+            if let Some(c) = self.cores.last_mut().filter(|c| c.until.is_none()) {
+                c.until = self.until;
+            }
+            return;
+        }
+        let phase = ev["phase"].as_str().unwrap_or("");
+        if phase == "reference" {
+            return;
+        }
+        let gpu_start = || if ev["kind"] == json!("gpu") { ev["t"].as_f64().map(|t| seen - t.max(0.0)) } else { None };
+        let start = started.or_else(gpu_start).unwrap_or(seen);
+        self.last_seen = Some(seen);
+        self.from = Some(self.from.map_or(start, |f| f.min(start)));
+        let Some(core) = phase.strip_prefix("core ").and_then(|n| n.trim().parse::<u32>().ok()) else { return };
+        if self.cores.last().is_some_and(|c| c.core == core && c.until.is_none()) {
+            return;
+        }
+        if let Some(prev) = self.cores.last_mut().filter(|c| c.until.is_none()) {
+            prev.until = Some(start);
+        }
+        let cpu = ev["cores"]
+            .as_array()
+            .and_then(|a| a.iter().find(|c| c["core"].as_u64() == Some(core as u64)))
+            .and_then(|c| c["cpus"][0].as_u64())
+            .map(|c| c as u32);
+        self.cores.push(CorePhase { core, cpu, from: start, until: None });
+    }
+}
+
 impl Drop for TestRun {
     /// The daemon is going away (or dropped the run): stop the tester rather
     /// than leave it loading the machine with nobody to record the result.
@@ -174,5 +253,54 @@ mod tests {
         assert!(command("disk", 60, 8, bin).is_err());
         let c = command("cpu", 1, 1, bin).unwrap();
         assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));
+    }
+
+    #[test]
+    fn load_window_skips_reference_and_splits_cores() {
+        let line = |phase: &str, started: f64| {
+            json!({"phase": phase, "phase_started": started, "t": 0.0,
+                   "cores": [{"core": 0, "cpus": [0, 8]}, {"core": 1, "cpus": [1, 9]}]})
+        };
+        let mut w = LoadWindow::default();
+        w.note(&json!({"phase": "reference", "phase_started": 100.0, "t": 0.0}), 100.1);
+        assert_eq!(w.from, None, "the reference phase is not load");
+        w.note(&line("all cores", 101.5), 102.6);
+        w.note(&line("all cores", 101.5), 103.6);
+        w.note(&line("core 0", 111.5), 112.6);
+        w.note(&line("core 0", 111.5), 113.6);
+        w.note(&line("core 1", 121.5), 122.6);
+        w.note(&json!({"phase": "done", "done": true, "phase_started": 131.5}), 132.0);
+        assert_eq!(w.from, Some(101.5));
+        assert_eq!(w.until, Some(131.5));
+        assert_eq!(
+            w.cores,
+            vec![
+                CorePhase { core: 0, cpu: Some(0), from: 111.5, until: Some(121.5) },
+                CorePhase { core: 1, cpu: Some(1), from: 121.5, until: Some(131.5) },
+            ]
+        );
+        // It travels in stress-end as `load`.
+        let v = serde_json::to_value(&w).unwrap();
+        assert_eq!(v["from"], json!(101.5));
+        assert!(v.get("last_seen").is_none());
+        assert_eq!(serde_json::from_value::<LoadWindow>(v).unwrap(), LoadWindow { last_seen: None, ..w });
+    }
+
+    #[test]
+    fn load_window_gpu_and_unstamped() {
+        // The GPU clock starts with the load: from = seen - t (the earliest).
+        let mut g = LoadWindow::default();
+        g.note(&json!({"kind": "gpu", "phase": "compute", "t": 1.0}), 50.8);
+        g.note(&json!({"kind": "gpu", "phase": "vram", "t": 2.0}), 51.5);
+        g.note(&json!({"kind": "gpu", "done": true, "t": 2.4}), 52.0);
+        assert_eq!(g.from, Some(49.5));
+        // No end stamp: a tick before the last progress line was read.
+        assert_eq!(g.until, Some(50.5));
+        assert!(g.cores.is_empty());
+        // An unstamped CPU line: when it was read. Killed: no end.
+        let mut c = LoadWindow::default();
+        c.note(&json!({"phase": "all cores", "t": 3.0}), 70.0);
+        assert_eq!(c.from, Some(70.0));
+        assert_eq!(c.until, None);
     }
 }

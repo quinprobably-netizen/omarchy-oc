@@ -13,7 +13,22 @@ pub struct Health {
     pub last: Mutex<Vec<String>>,
     /// The same lines as `last`, with when they were read and their kind.
     pub events: Mutex<Vec<HealthEvent>>,
+    /// The machine check being decoded: the kernel prints one error over
+    /// several lines (bank first, unit name later).
+    mce_ctx: Mutex<Option<MceCtx>>,
 }
+
+#[derive(Clone, Copy, Debug)]
+struct MceCtx {
+    group: u64,
+    /// When its last line was read.
+    time: f64,
+    bank: Option<u32>,
+    class: Option<&'static str>,
+}
+
+/// Lines read this close together belong to the same machine check.
+const MCE_GROUP_SECONDS: f64 = 2.0;
 
 #[derive(Clone, Debug, serde::Serialize, PartialEq)]
 pub struct HealthEvent {
@@ -22,6 +37,79 @@ pub struct HealthEvent {
     /// "mce" | "gpu".
     pub kind: &'static str,
     pub text: String,
+    /// Machine checks: the MCA bank the error was logged in, when the
+    /// kernel's lines for it said ("MC17_STATUS", "Bank 17:").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bank: Option<u32>,
+    /// Machine checks: which part of the chip the bank belongs to:
+    /// "memory" (UMC, the DRAM controller: suspect the memory overclock),
+    /// "core" (load-store, instruction fetch, decode, execution, FP, L2,
+    /// L3: suspect Curve Optimizer / core clocks), "fabric" (coherent
+    /// station, PIE, GMI, NBIO, PCIe, SMU, PSP: suspect FCLK / SoC
+    /// voltage) or "unknown".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub class: Option<&'static str>,
+    /// Lines of the same machine check share a group.
+    #[serde(skip)]
+    group: u64,
+}
+
+/// The MCA bank a machine-check line names: the EDAC decode's
+/// `MC17_STATUS[...]` or the raw record's `Bank 17: ...`.
+pub fn mce_bank(text: &str) -> Option<u32> {
+    let num = |rest: &str| rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok();
+    if let Some(i) = text.find("_STATUS")
+        && let Some(j) = text[..i].rfind("MC")
+        && let Some(b) = num(&text[j + 2..i])
+    {
+        return Some(b);
+    }
+    text.find("Bank ").and_then(|i| num(&text[i + 5..]))
+}
+
+/// The class of the unit an AMD machine-check line names: the long bank
+/// names the kernel's SMCA decoder prints ("Unified Memory Controller Ext.
+/// Error Code: 0, DRAM ECC error.", "L2 Cache Ext. Error Code: ..."), or
+/// the hardware ID in an IPID value (raw records and the EDAC decode).
+pub fn mce_class(text: &str) -> Option<&'static str> {
+    let l = text.to_ascii_lowercase();
+    const MEMORY: [&str; 4] = ["unified memory controller", "memory controller", "dram ecc", "memory attached last level cache"];
+    const CORE: [&str; 9] = [
+        "load store unit", "instruction fetch unit", "l2 cache", "decode unit", "execution unit", "floating point unit", "l3 cache",
+        // Pre-SMCA decoder names.
+        "data cache error", "instruction cache error",
+    ];
+    const FABRIC: [&str; 15] = [
+        "coherent slave", "coherent station", "power, interrupts", "parameter block", "platform security processor",
+        "system management unit", "microprocessor 5", "mpdma", "northbridge", "pci express unit", "memory interconnect",
+        "nbif unit", "system hub", "wafl", "data fabric",
+    ];
+    // "Global Memory Interconnect" is fabric, not memory: check it first.
+    if FABRIC.iter().any(|n| l.contains(n)) {
+        return Some("fabric");
+    }
+    if MEMORY.iter().any(|n| l.contains(n)) || l.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "umc") {
+        return Some("memory");
+    }
+    if CORE.iter().any(|n| l.contains(n)) {
+        return Some("core");
+    }
+    ipid_class(&l)
+}
+
+/// Class from the HWID field (bits 43:32) of an `IPID` value, per the SMCA
+/// bank types the kernel knows (arch/x86/kernel/cpu/mce/amd.c).
+fn ipid_class(lower: &str) -> Option<&'static str> {
+    let i = lower.find("ipid")?;
+    let rest = lower[i + 4..].trim_start_matches([':', ' ']);
+    let hex: String = rest.trim_start_matches("0x").chars().take_while(char::is_ascii_hexdigit).collect();
+    let ipid = u64::from_str_radix(&hex, 16).ok()?;
+    match (ipid >> 32) & 0xfff {
+        0xb0 => Some("core"),
+        0x96 => Some("memory"),
+        0x2e | 0x05 | 0xff | 0x01 | 0x18 | 0x46 | 0x50 | 0x80 | 0x259 | 0x267 | 0x268 | 0x269 => Some("fabric"),
+        _ => None,
+    }
 }
 
 /// Lines kept in `last` / `events`.
@@ -77,8 +165,43 @@ impl Health {
         if let Ok(mut v) = self.last.lock() {
             keep_last(&mut v, text.clone());
         }
+        let (mut bank, mut class, mut group) = (None, None, 0);
+        if kind == "mce" {
+            let ctx = self.mce_group(msg, t);
+            (bank, class, group) = (ctx.bank, Some(ctx.class.unwrap_or("unknown")), ctx.group);
+        }
         if let Ok(mut v) = self.events.lock() {
-            keep_last(&mut v, HealthEvent { time: crate::util::round1(t), kind, text });
+            // A unit name read after the bank line: the earlier lines of
+            // the same error learn their class too.
+            if let Some(c) = class.filter(|c| *c != "unknown") {
+                for e in v.iter_mut().filter(|e| e.kind == "mce" && e.group == group) {
+                    e.class = Some(c);
+                    e.bank = e.bank.or(bank);
+                }
+            }
+            keep_last(&mut v, HealthEvent { time: crate::util::round1(t), kind, text, bank, class, group });
+        }
+    }
+
+    /// The machine check a line read at `t` belongs to: a line naming a
+    /// bank starts a new one; others join the current one if it is recent.
+    fn mce_group(&self, msg: &str, t: f64) -> MceCtx {
+        let (bank, class) = (mce_bank(msg), mce_class(msg));
+        let Ok(mut cur) = self.mce_ctx.lock() else {
+            return MceCtx { group: 0, time: t, bank, class };
+        };
+        let next = cur.map_or(1, |c| c.group + 1);
+        match cur.as_mut() {
+            Some(c) if bank.is_none() && (t - c.time).abs() <= MCE_GROUP_SECONDS => {
+                c.time = t;
+                c.class = c.class.or(class);
+                *c
+            }
+            _ => {
+                let c = MceCtx { group: next, time: t, bank, class };
+                *cur = Some(c);
+                c
+            }
         }
     }
 
@@ -93,7 +216,7 @@ impl Health {
 
 #[cfg(test)]
 mod tests {
-    use super::{Health, classify};
+    use super::{Health, classify, mce_bank, mce_class};
 
     #[test]
     fn events_carry_time_and_kind() {
@@ -113,6 +236,66 @@ mod tests {
         let v = serde_json::to_value(&ev[9]).unwrap();
         assert_eq!(v["kind"], "gpu");
         assert!(v["text"].as_str().unwrap().contains("Engine reset"));
+    }
+
+    #[test]
+    fn mce_bank_and_class() {
+        // EDAC (mce_amd) decode of a corrected DRAM ECC error.
+        assert_eq!(mce_bank("[Hardware Error]: CPU:0 (19:61:2) MC17_STATUS[Over|CE|MiscV|AddrV|-|-|SyndV|CECC|-|-|-]: 0xdc2040000000011b"), Some(17));
+        assert_eq!(mce_class("[Hardware Error]: Unified Memory Controller Ext. Error Code: 0, DRAM ECC error."), Some("memory"));
+        assert_eq!(mce_class("[Hardware Error]: IPID: 0x0000009600350f00, Syndrome: 0x000000004d000000"), Some("memory"));
+        // Raw records (no EDAC decoder).
+        assert_eq!(mce_bank("mce: [Hardware Error]: CPU 3: Machine Check: 0 Bank 5: bea0000000000108"), Some(5));
+        assert_eq!(mce_class("mce: [Hardware Error]: TSC 0 ADDR 1ffffffff MISC d012000100000000 SYND 4d000000 IPID 500b000000000"), Some("core"));
+        assert_eq!(mce_class("mce: [Hardware Error]: TSC 0 IPID 1002e00000000"), Some("fabric"));
+        // Core units and fabric units by name.
+        assert_eq!(mce_class("[Hardware Error]: L2 Cache Ext. Error Code: 10, L2M Data Array ECC Error."), Some("core"));
+        assert_eq!(mce_class("[Hardware Error]: Load Store Unit Ext. Error Code: 3"), Some("core"));
+        assert_eq!(mce_class("[Hardware Error]: Instruction Fetch Unit Ext. Error Code: 1"), Some("core"));
+        assert_eq!(mce_class("[Hardware Error]: Coherent Slave Ext. Error Code: 0"), Some("fabric"));
+        assert_eq!(mce_class("[Hardware Error]: Global Memory Interconnect PHY Unit Ext. Error Code: 0"), Some("fabric"));
+        assert_eq!(mce_class("[Hardware Error]: Power, Interrupts, etc. Ext. Error Code: 1"), Some("fabric"));
+        assert_eq!(mce_class("mce: [Hardware Error]: Machine check events logged"), None);
+        assert_eq!(mce_bank("mce: [Hardware Error]: Machine check events logged"), None);
+    }
+
+    #[test]
+    fn mce_events_carry_bank_and_class() {
+        let h = Health::default();
+        // One decoded error over three lines: bank first, unit name last.
+        h.note("[Hardware Error]: CPU:0 (19:61:2) MC17_STATUS[Over|CE|MiscV|AddrV|-|-|SyndV|CECC|-|-|-]: 0xdc2040000000011b", 10.0);
+        h.note("[Hardware Error]: Error Addr: 0x00000001a2b3c4c0", 10.0);
+        h.note("[Hardware Error]: Unified Memory Controller Ext. Error Code: 0, DRAM ECC error.", 10.1);
+        // A core error later on.
+        h.note("mce: [Hardware Error]: CPU 3: Machine Check: 0 Bank 2: bea0000000000108", 30.0);
+        h.note("[Hardware Error]: L2 Cache Ext. Error Code: 10", 30.0);
+        // A bank line with no unit name: unknown.
+        h.note("mce: [Hardware Error]: CPU 1: Machine Check: 0 Bank 9: 9c20000000000000", 50.0);
+        // A summary long after: no bank, unknown.
+        h.note("mce: [Hardware Error]: Machine check events logged", 90.0);
+        h.note("xe 0000:03:00.0: [drm] GT0: Engine reset: engine_class=rcs", 91.0);
+        let ev = h.recent_events();
+        let bc: Vec<(Option<u32>, Option<&str>)> = ev.iter().map(|e| (e.bank, e.class)).collect();
+        assert_eq!(
+            bc,
+            vec![
+                (Some(17), Some("memory")),
+                (Some(17), Some("memory")),
+                (Some(17), Some("memory")),
+                (Some(2), Some("core")),
+                (Some(2), Some("core")),
+                (Some(9), Some("unknown")),
+                (None, Some("unknown")),
+                (None, None),
+            ]
+        );
+        let v = serde_json::to_value(&ev[0]).unwrap();
+        assert_eq!(v["bank"], 17);
+        assert_eq!(v["class"], "memory");
+        assert!(v.get("group").is_none());
+        let g = serde_json::to_value(&ev[7]).unwrap();
+        assert!(g.get("bank").is_none() && g.get("class").is_none(), "{g}");
+        assert_eq!(h.counts(), (7, 1));
     }
 
     #[test]

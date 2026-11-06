@@ -91,6 +91,15 @@ pub struct TestPeaks {
     pub cpu_mhz_avg: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cpu_mhz_min: Option<f64>,
+    /// The history series `cpu_mhz_avg` / `cpu_mhz_min` come from:
+    /// "cpu_mhz" (mean over all threads) for an all-core run, "cpu_mhz_max"
+    /// (fastest thread) for a per-core run, where one core works and the
+    /// rest idle. Absent in results recorded before this existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_mhz_series: Option<String>,
+    /// Per-core run: each tested core's own clock while it ran alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cores: Vec<CorePeak>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gpu_temp: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -98,6 +107,19 @@ pub struct TestPeaks {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gpu_mhz_avg: Option<f64>,
     /// Samples the figures come from.
+    pub samples: usize,
+}
+
+/// One core's clock during its phase of a per-core test.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct CorePeak {
+    pub core: u32,
+    /// The logical CPU that ran the load.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<u32>,
+    pub mhz_avg: f64,
+    pub mhz_min: f64,
     pub samples: usize,
 }
 
@@ -323,7 +345,14 @@ mod tests {
         let mut c = Config::default();
         let trip = Trip { time: 1700000000.5, reason: "cpu_temp".into(), value: 99.0, from: "max".into(), to: "stock".into() };
         c.watchdog.last_trip = Some(trip.clone());
-        let peaks = TestPeaks { cpu_temp: Some(91.5), cpu_mhz_avg: Some(4800.0), samples: 3, ..Default::default() };
+        let peaks = TestPeaks {
+            cpu_temp: Some(91.5),
+            cpu_mhz_avg: Some(4800.0),
+            cpu_mhz_series: Some("cpu_mhz_max".into()),
+            cores: vec![CorePeak { core: 3, cpu: Some(3), mhz_avg: 5600.0, mhz_min: 5550.0, samples: 8 }],
+            samples: 3,
+            ..Default::default()
+        };
         c.stability_mut("custom", &Tune::default()).cpu =
             Some(TestResult { time: 1.0, seconds: 3.0, passed: true, errors: 0, detail: String::new(), peaks: Some(peaks.clone()) });
         c.save(&p).unwrap();

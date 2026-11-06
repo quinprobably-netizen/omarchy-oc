@@ -47,10 +47,18 @@ impl History {
     /// Stats of series `name` over the samples taken at or after `from`
     /// (gaps skipped); None when the window holds no value.
     pub fn stats(&self, name: &str, from: f64) -> Option<Stats> {
+        self.stats_between(name, from, f64::INFINITY)
+    }
+
+    /// Stats of series `name` over the samples taken in `from..=until`.
+    pub fn stats_between(&self, name: &str, from: f64, until: f64) -> Option<Stats> {
         let i = SERIES.iter().position(|s| *s == name)?;
         let (mut max, mut min, mut sum, mut n) = (f64::MIN, f64::MAX, 0.0, 0usize);
         // Newest first: stop at the window's start.
         for (t, vals) in self.rows.iter().rev() {
+            if *t > until {
+                continue;
+            }
             if *t < from {
                 break;
             }
@@ -63,6 +71,13 @@ impl History {
             }
         }
         (n > 0).then(|| Stats { max, min, avg: sum / n as f64, n })
+    }
+
+    /// Time of the first sample at or after `from` whose `name` value passes
+    /// `pred`.
+    pub fn first_where(&self, name: &str, from: f64, pred: impl Fn(f64) -> bool) -> Option<f64> {
+        let i = SERIES.iter().position(|s| *s == name)?;
+        self.rows.iter().filter(|(t, _)| *t >= from).find(|(_, v)| v[i].is_some_and(|x| pred(x as f64))).map(|(t, _)| *t)
     }
 
     /// The last `n` samples as {"t": [...], "series": {name: [...]}}.
@@ -195,6 +210,11 @@ mod tests {
         assert_eq!(h.stats("cpu_temp", 10.0), None);
         assert_eq!(h.stats("gpu_temp", 0.0), None);
         assert_eq!(h.stats("nope", 0.0), None);
+        // A bounded window: 3..=5.
+        let s = h.stats_between("cpu_temp", 3.0, 5.0).unwrap();
+        assert_eq!((s.n, s.min, s.max), (3, 53.0, 55.0));
+        assert_eq!(h.first_where("cpu_temp", 2.5, |v| v >= 57.0), Some(8.0));
+        assert_eq!(h.first_where("cpu_temp", 0.0, |v| v > 100.0), None);
     }
 
     #[test]

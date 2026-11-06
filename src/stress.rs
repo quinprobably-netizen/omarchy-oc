@@ -199,6 +199,11 @@ pub struct Progress {
     pub passed: Option<bool>,
     pub isa: Isa,
     pub message: Option<String>,
+    /// Unix time this phase began (for the done line: when the load
+    /// ended), so a reader can tell the light-load reference phase and
+    /// each per-core phase apart from the samples it took meanwhile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_started: Option<f64>,
 }
 
 pub struct Plan {
@@ -225,12 +230,15 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
         passed: None,
         isa: w.isa,
         message: None,
+        phase_started: None,
     };
-    report(&base("reference"));
+    let reference_started = crate::util::now();
+    report(&Progress { phase_started: Some(reference_started), ..base("reference") });
     let gold = match golden(&w) {
         Ok(g) => Arc::new(g),
         Err(e) => {
             let mut p = base("reference");
+            p.phase_started = Some(reference_started);
             p.done = true;
             p.passed = Some(false);
             p.errors = 1;
@@ -270,6 +278,7 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
             }
         }
         let ps = Instant::now();
+        let phase_started = crate::util::now();
         let mut prev_blocks = 0;
         let mut prev_t = 0.0;
         while ps.elapsed().as_secs_f64() < secs && !stop.load(Ordering::Relaxed) {
@@ -280,6 +289,7 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
             }
             let blocks: u64 = per.iter().map(|(_, c)| c.blocks.load(Ordering::Relaxed)).sum();
             let mut p = base(&name);
+            p.phase_started = Some(phase_started);
             p.t = t0.elapsed().as_secs_f64();
             p.blocks_per_s = (blocks - prev_blocks) as f64 / (el - prev_t).max(0.001);
             prev_blocks = blocks;
@@ -314,6 +324,7 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
         }
     }
     let mut p = base("done");
+    p.phase_started = Some(crate::util::now());
     p.t = t0.elapsed().as_secs_f64();
     p.cores = totals;
     p.blocks = p.cores.iter().map(|c| c.blocks).sum();
@@ -352,8 +363,15 @@ mod tests {
     #[test]
     fn short_run_with_injected_fault_fails() {
         let plan = Plan { cores: vec![(0, vec![0])], seconds: 1.5, per_core: false, per_core_seconds: 0.0, inject_fault: true };
-        let r = run(&plan, Arc::new(AtomicBool::new(false)), |_| {});
+        let mut seen: Vec<(String, Option<f64>)> = Vec::new();
+        let r = run(&plan, Arc::new(AtomicBool::new(false)), |p| seen.push((p.phase.clone(), p.phase_started)));
         assert_eq!(r.passed, Some(false));
         assert!(r.errors > 0);
+        // Every line says when its phase began: the reference phase first,
+        // then the load, then its end on the done line.
+        let at = |name: &str| seen.iter().find(|(n, _)| n == name).and_then(|(_, s)| *s).unwrap();
+        assert!(seen.iter().all(|(_, s)| s.is_some()), "{seen:?}");
+        assert!(at("reference") <= at("all cores"));
+        assert!(at("all cores") + 1.0 <= at("done"));
     }
 }

@@ -343,10 +343,12 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
         }
         s2.store(true, Ordering::Relaxed);
     });
+    let mut load = omarchy_oc::testrun::LoadWindow::default();
     let res = stress::run(&plan, stop, |p| {
+        let mut v = serde_json::to_value(p).unwrap_or_default();
+        v["kind"] = json!("cpu");
+        load.note(&v, omarchy_oc::util::now());
         if json_out {
-            let mut v = serde_json::to_value(p).unwrap_or_default();
-            v["kind"] = json!("cpu");
             println!("{v}");
         } else if p.done {
             println!(
@@ -373,7 +375,7 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
         let bad: Vec<String> = res.cores.iter().filter(|c| c.errors > 0).map(|c| c.core.to_string()).collect();
         let detail = if bad.is_empty() { format!("{:?}, {} blocks", res.isa, res.blocks) } else { format!("errors on core {}", bad.join(", ")) };
         let _ = try_call(json!({"cmd": "stress-end", "kind": "cpu", "passed": passed, "errors": res.errors, "seconds": res.t,
-                                "detail": detail, "completed": res.message.as_deref() != Some("stopped before the end")}));
+                                "detail": detail, "completed": res.message.as_deref() != Some("stopped before the end"), "load": load}));
     }
     (passed, res.errors)
 }
@@ -416,10 +418,12 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
         unsafe { libc::kill(pid, libc::SIGINT) };
     });
     let mut last = Value::Null;
+    let mut load = omarchy_oc::testrun::LoadWindow::default();
     if let Some(out) = child.stdout.take() {
         for line in BufReader::new(out).lines().map_while(Result::ok) {
             let Ok(mut v) = serde_json::from_str::<Value>(&line) else { continue };
             v["kind"] = json!("gpu");
+            load.note(&v, omarchy_oc::util::now());
             if json_out {
                 println!("{v}");
             } else if v["done"] == json!(true) {
@@ -453,7 +457,8 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
             format!("{} GFLOPS, {} GB/s", f(&last["gflops"], 0), f(&last["vram_gbps"], 0))
         });
         let _ = try_call(json!({"cmd": "stress-end", "kind": "gpu", "passed": passed, "errors": errors,
-                                "seconds": last["t"].as_f64(), "detail": detail, "completed": !STOP.load(Ordering::Relaxed) && status != 2}));
+                                "seconds": last["t"].as_f64(), "detail": detail, "completed": !STOP.load(Ordering::Relaxed) && status != 2,
+                                "load": load}));
     }
     (passed, errors)
 }

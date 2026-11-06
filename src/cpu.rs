@@ -47,6 +47,94 @@ pub struct Cpu {
     last_stat: BTreeMap<u32, (u64, u64)>,
     last_energy: Option<(f64, u64, u64)>,
     pub reading: CpuReading,
+    /// Share of time in each idle state (C-state), refreshed every
+    /// [`IDLE_EVERY`] seconds.
+    pub idle: IdleResidency,
+}
+
+/// Seconds between two reads of the cpuidle counters.
+pub const IDLE_EVERY: f64 = 5.0;
+
+/// C-state residency from the cpuidle `time` counters (microseconds spent
+/// in each state, per CPU): read-only, one file per CPU and state every
+/// [`IDLE_EVERY`] seconds.
+#[derive(Default)]
+pub struct IdleResidency {
+    /// (directory, name): ("state1", "C1"), from the first CPU.
+    states: Vec<(String, String)>,
+    /// The previous read: when, and each CPU's counter per state.
+    last: Option<(f64, Vec<Vec<Option<u64>>>)>,
+    /// Over the last window; None until two reads.
+    pub share: Option<IdleShare>,
+}
+
+/// `cpu.idle` in the status.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct IdleShare {
+    /// Seconds between the two reads.
+    pub window_s: f64,
+    /// In the kernel's order (shallowest first).
+    pub states: Vec<IdleState>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct IdleState {
+    pub name: String,
+    /// Percent of the window the CPUs spent in this state, averaged over
+    /// the CPUs that report it.
+    pub pct: f64,
+}
+
+impl IdleResidency {
+    /// True when the next read is due at `t`.
+    pub fn due(&self, t: f64) -> bool {
+        self.last.as_ref().is_none_or(|(t0, _)| t - t0 >= IDLE_EVERY || t < *t0)
+    }
+
+    /// Read the counters of `cpus` at `t` and, with a previous read, work
+    /// out the share of each state between the two. Call when [`Self::due`].
+    pub fn sample(&mut self, sys: &Sys, cpus: &[u32], t: f64) {
+        if self.states.is_empty() {
+            let first = cpus.first().copied().unwrap_or(0);
+            self.states = sys
+                .list(format!("{CPU}/cpu{first}/cpuidle"))
+                .iter()
+                .filter_map(|p| Some((p.file_name()?.to_string_lossy().to_string(), read_trim(&p.join("name"))?)))
+                .filter(|(d, _)| d.starts_with("state"))
+                .collect();
+            if self.states.is_empty() {
+                return;
+            }
+        }
+        let cur: Vec<Vec<Option<u64>>> = cpus
+            .iter()
+            .map(|c| self.states.iter().map(|(d, _)| sys.read_u64(format!("{CPU}/cpu{c}/cpuidle/{d}/time"))).collect())
+            .collect();
+        if let Some((t0, prev)) = &self.last
+            && t > *t0
+            && prev.len() == cur.len()
+        {
+            let dt_us = (t - t0) * 1e6;
+            let states = self
+                .states
+                .iter()
+                .enumerate()
+                .filter_map(|(i, (_, name))| {
+                    let deltas: Vec<f64> = prev
+                        .iter()
+                        .zip(&cur)
+                        .filter_map(|(a, b)| Some(b.get(i).copied()??.saturating_sub(a.get(i).copied()??) as f64))
+                        .collect();
+                    (!deltas.is_empty()).then(|| {
+                        let pct = deltas.iter().sum::<f64>() / deltas.len() as f64 / dt_us * 100.0;
+                        IdleState { name: name.clone(), pct: crate::util::round1(pct.clamp(0.0, 100.0)) }
+                    })
+                })
+                .collect();
+            self.share = Some(IdleShare { window_s: crate::util::round1(t - t0), states });
+        }
+        self.last = Some((t, cur));
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -91,6 +179,7 @@ impl Cpu {
             last_stat: BTreeMap::new(),
             last_energy: None,
             reading: CpuReading::default(),
+            idle: IdleResidency::default(),
         }
     }
 
@@ -149,6 +238,10 @@ impl Cpu {
         r.mhz_avg = if n > 0 { (sum / n as f64).round() } else { 0.0 };
         r.mhz_max = max.round();
         self.reading = r;
+        if self.idle.due(t) {
+            let cpus: Vec<u32> = self.threads.iter().map(|t| t.cpu).collect();
+            self.idle.sample(&self.sys, &cpus, t);
+        }
     }
 
     fn policy_of(&self, cpu: u32) -> String {
@@ -349,4 +442,53 @@ fn proc_stat(sys: &Sys) -> BTreeMap<u32, (u64, u64)> {
             Some((cpu, (total.saturating_sub(idle), idle)))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn idle_residency_from_counter_deltas() {
+        let root = std::env::temp_dir().join(format!("oc-cpuidle-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let set = |cpu: u32, times: [u64; 3]| {
+            for (i, (name, us)) in ["POLL", "C1", "C2"].iter().zip(times).enumerate() {
+                let d = root.join(format!("sys/devices/system/cpu/cpu{cpu}/cpuidle/state{i}"));
+                fs::create_dir_all(&d).unwrap();
+                fs::write(d.join("name"), format!("{name}\n")).unwrap();
+                fs::write(d.join("time"), format!("{us}\n")).unwrap();
+            }
+        };
+        let sys = Sys::new(&root);
+        // CPU 2 is offline: no cpuidle directory, left out of the average.
+        let cpus = [0, 1, 2];
+        set(0, [10, 1_000, 2_000]);
+        set(1, [20, 3_000, 4_000]);
+        let mut idle = IdleResidency::default();
+        assert!(idle.due(100.0));
+        idle.sample(&sys, &cpus, 100.0);
+        assert_eq!(idle.share, None, "one read is not a window");
+        assert!(!idle.due(102.0));
+        assert!(idle.due(105.0));
+        // Over 5 s (5e6 us): CPU 0 0 / 0.5 / 4 s, CPU 1 0.05 / 1.5 / 2.5 s.
+        set(0, [10, 501_000, 4_002_000]);
+        set(1, [50_020, 1_503_000, 2_504_000]);
+        idle.sample(&sys, &cpus, 105.0);
+        let sh = idle.share.clone().unwrap();
+        assert_eq!(sh.window_s, 5.0);
+        let got: Vec<(&str, f64)> = sh.states.iter().map(|s| (s.name.as_str(), s.pct)).collect();
+        assert_eq!(got, [("POLL", 0.5), ("C1", 20.0), ("C2", 65.0)]);
+        // JSON shape.
+        assert_eq!(serde_json::to_value(&sh).unwrap()["states"][1], json!({"name": "C1", "pct": 20.0}));
+        // A counter that went backwards (CPU hotplug) counts as 0, never
+        // negative; one over the window is capped at 100.
+        set(0, [0, 0, 20_000_000]);
+        set(1, [50_020, 1_503_000, 2_504_000]);
+        idle.sample(&sys, &cpus, 110.0);
+        let got: Vec<f64> = idle.share.as_ref().unwrap().states.iter().map(|s| s.pct).collect();
+        assert_eq!(got, [0.0, 0.0, 100.0]);
+        let _ = fs::remove_dir_all(&root);
+    }
 }
