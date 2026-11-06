@@ -45,6 +45,8 @@ Column {
   // The VRAM row's tooltip: who holds the most of it.
   readonly property string vramTop: Mem.vramTopText(st, strings.t("memory.vram.top"))
   readonly property bool singleChannel: Mem.singleChannel(dimms)
+  // Each populated module's sensor reading ("43 °C"), "" without one.
+  readonly property var dimmTemps: Mem.dimmTemps(st, populated.length)
 
   // Keyboard (lib/focus.js, routed by Panel.qml): nothing here is a
   // control, so Tab and Enter have nothing to land on.
@@ -90,9 +92,13 @@ Column {
     return String(row[key] || "")
   }
 
-  // The dim tag after a cell: "OC" after a speed above the part's rating.
-  function cellTag(row, key) {
-    return key === "speed" && row.oc ? page.strings.t("memory.dimm.oc") : ""
+  // The dim tag after a cell: "OC" after a speed above the part's rating;
+  // "· 43 °C" after the part when the module's temperature sensor reads
+  // (Mem.dimmTemps; the `i`th populated row).
+  function cellTag(row, key, i) {
+    if (key === "speed") return row.oc ? page.strings.t("memory.dimm.oc") : ""
+    if (key === "part") return i < dimmTemps.length && dimmTemps[i] !== "" ? "· " + dimmTemps[i] : ""
+    return ""
   }
 
   spacing: Style.space(8)
@@ -207,8 +213,8 @@ Column {
   // RAM used over the window the pushed status carries (Model.historySpan:
   // 120 samples at one a second, "last 2 min"), pinned 0 to 100 % like
   // the Overview tile, so a creeping leak shows as a slope and a flat
-  // hour as a flat line. The current value sits with the name ("RAM ·
-  // 57 %") and the 100 % ceiling is named in the corner, so the height
+  // hour as a flat line. The window's range sits under the name ("RAM",
+  // "54–60 %") and the 100 % ceiling is named in the corner, so the height
   // means magnitude. A daemon that records VRAM (vram_used_pct) adds a
   // second row with the same anatomy.
   SectionLabel {
@@ -219,10 +225,11 @@ Column {
     hint: Mem.ramHistoryHint(page.st, Model.historySpan(page.st))
   }
 
-  // One History row: the name and its newest value ("RAM · 57 %": the
-  // name dim, the value bold like the Usage percent, urgent above 90 %)
-  // in the label column, then the band. Hovering the band swaps in the
-  // sample under the pointer ("−32 s · 57 %") in the same slot.
+  // One History row: the name and, under it, the window's range ("54–60
+  // %", bold like the Usage percent, urgent while the value now is above
+  // 90 %) in the label column, then the band. Hovering the band swaps the
+  // sample under the pointer ("−32 s · 57 %") into the range's slot; the
+  // name stays.
   component HistoryRow: Item {
     id: hrow
     property string name: ""
@@ -231,46 +238,39 @@ Column {
     width: parent.width
     implicitHeight: Style.space(44)
 
-    Item {
+    // The name on top, always; under it the window's range at rest
+    // ("54–60 %": the Usage row already says the value now) or, while
+    // the band is hovered, the sample under the pointer ("−39 s · 57 %")
+    // in the same slot.
+    Column {
       id: historyLabel
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
       width: page.root.labelWidth
-      implicitHeight: nameText.implicitHeight
+      spacing: Style.space(1)
 
-      Row {
-        visible: historyBand.hoverIndex < 0
-        anchors.verticalCenter: parent.verticalCenter
-        Text {
-          id: nameText
-          textFormat: Text.PlainText
-          text: hrow.label.name + (hrow.label.value !== "" ? " · " : "")
-          color: page.dim
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
-        Text {
-          textFormat: Text.PlainText
-          text: hrow.label.value
-          color: hrow.label.urgent ? page.urgent : page.fg
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.bold: true
-        }
-      }
       Text {
-        visible: historyBand.hoverIndex >= 0
-        anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: historyBand.hoverIndex >= 0
-          ? ChartLib.sampleCaption(hrow.series, historyBand.hoverIndex, ChartLib.historyTick(page.st ? page.st.history : null),
-              function(v) { return Model.fmt(v, 0, " %") })
-          : ""
+        text: hrow.label.name
         color: page.dim
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
+      }
+      Text {
+        readonly property bool hovering: historyBand.hoverIndex >= 0
+        width: parent.width
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: hovering
+          ? ChartLib.sampleCaption(hrow.series, historyBand.hoverIndex, ChartLib.historyTick(page.st ? page.st.history : null),
+              function(v) { return Model.fmt(v, 0, " %") })
+          : hrow.label.range
+        color: hovering ? page.fg : hrow.label.urgent ? page.urgent : page.fg
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        font.bold: !hovering
       }
     }
 
@@ -405,6 +405,7 @@ Column {
       Row {
         id: dimmRow
         required property var modelData
+        required property int index
         width: parent.width
         spacing: Style.space(6)
         Repeater {
@@ -414,7 +415,7 @@ Column {
           Item {
             id: cellItem
             required property var modelData
-            readonly property string tag: page.cellTag(dimmRow.modelData, modelData.key)
+            readonly property string tag: page.cellTag(dimmRow.modelData, modelData.key, dimmRow.index)
             width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.fixedColumns)
             implicitHeight: cellText.implicitHeight
 
@@ -424,7 +425,9 @@ Column {
             Text {
               id: cellText
               width: Math.ceil(Math.min(implicitWidth, parent.width - (tagText.visible ? tagText.implicitWidth + Style.space(4) : 0)))
-              x: cellItem.modelData.right ? Math.floor(parent.width - width) : 0
+              // Right-aligned with a tag: the tag ends on the edge instead.
+              x: cellItem.modelData.right
+                ? Math.floor(parent.width - width - (tagText.visible ? tagText.implicitWidth + Style.space(4) : 0)) : 0
               horizontalAlignment: cellItem.modelData.right ? Text.AlignRight : Text.AlignLeft
               elide: Text.ElideRight
               textFormat: Text.PlainText

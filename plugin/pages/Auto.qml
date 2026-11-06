@@ -45,11 +45,10 @@ Column {
   // replaced only when their content changes (Auto.listChanged); otherwise
   // the Repeaters would rebuild their delegates every second.
   property var rules: []
+  // A never-kept risky profile carries `warn`: the pick-one strips draw it
+  // with the Overview chips' urgent ring (Segmented `warnMarks`), the rule
+  // pills draw their own.
   property var profiles: []
-  // The same options with a " ○" after a never-kept risky profile, for the
-  // pick-one strips (Segmented has no marker of its own); `profiles` keeps
-  // the plain labels for the rule pills, which draw the ring themselves.
-  property var markedProfiles: []
   readonly property bool anyNeverKept: profiles.some(function(o) { return o.warn === true })
   // The fallback picker leaves out profiles with overclock settings.
   property var fallbackProfiles: []
@@ -85,8 +84,6 @@ Column {
     }
     var nextProfiles = Auto.profileOptions(st, Model.profileLabel, Model.profileIcon)
     if (Auto.listChanged(profiles, nextProfiles)) profiles = nextProfiles
-    var nextMarked = Auto.profileOptions(st, Model.profileLabel, Model.profileIcon, " ○")
-    if (Auto.listChanged(markedProfiles, nextMarked)) markedProfiles = nextMarked
     var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel, Model.profileIcon)
     if (Auto.listChanged(fallbackProfiles, nextFallbacks)) fallbackProfiles = nextFallbacks
     refreshMatchers()
@@ -413,7 +410,7 @@ Column {
       label: modelData.label
       profile: modelData.profile
       profileLabel: Auto.optionLabel(page.profiles, modelData.profile)
-      profiles: page.markedProfiles
+      profiles: page.profiles
       // A never-kept risky profile: the daemon skips the rule until the
       // profile is kept once (daemon.rs apply, Origin::Rule).
       warn: Auto.optionWarn(page.profiles, modelData.profile)
@@ -497,7 +494,9 @@ Column {
         Segmented {
           id: addProfileSeg
           hasCursor: page.focused === addProfileSeg
-          options: page.markedProfiles
+          options: page.profiles
+          warnMarks: true
+          urgent: page.urgent
           value: page.addProfile
           foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
           onChanged: function(v) { page.addProfile = v }
@@ -581,7 +580,9 @@ Column {
     Segmented {
       id: otherwiseSeg
       hasCursor: page.focused === otherwiseSeg
-      options: page.markedProfiles
+      options: page.profiles
+      warnMarks: true
+      urgent: page.urgent
       value: page.base
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.root.applyProfile(v) }

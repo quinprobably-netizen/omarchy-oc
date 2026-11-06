@@ -40,6 +40,11 @@ Column {
   })
   readonly property var stockNotice: Model.smuStockNotice(st, fieldLabels)
   readonly property var head: Model.cpuHeadline(st)
+  // "Vcore 1.06 V · peak 88 °C · 5249 MHz" under the caption.
+  readonly property var vcore: Model.cpuVcore(st)
+  readonly property string headerLine: Model.cpuHeaderLine(st)
+  // "C3 82 %" by the C-states control (a newer daemon only).
+  readonly property var idleView: Model.cpuIdleView(st)
   // The daemon keeps one all-core result per profile: it goes on one line
   // under the grid, not on every core.
   readonly property var tiles: Model.coreTiles(st, tune, null, stagedChanges)
@@ -156,22 +161,41 @@ Column {
   }
 
   // ---- header ----
-  PageHeader {
-    root: page.root
+  // The caption's second line: Vcore from the board sensor and the
+  // session peak (a newer daemon only); hovering the caption says where
+  // Vcore comes from.
+  Item {
     width: parent.width
-    title: page.strings.t("page.cpu")
-    // The session peak (a newer daemon only) on the caption's second line.
-    caption: !page.st ? page.strings.t("overview.offline")
-      : page.head.caption + (page.head.peak !== "" ? "\n" + page.head.peak : "")
-    value: page.head.value
-    valueLabel: page.head.valueLabel
-    valueUrgent: page.head.urgent
+    implicitHeight: cpuHeader.implicitHeight
+
+    PageHeader {
+      id: cpuHeader
+      root: page.root
+      width: parent.width
+      title: page.strings.t("page.cpu")
+      caption: !page.st ? page.strings.t("overview.offline")
+        : page.head.caption + (page.headerLine !== "" ? "\n" + page.headerLine : "")
+      value: page.head.value
+      valueLabel: page.head.valueLabel
+      valueUrgent: page.head.urgent
+    }
+    // Over the left (title and caption) part only; it takes no clicks.
+    Item {
+      anchors.left: parent.left
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      width: parent.width * 0.6
+      HoverHandler { id: vcoreHover }
+      Controls.ToolTip.visible: vcoreHover.hovered && page.vcore.tip !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.vcore.tip
+    }
   }
 
   // ---- live chart ----
   // The GPU chart's anatomy for the CPU: clock (to the driver ceiling),
   // temperature (to the Tctl limit) and package power (to PPT), three
-  // equal bands over the pushed history (Model.cpuChartSeries).
+  // bands over the pushed history (Model.cpuChartSeries).
   SectionLabel {
     visible: page.alive && cpuChart.sampleCount > 1
     root: page.root
@@ -184,14 +208,17 @@ Column {
     id: cpuChart
     visible: page.alive && sampleCount > 1
     width: parent.width
-    height: Style.space(140)
+    height: Style.space(150)
     hasCursor: page.focused === cpuChart
+    // The Clock band is the average with the fastest core as a dimmer
+    // line under it ("2954 · peak core 5147 MHz"): it gets the larger
+    // share so the two lines read apart.
     series: Model.cpuChartSeries(page.st, page.tune,
       { clock: String(page.root.dataColor), temp: String(page.root.tempColor), tempHot: String(page.urgent), power: String(page.root.powerColor) },
-      { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
+      { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
         max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
-        spec: page.strings.t("cpu.chart.spec") })
-    weights: [1, 1, 1]
+        spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core") })
+    weights: [1.3, 1, 1]
     tick: ChartLib.historyTick(page.st ? page.st.history : null)
     nowText: page.strings.t("gpu.chart.now")
     // The section hint names the window, so the axis row's left end stays
@@ -285,7 +312,8 @@ Column {
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.cores") }
     Row {
       anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(14)
+      // 12, not 14: leaves the C-state residency hint room at the end.
+      spacing: Style.space(12)
       Toggle {
         id: boostToggle
         anchors.verticalCenter: parent.verticalCenter
@@ -326,6 +354,23 @@ Column {
           enabled: page.knobs !== null
           foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
           onChanged: function(v) { page.edit("cpu.idle_max", v === "all" ? null : v) }
+        }
+        // The deepest state's share of the daemon's last window ("C3
+        // 82 %"); every state's share on hover. Only while it fits.
+        Text {
+          id: idleHint
+          readonly property real room: page.width - (parent.parent.x + parent.x + cstateSeg.x + cstateSeg.width + parent.spacing)
+          visible: text !== "" && implicitWidth <= room
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: page.idleView.text
+          color: page.dim
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.caption
+          HoverHandler { id: idleHover }
+          Controls.ToolTip.visible: idleHover.hovered && page.idleView.tip !== ""
+          Controls.ToolTip.delay: 400
+          Controls.ToolTip.text: page.idleView.tip
         }
       }
     }

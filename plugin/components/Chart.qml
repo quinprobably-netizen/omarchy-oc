@@ -25,7 +25,11 @@ import "../lib/chart.js" as ChartLib
 //            marks the top of the scale. Gaps (NaN) of at most `maxGap`
 //            samples are bridged; longer ones break the line, and a run
 //            shorter than `minRun` samples is drawn as dots and never
-//            filled.
+//            filled. An optional `extra` {values, color, label} is a
+//            second, dimmer line in the same band on the same scale (a
+//            peak under an average, a memory temperature under the
+//            core's), never filled; the readout names it after the main
+//            figure ("2954 · peak core 5147 MHz", lib/chart.js sampleText).
 //   note     the axis row's left end ("last 2 min"); the row shows while
 //            either end has text
 //   nowText  the axis row's right end ("now")
@@ -215,6 +219,35 @@ Rectangle {
         var xOf = function(i) { return x0 + i / (n - 1) * (x1 - x0) }
         var floor = top + h - chart.padBottom
         var lineWidth = s.fill ? 2 : 1.5
+        var snap = function(y) { return Math.round(y) + 0.5 }
+
+        // The `extra` line under the main one: same band, same scale, a
+        // thinner and dimmer stroke, never filled.
+        var ex = s.extra && typeof s.extra === "object" ? s.extra : null
+        if (ex && ex.values && ex.values.length > 1) {
+          var ec = typeof ex.color === "string" && ex.color !== "" ? Qt.color(ex.color) : (ex.color || c)
+          var exVals = ChartLib.bridge(ex.values, chart.maxGap)
+          var exSegs = ChartLib.segments(ex.values, chart.minRun, chart.maxGap)
+          ctx.strokeStyle = rgba(ec, 0.5)
+          ctx.fillStyle = rgba(ec, 0.5)
+          ctx.lineWidth = 1
+          ctx.lineJoin = "miter"
+          for (var er = 0; er < exSegs.length; er++) {
+            var es = exSegs[er]
+            if (es.dots) {
+              for (var ed = es.start; ed <= es.end; ed++) {
+                ctx.beginPath()
+                ctx.arc(xOf(ed), yOf(Number(exVals[ed])), 1, 0, Math.PI * 2)
+                ctx.fill()
+              }
+              continue
+            }
+            ctx.beginPath()
+            ctx.moveTo(xOf(es.start), snap(yOf(Number(exVals[es.start]))))
+            for (var em = es.start + 1; em <= es.end; em++) ctx.lineTo(xOf(em), snap(yOf(Number(exVals[em]))))
+            ctx.stroke()
+          }
+        }
 
         var segs = ChartLib.segments(vals, chart.minRun, chart.maxGap)
         var bridged = chart.maxGap > 0 ? ChartLib.bridge(vals, chart.maxGap) : vals
@@ -245,7 +278,6 @@ Rectangle {
           // and use miter joins so a flat series draws as a clean hairline.
           ctx.lineJoin = "miter"
           ctx.beginPath()
-          var snap = function(y) { return Math.round(y) + 0.5 }
           ctx.moveTo(xOf(seg.start), snap(yOf(Number(bridged[seg.start]))))
           for (var m = seg.start + 1; m <= seg.end; m++) ctx.lineTo(xOf(m), snap(yOf(Number(bridged[m]))))
           ctx.stroke()

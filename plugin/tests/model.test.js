@@ -1272,6 +1272,49 @@ test("cpuChartSeries: the GPU chart's three bands for the CPU, each against its 
   assert.deepEqual(s.map(x => x.unit), [" MHz", " °C", " W"])
 })
 
+test("cpuChartSeries: the fastest core's clock is the Clock band's extra line", () => {
+  const st = JSON.parse(JSON.stringify(cpuChartStatus))
+  st.history.series.cpu_mhz_max = [5100, 5147, null, 5147]
+  const s = M.cpuChartSeries(st, null, { clock: "c" }, { clock: "Clock · avg", peakCore: "peak core" })
+  assert.equal(s[0].label, "Clock · avg")
+  assert.deepEqual(s[0].extra.values.map(String), ["5100", "5147", "NaN", "5147"])
+  assert.equal(s[0].extra.label, "peak core")
+  assert.equal(s[0].extra.color, "c")
+  assert.equal(s[0].value, "2954 · peak core 5147 MHz")
+  // An older history without the series: no extra, the plain value.
+  assert.equal(M.cpuChartSeries(cpuChartStatus, null, {}, {})[0].extra, null)
+})
+
+test("cpuVcore / cpuHeaderLine: Vcore from the it8689's in0 only, beside the session peaks", () => {
+  const volts = [
+    { chip: "Motherboard", id: "it8689_90030506/in0", sensor: "in0", volts: 1.0634 },
+    { chip: "Motherboard", id: "it8689_90030506/in1", sensor: "in1", volts: 2.052 },
+  ]
+  const st = { platform: { reading: { volts } } }
+  assert.equal(M.cpuVcore(st).text, "Vcore 1.06 V")
+  assert.ok(M.cpuVcore(st).tip.includes("board sensor (it8689 in0"))
+  // Another chip's in0, or none: nothing.
+  assert.deepEqual(M.cpuVcore({ platform: { reading: { volts: [{ id: "nct6798/in0", volts: 1.1 }] } } }), { text: "", tip: "" })
+  assert.deepEqual(M.cpuVcore(null), { text: "", tip: "" })
+  assert.equal(M.cpuHeaderLine(st), "Vcore 1.06 V")
+  assert.equal(M.cpuHeaderLine({ ...st, peaks: { cpu_temp: { value: 88, time: 1 } } }), "Vcore 1.06 V · peak 88 °C")
+  assert.equal(M.cpuHeaderLine({}), "")
+})
+
+test("cpuIdleView: the deepest enabled C-state's share, every state in the tooltip", () => {
+  const idle = { window_s: 10, states: [{ name: "POLL", pct: 0.2 }, { name: "C1", pct: 2 }, { name: "C2", pct: 15.6 }, { name: "C3", pct: 82.2 }] }
+  const st = { cpu: { idle, knobs: { idle_states: [{ name: "POLL" }, { name: "C1" }, { name: "C2" }, { name: "C3" }] } } }
+  const v = M.cpuIdleView(st)
+  assert.equal(v.text, "C3 82 %")
+  assert.equal(v.tip, "Time in each C-state, last 10 s:\nPOLL 0 %\nC1 2 %\nC2 16 %\nC3 82 %")
+  // C3 disabled (≤C2): the deepest state the cores may still enter.
+  const capped = { cpu: { idle, knobs: { idle_states: [{ name: "C1" }, { name: "C2" }, { name: "C3", disabled: true }] } } }
+  assert.equal(M.cpuIdleView(capped).text, "C2 16 %")
+  // The live daemon has no cpu.idle.
+  assert.deepEqual(M.cpuIdleView({ cpu: { knobs: {} } }), { text: "", tip: "" })
+  assert.deepEqual(M.cpuIdleView(null), { text: "", tip: "" })
+})
+
 test("cpuChartRefs: limits in force win over stock and spec; hot within 5 °C of Tctl", () => {
   const tune = { smu: { tctl_c: 85, fast_w: 120 } }
   const r = M.cpuChartRefs(cpuChartStatus, tune)
@@ -1375,6 +1418,13 @@ test("health segment of the automation line", () => {
   const lines = M.healthTip(many).split("\n")
   assert.equal(lines.length, 6, "a heading and the last five")
   assert.ok(lines[1].length < 110 && lines[1].endsWith("…"), "long kernel lines are clipped")
+  // A newer daemon classes each event: the tooltip names the part.
+  const classed = { ...status, time: 1000, health: { mce: 2, gpu_hangs: 0, recent_events: [
+    { time: 700, kind: "mce", class: "unknown", text: "a" },
+    { time: 700, kind: "mce", class: "memory", text: "b" },
+    { time: 990, kind: "mce", class: "fabric", text: "c" },
+  ] } }
+  assert.equal(M.healthTip(classed), "Kernel log, newest first:\nMCE · fabric · 10 s ago: c\nMCE · memory controller · 5 min ago: b\nMCE · 5 min ago: a")
 })
 
 test("session peaks: a tile's sub-line peak and tooltip", () => {

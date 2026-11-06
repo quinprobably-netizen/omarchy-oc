@@ -309,6 +309,8 @@ function testView(events, ctx) {
 // under load and `words.pending` for one not reached yet (the page passes
 // its translations; the English words are the defaults). Test state is
 // words and ✓/✗, never the hollow ring, which marks a never-kept profile.
+// `verdictSub` is the clock of the core a per-core phase runs ("5100
+// MHz", the grid prints it after "testing"), "" on every other tile.
 function tileStates(tiles, view, words) {
   var w = words || {}
   var pending = w.pending !== undefined ? String(w.pending) : "pending"
@@ -326,6 +328,11 @@ function tileStates(tiles, view, words) {
       : out.test === "fail" ? (out.errors > 0 ? out.errors + " ✗" : "✗")
       : out.test === "run" ? testing
       : pending
+    // The core a per-core phase loads alone: its clock under the load
+    // ("testing · 5100 MHz"), the figure that says the offset is holding.
+    var mhz = num(t.mhz)
+    out.verdictSub = out.test === "run" && view && view.core !== null && view.core !== undefined && Number(view.core) === Number(t.core)
+      && mhz !== null && mhz > 0 ? Math.round(mhz) + " MHz" : ""
     return out
   })
 }
@@ -516,19 +523,61 @@ function phaseMarks(kind, seconds, coreIds, t, phase) {
 
 // The times errors appeared in the current run: the progress events carry
 // only a running count, so a line whose count is higher than the last
-// one marks its `t`. `log` {errors, times}; a count that drops (a new run)
-// starts over. A null `log` is the first line the page sees: errors it
-// already counts came at times unknown, so they get no mark. Returns a
-// new log; other events leave it as it is.
-function logErrors(log, ev) {
-  if (!log) return { errors: isProgress(ev) ? num(ev.errors) || 0 : 0, times: [] }
+// one marks its `t`. `log` {errors, times, marks, cores}; a count that
+// drops (a new run) starts over. A null `log` is the first line the page
+// sees: errors it already counts came at times unknown, so they get no
+// mark. Returns a new log; other events leave it as it is.
+//
+// `marks` runs beside `times` (one per entry) with what else is known of
+// each error, for its tick's tooltip (errorTips): {t, core, temp}. `core`
+// is the core whose own count rose in that line (the line's `cores`), else
+// the core a "core N" phase runs, else null; `temp` is the reading the
+// page passes in (the loaded part's temperature as the line arrived), null
+// without one. `cores` keeps each core's count for the next comparison.
+function logErrors(log, ev, temp) {
+  if (!log) return { errors: isProgress(ev) ? num(ev.errors) || 0 : 0, times: [], marks: [], cores: coreCounts(ev) }
   var l = log
   if (!isProgress(ev)) return l
   var e = num(ev.errors) || 0
   var t = num(ev.t)
-  if (e < l.errors) return { errors: e, times: e > 0 && t !== null ? [t] : [] }
-  if (e > l.errors) return { errors: e, times: t !== null ? l.times.concat([t]) : l.times }
+  var counts = coreCounts(ev)
+  var mark = function(prev) {
+    var risen = []
+    for (var k in counts) if (counts[k] > (prev[k] || 0)) risen.push(Number(k))
+    var c = num(temp)
+    return { t: t, core: risen.length > 0 ? risen[0] : phaseCore(ev.phase), temp: c !== null ? Math.round(c) : null }
+  }
+  if (e < l.errors) return { errors: e, times: e > 0 && t !== null ? [t] : [], marks: e > 0 && t !== null ? [mark({})] : [], cores: counts }
+  if (e > l.errors) {
+    var marks = l.marks || []
+    return { errors: e, times: t !== null ? l.times.concat([t]) : l.times, marks: t !== null ? marks.concat([mark(l.cores || {})]) : marks, cores: counts }
+  }
   return l
+}
+
+// {core id: errors} from a progress line's per-core results ({} for a GPU
+// line or one without them).
+function coreCounts(ev) {
+  var out = {}
+  var list = ev && Array.isArray(ev.cores) ? ev.cores : []
+  for (var i = 0; i < list.length; i++) {
+    var id = num(list[i] && list[i].core)
+    if (id !== null) out[String(id)] = num(list[i].errors) || 0
+  }
+  return out
+}
+
+// The tooltip of each error tick (logErrors' marks, in order): "error at
+// 1:12 · core 3 · 84 °C", the core and the temperature only when known.
+// `words` = "error at %1".
+function errorTips(marks, words) {
+  var w = words || "error at %1"
+  return (marks || []).map(function(m) {
+    var parts = [String(w).replace("%1", fmtClock(m ? m.t : null))]
+    if (m && num(m.core) !== null) parts.push("core " + num(m.core))
+    if (m && num(m.temp) !== null) parts.push(Math.round(num(m.temp)) + " °C")
+    return parts.join(" · ")
+  })
 }
 
 // Error times as shares of the run's length, for urgent ticks on the bar.
@@ -538,12 +587,16 @@ function errorShares(times, total) {
   return (times || []).map(function(t) { return Math.max(0, Math.min(1, Number(t) / T)) })
 }
 
-// The trace chart's bands: the temperature and the clock of what the run
-// loads (the CPU's or the GPU's chart series, by `key`), in that order.
-function traceBands(series) {
+// The trace chart's bands, by `key`, from the CPU's or the GPU's chart
+// series: the temperature, the clock and the power against its limit (the
+// PPT, or its 88 W spec) for a CPU run; the temperature and the power
+// against the PL1 for a GPU run (`gpu`), whose clock a stress kernel pins
+// and rc6 blips muddy.
+function traceBands(series, gpu) {
   var list = series || []
   var pick = function(key) { for (var i = 0; i < list.length; i++) if (list[i] && list[i].key === key) return list[i]; return null }
-  return [pick("temp"), pick("clock")].filter(function(s) { return s !== null })
+  var keys = gpu ? ["temp", "power"] : ["temp", "clock", "power"]
+  return keys.map(pick).filter(function(s) { return s !== null })
 }
 
 if (typeof module !== "undefined") {
@@ -554,7 +607,7 @@ if (typeof module !== "undefined") {
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
-    phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, traceBands: traceBands, startsRun: startsRun,
+    phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
     peaksLine: peaksLine, profileCrashes: profileCrashes
   }
 }

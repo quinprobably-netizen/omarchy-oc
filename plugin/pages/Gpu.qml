@@ -66,7 +66,7 @@ Column {
     { clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) },
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
       idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max"),
-      hot: strings.t("gpu.chart.hot"), req: strings.t("gpu.chart.req") },
+      hot: strings.t("gpu.chart.hot"), req: strings.t("gpu.chart.req"), vram: strings.t("gpu.vram") },
     ChartLib.holdBlips)
   // Three sliders share one readout width so their tracks line up; the
   // widest line is a note with its reset link, "650 MHz stock reset".
@@ -338,12 +338,44 @@ Column {
   }
 
   // ---- clients ----
+  // The client rows' columns: name, then the VRAM figure right-aligned at
+  // this x, then the share bar, then the engine percent at the right edge.
+  readonly property real clientNameWidth: Style.space(120)
+  readonly property real clientVramWidth: Style.space(64)
+  readonly property real clientVramRight: clientNameWidth + Style.space(8) + clientVramWidth
+  // A column name in the clients heading (its parent), on the heading's
+  // baseline: the bold name sits on the heading's bottom edge, so the
+  // baseline is that edge less the name font's descent.
+  component ColumnName: Text {
+    FontMetrics { id: headingMetrics; font.family: page.fontFamily; font.pixelSize: Style.font.bodySmall }
+    visible: page.clients.length > 0
+    y: parent ? parent.height - headingMetrics.descent - baselineOffset : 0
+    textFormat: Text.PlainText
+    color: page.dim
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.caption
+  }
+  // The column names sit in the heading's hint slot, each over its own
+  // column ("VRAM" over the figures, "share" over the bars, "engine %"
+  // over the dim percent), on the heading's baseline.
   SectionLabel {
     visible: page.shown
     root: page.root
     width: parent.width
     text: page.strings.t("gpu.clients")
-    hint: page.clients.length > 0 ? page.strings.t("gpu.clients.hint") : ""
+
+    ColumnName {
+      x: page.clientVramRight - width
+      text: page.strings.t("gpu.clients.col.vram")
+    }
+    ColumnName {
+      x: page.clientVramRight + Style.space(10)
+      text: page.strings.t("gpu.clients.col.share")
+    }
+    ColumnName {
+      anchors.right: parent.right
+      text: page.strings.t("gpu.clients.col.busy")
+    }
   }
 
   Text {
@@ -374,7 +406,7 @@ Column {
         id: clientName
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(120)
+        width: page.clientNameWidth
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: String(client.modelData.name)
@@ -387,7 +419,7 @@ Column {
         anchors.left: clientName.right
         anchors.leftMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(64)
+        width: page.clientVramWidth
         horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
         text: Gpu.fmtVram(client.modelData.vram)

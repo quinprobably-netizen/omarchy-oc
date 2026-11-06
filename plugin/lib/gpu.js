@@ -342,17 +342,29 @@ function chartSeries(st, colors, labels, hold) {
   var powerTop = hasPl1 ? Math.round(pl1 * POWER_BAND_RATIO) : powerRow(st).max
   var hot = isHot(st, temp)
   var tag = function(name, top) { return name + " · " + top }
+  // The core voltage the clock runs at, live only (no history): "700 MHz
+  // · 628 mV".
+  var mv = r ? num(r.voltage_mv) : null
+  var mvText = mv !== null && mv > 0 ? " · " + fmt(mv, 0, " mV") : ""
+  // The memory temperature as the Temp band's extra line under the core's:
+  // "56 · VRAM 64 °C".
+  var vram = series(st, "gpu_vram_temp")
+  var hasVram = vram.some(function(v) { return isFinite(v) })
+  var vramWord = l.vram || "VRAM"
+  var lastTemp = last(temp), lastVram = last(vram)
   return [
     // Like Temp and Power, the ceiling is a tagged line inside the band
     // (rp0, the top clock), not a number in the header.
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
-      value: idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz") + reqText, min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
+      value: (idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz") + reqText) + mvText, min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
       limit: (l.clockMax || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop,
       unit: " MHz", digits: 0, idle: l.idle || "idle" },
     // The temperature line is named for what it is, like the other two:
     // "hot 90 °C", where the page starts drawing the GPU as hot.
     { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
-      value: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C, fill: true,
+      value: lastVram !== null && lastTemp !== null ? fmt(lastTemp, 0) + " · " + vramWord + " " + fmt(lastVram, 0, " °C") : fmt(lastTemp, 0, " °C"),
+      min: 0, max: TEMP_MAX_C, fill: true,
+      extra: hasVram ? { values: vram, color: c.temp || "#e8c26a", label: vramWord } : null,
       limit: (l.hot || "hot") + " " + fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot, unit: " °C", digits: 0 },
     { key: "power", values: w, color: c.power || "#ff6b8b", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
       value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: true,

@@ -81,7 +81,10 @@ Column {
     function onEvent(ev) {
       var fresh = T.startsRun(page.events, ev)
       page.events = T.pushEvent(page.events, ev)
-      page.errorLog = T.logErrors(fresh ? null : page.errorLog, ev)
+      // The loaded part's temperature as the line arrives, for the error
+      // tick's tooltip.
+      var temp = String(ev && ev.kind) === "gpu" ? Model.gpuTemp(page.st) : Model.cpuTemp(page.st)
+      page.errorLog = T.logErrors(fresh ? null : page.errorLog, ev, temp)
     }
   }
 
@@ -174,8 +177,16 @@ Column {
     else if (v.core !== null) parts.push(s.t("test.phase.core").arg(v.core))
     else parts.push(v.phase)
     if (v.rate !== "") parts.push(v.rate)
-    // The time left is at the progress bar's right end.
+    // The time left is at the progress bar's right end; the error count
+    // follows in urgent (runningErrors).
     return parts.join(" · ")
+  }
+
+  // "2 errors" after the running headline, from the first error on.
+  function runningErrors() {
+    var v = view
+    if (!v.running || v.done !== null || !(v.errors > 0)) return ""
+    return strings.tn("test.errors", v.errors).arg(v.errors)
   }
 
   function detail() {
@@ -485,35 +496,56 @@ Column {
   }
 
   // ---- progress ----
-  Text {
+  // The headline, and while a run goes on its error count in urgent as
+  // soon as there is one ("Running · core 3 · 40 blocks/s · 2 errors").
+  Row {
     visible: page.alive && page.showRun
     width: parent.width
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    text: page.headline()
-    color: page.view.done !== null && !page.view.done.passed && !page.view.done.interrupted ? page.urgent
-      : page.view.done !== null && page.view.done.passed ? page.okColor : page.fg
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-    font.bold: true
+
+    Text {
+      id: headlineText
+      width: Math.min(implicitWidth, parent.width - (errorsText.visible ? errorsText.implicitWidth : 0))
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: page.headline()
+      color: page.view.done !== null && !page.view.done.passed && !page.view.done.interrupted ? page.urgent
+        : page.view.done !== null && page.view.done.passed ? page.okColor : page.fg
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      font.bold: true
+    }
+    Text {
+      id: errorsText
+      visible: text !== ""
+      textFormat: Text.PlainText
+      text: page.runningErrors() !== "" ? " · " + page.runningErrors() : ""
+      color: page.urgent
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      font.bold: true
+    }
   }
 
-  // The live trace while the run loads the part: its temperature against
-  // the limit it throttles at and its clock against the ceiling (the CPU
-  // page's bands, or the GPU page's for a GPU run), over the pushed history.
+  // The live trace while the run loads the part (the CPU page's bands, or
+  // the GPU page's for a GPU run), over the pushed history: its
+  // temperature against the limit it throttles at, its clock against the
+  // ceiling (CPU runs) and its power against the PPT or its spec (CPU) or
+  // the PL1 (GPU).
   Chart {
     id: traceChart
     visible: page.alive && page.view.running && sampleCount > 1
     width: parent.width
-    height: Style.space(96)
+    height: page.traceIsGpu ? Style.space(96) : Style.space(130)
     series: T.traceBands(page.traceIsGpu
       ? Gpu.chartSeries(page.st, page.traceColors,
-          { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), idle: page.strings.t("gpu.idle"),
-            clockMax: page.strings.t("gpu.chart.max"), hot: page.strings.t("gpu.chart.hot") }, ChartLib.holdBlips)
+          { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
+            idle: page.strings.t("gpu.idle"), limit: page.strings.t("gpu.chart.limit"), clockMax: page.strings.t("gpu.chart.max"),
+            hot: page.strings.t("gpu.chart.hot"), vram: page.strings.t("gpu.vram") }, ChartLib.holdBlips)
       : Model.cpuChartSeries(page.st, page.run ? page.run.tune : page.tune, page.traceColors,
-          { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), max: page.strings.t("gpu.chart.max"),
-            tctl: page.strings.t("cpu.chart.tctl") }))
-    weights: [1, 1]
+          { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
+            max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
+            spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core") }), page.traceIsGpu)
+    weights: []
     tick: ChartLib.historyTick(page.st ? page.st.history : null)
     nowText: page.strings.t("gpu.chart.now")
     foreground: page.fg
@@ -529,6 +561,8 @@ Column {
     ticks: page.phases.ticks
     current: page.phases.current
     errorTicks: page.view.errors > 0 ? T.errorShares(page.errorLog.times, page.view.total) : []
+    // Hovering a tick: "error at 1:12 · core 3 · 84 °C".
+    errorTips: T.errorTips(page.errorLog.marks, page.strings.t("test.error.at"))
     // Errors with no known times (the page opened mid-run): the fill
     // turns urgent instead.
     failed: page.view.errors > 0 && errorTicks.length === 0
@@ -539,7 +573,8 @@ Column {
 
   // The results grid: one tile per core with the Curve Optimizer value
   // under test and its verdict ("pending", "testing", "✓", "3 ✗") in
-  // place of the clock, read-only (no hover, no pointer).
+  // place of the clock, read-only (no hover, no pointer); the core a
+  // per-core phase loads adds its clock ("testing · 5100 MHz").
   CoreGrid {
     visible: page.alive && page.showRun && page.view.cores.length > 0 && page.tiles.length > 0
     width: parent.width
@@ -547,6 +582,9 @@ Column {
     hasDense: page.hasDense
     showClock: false
     interactive: false
+    // A per-core run puts the loaded core's clock under its "testing":
+    // every tile keeps the room for it, so nothing jumps between phases.
+    verdictLines: page.perCore ? 2 : 1
     okColor: page.okColor
     foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
   }
@@ -622,20 +660,28 @@ Column {
   Repeater {
     model: page.alive ? page.history : []
 
-    // "co-test · CPU 2 min   AVX-512, 37878 …   1 h ago  ✓ passed": the
+    // Line 1: "co-test · CPU 2 min ........ 1 h ago  ✓ passed · 0 errors",
+    // the same on every row, so the verdicts form one column. Line 2, dim:
+    // the tester's figure ("AVX-512, 37878 blocks total") and, when they
+    // fit after it, the run's peaks; else the peaks take a third line. The
     // label carries the length, so no "short" tag here (the Last-result
-    // card keeps it). The tester's detail stays on the line when it fits
-    // whole; otherwise it takes a dim second line at full width, never cut
-    // mid-number.
+    // card keeps it).
     Column {
       id: historyRow
       required property var modelData
       width: parent.width
       spacing: Style.space(2)
       readonly property bool passed: modelData.passed === true
-      readonly property bool detailFits: historyDetail.text === ""
-        || historyLabel.implicitWidth + historyDetail.implicitWidth + historyAgo.implicitWidth + historyVerdict.implicitWidth
-           + Style.space(8) * 3 <= width
+      readonly property string detail: String(modelData.detail || "")
+      readonly property string peaks: String(modelData.peaks || "")
+      readonly property string joined: detail !== "" && peaks !== "" ? detail + " · " + peaks : detail + peaks
+      TextMetrics {
+        id: joinedMetrics
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.caption
+        text: historyRow.joined
+      }
+      readonly property bool peaksFit: detail === "" || peaks === "" || joinedMetrics.advanceWidth <= width
 
       Item {
         width: parent.width
@@ -650,18 +696,6 @@ Column {
           color: page.fg
           font.family: page.fontFamily
           font.pixelSize: Style.font.bodySmall
-        }
-        Text {
-          id: historyDetail
-          visible: historyRow.detailFits
-          anchors.left: historyLabel.right
-          anchors.leftMargin: Style.space(8)
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: historyRow.modelData.detail
-          color: page.dim
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.caption
         }
         Text {
           id: historyAgo
@@ -693,16 +727,17 @@ Column {
         }
       }
 
-      Caption {
-        visible: !historyRow.detailFits
-        width: parent.width
-        text: historyRow.modelData.detail
-      }
-      // The run's peaks (a newer daemon only), dim under the row.
+      // The metric, with the peaks (a newer daemon only) after it when
+      // the line holds both.
       Caption {
         visible: text !== ""
         width: parent.width
-        text: historyRow.modelData.peaks
+        text: historyRow.peaksFit ? historyRow.joined : historyRow.detail
+      }
+      Caption {
+        visible: text !== ""
+        width: parent.width
+        text: historyRow.peaksFit ? "" : historyRow.peaks
       }
     }
   }

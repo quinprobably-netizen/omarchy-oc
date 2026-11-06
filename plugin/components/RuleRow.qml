@@ -195,6 +195,9 @@ Column {
       x: Style.space(8)
       y: Style.space(6)
       options: rule.profiles
+      // A never-kept risky profile: the urgent ring, as on the Overview.
+      warnMarks: true
+      urgent: rule.urgent
       value: rule.profile
       enabled: rule.enabled
       opacity: rule.picking ? 1 : 0

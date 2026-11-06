@@ -558,9 +558,17 @@ function cpuChartSeries(st, tune, colors, labels) {
   var pptText = refs.ppt === null ? "" : refs.pptSpec
     ? String(l.spec || "%1 spec").replace("%1", fmt(refs.ppt, 0, " W"))
     : (l.ppt || "PPT") + " " + fmt(refs.ppt, 0, " W")
+  // The fastest core's clock (cpu_mhz_max) as the band's extra line under
+  // the all-core average: "2954 · peak core 5147 MHz".
+  var peakMhz = series(st, "cpu_mhz_max")
+  var hasPeak = peakMhz.some(function(v) { return isFinite(v) })
+  var lastPeak = lastOf(peakMhz)
+  var peakWord = l.peakCore || "peak core"
   return [
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
-      value: fmt(lastOf(mhz), 0, " MHz"), min: 0, max: Math.round(clockTop * CPU_CHART_RATIO), fill: true,
+      value: lastPeak !== null && lastOf(mhz) !== null ? fmt(lastOf(mhz), 0) + " · " + peakWord + " " + fmt(lastPeak, 0, " MHz") : fmt(lastOf(mhz), 0, " MHz"),
+      min: 0, max: Math.round(clockTop * CPU_CHART_RATIO), fill: true,
+      extra: hasPeak ? { values: peakMhz, color: c.clock || "#b57bff", label: peakWord } : null,
       limit: (l.max || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop, unit: " MHz", digits: 0 },
     { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
       value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.ceil(refs.tctl * CPU_CHART_RATIO / 10) * 10 : CPU_TEMP_MAX_C, fill: true,
@@ -779,9 +787,15 @@ function healthParts(st) {
 var HEALTH_TIP_LINES = 5
 var HEALTH_TIP_CHARS = 90
 
+// What part of the machine an event's `class` (a newer daemon) names;
+// "unknown" and anything else name nothing.
+var HEALTH_CLASSES = { memory: "memory controller", core: "core", fabric: "fabric" }
+
 // The line's tooltip: the latest kernel reports, newest first, with when
-// they were read ("GPU · 4 min ago: xe 0000:03:00.0: …"); the daemon's
-// older `recent` strings (no time) when it has no `recent_events`.
+// they were read ("GPU · 4 min ago: xe 0000:03:00.0: …") and, when the
+// daemon classed it, the part it came from ("MCE · memory controller ·
+// 5 min ago: …"); the daemon's older `recent` strings (no time) when it
+// has no `recent_events`.
 function healthTip(st) {
   var h = st && st.health ? st.health : null
   if (!h) return ""
@@ -795,7 +809,8 @@ function healthTip(st) {
     for (var i = ev.length - 1; i >= 0 && lines.length < HEALTH_TIP_LINES; i--) {
       var e = ev[i] || {}
       var when = ago(e.time, st.time)
-      lines.push((e.kind === "mce" ? "MCE" : "GPU") + (when !== "" ? " · " + when : "") + ": " + clip(e.text))
+      var cls = HEALTH_CLASSES[String(e.class || "")] || ""
+      lines.push((e.kind === "mce" ? "MCE" : "GPU") + (cls !== "" ? " · " + cls : "") + (when !== "" ? " · " + when : "") + ": " + clip(e.text))
     }
   } else if (Array.isArray(h.recent)) {
     for (var j = h.recent.length - 1; j >= 0 && lines.length < HEALTH_TIP_LINES; j--) lines.push(clip(h.recent[j]))
@@ -1061,6 +1076,52 @@ function cpuPeakLine(st) {
   if (t !== null) parts.push(fmt(t, 0, " °C"))
   if (m !== null && m > 0) parts.push(fmt(m, 0, " MHz"))
   return parts.length ? "peak " + parts.join(" · ") : ""
+}
+
+// The core voltage from the board's Super I/O (status.platform.reading.
+// volts): only the it8689's in0, which Gigabyte wires to Vcore (the
+// lm-sensors mapping); any other chip or input says nothing about it.
+// {text: "Vcore 1.06 V", tip: its provenance}; both "" without one.
+function cpuVcore(st) {
+  var volts = st && st.platform && st.platform.reading && Array.isArray(st.platform.reading.volts) ? st.platform.reading.volts : []
+  for (var i = 0; i < volts.length; i++) {
+    var id = String(volts[i] && volts[i].id || "")
+    var v = num(volts[i] && volts[i].volts)
+    if (!/^it8689[^\/]*\/in0$/.test(id) || v === null || v <= 0) continue
+    return { text: "Vcore " + v.toFixed(2) + " V", tip: "Vcore: board sensor (it8689 in0, Gigabyte's usual wiring), not the SMU's own reading" }
+  }
+  return { text: "", tip: "" }
+}
+
+// The header caption's second line: the core voltage and the session's
+// peaks ("Vcore 1.06 V · peak 88 °C · 5249 MHz"), "" with neither.
+function cpuHeaderLine(st) {
+  return [cpuVcore(st).text, cpuPeakLine(st)].filter(function(s) { return s !== "" }).join(" · ")
+}
+
+// C-state residency over the daemon's last window (status.cpu.idle, a
+// newer daemon: {window_s, states: [{name, pct}]}), for the dim hint by the
+// C-states control: `text` the deepest state still enabled and its share
+// ("C3 82 %"), `tip` every state's share. Both "" without the field.
+function cpuIdleView(st) {
+  var idle = st && st.cpu && st.cpu.idle && typeof st.cpu.idle === "object" ? st.cpu.idle : null
+  var states = idle && Array.isArray(idle.states) ? idle.states : []
+  var off = {}
+  var knobStates = idle && st.cpu.knobs && Array.isArray(st.cpu.knobs.idle_states) ? st.cpu.knobs.idle_states : []
+  for (var k = 0; k < knobStates.length; k++) if (knobStates[k] && knobStates[k].disabled) off[String(knobStates[k].name)] = true
+  var deepest = null, lines = []
+  for (var i = 0; i < states.length; i++) {
+    var s = states[i] || {}
+    var name = plain(s.name), pct = num(s.pct)
+    if (name === "" || pct === null) continue
+    lines.push(name + " " + Math.round(pct) + " %")
+    if (name !== "POLL" && !off[name]) deepest = { name: name, pct: pct }
+  }
+  if (deepest === null) return { text: "", tip: "" }
+  var w = num(idle.window_s)
+  var span = w === null ? "" : w < 60 ? " " + Math.round(w) + " s" : " " + fmtDuration(w)
+  return { text: deepest.name + " " + Math.round(deepest.pct) + " %",
+    tip: "Time in each C-state" + (span !== "" ? ", last" + span : "") + ":\n" + lines.join("\n") }
 }
 
 // AMD's published limits for parts whose stock table can't be read, so a
@@ -1680,7 +1741,7 @@ if (typeof module !== "undefined") {
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, tierTag: tierTag, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
-    fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
+    fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuVcore: cpuVcore, cpuHeaderLine: cpuHeaderLine, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, clockReadout: clockReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote,

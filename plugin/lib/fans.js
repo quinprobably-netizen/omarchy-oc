@@ -296,11 +296,11 @@ function readoutText(t, p) {
 
 // The live readout: omarchy-fand feeds its curves a smoothed temperature
 // (with hysteresis), which trails the sensor, so the readout says which
-// one it reads, and that the curve's % is a share of the fan's calibrated
-// range (0 % = its slowest calibrated speed), not PWM duty: "smoothed
-// 65 °C → 20 % of range".
+// one it reads: "smoothed 65 °C → 20 %". That the % is a share of the
+// fan's calibrated range, not PWM duty, the y axis title says ("% of
+// range").
 function liveReadoutText(held, p) {
-  return "smoothed " + readoutText(held, p) + " of range"
+  return "smoothed " + readoutText(held, p)
 }
 
 // ---- keyboard on the curve (CurveEditor's "Points" stop) ------------------
@@ -478,6 +478,17 @@ function boardSensors(oc) {
     if (!hit) continue
     var chip = String(hit.id).split("/")[0].replace(/_[0-9a-f]+$/i, "")
     out.push({ id: String(hit.id), label: b.label, text: formatTemp(Number(hit.temp)), tip: "Board sensor (" + plain(chip) + " " + b.sensor + ", Gigabyte's usual wiring)" })
+  }
+  // The memory modules' own sensors (omarchy-ocd's mem.reading.dimm_temps,
+  // an SPD hub or jc42 on each DIMM): "DIMM 43 °C" for one module, "DIMM 1
+  // 43 °C" by the daemon's name when there are more. None read: nothing.
+  var dimms = oc && oc.mem && oc.mem.reading && Array.isArray(oc.mem.reading.dimm_temps) ? oc.mem.reading.dimm_temps : []
+  for (var d = 0; d < dimms.length; d++) {
+    var dt = dimms[d] || {}
+    if (dt.temp === null || dt.temp === undefined || !isFinite(Number(dt.temp))) continue
+    var name = dimms.length === 1 ? "DIMM" : plain(dt.dimm || "DIMM " + (d + 1))
+    out.push({ id: "dimm/" + d, label: name, text: formatTemp(Number(dt.temp)),
+      tip: "Module sensor (" + plain(dt.driver || "SPD hub") + (dt.dimm ? ", " + plain(dt.dimm) : "") + ")" })
   }
   return out
 }

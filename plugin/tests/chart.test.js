@@ -217,6 +217,19 @@ test("sampleText / sampleCaption: a past sample in the live value's shape", () =
   assert.equal(C.sampleCaption([1, 2], -1, 1, ghz), "")
 })
 
+test("sampleText: a band's extra line reads after the main figure", () => {
+  const s = { values: [2954, NaN, 3000], unit: " MHz", digits: 0, extra: { values: [5147, 5100, NaN], label: "peak core" } }
+  assert.equal(C.sampleText(s, 0), "2954 · peak core 5147 MHz")
+  assert.equal(C.sampleText(s, 1), "— · peak core 5100 MHz")
+  assert.equal(C.sampleText(s, 2), "3000 MHz", "no extra sample: the plain figure")
+  assert.equal(C.extraAt(s, 0), "peak core 5147 MHz")
+  assert.equal(C.extraAt(s, 2), null)
+  assert.equal(C.extraAt({ values: [1] }, 0), null)
+  const g = { values: [0, 56], unit: " °C", digits: 0, idle: "idle", extra: { values: [64, 66], label: "VRAM" } }
+  assert.equal(C.sampleText(g, 1), "56 · VRAM 66 °C")
+  assert.equal(C.sampleText(g, 0), "idle · VRAM 64 °C")
+})
+
 test("historyTick: seconds per sample from the pushed sample times", () => {
   assert.equal(C.historyTick({ t: [100, 101, 102, 103] }), 1)
   assert.equal(C.historyTick({ t: [100, 102, 104] }), 2)
