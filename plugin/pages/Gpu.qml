@@ -58,12 +58,11 @@ Column {
   readonly property string throttleTip: Gpu.throttleTip(st)
   readonly property string throttleLine: page.strings.t("gpu.throttle").arg(throttle !== "" ? throttle
     : page.strings.t("gpu.throttle.none") + (throttleLast !== "" ? " · " + page.strings.t("gpu.throttle.last").arg(throttleLast) : ""))
-  // The chart in the panel's data roles: the clock in the data tint, the
-  // temperature neutral until the GPU is hot (throttling, or at 90 °C),
-  // the power in the live-draw colour the PL1 slider's use strip shares.
-  // Runs of up to two 0 MHz rc6 blips are held at the clock before them.
+  // The chart in the panel's data colour, all three lines; the temperature
+  // goes urgent only while the GPU is hot (throttling, or at 90 °C). Runs
+  // of up to two 0 MHz rc6 blips are held at the clock before them.
   readonly property var chartSeries: Gpu.chartSeries(st,
-    { clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) },
+    { clock: String(root.dataColor), tempHot: String(root.urgent) },
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
       idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max"),
       hot: strings.t("gpu.chart.hot"), req: strings.t("gpu.chart.req"), vram: strings.t("gpu.vram") },
@@ -175,7 +174,7 @@ Column {
     width: parent.width
     text: page.strings.t("gpu.limits")
     // Instant, but for a PL1 above stock: the "?" says so, and the PL1
-    // row's own caption ("needs Apply") shows while it is handled.
+    // row's readout says "needs Apply" only while one is raised or staged.
     hint: page.strings.t("gpu.limits.hint")
     info: page.strings.t("gpu.limits.info")
   }
@@ -191,9 +190,11 @@ Column {
     label: page.strings.t("gpu.power")
     value: Model.shownLimit(page.stagedChanges, "gpu.power_w", page.gpuTune ? page.gpuTune.power_w : null, page.powerRow.value)
     staged: Model.stagedHas(page.stagedChanges, "gpu.power_w")
+    // The section is instant; only a PL1 above stock waits, and the row
+    // says so in the readout's second line while one is being raised or
+    // is staged.
     stagedText: page.strings.t("gpu.staged")
     stock: page.powerRow.stock
-    use: page.powerRow.use
     from: page.powerRow.min
     to: page.powerRow.max
     unit: " W"
@@ -203,20 +204,16 @@ Column {
     warnFrom: page.powerRow.stock
     emptyText: page.strings.t("gpu.stock")
     // Power above stock stages: the fill turns accent during a drag once
-    // it passes stock, before the release stages it, and "needs Apply"
-    // sits under the label while the row is hovered, focused or dragged.
+    // it passes stock, before the release stages it.
     stagedFrom: page.powerRow.stock
-    applyText: page.strings.t("gpu.power.apply")
-    // "150 W" over "stock · 43 W now" (the live draw is the use strip's
-    // legend); off stock "150 W stock" and the reset link, or "held at
-    // 150 W" when the driver clamped the profile's PL1.
-    note: page.powerHeld !== "" ? page.powerHeld : Gpu.powerNote(use, value, stock, page.noteTexts)
+    // "150 W" over "stock · 43 W now" (the live draw, in words: the chart's
+    // Power band has its history); off stock "150 W stock" and the reset
+    // link, or "held at 150 W" when the driver clamped the profile's PL1.
+    note: page.powerHeld !== "" ? page.powerHeld : Gpu.powerNote(page.powerRow.use, value, stock, page.noteTexts)
     resetText: Gpu.offStock(value, stock) || (page.gpuTune && Model.num(page.gpuTune.power_w) !== null) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
-    // The use strip is the same colour as the chart's power line.
-    useColor: page.root.powerColor
     stockColor: page.root.stockColor
     onMoved: function(v) { page.edit("gpu.power_w", Math.round(v)) }
     // A cleared key: the daemon writes the stock value back.

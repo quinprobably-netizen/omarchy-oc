@@ -571,10 +571,17 @@ test("cpuClockView: the hardware range, the stock floor, and the value's sources
   assert.deepEqual(min, { key: "cpu.min_mhz", which: "min", value: 2394, stock: 2394, spec: null, tick: 2394, min: 404, max: 5273, set: false, staged: false })
   const max = M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, {}, {}, null)
   assert.deepEqual([max.value, max.stock, max.set], [4500, 5273, true])
-  // Unset, the dense max follows max_mhz.
+  // Unset, the dense max follows max_mhz, shown as far as the dense
+  // cores' own ceiling (the 8500G's 3700 MHz rating), where the track ends.
   const dense = M.cpuClockView(clockSt, "max_dense", { cpu: { max_mhz: 4500 } }, {}, {}, null)
-  assert.deepEqual([dense.key, dense.value, dense.set], ["cpu.max_mhz_dense", 4500, false])
+  assert.deepEqual([dense.key, dense.value, dense.set, dense.stock, dense.min, dense.max], ["cpu.max_mhz_dense", 3700, false, 3700, 404, 3700])
+  assert.equal(M.cpuClockView(clockSt, "max_dense", { cpu: { max_mhz: 3500 } }, {}, {}, null).value, 3500, "a Max under it is followed as is")
   assert.equal(M.cpuClockView(clockSt, "max_dense", { cpu: { max_mhz: 4500, max_mhz_dense: 3600 } }, {}, {}, null).value, 3600)
+  assert.equal(M.cpuClockView(clockSt, "max_dense", null, {}, {}, null).value, 3700, "sysfs reads the shared 5273: the cores reach 3700")
+  // A part without a dense rating: the dense row's track is the Max row's.
+  const plainDense = { ...clockSt, cpu: { ...clockSt.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" } }
+  const pd = M.cpuClockView(plainDense, "max_dense", null, {}, {}, null)
+  assert.deepEqual([pd.value, pd.stock, pd.max], [5273, 5273, 5273])
   // A live edit still in the batch, then one in flight, beat the tune.
   assert.equal(M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, { "cpu.max_mhz": 4000 }, { "cpu.max_mhz": 4200 }, null).value, 4000)
   assert.equal(M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, {}, { "cpu.max_mhz": 4200 }, null).value, 4200)
@@ -593,19 +600,22 @@ test("cpuClockView/clockReadout: amd-pstate's 5273 MHz against the 8500G's rated
   assert.equal(M.cpuSpec(clockSt).fmax, 5000)
   assert.equal(M.cpuSpec(clockSt).fmax_dense, 3700)
   assert.deepEqual([view("max").spec, view("max").tick, view("max").stock], [5000, 5000, 5273])
-  assert.deepEqual([view("max_dense").spec, view("max_dense").tick], [3700, 3700])
+  assert.deepEqual([view("max_dense").spec, view("max_dense").tick, view("max_dense").stock], [3700, 3700, 3700])
   assert.deepEqual([view("min").spec, view("min").tick], [null, 2394])
   // Untouched: the clock, then what it is.
   // The note keeps to the rating; "driver max" moves to its tooltip.
   assert.deepEqual(M.clockReadout(view("max"), w), { readout: "5273 MHz", note: "5000 MHz spec", tip: "5273 MHz is the driver's maximum; AMD rates 5000" })
-  assert.deepEqual(M.clockReadout(view("max_dense"), w), { readout: "5273 MHz", note: "3700 MHz spec", tip: "5273 MHz is the driver's maximum; AMD rates 3700" })
+  // Max Zen 4c sits on its own rating: "stock", the number not printed twice.
+  assert.deepEqual(M.clockReadout(view("max_dense"), w), { readout: "3700 MHz", note: "stock", tip: "" })
   assert.deepEqual(M.clockReadout(view("min"), w), { readout: "2394 MHz", note: "stock", tip: "" })
   assert.equal(M.clockReadout(view("min"), { ...w, driverDefault: "driver default" }).note, "driver default")
   assert.equal(M.clockReadout(view("max"), { ...w, driverMaxTip: undefined }).tip, "", "no tip text: no tooltip")
   // Set: the clock, then the rating (or the stock clock) for reference.
   const tune = { cpu: { max_mhz: 4500, min_mhz: 1000 } }
   assert.deepEqual(M.clockReadout(view("max", tune), w), { readout: "4500 MHz", note: "5000 MHz spec", tip: "" })
-  assert.deepEqual(M.clockReadout(view("max_dense", tune), w), { readout: "4500 MHz", note: "3700 MHz spec", tip: "" }, "following Max")
+  assert.deepEqual(M.clockReadout(view("max_dense", tune), w), { readout: "3700 MHz", note: "stock", tip: "" }, "following a Max above its ceiling: the ceiling")
+  assert.deepEqual(M.clockReadout(view("max_dense", { cpu: { max_mhz: 3500 } }), w), { readout: "3500 MHz", note: "3700 MHz spec", tip: "" }, "following a Max under it")
+  assert.deepEqual(M.clockReadout(view("max_dense", { cpu: { max_mhz_dense: 3200 } }), w), { readout: "3200 MHz", note: "3700 MHz spec", tip: "" }, "set")
   assert.deepEqual(M.clockReadout(view("min", tune), w), { readout: "1000 MHz", note: "2394 MHz stock", tip: "" })
   // A part not in CPU_SPECS: no rating, the tick stays on the stock clock.
   const other = { ...clockSt, cpu: { ...clockSt.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" } }
@@ -742,16 +752,16 @@ test("cpuHeadline", () => {
   const h = M.cpuHeadline(status6)
   assert.equal(h.caption, "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c")
   assert.equal(h.value, "71 °C")
-  assert.equal(h.valueLabel, "Tctl", "one word: the sensor; the power lives in the Live chart")
+  assert.equal(h.valueLabel, "CPU", "every page's word for the figure; the Tctl sensor is a tooltip, the power lives in the History chart")
   assert.equal(h.urgent, false)
   const noPower = { ...status6, cpu: { ...status6.cpu, reading: { temp: 40.2, package_w: null } } }
   assert.equal(M.cpuHeadline(noPower).value, "40 °C")
-  assert.equal(M.cpuHeadline(noPower).valueLabel, "Tctl")
+  assert.equal(M.cpuHeadline(noPower).valueLabel, "CPU")
   const hot = { ...status6, cpu: { ...status6.cpu, reading: { temp: 91, package_w: 80 } } }
   assert.equal(M.cpuHeadline(hot).urgent, true, "within 5 °C of the 8500G's Tjmax")
   const noTemp = { ...status6, cpu: { ...status6.cpu, reading: { temp: null, package_w: 20 } } }
   assert.equal(M.cpuHeadline(noTemp).value, "")
-  assert.equal(M.cpuHeadline(noTemp).valueLabel, "Tctl")
+  assert.equal(M.cpuHeadline(noTemp).valueLabel, "CPU")
   const plain = { ...status6, cpu: { ...status6.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor", knobs: { has_dense: false },
     cores: [{ core: 0, tier: "fast" }, { core: 1, tier: "fast" }] } }
   assert.equal(M.cpuHeadline(plain).caption, "Ryzen 7 7800X3D · 2 cores")
@@ -1297,7 +1307,7 @@ test("cpuVcore / cpuHeaderLine: Vcore from the it8689's in0 only, beside the ses
   assert.equal(M.cpuHeaderLine({}), "")
 })
 
-test("cpuLiveHeading: the open Live heading carries only the session peak and Vcore", () => {
+test("cpuLiveHeading: the open History heading carries the session peak, the collapsed bar the Vcore", () => {
   const volts = [{ id: "it8689_90030506/in0", volts: 0.8634 }]
   const st = {
     history: { t: [1, 2], series: { cpu_mhz: [2600, 2675.2], cpu_temp: [53, 54.3], cpu_w: [12, 13.4] } },
@@ -1306,13 +1316,16 @@ test("cpuLiveHeading: the open Live heading carries only the session peak and Vc
   }
   const h = M.cpuLiveHeading(st)
   // The clock, temperature and power are the chart bands' own values:
-  // never repeated here.
-  assert.equal(h.text, "session peak 5147 MHz · Vcore 0.86 V")
-  assert.ok(h.tip.includes("board sensor"))
+  // never repeated here. Open: the peak alone; collapsed: the Vcore
+  // alone, the one reading nowhere else on the page.
+  assert.equal(h.text, "session peak 5147 MHz")
+  assert.ok(h.tip.includes("fastest core"))
+  assert.equal(h.vcore, "Vcore 0.86 V")
+  assert.ok(h.vcoreTip.includes("board sensor"))
   // An older daemon: no peaks, no board sensor: nothing in the heading.
-  assert.deepEqual(M.cpuLiveHeading({ history: st.history }), { text: "", tip: "" })
-  assert.equal(M.cpuLiveHeading({ ...st, peaks: { cpu_mhz_max: 5000 } }).text, "session peak 5000 MHz · Vcore 0.86 V", "a bare number")
-  assert.deepEqual(M.cpuLiveHeading(null), { text: "", tip: "" })
+  assert.deepEqual(M.cpuLiveHeading({ history: st.history }), { text: "", tip: "", vcore: "", vcoreTip: "" })
+  assert.equal(M.cpuLiveHeading({ ...st, peaks: { cpu_mhz_max: 5000 } }).text, "session peak 5000 MHz", "a bare number")
+  assert.deepEqual(M.cpuLiveHeading(null), { text: "", tip: "", vcore: "", vcoreTip: "" })
 })
 
 test("cpuLiveAuto: the Live chart opens itself during a CPU test or a Keep/Revert window", () => {
@@ -1508,7 +1521,7 @@ test("limitReadout: heldOwn reads as the number over a plain \"until reboot\"", 
 test("cpuHeadline / cpuCoreWatts: the session peak when the daemon has one; core power for the chart", () => {
   const r = { ...status6.cpu.reading, temp: 52.9, package_w: 20.2, core_w: 9.4 }
   const st = { ...status6, cpu: { ...status6.cpu, reading: r } }
-  assert.equal(M.cpuHeadline(st).valueLabel, "Tctl")
+  assert.equal(M.cpuHeadline(st).valueLabel, "CPU")
   assert.equal(M.cpuCoreWatts(st), "9.4 W", "one decimal under 10 W")
   assert.equal(M.cpuCoreWatts({ cpu: { reading: { core_w: 0.72 } } }), "0.7 W")
   assert.equal(M.cpuCoreWatts({ cpu: { reading: { core_w: 24.6 } } }), "25 W")
@@ -1537,10 +1550,13 @@ test("fmtMhz: a core tile's clock in MHz like the rest of the CPU page", () => {
   assert.equal(M.fmtMhz(null), "")
 })
 
-test("CPU page copy: the held-own note and the Zen 4c tooltip in MHz", () => {
+test("CPU page copy: the held-own note, the History heading, and every key the page asks for", () => {
   const strings = require("../i18n/en.json")
   assert.equal(strings["cpu.limit.held_own"], "until reboot")
-  assert.match(strings["cpu.clock.dense_tip"], /^Zen 4c cores top out near 3700–3800 MHz/)
+  assert.equal(strings["cpu.history"], "History")
+  assert.equal(strings["cpu.clock.dense_tip"], undefined, "the Zen 4c track ends at its rating: nothing to explain")
+  assert.equal(strings["gpu.staged"], "needs Apply", "the one word a raised PL1 shows, in an instant section")
+  assert.equal(strings["gpu.power.apply"], undefined)
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
   for (const m of page.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
 })

@@ -162,28 +162,47 @@ Column {
   }
 
   // ---- header ----
-  // One identity line, like every page, and the temperature over one word
-  // ("Tctl"); every other live figure lives in the Live section below.
-  PageHeader {
-    root: page.root
+  // One identity line, like every page, and the temperature over the
+  // panel's word for it ("CPU"); which sensor it is (Tctl) is a tooltip on
+  // the figure. Every other live figure lives in the History section below.
+  Item {
     width: parent.width
-    title: page.strings.t("page.cpu")
-    caption: !page.st ? page.strings.t("overview.offline") : page.head.caption
-    value: page.head.value
-    valueLabel: page.head.valueLabel
-    valueUrgent: page.head.urgent
+    implicitHeight: header.implicitHeight
+
+    PageHeader {
+      id: header
+      root: page.root
+      width: parent.width
+      title: page.strings.t("page.cpu")
+      caption: !page.st ? page.strings.t("overview.offline") : page.head.caption
+      value: page.head.value
+      valueLabel: page.head.valueLabel
+      valueUrgent: page.head.urgent
+    }
+    // Over the right (figure) part only; it takes no clicks.
+    Item {
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      width: parent.width * 0.3
+      HoverHandler { id: tempHover }
+      Controls.ToolTip.visible: tempHover.hovered && page.head.value !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.strings.t("cpu.temp.tip")
+    }
   }
 
-  // ---- live chart ----
+  // ---- history chart ----
   // The GPU chart's anatomy for the CPU: clock (to the driver ceiling),
   // temperature (to the Tctl limit) and package power (to PPT), three
   // bands over the pushed history (Model.cpuChartSeries); the Clock band is
   // the average with the fastest core as a dimmer line under it.
   // A disclosure, collapsed by default (root.cpuLiveOpen, kept for the
-  // session): collapsed it reads "Live ▸" and nothing else (the header
-  // has the temperature); open, the hint slot carries the two figures the
-  // bands do not ("session peak 5147 MHz · Vcore 0.86 V") and "▾". A
-  // click, or Enter on it, toggles it. It opens by itself while a CPU
+  // session): collapsed, the bar's hint is the one reading shown nowhere
+  // else on the page, the board's Vcore ("History  Vcore 1.03 V ▸";
+  // "History ▸" alone without the sensor); open, the hint is the session's
+  // peak clock, which the bands do not carry ("session peak 5147 MHz ▾").
+  // A click, or Enter on it, toggles it. It opens by itself while a CPU
   // test runs or a profile waits for Keep/Revert (Model.cpuLiveAuto), and
   // goes back to the user's choice after; a click meanwhile closes it for
   // that stretch.
@@ -216,8 +235,8 @@ Column {
       anchors.bottom: parent.bottom
       anchors.bottomMargin: Style.space(4)
       root: page.root
-      text: page.strings.t("cpu.live")
-      hint: liveToggle.open ? liveToggle.heading.text : ""
+      text: page.strings.t("cpu.history")
+      hint: liveToggle.open ? liveToggle.heading.text : liveToggle.heading.vcore
       hintColor: liveMouse.containsMouse ? page.fg : page.dim
     }
     Text {
@@ -237,11 +256,12 @@ Column {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: liveToggle.keyActivate()
-      // Where the open heading's figures come from (the daemon's session
-      // peaks, the board's Vcore sensor).
-      Controls.ToolTip.visible: containsMouse && liveToggle.open && liveToggle.heading.tip !== ""
+      // Where the hint's figure comes from (the daemon's session peak
+      // open, the board's Vcore sensor collapsed).
+      readonly property string tip: liveToggle.open ? liveToggle.heading.tip : liveToggle.heading.vcoreTip
+      Controls.ToolTip.visible: containsMouse && tip !== ""
       Controls.ToolTip.delay: 600
-      Controls.ToolTip.text: liveToggle.heading.tip
+      Controls.ToolTip.text: tip
     }
   }
 
@@ -252,8 +272,10 @@ Column {
     height: Style.space(150)
     hasCursor: page.focused === cpuChart
     dim2: page.root.dim2
+    // One data colour for the three lines; the temperature goes urgent
+    // only when actually hot.
     series: Model.cpuChartSeries(page.st, page.tune,
-      { clock: String(page.root.dataColor), temp: String(page.root.tempColor), tempHot: String(page.urgent), power: String(page.root.powerColor) },
+      { clock: String(page.root.dataColor), tempHot: String(page.urgent) },
       { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
         max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
         spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core"), cores: page.strings.t("cpu.chart.cores") })
@@ -418,8 +440,10 @@ Column {
   }
 
   // ---- clock limits (sysfs scaling_min/max_freq) ----
-  // The three tracks share the hardware range; every row prints it, so the
-  // rows are the same height. The max rows' tick is AMD's rated clock.
+  // Max and Min share the hardware range; Max Zen 4c's track ends at the
+  // dense cores' own rated maximum (Model.cpuClockView), and the row only
+  // appears while that differs from the Max row's end. The max rows' tick
+  // is AMD's rated clock.
   SectionLabel {
     visible: page.alive
     root: page.root
@@ -439,13 +463,13 @@ Column {
       id: clock
       required property var modelData
       readonly property var view: page.clockViews[modelData.which]
-      // "5273 MHz" over "5000 MHz spec" / "3700 MHz spec" / "driver default";
-      // the note's tooltip says the 5273 MHz is the driver's maximum.
+      // "5273 MHz" over "5000 MHz spec" / "stock" / "driver default"; the
+      // note's tooltip says the 5273 MHz is the driver's maximum.
       readonly property var lines: Model.clockReadout(view, page.readoutWords)
       readonly property bool failed: page.rowError(view.key) !== ""
-      // Max Zen 4c only on a hybrid part.
-      visible: modelData.which !== "max_dense" || page.hasDense
-      readonly property bool dense: modelData.which === "max_dense"
+      // Max Zen 4c only on a hybrid part whose dense cores have a ceiling
+      // of their own; at the same maximum there is one Max row.
+      visible: modelData.which !== "max_dense" || (page.hasDense && view.max < page.clockViews.max.max)
       width: parent.width
       hasCursor: page.focused === clock
       wheelScrolls: page.root.scrollable
@@ -472,20 +496,9 @@ Column {
       accent: view.staged ? page.accent : page.urgent
       fillColor: page.root.dataColor
       stockColor: page.root.stockColor
-      // Zen 4c cores top out near their rated clock whatever the limit
-      // says: the track past the 3700 MHz tick is tinted "no effect" in
-      // the neutral dim (not a fault, so never urgent), and so is the fill
-      // above it on this row.
-      warnFrom: dense ? view.spec : null
-      warnColor: page.dim
       enabled: page.knobs !== null && Model.num(page.knobs.hw_max_mhz) !== null
       foreground: page.fg; fontFamily: page.fontFamily
       onMoved: function(v) { page.edit(view.key, Model.clampCpuClock(modelData.which, v, page.clockViews)) }
-
-      HoverHandler { id: clockHover }
-      Controls.ToolTip.visible: dense && clockHover.hovered && !noteHovered && Model.num(view.spec) !== null
-      Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: page.strings.t("cpu.clock.dense_tip")
     }
   }
 
@@ -553,7 +566,6 @@ Column {
         label: modelData.label
         value: view.value
         stock: view.stock
-        use: view.use
         // Scaled from the spec (about ¼× to 2×); past the spec tints urgent.
         // A value outside the track pins the knob, the readout says the number.
         from: view.min
@@ -585,7 +597,6 @@ Column {
         accent: view.staged ? page.accent : page.urgent
         fillColor: page.root.dataColor
         stockColor: page.root.stockColor
-        useColor: page.root.powerColor
         disabledReason: page.smuReason
         foreground: page.fg; fontFamily: page.fontFamily
         onMoved: function(v) { page.edit(modelData.key, Math.round(v)) }

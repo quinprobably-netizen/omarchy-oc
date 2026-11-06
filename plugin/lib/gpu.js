@@ -346,8 +346,10 @@ function isHot(st, temp) {
 // `hold` (chart.js holdBlips, passed in so this file stays free of
 // imports) carries the previous clock over runs of at most BLIP_RUN
 // zeros, and the value reads `labels.idle` only once the current run is
-// longer than that. `colors` are the panel's roles (clock, temp, tempHot,
-// power); `labels` the band names and the limit's name.
+// longer than that. `colors` are the panel's roles: `clock` is the data
+// colour of all three lines (`temp` and `power` override it when given),
+// `tempHot` the temperature line's colour only while the GPU is hot;
+// `labels` the band names and the limit's name.
 function chartSeries(st, colors, labels, hold) {
   var k = knobs(st)
   var c = colors || {}
@@ -390,11 +392,11 @@ function chartSeries(st, colors, labels, hold) {
       unit: " MHz", digits: 0, idle: l.idle || "idle" },
     // The temperature line is named for what it is, like the other two:
     // "hot 90 °C", where the page starts drawing the GPU as hot.
-    { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
+    { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || c.clock || "#b57bff"), label: l.temp || "Temp",
       value: lastVram !== null && lastTemp !== null ? fmt(lastTemp, 0, " °C") + " · " + vramWord + " " + fmt(lastVram, 0, " °C") : fmt(lastTemp, 0, " °C"),
       min: 0, max: TEMP_MAX_C, fill: true,
       limit: (l.hot || "hot") + " " + fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot, unit: " °C", digits: 0 },
-    { key: "power", values: w, color: c.power || "#ff6b8b", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
+    { key: "power", values: w, color: c.power || c.clock || "#b57bff", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
       value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: true,
       limit: hasPl1 ? (l.limit || "PL1") + " " + fmt(pl1, 0, " W") : "", limitAt: hasPl1 ? pl1 : null, unit: " W", digits: 0 }
   ]
