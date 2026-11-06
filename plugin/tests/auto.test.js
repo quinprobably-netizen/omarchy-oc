@@ -130,8 +130,61 @@ test("the watchdog's strings: the broken CPU trip line, its fix, and what an err
   assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C")
   assert.match(strings["auto.watchdog.cpu.at"], /^At %1 °C it trips on sustained full load/)
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
-  assert.equal(strings["auto.watchdog.errors.hint"], "MCE or GPU reset on a risky profile")
+  assert.equal(strings["auto.watchdog.errors.hint"], "MCE or GPU reset while risky")
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
+})
+
+test("hints are one short fact each (≤ 30 characters)", () => {
+  const strings = require("../i18n/en.json")
+  for (const k of ["auto.rules.hint", "auto.rules.hint.off", "auto.add.hint", "auto.boot.hint", "auto.safety.hint", "auto.confirm.hint", "auto.watchdog.errors.hint"]) {
+    assert.ok(strings[k].length <= 30, k + " is " + strings[k].length + " characters: " + strings[k])
+  }
+})
+
+test("chipRows: the Otherwise/Fall back chips as the Overview draws them", () => {
+  const st = { profiles: [
+    { name: "stock", builtin: true, risky: false }, { name: "max", builtin: true, risky: true, confirmed: false },
+    { name: "co-test", builtin: false, risky: true, confirmed: true }, { name: "custom", builtin: false, risky: false }, { name: "" },
+  ] }
+  const rows = A.chipRows(st, M.profileLabel, M.profileIcon)
+  assert.deepEqual(rows.map(r => r.name), ["stock", "max", "co-test", "custom"], "a nameless entry is dropped")
+  assert.deepEqual(rows.map(r => r.label), ["Stock", "Max", "co-test", "custom"], "the label carries no glyph: Chip draws the icon itself")
+  assert.deepEqual(rows.map(r => r.icon), [M.profileIcon("stock"), M.profileIcon("max"), "", ""], "only a built-in has an icon")
+  assert.deepEqual(rows.map(r => r.builtin), [true, true, false, false])
+  assert.deepEqual(rows.map(r => r.warn), [false, true, false, false], "never-kept risky profiles get the ring; a kept one does not")
+  assert.ok(!("on" in rows[0]), "which chip is on is the page's: the list must not change with the base profile")
+  assert.deepEqual(A.chipRows(null, M.profileLabel, M.profileIcon), [])
+  assert.deepEqual(A.chipRows({ profiles: [{ name: "<b>" }] }, M.profileLabel).map(r => r.label), ["‹b›"], "a user profile name is neutralised")
+  assert.equal(A.listChanged(rows, A.chipRows(st, M.profileLabel, M.profileIcon)), false, "a fresh status with the same profiles keeps the delegates")
+})
+
+test("fallbackChipRows: only profiles without overclock settings", () => {
+  const st = { profiles: [
+    { name: "stock", builtin: true, risky: false }, { name: "eco", builtin: true, risky: false }, { name: "max", builtin: true, risky: true },
+    { name: "custom", risky: true }, { name: "quiet", risky: false },
+  ] }
+  assert.deepEqual(A.fallbackChipRows(st, M.profileLabel, M.profileIcon).map(r => r.name), ["stock", "eco", "quiet"])
+  assert.deepEqual(A.fallbackChipRows(null, M.profileLabel), [])
+})
+
+test("rulesHint: 'off' only when rules exist but Auto is off", () => {
+  const strings = require("../i18n/en.json")
+  assert.equal(A.rulesHint(status), "", "auto on: the plain hint")
+  assert.equal(A.rulesHint({ ...status, auto_switch: false }), "off", "rules that will not run")
+  assert.equal(A.rulesHint({ ...status, auto_switch: false, rules: [] }), "", "no rules: nothing is not running")
+  assert.equal(A.rulesHint({ rules: null }), "")
+  assert.equal(A.rulesHint(null), "")
+  assert.equal(strings["auto.rules.hint.off"], "off · rules not running")
+  assert.equal(strings["auto.rules.hint"], "first match wins")
+})
+
+test("boot vocabulary: kept, never confirmed, with the caption saying what kept means", () => {
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["auto.boot.hint"], "kept profiles only")
+  assert.equal(strings["auto.boot.note"], "Kept means it survived a Keep/Revert window, not a stress test.")
+  for (const k of Object.keys(strings)) {
+    if (k.indexOf("auto.") === 0) assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
+  }
 })
 
 test("listChanged: a Repeater model is replaced only when its content differs", () => {

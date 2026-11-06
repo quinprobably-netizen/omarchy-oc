@@ -247,6 +247,19 @@ test("tileStates overlays the live results on the core tiles", () => {
   assert.deepEqual(T.tileStates(tiles, { cores: [] }).map(t => t.test), [null, null])
 })
 
+test("tileStates: the results-only grid's word per core, never the hollow ring", () => {
+  const tiles = [{ core: 0, co: 0 }, { core: 1, co: -5 }, { core: 2, co: -10 }, { core: 3, co: -15 }]
+  const v = { cores: [{ core: 0, state: "ok", errors: 0 }, { core: 1, state: "bad", errors: 3 }, { core: 2, state: "run", errors: 0 }, { core: 3, state: "idle", errors: 0 }] }
+  assert.deepEqual(T.tileStates(tiles, v).map(t => t.verdictText), ["✓", "3 ✗", "testing", "pending"], "English defaults")
+  const words = { pending: "wartet", testing: "läuft" }
+  assert.deepEqual(T.tileStates(tiles, v, words).map(t => t.verdictText), ["✓", "3 ✗", "läuft", "wartet"], "the page's translations")
+  assert.deepEqual(T.tileStates(tiles, { cores: [{ core: 1, state: "bad", errors: 0 }] }).map(t => t.verdictText), ["pending", "✗", "pending", "pending"], "a failure without a count is the glyph alone")
+  for (const t of T.tileStates(tiles, v)) assert.ok(!t.verdictText.includes("○"), "○ is the never-kept mark, not a test state")
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["test.core.pending"], "pending")
+  assert.equal(strings["test.core.testing"], "testing")
+})
+
 test("fmtDetail spells the tester's ISA tag the vendor way, and only that", () => {
   assert.equal(T.fmtDetail("Avx512, 37878 blocks"), "AVX-512, 37878 blocks")
   assert.equal(T.fmtDetail("avx512, 4800 blocks"), "AVX-512, 4800 blocks")
@@ -342,8 +355,10 @@ test("verdictChip: the header chip's verdict and when the newest result was reco
   assert.deepEqual(T.verdictChip(resultsStatus, "stock"), { state: "", ago: "" })
   assert.deepEqual(T.verdictChip(null, "stock"), { state: "", ago: "" })
   assert.deepEqual(T.verdictChip({ profiles: resultsStatus.profiles }, "co-test"), { state: "pass", ago: "" }, "no status time: no relative time")
+  // The header verdict is plain text: a word for untested (the hollow ring
+  // is the Overview's never-kept mark), a glyph for a result.
   const strings = require("../i18n/en.json")
-  assert.equal(strings["test.verdict.none"], "○ untested")
+  assert.equal(strings["test.verdict.none"], "untested")
   assert.equal(strings["test.result.pass"], "✓ passed")
   assert.equal(strings["test.result.fail"], "✗ failed")
 })
@@ -361,13 +376,15 @@ test("the default run: 30 min (not short), per core when the profile sets Curve 
   assert.match(strings["test.idle.co"], /Curve Optimizer/)
   assert.equal(strings["test.last.none.cpu"].replace("%1", "Stock").replace("%2", T.fmtLength(T.DEFAULT_SECONDS)),
     "No test yet on Stock. A 30 min run checks the CPU for silent errors.")
-  assert.equal(strings["test.grid.preview"], "Per-core results appear here")
+  assert.equal(strings["test.grid.preview"], "Per-core results appear here after a per-core run")
 })
 
-test("testHistory carries the short tag", () => {
+test("testHistory carries the short tag, and the tag says what short is", () => {
   const h = T.testHistory(resultsStatus)
   assert.deepEqual(h.map(r => [r.profile, r.kind, r.short]), [["co-test", "gpu", true], ["co-test", "cpu", true], ["max", "cpu", false]])
   assert.equal(h[1].label, "co-test · CPU 2 min")
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["test.short"].replace("%1", T.fmtLength(T.SHORT_SECONDS)), "short (<30 min)")
 })
 
 test("perCoreSeconds splits the length over the cores, never under the minimum", () => {

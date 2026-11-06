@@ -83,7 +83,8 @@ Column {
     running: running,
     elapsed: running ? elapsed : undefined
   })
-  readonly property var tiles: T.tileStates(Model.coreTiles(st, run ? run.tune : tune, null, null), view)
+  readonly property var tiles: T.tileStates(Model.coreTiles(st, run ? run.tune : tune, null, null), view,
+    { pending: strings.t("test.core.pending"), testing: strings.t("test.core.testing") })
   readonly property bool showRun: view.running || view.done !== null
   readonly property var history: T.testHistory(st)
   // The profile the page is about: the running test's, else the active one.
@@ -209,7 +210,9 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  // A dim tag ("short") after a result.
+  // A dim tag ("short (<30 min)") after a result; the threshold is
+  // T.SHORT_SECONDS, spelled out so the tag explains itself.
+  readonly property string shortTag: strings.t("test.short").arg(T.fmtLength(T.SHORT_SECONDS))
   component Tag: Rectangle {
     property alias text: tagText.text
     implicitWidth: tagText.implicitWidth + Style.space(10)
@@ -273,9 +276,10 @@ Column {
 
   // ---- header ----
   // The corner figure is the elapsed clock while a test runs (the display
-  // slot holds numbers only). Otherwise a small chip carries the profile's
-  // verdict: "○ untested" dim, "✓ passed · 1 h ago" in root.okColor,
-  // "✗ failed" urgent.
+  // slot holds numbers only). Otherwise plain text carries the profile's
+  // verdict (no pill: it is a reading, not a button): "untested" dim,
+  // "✓ passed · 1 h ago" in root.okColor, "✗ failed" urgent. Words and
+  // ✓/✗ only; the hollow ring is the Overview's never-kept mark.
   PageHeader {
     root: page.root
     width: parent.width
@@ -286,29 +290,18 @@ Column {
     value: page.st && page.running ? T.fmtClock(page.elapsed) : ""
     valueLabel: page.strings.t("test.elapsed")
 
-    Rectangle {
-      id: verdictChip
+    Text {
+      id: verdictText
       visible: !!page.st && !page.running
       anchors.verticalCenter: parent.verticalCenter
-      implicitWidth: verdictText.implicitWidth + Style.space(12)
-      implicitHeight: verdictText.implicitHeight + Style.space(6)
-      radius: Style.cornerRadius > 0 ? height / 2 : 0
-      color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06)
-      border.width: 1
-      border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.2)
-
-      Text {
-        id: verdictText
-        anchors.centerIn: parent
-        textFormat: Text.PlainText
-        text: page.verdict === "pass"
-          ? page.strings.t("test.result.pass") + (page.verdictAgo !== "" ? " · " + page.verdictAgo : "")
-          : page.verdict === "fail" ? page.strings.t("test.result.fail")
-          : page.strings.t("test.verdict.none")
-        color: page.verdict === "fail" ? page.urgent : page.verdict === "pass" ? page.okColor : page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
+      textFormat: Text.PlainText
+      text: page.verdict === "pass"
+        ? page.strings.t("test.result.pass") + (page.verdictAgo !== "" ? " · " + page.verdictAgo : "")
+        : page.verdict === "fail" ? page.strings.t("test.result.fail")
+        : page.strings.t("test.verdict.none")
+      color: page.verdict === "fail" ? page.urgent : page.verdict === "pass" ? page.okColor : page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
     }
   }
 
@@ -477,7 +470,7 @@ Column {
               font.family: page.fontFamily
               font.pixelSize: Style.font.caption
             }
-            Tag { id: lastTag; anchors.verticalCenter: parent.verticalCenter; visible: lastRow.modelData.short; text: page.strings.t("test.short") }
+            Tag { id: lastTag; anchors.verticalCenter: parent.verticalCenter; visible: lastRow.modelData.short; text: page.shortTag }
           }
 
           Caption {
@@ -491,20 +484,11 @@ Column {
   }
 
   // ---- the cores, before a run ----
-  // The same grid a per-core run fills in, in its untested state: the
-  // profile's Curve Optimizer per core and each core's clock now (no
-  // verdict strip until a per-core run reports one).
-  CoreGrid {
-    visible: page.alive && !page.showRun && page.tiles.length > 0
-    width: parent.width
-    tiles: page.tiles
-    hasDense: page.hasDense
-    okColor: page.okColor
-    foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-  }
-
+  // No grid until a run reports per-core results: live clocks in the
+  // CPU page's tiles would look editable and mean nothing here. One dim
+  // line says where the results will go.
   Caption {
-    visible: page.alive && !page.showRun && page.tiles.length > 0
+    visible: page.alive && !page.showRun && page.coreList.length > 0
     width: parent.width
     text: page.strings.t("test.grid.preview")
   }
@@ -541,11 +525,16 @@ Column {
     }
   }
 
+  // The results grid: one tile per core with the Curve Optimizer value
+  // under test and its verdict ("pending", "testing", "✓", "3 ✗") in
+  // place of the clock, read-only (no hover, no pointer).
   CoreGrid {
     visible: page.alive && page.showRun && page.view.cores.length > 0 && page.tiles.length > 0
     width: parent.width
     tiles: page.tiles
     hasDense: page.hasDense
+    showClock: false
+    interactive: false
     okColor: page.okColor
     foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
   }
@@ -651,7 +640,7 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.caption
       }
-      // A run under 30 min: "short".
+      // A run under 30 min: "short (<30 min)".
       Tag {
         id: historyTag
         anchors.right: historyAgo.left
@@ -659,7 +648,7 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         visible: historyRow.modelData.short
         width: visible ? implicitWidth : 0
-        text: page.strings.t("test.short")
+        text: page.shortTag
       }
       Text {
         id: historyAgo

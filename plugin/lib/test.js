@@ -292,8 +292,16 @@ function testView(events, ctx) {
 }
 
 // Model.coreTiles output with the live states on top: `test` "pass" |
-// "fail" | "run" | null and the error count, for CoreGrid.
-function tileStates(tiles, view) {
+// "fail" | "run" | null and the error count, for CoreGrid, plus
+// `verdictText`, the word a results-only grid (CoreGrid showClock false)
+// prints in place of the clock: "✓", "3 ✗", or `words.testing` for a core
+// under load and `words.pending` for one not reached yet (the page passes
+// its translations; the English words are the defaults). Test state is
+// words and ✓/✗, never the hollow ring, which marks a never-kept profile.
+function tileStates(tiles, view, words) {
+  var w = words || {}
+  var pending = w.pending !== undefined ? String(w.pending) : "pending"
+  var testing = w.testing !== undefined ? String(w.testing) : "testing"
   var by = {}
   var list = view && view.cores ? view.cores : []
   for (var i = 0; i < list.length; i++) by[String(list[i].core)] = list[i]
@@ -303,6 +311,10 @@ function tileStates(tiles, view) {
     for (var k in t) out[k] = t[k]
     out.test = r === null ? null : r.state === "ok" ? "pass" : r.state === "bad" ? "fail" : r.state === "run" ? "run" : null
     out.errors = r === null ? 0 : r.errors
+    out.verdictText = out.test === "pass" ? "✓"
+      : out.test === "fail" ? (out.errors > 0 ? out.errors + " ✗" : "✗")
+      : out.test === "run" ? testing
+      : pending
     return out
   })
 }

@@ -311,14 +311,24 @@ function ramSeries(st) {
   return out
 }
 
-// What the sparkline covers: "last 2 min · 0 to 100 %". The window is the
-// sample count at the daemon's one sample per second (server.rs
-// PUSH_HISTORY); a young daemon has fewer, and the note says so.
-function ramHistoryNote(st) {
-  var n = ramSeries(st).length
-  if (n < 2) return ""
-  var span = n < 60 ? n + " s" : (n / 60) % 1 === 0 ? n / 60 + " min" : (n / 60).toFixed(1) + " min"
-  return "last " + span + " · 0 to 100 %"
+// The History section's hint, "last 2 min": the window is the sample count
+// at the daemon's one sample per second (server.rs PUSH_HISTORY, 120), so
+// `span` is Model.historySpan(st); a young daemon has fewer samples and
+// says "last 45 s". "" without a series to draw (the section is hidden).
+function ramHistoryHint(st, span) {
+  if (ramSeries(st).length < 2 || !span) return ""
+  return "last " + String(span)
+}
+
+// The other memory series the history could carry; the daemon records RAM
+// only (history.rs), so the chart has one band until it does.
+var EXTRA_SERIES = ["swap_used_pct", "vram_used_pct"]
+
+function hasExtraSeries(st) {
+  var s = st && st.history && st.history.series ? st.history.series : null
+  if (!s) return false
+  for (var i = 0; i < EXTRA_SERIES.length; i++) if (s[EXTRA_SERIES[i]] && s[EXTRA_SERIES[i]].length > 1) return true
+  return false
 }
 
 if (typeof module !== "undefined") {
@@ -326,6 +336,7 @@ if (typeof module !== "undefined") {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
     usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
-    speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramHistoryNote: ramHistoryNote
+    speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramHistoryHint: ramHistoryHint,
+    hasExtraSeries: hasExtraSeries, URGENT_FRAC: URGENT_FRAC
   }
 }
