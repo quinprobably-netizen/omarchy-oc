@@ -95,7 +95,7 @@ test("rpm and percent text", () => {
   assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "the command column: text only, no mark on the rpm bar")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
-  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature the curve is read at")
+  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 % of range", "the live readout names the smoothed temperature, and that % is a share of the calibrated range")
 })
 
 test("the meter is measured rpm over the calibrated max; a fan without a max has an empty meter", () => {
@@ -310,4 +310,39 @@ test("keyboard on the curve: select the nearest point, nudge by 1 °C or 5 % wit
   assert.equal(F.keyReadoutText(70, 60, "select", words), "70 °C → 60 % · Enter: move °C")
   assert.equal(F.keyReadoutText(70, 60, "duty", words), "70 °C → 60 % · ←/→ 5 % · Enter: done")
   assert.equal(F.keyReadoutText(70, 60, "select", {}), "70 °C → 60 %")
+})
+
+test("meterText: the rpm against the calibrated maximum", () => {
+  assert.equal(F.meterText({ rpm: 903, max_rpm: 1580 }), "903 of 1580 rpm")
+  assert.equal(F.meterText({ rpm: 902.6, max_rpm: 1580.2 }), "903 of 1580 rpm")
+  assert.equal(F.meterText({ rpm: 0, max_rpm: 1580 }), "0 of 1580 rpm")
+  assert.equal(F.meterText({ rpm: 903, max_rpm: null }), "", "no maximum: nothing to measure against")
+  assert.equal(F.meterText({ rpm: null, max_rpm: 1580 }), "")
+  assert.equal(F.meterText(null), "")
+})
+
+test("boardSensors: chipset and VRM from the it8689, gigabyte_wmi as the fallback, mapped names only", () => {
+  const temps = [
+    { chip: "Motherboard", id: "it8689_90030506/temp1", sensor: "temp1", temp: 47 },
+    { chip: "Motherboard", id: "it8689_90030506/temp2", sensor: "temp2", temp: 73 },
+    { chip: "Motherboard", id: "it8689_90030506/temp5", sensor: "temp5", temp: 60.4 },
+    { chip: "USB controller", id: "prom21_xhci/temp1", sensor: "temp1", temp: 83.657 },
+    { chip: "Motherboard (WMI)", id: "gigabyte_wmi/temp2", sensor: "temp2", temp: 72 },
+    { chip: "Motherboard (WMI)", id: "gigabyte_wmi/temp5", sensor: "temp5", temp: 59 },
+  ]
+  const oc = { platform: { reading: { temps } } }
+  assert.deepEqual(F.boardSensors(oc), [
+    { id: "it8689_90030506/temp2", label: "Chipset", text: "73 °C", tip: "Board sensor (it8689 temp2, Gigabyte's usual wiring)" },
+    { id: "it8689_90030506/temp5", label: "VRM", text: "60 °C", tip: "Board sensor (it8689 temp5, Gigabyte's usual wiring)" },
+  ])
+  const wmi = { platform: { reading: { temps: temps.filter(t => !t.id.startsWith("it8689")) } } }
+  assert.deepEqual(F.boardSensors(wmi).map(s => [s.label, s.text, s.tip]), [
+    ["Chipset", "72 °C", "Board sensor (gigabyte_wmi temp2, Gigabyte's usual wiring)"],
+    ["VRM", "59 °C", "Board sensor (gigabyte_wmi temp5, Gigabyte's usual wiring)"],
+  ])
+  const lost = { platform: { reading: { temps: [{ id: "it8689_1/temp2", temp: null }, { id: "it8689_1/temp5", temp: 61 }] } } }
+  assert.deepEqual(F.boardSensors(lost).map(s => s.label), ["VRM"], "a sensor with no reading is left out")
+  assert.deepEqual(F.boardSensors({ platform: { reading: { temps: [temps[0], temps[3]] } } }), [], "unmapped sensors are not named")
+  assert.deepEqual(F.boardSensors({}), [])
+  assert.deepEqual(F.boardSensors(null), [])
 })

@@ -121,15 +121,20 @@ test("clampClockEdit: the pair the daemon sees stays valid", () => {
   assert.equal(G.clampClockEdit("min", 700.4, null, null, null), 700)
 })
 
-test("gpuHeadline: vendor, PCIe generation, ReBAR, VRAM temperature; the temperature figure labelled with the sensor, draw and voltage", () => {
+test("gpuHeadline: the caption is hardware identity; the figure's label names sensor, draw and VRAM temperature; voltage and PCIe note in the tooltip", () => {
   const h = G.gpuHeadline(status, info, "VRAM")
-  assert.equal(h.caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB · VRAM 46 °C")
+  assert.equal(h.caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB", "no live reading in the caption: it never wraps")
   assert.equal(h.value, "38 °C")
-  assert.equal(h.valueLabel, "GPU · 42 W · 630 mV")
-  // No voltage sensor: the label stops at the draw.
+  assert.equal(h.valueLabel, "GPU · 42 W · VRAM 46 °C")
+  assert.equal(h.captionTip, "Core 630 mV", "an unknown CPU: no lane note")
+  const apu = { ...status, cpu: { model: "AMD Ryzen 5 8500G w/ Radeon 740M Graphics" } }
+  assert.equal(G.gpuHeadline(apu, info, "VRAM").captionTip, "Core 630 mV\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault")
+  assert.equal(G.gpuHeadline({ gpu: status.gpu }, { ...info, cpu: { model: "AMD Ryzen 5 8500G" } }).captionTip,
+    "Core 630 mV\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault", "the CPU model from info.json when the status has none")
+  // No voltage or memory sensor: the label stops at the draw.
   assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 38, power_w: 41.9 } } }, null).valueLabel, "GPU · 42 W")
-  assert.equal(G.gpuHeadline(status, null).caption, "Arc A580 · VRAM 46 °C")
-  // No memory sensor: hardware identity only.
+  assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 38, power_w: 41.9 } } }, null).captionTip, "")
+  assert.equal(G.gpuHeadline(status, null).caption, "Arc A580")
   const noVram = { gpu: { name: "Arc A580", reading: { temp: 38 } } }
   assert.equal(G.gpuHeadline(noVram, info).caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB")
   assert.equal(G.gpuHeadline(noVram, null).caption, "Arc A580")
@@ -138,7 +143,54 @@ test("gpuHeadline: vendor, PCIe generation, ReBAR, VRAM temperature; the tempera
   assert.equal(G.gpuHeadline(null, null).valueLabel, "GPU")
   assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 51 } } }, null).valueLabel, "GPU")
   const evil = { gpu: { name: "<b>x</b>", pcie_link: { speed: "8.0 GT/s PCIe", width: 16 }, resizable_bar: false } }
-  assert.equal(G.gpuHeadline(status, evil).caption, "‹b›x‹/b› · PCIe 3.0 ×16 · VRAM 46 °C")
+  assert.equal(G.gpuHeadline(status, evil).caption, "‹b›x‹/b› · PCIe 3.0 ×16")
+})
+
+test("pcieNote: the CPU's lane limit, a link narrower than the card, else nothing", () => {
+  const x4 = { speed: "16.0 GT/s PCIe", width: 4, max_width: 4 }
+  assert.equal(G.pcieNote(x4, "AMD Ryzen 5 8500G w/ Radeon 740M Graphics"), "PCIe 4.0 ×4: the 8500G's lane limit, not a fault")
+  assert.equal(G.pcieNote({ ...x4, max_width: 16 }, "AMD Ryzen 7 7700X"), "PCIe 4.0 ×4: the card can do ×16")
+  assert.equal(G.pcieNote({ ...x4, width: 16, max_width: 16 }, "AMD Ryzen 5 8500G"), "", "a full link: nothing to explain")
+  assert.equal(G.pcieNote(x4, "AMD Ryzen 7 7700X"), "")
+  assert.equal(G.pcieNote(null, "8500G"), "")
+  assert.equal(G.pcieNote({ speed: "?", width: 4 }, "8500G"), "")
+  assert.deepEqual(G.cpuGpuLanes("AMD Ryzen 3 8300G"), { part: "8300G", lanes: 4 })
+  assert.equal(G.cpuGpuLanes("AMD Ryzen 7 8700G"), null)
+  assert.equal(G.cpuGpuLanes(null), null)
+})
+
+test("clock band: the requested clock beside the actual when they differ", () => {
+  const labels = { idle: "idle", req: "req" }
+  const at = (act, cur) => ({ ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, act_mhz: act, cur_mhz: cur } },
+    history: { series: { gpu_mhz: [act], gpu_temp: [40], gpu_w: [40] } } })
+  assert.equal(G.chartSeries(at(700, 2400), {}, labels)[0].value, "700 MHz · req 2400")
+  assert.equal(G.chartSeries(at(700, 700), {}, labels)[0].value, "700 MHz", "the same: only the actual")
+  assert.equal(G.chartSeries(at(0, 700), {}, labels)[0].value, "idle", "asleep in rc6: the request means nothing")
+  assert.equal(G.chartSeries({ ...at(700, 2400), gpu: { ...at(700, 2400).gpu, reading: { act_mhz: 700 } } }, {}, labels)[0].value, "700 MHz", "an older daemon: no request")
+  assert.equal(G.chartSeries(at(700, 2400), {}, {})[0].value, "700 MHz · req 2400", "default word")
+})
+
+test("throttle: reasons in the panel's words, the last one latched, counts in the tooltip", () => {
+  assert.equal(G.reasonLabel("reason_pl1"), "PL1")
+  assert.equal(G.reasonLabel("reason_thermal"), "thermal")
+  assert.equal(G.reasonLabel("reason_vr_thermalert"), "VR thermal")
+  assert.equal(G.reasonLabel("reason_new_thing"), "new thing")
+  assert.equal(G.reasonLabel("<x>"), "‹x›")
+  assert.equal(G.throttleText({ gpu: { reading: { throttled: true, throttle_reasons: ["reason_pl1", "reason_thermal"] } } }), "PL1, thermal")
+  const st = { time: 1000, gpu: { ...status.gpu, throttle_last: { time: 1000 - 250, reasons: ["reason_pl1"] },
+    throttle_counts: { reason_pl1: 2, reason_thermal: 1 }, throttle_seconds: { reason_pl1: 37, reason_thermal: 300 } } }
+  assert.equal(G.throttleLast(st), "PL1, 4 min ago")
+  assert.equal(G.throttleLast({ ...st, gpu: { ...st.gpu, throttle_last: null } }), "", "never throttled")
+  assert.equal(G.throttleLast(status), "", "an older daemon")
+  assert.equal(G.throttleLast({ time: 1000, gpu: { throttle_last: { time: 999, reasons: [] } } }), "throttled, just now")
+  assert.equal(G.throttleTip(st), "Since the daemon started:\nthermal · 1× · 5 min\nPL1 · 2× · 37 s", "most time first")
+  assert.equal(G.throttleTip({ gpu: { throttle_counts: {}, throttle_seconds: {} } }), "No throttling since the daemon started")
+  assert.equal(G.throttleTip(status), "", "an older daemon: no tooltip")
+  assert.equal(G.fmtSeconds(37), "37 s")
+  assert.equal(G.fmtSeconds(600), "10 min")
+  assert.equal(G.fmtSeconds(9000), "2.5 h")
+  assert.equal(G.ago(1000 - 3 * 3600, 1000), "3 h ago")
+  assert.equal(G.ago(null, 1000), "")
 })
 
 test("chartSeries: three strips on pinned scales, a limit line names the scale, live values only, limits inside the bands", () => {

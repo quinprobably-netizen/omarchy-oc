@@ -296,9 +296,11 @@ function readoutText(t, p) {
 
 // The live readout: omarchy-fand feeds its curves a smoothed temperature
 // (with hysteresis), which trails the sensor, so the readout says which
-// one it reads: "smoothed 65 °C → 20 %".
+// one it reads, and that the curve's % is a share of the fan's calibrated
+// range (0 % = its slowest calibrated speed), not PWM duty: "smoothed
+// 65 °C → 20 % of range".
 function liveReadoutText(held, p) {
-  return "smoothed " + readoutText(held, p)
+  return "smoothed " + readoutText(held, p) + " of range"
 }
 
 // ---- keyboard on the curve (CurveEditor's "Points" stop) ------------------
@@ -446,6 +448,40 @@ function rpmText(f) {
   return rpm === 0 ? "off" : rpm + " rpm"
 }
 
+// The meter's tooltip head: the rpm against the calibrated maximum the
+// bar is measured on, "903 of 1580 rpm"; "" without both.
+function meterText(f) {
+  if (!hasMax(f) || f.rpm === null || f.rpm === undefined || !isFinite(Number(f.rpm))) return ""
+  return Math.round(Number(f.rpm)) + " of " + Math.round(Number(f.max_rpm)) + " rpm"
+}
+
+// Motherboard sensors from omarchy-ocd's platform readings (`oc` is its
+// pushed status), named by Gigabyte's conventional it8689 wiring (the
+// lm-sensors mapping): temp2 the chipset, temp5 the VRM MOSFETs. Only these
+// mapped names are shown; the it8689 reading first, gigabyte_wmi's copy of
+// it otherwise. [{id, label, text, tip}] for the Sensors row.
+var BOARD_SENSORS = [{ sensor: "temp2", label: "Chipset" }, { sensor: "temp5", label: "VRM" }]
+
+function boardSensors(oc) {
+  var temps = oc && oc.platform && oc.platform.reading && Array.isArray(oc.platform.reading.temps) ? oc.platform.reading.temps : []
+  var out = []
+  for (var i = 0; i < BOARD_SENSORS.length; i++) {
+    var b = BOARD_SENSORS[i], hit = null
+    var chips = [/^it8689[^\/]*\//, /^gigabyte_wmi\//]
+    for (var c = 0; c < chips.length && !hit; c++) {
+      for (var j = 0; j < temps.length; j++) {
+        var id = String(temps[j].id || "")
+        var t = Number(temps[j].temp)
+        if (chips[c].test(id) && id.split("/")[1] === b.sensor && temps[j].temp !== null && isFinite(t)) { hit = temps[j]; break }
+      }
+    }
+    if (!hit) continue
+    var chip = String(hit.id).split("/")[0].replace(/_[0-9a-f]+$/i, "")
+    out.push({ id: String(hit.id), label: b.label, text: formatTemp(Number(hit.temp)), tip: "Board sensor (" + plain(chip) + " " + b.sensor + ", Gigabyte's usual wiring)" })
+  }
+  return out
+}
+
 function percentText(f) {
   return f && f.percent !== null && f.percent !== undefined ? Math.round(Number(f.percent)) + " %" : ""
 }
@@ -509,7 +545,7 @@ if (typeof module !== "undefined") {
     sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, curveSource: curveSource, axisLabel: axisLabel,
     stopZoneEnd: stopZoneEnd, stopMeaning: stopMeaning, stopZoneLabel: stopZoneLabel, stopText: stopText,
     followsText: followsText, commandShare: commandShare, commandText: commandText,
-    readoutText: readoutText, liveReadoutText: liveReadoutText, forkNote: forkNote,
+    readoutText: readoutText, liveReadoutText: liveReadoutText, forkNote: forkNote, meterText: meterText, boardSensors: boardSensors,
     KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
     nudgePoint: nudgePoint, keyReadoutText: keyReadoutText
   }

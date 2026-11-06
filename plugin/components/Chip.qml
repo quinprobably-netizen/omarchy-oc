@@ -4,9 +4,10 @@ import qs.Commons
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
-// A profile pill. `on` is the active profile; `warn` marks a risky profile
-// that has never been kept through its Keep/Revert window, drawn as a small
-// dot after the name (not as error colour: untested is not broken).
+// A profile pill. `on` is the active profile; `warn` marks a profile that
+// is unproven: risky and never kept through its Keep/Revert window, or one
+// that crashed at boot. It is drawn as a small ring after the name (not as
+// error colour: unproven is not broken).
 //
 // Built-ins carry an icon and a filled pill; a user profile (`user`) has
 // no icon and an outlined pill, so the two kinds never look alike. The
@@ -105,7 +106,9 @@ Rectangle {
     id: mouseArea
     anchors.fill: parent
     hoverEnabled: true
-    cursorShape: Qt.PointingHandCursor
+    // The active chip does nothing on a click (the page ignores it), so
+    // it does not offer one.
+    cursorShape: chip.on ? Qt.ArrowCursor : Qt.PointingHandCursor
     onClicked: chip.clicked()
   }
 }

@@ -216,7 +216,17 @@ function spdRows(info) {
 
 // ---- text -----------------------------------------------------------------
 
-// "16 GiB · DDR5-6400 · 1 of 4 slots · single channel": the header
+// What the populated slots make: one DDR5 DIMM is "1 DIMM (2×32-bit)"
+// (a DDR5 module carries two 32-bit subchannels, so "single channel"
+// undersells it); otherwise channelText ("dual channel", or "single
+// channel" for one DDR4 DIMM or two DIMMs sharing a channel).
+function layoutText(dimms) {
+  var fitted = (dimms || []).filter(function(d) { return d && d.populated })
+  if (fitted.length === 1 && /^DDR5/i.test(String(fitted[0].memory_type || ""))) return "1 DIMM (2×32-bit)"
+  return channelText(dimms)
+}
+
+// "16 GiB · DDR5-6400 · 1 of 4 slots · 1 DIMM (2×32-bit)": the header
 // caption, from SMBIOS when present (the speed is the configured one). No
 // voltage: SMBIOS's configured voltage is the JEDEC nominal, not the VDD an
 // EXPO/XMP kit really runs at, so printing it would mislead. The daemon's
@@ -240,8 +250,8 @@ function memCaption(info) {
   }
   var slots = num(m.slots_total), populated = num(m.slots_populated)
   if (slots !== null && slots > 0) parts.push((populated !== null ? populated + " of " : "") + slots + " slots")
-  var channels = channelText(dimms)
-  if (channels !== "") parts.push(channels)
+  var layout = layoutText(dimms)
+  if (layout !== "") parts.push(layout)
   return parts.join(" · ")
 }
 
@@ -259,9 +269,10 @@ function usageRow(key, frac, text) {
 }
 
 // RAM, swap (when there is any) and VRAM (its size from info.json's GPU
-// block; without it the bar is empty and only the used figure shows).
-// `urgent` is set above 90 %: the bar and the percent both change colour,
-// so the colour is never the only cue.
+// block, else the daemon's vram_total_mib / vram_used_pct; without any the
+// bar is empty and only the used figure shows). One pressure rule for all
+// three: `urgent` above 90 % (URGENT_FRAC); the bar and the percent both
+// change colour, so the colour is never the only cue.
 function usageRows(st, info) {
   var r = st && st.mem && st.mem.reading ? st.mem.reading : null
   var g = st && st.gpu && st.gpu.reading ? st.gpu.reading : null
@@ -280,8 +291,10 @@ function usageRows(st, info) {
   var vramUsed = g ? num(g.vram_used_mib) : null
   if (vramUsed !== null) {
     var barGib = info && info.gpu ? num(info.gpu.vram_bar_gib) : null
-    var vramFrac = barGib !== null && barGib > 0 ? vramUsed / (barGib * 1024) : null
-    rows.push(usageRow("vram", vramFrac, gib(vramUsed) + (barGib !== null ? " / " + barGib.toFixed(1) : "") + " GiB"))
+    var totalMib = barGib !== null && barGib > 0 ? barGib * 1024 : num(g.vram_total_mib)
+    var vramFrac = totalMib !== null && totalMib > 0 ? vramUsed / totalMib
+      : num(g.vram_used_pct) !== null ? num(g.vram_used_pct) / 100 : null
+    rows.push(usageRow("vram", vramFrac, gib(vramUsed) + (totalMib !== null && totalMib > 0 ? " / " + gib(totalMib) : "") + " GiB"))
   }
   return rows
 }
@@ -301,7 +314,17 @@ function memHeadline(st, label) {
 // Sparkline breaks the line at; anything outside 0..100 is clamped so a
 // stray sample cannot run off the band.
 function ramSeries(st) {
-  var h = st && st.history && st.history.series ? st.history.series.mem_used_pct : null
+  return pctSeries(st, "mem_used_pct")
+}
+
+// VRAM used (%), the same way (history's vram_used_pct; [] from a daemon
+// that does not record it, and the row is then not drawn).
+function vramSeries(st) {
+  return pctSeries(st, "vram_used_pct")
+}
+
+function pctSeries(st, name) {
+  var h = st && st.history && st.history.series ? st.history.series[name] : null
   if (!h || h.length === undefined) return []
   var out = []
   for (var i = 0; i < h.length; i++) {
@@ -349,8 +372,8 @@ function ramHistoryHint(st, span) {
   return "last " + String(span)
 }
 
-// The other memory series the history could carry; the daemon records RAM
-// only (history.rs), so the chart has one band until it does.
+// The other memory series the history may carry (a newer daemon records
+// vram_used_pct; none records swap yet).
 var EXTRA_SERIES = ["swap_used_pct", "vram_used_pct"]
 
 function hasExtraSeries(st) {
@@ -360,12 +383,36 @@ function hasExtraSeries(st) {
   return false
 }
 
+// A History row's label: the name and the newest value, {name: "RAM",
+// value: "57 %", urgent} (the page draws "RAM · " dim and the value bold,
+// urgent above 90 % like the usage bars); value "" with no sample.
+function historyLabel(name, series) {
+  var end = ramEnd(series)
+  return { name: String(name), value: end ? end.text : "", urgent: end !== null && end.value / 100 > URGENT_FRAC }
+}
+
+// The VRAM row's tooltip: the program holding the most VRAM, from the
+// GPU's client list ("llama-server holds 6.7 GiB (GPU page)"); "" when
+// none holds any. `words` = "%1 holds %2 (GPU page)".
+function vramTopText(st, words) {
+  var procs = st && st.gpu && Array.isArray(st.gpu.procs) ? st.gpu.procs : []
+  var top = null
+  for (var i = 0; i < procs.length; i++) {
+    var v = num(procs[i] && procs[i].vram_mib)
+    if (v !== null && v > 0 && (top === null || v > top.vram)) top = { name: plain(procs[i].name), vram: v }
+  }
+  if (!top) return ""
+  var size = top.vram >= 1024 ? gib(top.vram) + " GiB" : Math.round(top.vram) + " MiB"
+  return String(words || "%1 holds %2 (GPU page)").replace("%1", top.name).replace("%2", size)
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
     usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramEnd: ramEnd, peakIn: peakIn, ramHistoryHint: ramHistoryHint,
-    hasExtraSeries: hasExtraSeries, URGENT_FRAC: URGENT_FRAC
+    hasExtraSeries: hasExtraSeries, URGENT_FRAC: URGENT_FRAC,
+    layoutText: layoutText, vramSeries: vramSeries, pctSeries: pctSeries, historyLabel: historyLabel, vramTopText: vramTopText
   }
 }

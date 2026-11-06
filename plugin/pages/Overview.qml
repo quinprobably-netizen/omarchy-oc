@@ -43,11 +43,19 @@ Column {
   // omarchy-fand knows it (the pushed status carries rpm, not max_rpm), so
   // it is asked once per panel open, and again now and then while open.
   property var fanMax: null
+  // omarchy-fand's profiles ({id, label}), asked with the maximum: the
+  // fans tile names the curve in force by its own label ("Silent").
+  property var fanProfiles: null
 
   readonly property var cpu: Model.cpuTile(st)
   readonly property var gpu: Model.gpuTile(st, strings.t("gpu.idle"))
   readonly property var mem: Model.memTile(st)
-  readonly property var fans: Model.fansTile(st, fanMax)
+  readonly property var fans: Model.fansTile(st, fanMax,
+    st && st.fans && fanProfiles ? Fans.profileLabel({ profiles: fanProfiles, profile: st.fans.profile }) : "")
+  // Session peaks per tile (status.peaks; absent from older daemons).
+  readonly property var cpuPeaks: Model.tilePeaks(st, "cpu")
+  readonly property var gpuPeaks: Model.tilePeaks(st, "gpu")
+  readonly property var fansPeaks: Model.tilePeaks(st, "fans")
   // Seconds per history sample: the tiles' hover captions ("−32 s · 3.1 GHz").
   readonly property real tick: ChartLib.historyTick(st ? st.history : null)
   readonly property string held: Model.heldUntilReboot(st)
@@ -57,21 +65,28 @@ Column {
   // The automation line, with a watchdog that cannot fire split off so it
   // can be drawn in urgent.
   readonly property var autoParts: Model.automationParts(st, Auto.cpuThrottleC(st))
+  // Its health segment ("0 MCE · 0 GPU resets"), urgent once either count
+  // is above 0, and the kernel reports behind it for the tooltip.
+  readonly property var health: Model.healthParts(st)
+  readonly property string healthTip: Model.healthTip(st)
 
   // The profile waiting for its second click ("" for none).
   property string armed: ""
 
   spacing: Style.space(10)
 
+  // The active chip does nothing: applying it again changes nothing, and
+  // for a risky profile it would reopen Keep/Revert.
   function applyChip(name) {
-    if (Model.armBeforeApply(st, name) && armed !== name) {
+    var action = Model.chipAction(st, name, armed)
+    if (action === "arm") {
       armed = name
       armTimer.restart()
       return
     }
     armed = ""
     armTimer.stop()
-    root.applyProfile(name)
+    if (action === "apply") root.applyProfile(name)
   }
 
   Timer { id: armTimer; interval: 6000; onTriggered: page.armed = "" }
@@ -84,7 +99,7 @@ Column {
     return true
   }
 
-  onAliveChanged: if (!alive) { fanMax = null; armed = "" }
+  onAliveChanged: if (!alive) { fanMax = null; fanProfiles = null; armed = "" }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   // The tiles and the chips are one stop each; ←/→ move inside them.
@@ -119,7 +134,9 @@ Column {
   function fetchFanMax() {
     root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
       if (!page) return
-      page.fanMax = ok && r && typeof r === "object" ? Fans.maxRpm(r, "cpu") : null
+      var good = ok && r && typeof r === "object"
+      page.fanMax = good ? Fans.maxRpm(r, "cpu") : null
+      page.fanProfiles = good && Array.isArray(r.profiles) ? r.profiles : null
     })
   }
 
@@ -195,8 +212,9 @@ Column {
   }
 
   // ---- automation line (a door to the Auto page) ----
-  // Two Texts: the line, then a fault segment in urgent ("watchdog
-  // can't fire") that keeps its width while the line elides.
+  // Three Texts: the line, a fault segment in urgent ("watchdog can't
+  // fire"), then the dim health counts (urgent once one is above 0); the
+  // last two keep their width while the line elides.
   Rectangle {
     id: autoLine
     visible: page.alive
@@ -234,7 +252,7 @@ Column {
       spacing: 0
       Text {
         id: autoText
-        width: Math.min(implicitWidth, autoRow.width - autoFault.implicitWidth)
+        width: Math.min(implicitWidth, autoRow.width - autoFault.implicitWidth - (autoHealth.visible ? autoHealth.implicitWidth : 0))
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: page.autoParts.text
@@ -248,6 +266,15 @@ Column {
         textFormat: Text.PlainText
         text: page.autoParts.fault
         color: page.urgent
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+      Text {
+        id: autoHealth
+        visible: page.health.text !== ""
+        textFormat: Text.PlainText
+        text: " · " + page.health.text
+        color: page.health.urgent ? page.urgent : page.dim
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
@@ -265,6 +292,9 @@ Column {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: page.root.showPage("auto")
+      Controls.ToolTip.visible: containsMouse && page.healthTip !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.healthTip
     }
   }
 
@@ -299,6 +329,7 @@ Column {
       width: grid.cell
       sparkHeight: Style.space(40)
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
+      subExtra: page.cpuPeaks.sub; tooltip: page.cpuPeaks.tip
       values: Model.tileSeries(page.st, page.cpu)
       min: page.cpu.min; max: page.cpu.max; ceiling: page.cpu.ceiling
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.cpu, v, page.strings.t("gpu.idle")) }
@@ -310,6 +341,7 @@ Column {
       width: grid.cell
       sparkHeight: Style.space(40)
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
+      subExtra: page.gpuPeaks.sub; tooltip: page.gpuPeaks.tip
       values: Model.tileSeries(page.st, page.gpu)
       min: page.gpu.min; max: page.gpu.max; ceiling: page.gpu.ceiling
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.gpu, v, page.strings.t("gpu.idle")) }
@@ -332,6 +364,7 @@ Column {
       width: grid.cell
       sparkHeight: Style.space(40)
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
+      subExtra: page.fansPeaks.sub; tooltip: page.fansPeaks.tip
       values: Model.tileSeries(page.st, page.fans)
       min: page.fans.min; max: page.fans.max; ceiling: page.fans.ceiling
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.fans, v, page.strings.t("gpu.idle")) }
@@ -390,9 +423,12 @@ Column {
         accent: page.accent
         urgent: page.urgent
         fontFamily: page.fontFamily
-        tooltipText: [modelData.summary,
-          modelData.warn ? page.strings.t("profiles.neverkept") : "",
-          arms ? page.strings.t("profiles.armed.tip") : ""].filter(function(s) { return s !== "" }).join("\n")
+        tooltipText: Model.profileChipTip(modelData, arms, {
+          active: page.strings.t("profiles.active"),
+          crashed: page.strings.t("profiles.crashed"),
+          neverkept: page.strings.t("profiles.neverkept"),
+          armed: page.strings.t("profiles.armed.tip")
+        })
         onClicked: page.applyChip(modelData.name)
       }
     }

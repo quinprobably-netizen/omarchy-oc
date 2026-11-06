@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
@@ -51,6 +52,12 @@ Column {
   // else what is in use), with its engine time.
   readonly property var clients: Gpu.clientRows(st, info)
   readonly property string throttle: Gpu.throttleText(st)
+  // The last throttle the daemon latched ("PL1, 4 min ago") and the
+  // per-reason counts behind it (tooltip); both "" from an older daemon.
+  readonly property string throttleLast: Gpu.throttleLast(st)
+  readonly property string throttleTip: Gpu.throttleTip(st)
+  readonly property string throttleLine: page.strings.t("gpu.throttle").arg(throttle !== "" ? throttle
+    : page.strings.t("gpu.throttle.none") + (throttleLast !== "" ? " · " + page.strings.t("gpu.throttle.last").arg(throttleLast) : ""))
   // The chart in the panel's data roles: the clock in the data tint, the
   // temperature neutral until the GPU is hot (throttling, or at 90 °C),
   // the power in the live-draw colour the PL1 slider's use strip shares.
@@ -59,7 +66,7 @@ Column {
     { clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) },
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
       idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max"),
-      hot: strings.t("gpu.chart.hot") },
+      hot: strings.t("gpu.chart.hot"), req: strings.t("gpu.chart.req") },
     ChartLib.holdBlips)
   // Three sliders share one readout width so their tracks line up; the
   // widest line is a note with its reset link, "650 MHz stock reset".
@@ -98,14 +105,33 @@ Column {
   spacing: Style.space(8)
 
   // ---- header ----
-  PageHeader {
-    root: page.root
+  // The caption is hardware identity only; hovering the title and caption
+  // shows the core voltage and what the PCIe link means (head.captionTip).
+  Item {
     width: parent.width
-    title: page.strings.t("page.gpu")
-    caption: page.st ? page.head.caption : page.strings.t("overview.offline")
-    value: page.shown ? page.head.value : ""
-    valueLabel: page.head.valueLabel
-    valueUrgent: page.throttle !== ""
+    implicitHeight: header.implicitHeight
+
+    PageHeader {
+      id: header
+      root: page.root
+      width: parent.width
+      title: page.strings.t("page.gpu")
+      caption: page.st ? page.head.caption : page.strings.t("overview.offline")
+      value: page.shown ? page.head.value : ""
+      valueLabel: page.head.valueLabel
+      valueUrgent: page.throttle !== ""
+    }
+    // Over the left (title and caption) part only; it takes no clicks.
+    Item {
+      anchors.left: parent.left
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      width: parent.width * 0.6
+      HoverHandler { id: captionHover }
+      Controls.ToolTip.visible: captionHover.hovered && page.shown && page.head.captionTip !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.head.captionTip
+    }
   }
 
   // ---- no GPU ----
@@ -244,12 +270,18 @@ Column {
   Item {
     visible: page.shown
     width: parent.width
-    implicitHeight: profileRow.implicitHeight
+    implicitHeight: Math.max(profileRow.implicitHeight, throttleText.implicitHeight)
 
     Row {
       id: profileRow
       anchors.left: parent.left
       spacing: Style.space(8)
+      // What the profiles do, on the label and the segments alike (a
+      // HoverHandler sees the pointer over its children too).
+      HoverHandler { id: profileHover }
+      Controls.ToolTip.visible: profileHover.hovered
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.strings.t("gpu.profile.tip")
       RowLabel {
         root: page.root
         anchors.verticalCenter: parent.verticalCenter
@@ -268,17 +300,40 @@ Column {
       }
     }
 
+    // "Throttle: none · last PL1, 4 min ago" on one line when it fits,
+    // else broken before "last" onto a second right-aligned line.
+    TextMetrics {
+      id: throttleMetrics
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+      text: page.throttleLine
+    }
     Text {
+      id: throttleText
+      readonly property real room: Math.max(0, parent.width - profileRow.width - Style.space(10))
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
-      width: Math.max(0, parent.width - profileRow.width - Style.space(10))
+      width: room
       horizontalAlignment: Text.AlignRight
       elide: Text.ElideLeft
+      maximumLineCount: 2
       textFormat: Text.PlainText
-      text: page.strings.t("gpu.throttle").arg(page.throttle === "" ? page.strings.t("gpu.throttle.none") : page.throttle)
+      text: throttleMetrics.advanceWidth <= room ? page.throttleLine : page.throttleLine.replace(" · ", "\n")
       color: page.throttle === "" ? page.dim : page.urgent
       font.family: page.fontFamily
       font.pixelSize: Style.font.caption
+      // Over the drawn text only, not the empty room left of it.
+      MouseArea {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: parent.contentWidth
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+        Controls.ToolTip.visible: containsMouse && page.throttleTip !== ""
+        Controls.ToolTip.delay: 400
+        Controls.ToolTip.text: page.throttleTip
+      }
     }
   }
 

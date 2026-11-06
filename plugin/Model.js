@@ -259,19 +259,50 @@ function profileEntry(st, name) {
 // its Keep/Revert window is drawn as a warning. Only built-ins carry an
 // icon: a user profile has nothing to draw but its name, and the chips
 // must fit one row.
+// A profile that crashed the machine at boot (an unclean shutdown while it
+// was active, `crashes`) gets the same ring: it is unproven either way.
 function profileChips(st) {
   if (!st || !st.profiles) return []
   return st.profiles.map(function(p) {
+    var neverKept = !!p.risky && !p.confirmed
+    var crashes = num(p.crashes) || 0
     return {
       name: p.name,
       label: plain(profileLabel(p.name)),
       icon: p.builtin ? profileIcon(p.name) : "",
       on: p.name === st.active,
-      warn: !!p.risky && !p.confirmed,
+      warn: neverKept || crashes > 0,
+      neverKept: neverKept,
+      crashes: crashes,
       builtin: !!p.builtin,
       summary: profileSummary(p)
     }
   })
+}
+
+// A chip's tooltip, one fact a line: "Active", what it sets, "Crashed 2×
+// at boot", never kept, and why it needs a second click (`arms`). `words`
+// {active, crashed (%1 = the count), neverkept, armed}.
+function profileChipTip(chip, arms, words) {
+  if (!chip) return ""
+  var w = words || {}
+  var lines = []
+  if (chip.on && w.active) lines.push(w.active)
+  if (chip.summary) lines.push(chip.summary)
+  if (chip.crashes > 0 && w.crashed) lines.push(String(w.crashed).replace("%1", chip.crashes))
+  if (chip.neverKept && w.neverkept) lines.push(w.neverkept)
+  if (arms && !chip.on && w.armed) lines.push(w.armed)
+  return lines.join("\n")
+}
+
+// What a click on the chip for `name` does: "none" for the active profile
+// (applying it again changes nothing, and for a risky one would reopen
+// Keep/Revert), "arm" for the first click of a two-click apply
+// (armBeforeApply; `armed` is the chip already waiting), else "apply".
+function chipAction(st, name, armed) {
+  if (!st || name === st.active) return "none"
+  if (armBeforeApply(st, name) && armed !== name) return "arm"
+  return "apply"
 }
 
 // The SMU power and current limits a profile may set (its tune.smu): the
@@ -538,16 +569,16 @@ function cpuChartSeries(st, tune, colors, labels) {
 }
 
 // The sparkline's ceiling, printed in the tile's corner so the line's
-// height can be read as magnitude: "5.0 GHz", "100 %", "1.7k rpm".
+// height can be read as magnitude: "5.0 GHz", "100 %", "1650 rpm".
 function ceilingGhz(mhz) {
   var n = num(mhz)
   return n === null ? "" : (n / 1000).toFixed(1) + " GHz"
 }
 
+// In full ("1650 rpm", not "1.7k rpm"): the fan rows print whole rpm too.
 function ceilingRpm(rpm) {
   var n = num(rpm)
-  if (n === null) return ""
-  return n >= 1000 ? (Math.round(n / 100) / 10).toFixed(1) + "k rpm" : fmt(n, 0, " rpm")
+  return n === null ? "" : fmt(n, 0, " rpm")
 }
 
 // xe reports act_mhz 0 while the GT sleeps in rc6: the tile reads
@@ -565,6 +596,9 @@ function gpuTile(st, idleText) {
       var lim = g.knobs ? num(g.knobs.power_w) : null
       sub += " · " + fmt(w, 0) + (lim !== null ? " of " + fmt(lim, 0) : "") + " W"
     }
+    // Engine busy: tells a parked GT at 700 MHz from a loaded one.
+    var busy = num(r.busy)
+    if (busy !== null) sub += " · busy " + fmt(busy, 0, " %")
   }
   var mhz = r ? num(r.act_mhz) : null
   var idle = mhz === 0
@@ -673,7 +707,9 @@ function fanList(fans) {
 // (omarchy-fand knows it; the pushed status does not), the sparkline's
 // ceiling; unknown, the ceiling is the series' own peak rounded up, with
 // the floor still pinned at 0.
-function fansTile(st, maxRpm) {
+// `profileLabel` is omarchy-fand's own name for the curve in force
+// ("Silent"; lib/fans.js profileLabel), else the token in sentence case.
+function fansTile(st, maxRpm, profileLabel) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
   var cpu = null, rest = []
@@ -691,7 +727,7 @@ function fansTile(st, maxRpm) {
     max = Math.max(1000, Math.ceil(peak / 500) * 500)
   }
   return {
-    title: "Fans" + (cpu ? " · " + fanName(cpu) : "") + (f && f.profile ? " · " + plain(f.profile) + " curve" : ""),
+    title: "Fans" + (cpu ? " · " + fanName(cpu) : "") + (f && f.profile ? " · " + fanProfileName(f.profile, profileLabel) + " curve" : ""),
     value: cpu ? (num(cpu.rpm) === 0 ? "off" : fmt(cpu.rpm, 0, " rpm")) : "—",
     sub: fanList(rest),
     seriesName: "fan_cpu",
@@ -699,6 +735,97 @@ function fansTile(st, maxRpm) {
     max: max,
     ceiling: ceilingRpm(max)
   }
+}
+
+function fanProfileName(token, label) {
+  var l = plain(label || "")
+  if (l !== "") return l
+  var t = plain(token)
+  return t.charAt(0).toUpperCase() + t.substring(1)
+}
+
+// ---- Overview: health and session peaks -----------------------------------
+
+// How long before `now` (the status's own clock) unix time `t` was:
+// "just now", "45 s ago", "4 min ago", "2 h ago", "3 d ago"; "" unknown.
+function ago(t, now) {
+  var a = num(t), b = num(now)
+  if (a === null || b === null) return ""
+  var s = Math.max(0, b - a)
+  if (s < 10) return "just now"
+  if (s < 60) return Math.floor(s) + " s ago"
+  if (s < 3600) return Math.floor(s / 60) + " min ago"
+  if (s < 86400) return Math.floor(s / 3600) + " h ago"
+  return Math.floor(s / 86400) + " d ago"
+}
+
+// The automation line's health segment, from the kernel log the daemon
+// follows: "0 MCE · 0 GPU resets", urgent once either count is above 0.
+// "" when the daemon reports no health.
+function healthParts(st) {
+  var h = st && st.health ? st.health : null
+  var mce = h ? num(h.mce) : null, gpu = h ? num(h.gpu_hangs) : null
+  if (mce === null && gpu === null) return { text: "", urgent: false }
+  mce = mce || 0
+  gpu = gpu || 0
+  return { text: mce + " MCE · " + gpu + (gpu === 1 ? " GPU reset" : " GPU resets"), urgent: mce > 0 || gpu > 0 }
+}
+
+var HEALTH_TIP_LINES = 5
+var HEALTH_TIP_CHARS = 90
+
+// The line's tooltip: the latest kernel reports, newest first, with when
+// they were read ("GPU · 4 min ago: xe 0000:03:00.0: …"); the daemon's
+// older `recent` strings (no time) when it has no `recent_events`.
+function healthTip(st) {
+  var h = st && st.health ? st.health : null
+  if (!h) return ""
+  var lines = []
+  var clip = function(s) {
+    var t = plain(s)
+    return t.length > HEALTH_TIP_CHARS ? t.substring(0, HEALTH_TIP_CHARS - 1) + "…" : t
+  }
+  var ev = Array.isArray(h.recent_events) ? h.recent_events : null
+  if (ev) {
+    for (var i = ev.length - 1; i >= 0 && lines.length < HEALTH_TIP_LINES; i--) {
+      var e = ev[i] || {}
+      var when = ago(e.time, st.time)
+      lines.push((e.kind === "mce" ? "MCE" : "GPU") + (when !== "" ? " · " + when : "") + ": " + clip(e.text))
+    }
+  } else if (Array.isArray(h.recent)) {
+    for (var j = h.recent.length - 1; j >= 0 && lines.length < HEALTH_TIP_LINES; j--) lines.push(clip(h.recent[j]))
+  }
+  if (lines.length === 0) return "No machine checks or GPU resets since the daemon started"
+  return "Kernel log, newest first:\n" + lines.join("\n")
+}
+
+// Session peaks (status.peaks, since the daemon started) per tile: the
+// tooltip lists them with when each was reached; `sub` is the one the
+// tile's sub-line carries when it fits ("peak 71 °C"). Empty without peaks.
+var PEAK_ROWS = {
+  cpu: [["cpu_temp", "Temp", " °C"], ["cpu_mhz_max", "Clock", " MHz"], ["cpu_w", "Power", " W"]],
+  gpu: [["gpu_mhz", "Clock", " MHz"], ["gpu_temp", "Temp", " °C"], ["gpu_w", "Power", " W"]],
+  fans: [["fan_cpu_rpm", "CPU fan", " rpm"]]
+}
+var PEAK_SUB = { cpu: "cpu_temp", gpu: "gpu_mhz", fans: "fan_cpu_rpm" }
+
+function tilePeaks(st, which) {
+  var p = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
+  var rows = PEAK_ROWS[which]
+  if (!p || !rows) return { sub: "", tip: "" }
+  var lines = [], sub = ""
+  for (var i = 0; i < rows.length; i++) {
+    var e = p[rows[i][0]]
+    var v = e && typeof e === "object" ? num(e.value) : num(e)
+    if (v === null) continue
+    var when = e && typeof e === "object" ? ago(e.time, st.time) : ""
+    var text = fmt(v, 0, rows[i][2])
+    lines.push(rows[i][1] + " " + text + (when !== "" ? " · " + when : ""))
+    if (rows[i][0] === PEAK_SUB[which]) sub = "peak " + text
+  }
+  if (lines.length === 0) return { sub: "", tip: "" }
+  var since = ago(p.since, st.time)
+  return { sub: sub, tip: "Peaks since the daemon started" + (since !== "" ? " " + since : "") + "\n" + lines.join("\n") }
 }
 
 function offlineHint(socketPath) {
@@ -1506,6 +1633,7 @@ if (typeof module !== "undefined") {
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileChips: profileChips,
     automationLine: automationLine, automationParts: automationParts, ceilingGhz: ceilingGhz, ceilingRpm: ceilingRpm, series: series, cpuTile: cpuTile, gpuTile: gpuTile, memTile: memTile,
     fansTile: fansTile, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
+    profileChipTip: profileChipTip, chipAction: chipAction, ago: ago, healthParts: healthParts, healthTip: healthTip, tilePeaks: tilePeaks,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,

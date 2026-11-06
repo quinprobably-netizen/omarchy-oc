@@ -49,6 +49,9 @@ Column {
   // The header corner shows the CPU sensor; the row under it the rest.
   readonly property var cpuSensor: fansAlive ? Fans.sensor(fst, "cpu") : null
   readonly property var otherSensors: fansAlive ? Fans.sensorRows(fst, "cpu") : []
+  // Motherboard sensors from omarchy-ocd's platform readings (chipset,
+  // VRM), read-only context: no curve follows them.
+  readonly property var boardSensors: Fans.boardSensors(st)
   readonly property string followsText: Fans.followsText(fst, tab)
   readonly property string stopText: Fans.stopText(fst, tab)
 
@@ -205,9 +208,33 @@ Column {
 
   // ---- the other sensors (the CPU is the header figure) ----
   // A labelled row like every other: the readings start at the panel's
-  // control column.
+  // control column. omarchy-fand's sensors first, then the board's
+  // (chipset, VRM) as one group, so a wrap moves the board pair together
+  // onto a second line.
+  component SensorReading: Row {
+    property string label: ""
+    property string value: ""
+    property bool urgent: false
+    spacing: Style.space(5)
+    Text {
+      textFormat: Text.PlainText
+      text: parent.label
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+    Text {
+      textFormat: Text.PlainText
+      text: parent.value
+      color: parent.urgent ? page.urgent : page.fg
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      font.bold: true
+    }
+  }
+
   Item {
-    visible: page.fansAlive && page.otherSensors.length > 0
+    visible: page.fansAlive && page.otherSensors.length + page.boardSensors.length > 0
     width: parent.width
     implicitHeight: Math.max(sensorsLabel.implicitHeight, sensorFlow.implicitHeight)
 
@@ -221,23 +248,28 @@ Column {
       spacing: Style.space(14)
       Repeater {
         model: page.otherSensors
-        Row {
+        SensorReading {
           required property var modelData
-          spacing: Style.space(5)
-          Text {
-            textFormat: Text.PlainText
-            text: modelData.label
-            color: page.dim
-            font.family: page.fontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-          Text {
-            textFormat: Text.PlainText
-            text: modelData.text
-            color: modelData.urgent ? page.urgent : page.fg
-            font.family: page.fontFamily
-            font.pixelSize: Style.font.bodySmall
-            font.bold: true
+          label: modelData.label
+          value: modelData.text
+          urgent: modelData.urgent
+        }
+      }
+      Row {
+        visible: page.boardSensors.length > 0
+        spacing: sensorFlow.spacing
+        Repeater {
+          model: page.boardSensors
+          SensorReading {
+            required property var modelData
+            label: modelData.label
+            value: modelData.text
+            // Where the reading comes from: a board sensor by its usual
+            // wiring, not a curve input.
+            HoverHandler { id: boardHover }
+            Controls.ToolTip.visible: boardHover.hovered
+            Controls.ToolTip.delay: 400
+            Controls.ToolTip.text: modelData.tip
           }
         }
       }
@@ -384,7 +416,11 @@ Column {
             acceptedButtons: Qt.NoButton
             Controls.ToolTip.visible: containsMouse
             Controls.ToolTip.delay: 400
-            Controls.ToolTip.text: page.strings.t(fanRow.hasMax ? "fans.bar.tip" : "fans.bar.nomax.tip")
+            // "903 of 1580 rpm" (the maximum the bar is measured on), then
+            // what the bar and cmd are.
+            Controls.ToolTip.text: fanRow.hasMax
+              ? [Fans.meterText(fanRow.modelData), page.strings.t("fans.bar.tip")].filter(function(s) { return s !== "" }).join("\n")
+              : page.strings.t("fans.bar.nomax.tip")
           }
         }
 
@@ -502,6 +538,8 @@ Column {
     currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
     liveTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).temp) : NaN
     axisLabel: Fans.axisLabel(page.fst, page.tab)
+    // The curve's % is a share of the calibrated range, not PWM duty.
+    yAxisLabel: page.strings.t("fans.curve.yaxis")
     stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
     stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
     foreground: page.fg

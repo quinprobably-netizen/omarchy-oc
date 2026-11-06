@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
@@ -39,6 +40,10 @@ Column {
   // RAM used (%) over the window the pushed status carries, one sample a
   // second (NaN where a sample is missing).
   readonly property var ramSeries: Mem.ramSeries(st)
+  // VRAM used (%), when the daemon records it.
+  readonly property var vramSeries: Mem.vramSeries(st)
+  // The VRAM row's tooltip: who holds the most of it.
+  readonly property string vramTop: Mem.vramTopText(st, strings.t("memory.vram.top"))
   readonly property bool singleChannel: Mem.singleChannel(dimms)
 
   // Keyboard (lib/focus.js, routed by Panel.qml): nothing here is a
@@ -129,6 +134,13 @@ Column {
       width: parent.width
       implicitHeight: Style.space(18)
 
+      // The VRAM row names who holds the most of it (the GPU page lists
+      // them all).
+      HoverHandler { id: usageHover }
+      Controls.ToolTip.visible: usageHover.hovered && usageRow.modelData.key === "vram" && page.vramTop !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.vramTop
+
       RowLabel {
         id: usageLabel
         root: page.root
@@ -186,7 +198,7 @@ Column {
         color: usageRow.modelData.urgent ? page.urgent : page.fg
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
-        font.bold: usageRow.modelData.urgent
+        font.bold: true
       }
     }
   }
@@ -195,11 +207,10 @@ Column {
   // RAM used over the window the pushed status carries (Model.historySpan:
   // 120 samples at one a second, "last 2 min"), pinned 0 to 100 % like
   // the Overview tile, so a creeping leak shows as a slope and a flat
-  // hour as a flat line. The line ends on its current value ("59 %",
-  // level with the line's end) and the 100 % ceiling is named in the
-  // corner above it, so the height means magnitude. The daemon keeps no
-  // swap or VRAM series (history.rs), so RAM is the one band until it
-  // does (Mem.hasExtraSeries).
+  // hour as a flat line. The current value sits with the name ("RAM ·
+  // 57 %") and the 100 % ceiling is named in the corner, so the height
+  // means magnitude. A daemon that records VRAM (vram_used_pct) adds a
+  // second row with the same anatomy.
   SectionLabel {
     visible: page.alive && page.ramSeries.length > 1
     root: page.root
@@ -208,25 +219,59 @@ Column {
     hint: Mem.ramHistoryHint(page.st, Model.historySpan(page.st))
   }
 
-  Item {
-    visible: page.alive && page.ramSeries.length > 1
+  // One History row: the name and its newest value ("RAM · 57 %": the
+  // name dim, the value bold like the Usage percent, urgent above 90 %)
+  // in the label column, then the band. Hovering the band swaps in the
+  // sample under the pointer ("−32 s · 57 %") in the same slot.
+  component HistoryRow: Item {
+    id: hrow
+    property string name: ""
+    property var series: []
+    readonly property var label: Mem.historyLabel(name, series)
     width: parent.width
     implicitHeight: Style.space(44)
 
-    RowLabel {
+    Item {
       id: historyLabel
-      root: page.root
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      // The current value sits with the name ("RAM  57 %"), like a tile's
-      // value beside its sparkline, so the band's right edge holds only
-      // the scale ("100 %").
-      // Hovering the band swaps in the sample under the pointer ("−32 s ·
-      // 57 %") in the same slot.
-      text: historyBand.hoverIndex >= 0
-        ? ChartLib.sampleCaption(page.ramSeries, historyBand.hoverIndex, ChartLib.historyTick(page.st ? page.st.history : null),
-            function(v) { return Model.fmt(v, 0, " %") })
-        : page.strings.t("memory.ram") + (historyBand.end !== null ? "  " + historyBand.end.text : "")
+      width: page.root.labelWidth
+      implicitHeight: nameText.implicitHeight
+
+      Row {
+        visible: historyBand.hoverIndex < 0
+        anchors.verticalCenter: parent.verticalCenter
+        Text {
+          id: nameText
+          textFormat: Text.PlainText
+          text: hrow.label.name + (hrow.label.value !== "" ? " · " : "")
+          color: page.dim
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
+        Text {
+          textFormat: Text.PlainText
+          text: hrow.label.value
+          color: hrow.label.urgent ? page.urgent : page.fg
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          font.bold: true
+        }
+      }
+      Text {
+        visible: historyBand.hoverIndex >= 0
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: historyBand.hoverIndex >= 0
+          ? ChartLib.sampleCaption(hrow.series, historyBand.hoverIndex, ChartLib.historyTick(page.st ? page.st.history : null),
+              function(v) { return Model.fmt(v, 0, " %") })
+          : ""
+        color: page.dim
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
     }
 
     Rectangle {
@@ -239,41 +284,37 @@ Column {
       radius: Style.cornerRadius
       color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.04)
 
-      // "100 %" at the right end of the rule marking the scale top.
-      readonly property var end: Mem.ramEnd(page.ramSeries)
       // The sample under the pointer, −1 with none.
       property int hoverIndex: -1
 
       Sparkline {
-        id: ramLine
+        id: line
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         anchors.margins: Style.space(2)
         anchors.rightMargin: ceilingText.implicitWidth + Style.space(8)
-        values: page.ramSeries
+        values: hrow.series
         min: 0
         max: 100
         color: page.root.dataColor
       }
 
       // The scale top like the Overview tiles: a faint rule at 100 % with
-      // "100 %" at its right end, in the value column. Hidden when the
-      // current value sits up there (the end label then carries the scale).
+      // "100 %" at its right end, in the value column.
       Rectangle {
-        anchors.left: ramLine.left
-        anchors.right: ramLine.right
-        y: Math.round(ramLine.y + 1.5)
+        anchors.left: line.left
+        anchors.right: line.right
+        y: Math.round(line.y + 1.5)
         height: 1
         color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
       }
       Text {
         id: ceilingText
-        visible: true
         anchors.right: parent.right
         anchors.rightMargin: Style.space(3)
-        y: Math.round(Math.max(0, ramLine.y + 1.5 - height / 2))
+        y: Math.round(Math.max(0, line.y + 1.5 - height / 2))
         textFormat: Text.PlainText
         text: page.strings.t("memory.history.ceiling")
         color: page.dim
@@ -284,21 +325,35 @@ Column {
       // The hairline at the hovered sample.
       Rectangle {
         visible: historyBand.hoverIndex >= 0
-        x: ramLine.x + Math.round(ChartLib.xAt(historyBand.hoverIndex, 0, ramLine.width, page.ramSeries.length))
-        y: ramLine.y
+        x: line.x + Math.round(ChartLib.xAt(historyBand.hoverIndex, 0, line.width, hrow.series.length))
+        y: line.y
         width: 1
-        height: ramLine.height
+        height: line.height
         color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.5)
       }
 
       MouseArea {
-        anchors.fill: ramLine
+        anchors.fill: line
         hoverEnabled: true
         acceptedButtons: Qt.NoButton
-        onPositionChanged: function(mouse) { historyBand.hoverIndex = ChartLib.indexAt(mouse.x, 0, ramLine.width, page.ramSeries.length) }
+        onPositionChanged: function(mouse) { historyBand.hoverIndex = ChartLib.indexAt(mouse.x, 0, line.width, hrow.series.length) }
         onExited: historyBand.hoverIndex = -1
       }
     }
+  }
+
+  HistoryRow {
+    visible: page.alive && page.ramSeries.length > 1
+    name: page.strings.t("memory.ram")
+    series: page.ramSeries
+  }
+
+  // VRAM over the same window, from a daemon that records it (history's
+  // vram_used_pct); an older one has no series and no row.
+  HistoryRow {
+    visible: page.alive && page.ramSeries.length > 1 && page.vramSeries.length > 1
+    name: page.strings.t("memory.vram")
+    series: page.vramSeries
   }
 
   // ---- DIMM table ----

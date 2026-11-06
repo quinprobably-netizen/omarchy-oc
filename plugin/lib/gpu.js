@@ -221,10 +221,35 @@ function pcieGen(speed) {
   return gens[gts] || (m[1] + " GT/s")
 }
 
-// The page header: caption "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB ·
-// VRAM 46 °C" (hardware identity, plus the memory temperature when the
-// status has one), the headline figure "38 °C" and its label "GPU · 42 W
-// · 630 mV" (the sensor, the live draw and the core voltage). The caption
+// CPUs whose GPU slot is wired narrower than a desktop's ×16: the lanes
+// the part gives the graphics slot (Phoenix 2 parts give ×4).
+var CPU_GPU_LANES = { "8500G": 4, "8500GE": 4, "8300G": 4, "8300GE": 4 }
+
+function cpuGpuLanes(model) {
+  var m = String(model || "").match(/\b(\d{4}GE?)\b/)
+  return m && CPU_GPU_LANES[m[1]] ? { part: m[1], lanes: CPU_GPU_LANES[m[1]] } : null
+}
+
+// What the PCIe link in the caption means, for its tooltip: a link as
+// narrow as the CPU's GPU lanes is "the 8500G's lane limit, not a fault";
+// one narrower than the card's own is "the card can do ×16"; else "".
+function pcieNote(link, cpuModelName) {
+  if (!link) return ""
+  var gen = pcieGen(link.speed)
+  var width = num(link.width), maxWidth = num(link.max_width)
+  if (gen === "" || width === null) return ""
+  var name = "PCIe " + gen + " ×" + width
+  var cpu = cpuGpuLanes(cpuModelName)
+  if (cpu && width <= cpu.lanes) return name + ": the " + cpu.part + "'s lane limit, not a fault"
+  if (maxWidth !== null && width < maxWidth) return name + ": the card can do ×" + maxWidth
+  return ""
+}
+
+// The page header: caption "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB"
+// (hardware identity only, so it never wraps), the headline figure
+// "38 °C" and its label "GPU · 42 W · VRAM 46 °C" (the sensor, the live
+// draw and the memory temperature). `captionTip` carries the core voltage
+// ("Core 630 mV") and what the PCIe link means (pcieNote). The caption
 // needs info.json (vendor, link, ReBAR); the status alone gives the name.
 // `vramText` names the memory sensor ("VRAM").
 function gpuHeadline(st, info, vramText) {
@@ -245,12 +270,15 @@ function gpuHeadline(st, info, vramText) {
     parts.push("ReBAR" + (bar !== null ? " " + (bar % 1 === 0 ? bar : bar.toFixed(1)) + " GiB" : ""))
   }
   var r = reading(st)
-  if (r && num(r.vram_temp) !== null) parts.push((vramText || "VRAM") + " " + fmt(r.vram_temp, 0, " °C"))
   var value = r && num(r.temp) !== null ? fmt(r.temp, 0, " °C") : "—"
   var label = "GPU"
   if (r && num(r.power_w) !== null) label += " · " + fmt(r.power_w, 0, " W")
-  if (r && num(r.voltage_mv) !== null) label += " · " + fmt(r.voltage_mv, 0, " mV")
-  return { caption: parts.join(" · "), value: value, valueLabel: label }
+  if (r && num(r.vram_temp) !== null) label += " · " + (vramText || "VRAM") + " " + fmt(r.vram_temp, 0, " °C")
+  var tip = []
+  if (r && num(r.voltage_mv) !== null) tip.push("Core " + fmt(r.voltage_mv, 0, " mV"))
+  var note = pcieNote(ig ? ig.pcie_link : null, st && st.cpu ? st.cpu.model : info && info.cpu ? info.cpu.model : "")
+  if (note !== "") tip.push(note)
+  return { caption: parts.join(" · "), value: value, valueLabel: label, captionTip: tip.join("\n") }
 }
 
 // ---- chart ----------------------------------------------------------------
@@ -299,6 +327,14 @@ function chartSeries(st, colors, labels, hold) {
   var mhz = typeof hold === "function" ? hold(raw, BLIP_RUN) : raw
   var lastMhz = last(mhz)
   var idle = lastMhz === 0
+  // The clock SLPC asks for (cur_freq) when the GT runs at another one:
+  // "700 MHz · req 2400" (a throttle or a ramp); only the actual otherwise.
+  var r = reading(st)
+  // Both from the same reading, so a history sample a tick behind does
+  // not make a difference of its own.
+  var req = r ? num(r.cur_mhz) : null, act = r ? num(r.act_mhz) : null
+  var reqText = !idle && act !== null && act > 0 && req !== null && req > 0 && Math.round(req) !== Math.round(act)
+    ? " · " + (l.req || "req") + " " + fmt(req, 0) : ""
   var rp0 = k ? num(k.rp0_mhz) : null
   var clockTop = rp0 !== null ? rp0 : CLOCK_BOUNDS[1]
   var pl1 = k ? num(k.power_w) : null
@@ -310,7 +346,7 @@ function chartSeries(st, colors, labels, hold) {
     // Like Temp and Power, the ceiling is a tagged line inside the band
     // (rp0, the top clock), not a number in the header.
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
-      value: idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz"), min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
+      value: idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz") + reqText, min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
       limit: (l.clockMax || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop,
       unit: " MHz", digits: 0, idle: l.idle || "idle" },
     // The temperature line is named for what it is, like the other two:
@@ -412,13 +448,77 @@ function sentence(s) {
   return t === "" ? t : t.charAt(0).toUpperCase() + t.slice(1)
 }
 
+// xe's throttle reason files ("reason_pl1") in the panel's words.
+var THROTTLE_LABELS = {
+  pl1: "PL1", pl2: "PL2", pl4: "PL4", thermal: "thermal", prochot: "PROCHOT", ratl: "RATL",
+  vr_tdc: "VR TDC", vr_thermalert: "VR thermal"
+}
+
+function reasonLabel(reason) {
+  var r = String(reason === null || reason === undefined ? "" : reason).replace(/^reason_/, "")
+  return Object.prototype.hasOwnProperty.call(THROTTLE_LABELS, r) ? THROTTLE_LABELS[r] : plain(r.replace(/_/g, " "))
+}
+
+function reasonList(list) {
+  return (list || []).map(reasonLabel).filter(function(x) { return x !== "" })
+}
+
 // Empty when the GPU is not throttling; otherwise the reasons the driver
-// gives, or "throttled" when it gives none.
+// gives ("PL1, thermal"), or "throttled" when it gives none.
 function throttleText(st) {
   var r = reading(st)
   if (!r || !r.throttled) return ""
-  var reasons = (r.throttle_reasons || []).map(function(x) { return plain(x) }).filter(function(x) { return x !== "" })
+  var reasons = reasonList(r.throttle_reasons)
   return reasons.length > 0 ? reasons.join(", ") : "throttled"
+}
+
+// How long before `now` (the status's own clock) unix time `t` was:
+// "just now", "45 s ago", "4 min ago", "2 h ago", "3 d ago"; "" unknown.
+// The same words as Model.ago (this file stays free of imports).
+function ago(t, now) {
+  var a = num(t), b = num(now)
+  if (a === null || b === null) return ""
+  var s = Math.max(0, b - a)
+  if (s < 10) return "just now"
+  if (s < 60) return Math.floor(s) + " s ago"
+  if (s < 3600) return Math.floor(s / 60) + " min ago"
+  if (s < 86400) return Math.floor(s / 3600) + " h ago"
+  return Math.floor(s / 86400) + " d ago"
+}
+
+// The last throttle the daemon latched (gpu.throttle_last), for the
+// "Throttle: none" line: "PL1, 4 min ago"; "" when none or unknown.
+function throttleLast(st) {
+  var g = gpu(st)
+  var tl = g && g.throttle_last && typeof g.throttle_last === "object" ? g.throttle_last : null
+  if (!tl) return ""
+  var reasons = reasonList(tl.reasons)
+  var when = ago(tl.time, st.time)
+  if (reasons.length === 0 && when === "") return ""
+  return (reasons.length > 0 ? reasons.join(", ") : "throttled") + (when !== "" ? ", " + when : "")
+}
+
+function fmtSeconds(sec) {
+  var n = Math.round(num(sec) || 0)
+  if (n < 120) return n + " s"
+  if (n < 7200) return Math.round(n / 60) + " min"
+  return (n / 3600).toFixed(1) + " h"
+}
+
+// The throttle line's tooltip: each reason since the daemon started, how
+// often it began and how long it held ("PL1 · 2× · 37 s"), most time
+// first. "" without counts (an older daemon).
+function throttleTip(st) {
+  var g = gpu(st)
+  var counts = g && g.throttle_counts && typeof g.throttle_counts === "object" ? g.throttle_counts : null
+  var secs = g && g.throttle_seconds && typeof g.throttle_seconds === "object" ? g.throttle_seconds : {}
+  if (!counts) return ""
+  var keys = Object.keys(counts).concat(Object.keys(secs).filter(function(k) { return !(k in counts) }))
+  if (keys.length === 0) return "No throttling since the daemon started"
+  keys.sort(function(a, b) { return (num(secs[b]) || 0) - (num(secs[a]) || 0) || (a < b ? -1 : a > b ? 1 : 0) })
+  return "Since the daemon started:\n" + keys.map(function(k) {
+    return reasonLabel(k) + " · " + (num(counts[k]) || 0) + "× · " + fmtSeconds(secs[k])
+  }).join("\n")
 }
 
 if (typeof module !== "undefined") {
@@ -429,6 +529,8 @@ if (typeof module !== "undefined") {
     isHot: isHot, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,
     BLIP_RUN: BLIP_RUN, POWER_BAND_RATIO: POWER_BAND_RATIO,
     windowSeconds: windowSeconds, windowText: windowText,
-    offStock: offStock, powerNote: powerNote, heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText
+    offStock: offStock, powerNote: powerNote, heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText,
+    cpuGpuLanes: cpuGpuLanes, pcieNote: pcieNote, reasonLabel: reasonLabel, ago: ago, throttleLast: throttleLast,
+    fmtSeconds: fmtSeconds, throttleTip: throttleTip
   }
 }

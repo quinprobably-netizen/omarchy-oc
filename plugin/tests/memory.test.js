@@ -172,7 +172,7 @@ test("memCaption: sentence case, from SMBIOS when present: size, type-speed, slo
   assert.equal(Mem.memCaption(userInfo), "15.2 GiB · 4 slots")
   assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · 2 of 4 slots · dual channel")
   // SMBIOS's configured voltage is the JEDEC nominal, not an EXPO kit's real VDD: left out.
-  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · 1 of 4 slots · single channel")
+  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · 1 of 4 slots · 1 DIMM (2×32-bit)", "one DDR5 DIMM is two 32-bit subchannels")
   assert.equal(Mem.memCaption(null), "")
   assert.equal(Mem.memCaption({ mem: { meminfo_total_mib: 1024, slots_total: 0 } }), "1 GiB")
   // No channel, no type: each part is simply left out.
@@ -281,4 +281,48 @@ test("singleChannel: exactly one channel populated gets the half-bandwidth line"
   assert.equal(Mem.singleChannel([{ populated: true, locator: "DIMM 0" }]), false, "no channel named: nothing to say")
   assert.equal(Mem.singleChannel(Mem.dimmRows(boardInfo)), false, "rows, not SMBIOS entries: no locators to read")
   assert.equal(strings["memory.single"], "Single channel: one DIMM runs at half the bandwidth of two")
+})
+
+test("layoutText: one DDR5 DIMM by its subchannels, else the channel count", () => {
+  const ddr5 = (bank) => ({ populated: true, memory_type: "DDR5", bank_locator: "P0 CHANNEL " + bank, locator: "DIMM 1" })
+  assert.equal(Mem.layoutText([ddr5("A"), { populated: false }]), "1 DIMM (2×32-bit)")
+  assert.equal(Mem.layoutText([ddr5("A"), ddr5("B")]), "dual channel", "the dual case is unchanged")
+  assert.equal(Mem.layoutText([ddr5("A"), ddr5("A")]), "single channel", "two DIMMs sharing a channel")
+  assert.equal(Mem.layoutText([{ ...ddr5("A"), memory_type: "DDR4" }]), "single channel", "one DDR4 DIMM is one 64-bit channel")
+  assert.equal(Mem.layoutText([{ populated: true, memory_type: "DDR5", locator: "DIMM 0" }]), "1 DIMM (2×32-bit)", "no channel named: still one DDR5 DIMM")
+  assert.equal(Mem.layoutText([]), "")
+  assert.equal(Mem.layoutText(null), "")
+})
+
+test("usage rows: one pressure rule (above 90 %) for RAM, swap and VRAM; VRAM sized from the daemon without info.json", () => {
+  const at = (ram, swap, vram) => Mem.usageRows({
+    mem: { reading: { used_pct: ram * 100, used_mib: ram * 10000, total_mib: 10000, swap_total_mib: 1000, swap_used_mib: swap * 1000 } },
+    gpu: { reading: { vram_used_mib: vram * 8192 } },
+  }, { gpu: { vram_bar_gib: 8 } })
+  assert.deepEqual(at(0.9, 0.9, 0.9).map(r => r.urgent), [false, false, false], "90 % exactly is not yet urgent")
+  assert.deepEqual(at(0.91, 0.91, 0.91).map(r => r.urgent), [true, true, true], "past 90 %: all three alike")
+  const daemonTotal = Mem.usageRows({ gpu: { reading: { vram_used_mib: 7733, vram_total_mib: 8192 } } }, null)
+  assert.deepEqual(daemonTotal[1], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB", urgent: true })
+  const pctOnly = Mem.usageRows({ gpu: { reading: { vram_used_mib: 7733, vram_used_pct: 50 } } }, null)
+  assert.deepEqual(pctOnly[1], { key: "vram", frac: 0.5, value: "50 %", text: "7.6 GiB", urgent: false })
+})
+
+test("history rows: the VRAM series when the daemon records it, labels with the value urgent above 90 %", () => {
+  const st = { history: { series: { mem_used_pct: [55, 57.2], vram_used_pct: [90, null, 96.4] } } }
+  assert.deepEqual(Mem.vramSeries(st), [90, NaN, 96.4])
+  assert.deepEqual(Mem.vramSeries({ history: { series: { mem_used_pct: [1, 2] } } }), [], "an older daemon: no VRAM row")
+  assert.deepEqual(Mem.historyLabel("RAM", Mem.ramSeries(st)), { name: "RAM", value: "57 %", urgent: false })
+  assert.deepEqual(Mem.historyLabel("VRAM", Mem.vramSeries(st)), { name: "VRAM", value: "96 %", urgent: true })
+  assert.deepEqual(Mem.historyLabel("VRAM", []), { name: "VRAM", value: "", urgent: false })
+})
+
+test("vramTopText: the program holding the most VRAM", () => {
+  const st = { gpu: { procs: [
+    { name: "Hyprland", vram_mib: 351 }, { name: "llama-server", vram_mib: 6856 }, { name: "<x>", vram_mib: 0 },
+  ] } }
+  assert.equal(Mem.vramTopText(st, "%1 holds %2 (GPU page)"), "llama-server holds 6.7 GiB (GPU page)")
+  assert.equal(Mem.vramTopText({ gpu: { procs: [{ name: "<b>", vram_mib: 300.4 }] } }), "‹b› holds 300 MiB (GPU page)")
+  assert.equal(Mem.vramTopText({ gpu: { procs: [{ name: "a", vram_mib: 0 }] } }), "")
+  assert.equal(Mem.vramTopText({ gpu: {} }), "")
+  assert.equal(Mem.vramTopText(null), "")
 })
