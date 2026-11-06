@@ -615,6 +615,69 @@ fn watchdog_trip_is_logged_and_persisted() {
 }
 
 #[test]
+fn watchdog_trips_on_vram_temperature() {
+    let f = Fake::new("wd-vram");
+    let mut c = f.core();
+    assert_eq!(c.status(1)["watchdog"]["vram_max_c"], json!(95.0), "the default trip");
+    // The request clamps to a sane range.
+    assert_eq!(call(&mut c, json!({"cmd": "watchdog", "vram_max_c": 200})).unwrap()["vram_max_c"], json!(110.0));
+    assert_eq!(call(&mut c, json!({"cmd": "watchdog", "vram_max_c": 10})).unwrap()["vram_max_c"], json!(60.0));
+    call(&mut c, json!({"cmd": "watchdog", "vram_max_c": 80, "seconds": 2})).unwrap();
+    let h = format!("{GPU_DEV}/hwmon/hwmon2");
+    w(&f.root, &format!("{h}/temp3_label"), "vram");
+    w(&f.root, &format!("{h}/temp3_input"), "86000");
+    // On stock there is nothing to fall back from.
+    c.tick();
+    c.tick();
+    assert_eq!(c.active, "stock");
+    assert_eq!(c.status(1)["watchdog"]["last_trip"], Value::Null, "no trip on stock");
+    call(&mut c, json!({"cmd": "apply", "profile": "performance"})).unwrap();
+    // One hot second is not enough; a cool one resets the count.
+    c.tick();
+    w(&f.root, &format!("{h}/temp3_input"), "70000");
+    c.tick();
+    w(&f.root, &format!("{h}/temp3_input"), "86000");
+    c.tick();
+    assert_eq!(c.active, "performance", "the hold is the same seconds as the other trips");
+    c.tick();
+    assert_eq!(c.active, "stock");
+    let trip = c.status(1)["watchdog"]["last_trip"].clone();
+    assert_eq!(trip["reason"], json!("vram_temp"), "{trip}");
+    assert_eq!(trip["value"], json!(86.0));
+    assert_eq!((trip["from"].as_str(), trip["to"].as_str()), (Some("performance"), Some("stock")));
+    assert!(c.status(1)["alert"].as_str().unwrap_or("").contains("GPU memory at 86 °C"), "{}", c.status(1)["alert"]);
+}
+
+#[test]
+fn per_core_pass_is_kept_apart_from_the_newest_cpu_run() {
+    let f = Fake::new("per-core-record");
+    let mut c = f.core();
+    c.tick();
+    let t0 = omarchy_oc::util::now();
+    // A CLI per-core run reports kind "cpu"; its per-core phases tell.
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
+    c.tick();
+    let load = json!({"from": t0, "cores": [{"core": 0, "cpu": 0, "from": t0}, {"core": 1, "cpu": 1, "from": t0}]});
+    call(&mut c, json!({"cmd": "stress-end", "kind": "cpu", "passed": true, "errors": 0, "seconds": 60.0, "load": load})).unwrap();
+    let p = profile_status(&c, "stock");
+    assert_eq!(p["cpu_test"]["kind"], json!("cpu-per-core"), "{p}");
+    assert_eq!(p["cpu_per_core_test"]["kind"], json!("cpu-per-core"));
+    assert_eq!(p["cpu_per_core_test"]["passed"], json!(true));
+    // An all-core run after it is the newest CPU run; the per-core pass stays.
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
+    c.tick();
+    call(&mut c, json!({"cmd": "stress-end", "kind": "cpu", "passed": true, "errors": 0, "seconds": 120.0})).unwrap();
+    let p = profile_status(&c, "stock");
+    assert_eq!(p["cpu_test"]["kind"], json!("cpu"), "{p}");
+    assert_eq!(p["cpu_test"]["seconds"], json!(120.0));
+    assert_eq!(p["cpu_per_core_test"]["seconds"], json!(60.0), "the per-core pass is kept");
+    // A GPU run is a GPU run.
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+    call(&mut c, json!({"cmd": "stress-end", "kind": "gpu", "passed": true, "errors": 0, "seconds": 5.0})).unwrap();
+    assert_eq!(profile_status(&c, "stock")["gpu_test"]["kind"], json!("gpu"));
+}
+
+#[test]
 fn stability_test_records_peaks_over_its_window() {
     let f = Fake::new("test-peaks");
     let mut c = f.core();

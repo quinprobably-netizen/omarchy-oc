@@ -37,8 +37,8 @@ automation
   omarchy-oc auto on|off              switch profiles by running programs
   omarchy-oc rule add <matcher> <profile>   matcher: process:<glob> | steam-game | gamemode
   omarchy-oc rule del <n> | rules
-  omarchy-oc watchdog [--on|--off] [--cpu-max C] [--gpu-max C] [--seconds N]
-                      [--fallback P] [--errors on|off]
+  omarchy-oc watchdog [--on|--off] [--cpu-max C] [--gpu-max C] [--vram-max C]
+                      [--seconds N] [--fallback P] [--errors on|off]
   omarchy-oc confirm-time <seconds>
   omarchy-oc metrics [--http on|off] [--listen 127.0.0.1:9877] | metrics print
 
@@ -235,7 +235,11 @@ fn profiles(st: &Value) {
         if p["risky"] == json!(true) {
             tags.push(if p["confirmed"] == json!(true) { "overclock, kept".into() } else { "overclock, untested".into() });
         }
-        for (k, label) in [("cpu_test", "cpu test"), ("gpu_test", "gpu test")] {
+        // The newest CPU run by its kind, and a per-core pass an all-core
+        // run came after (it still counts for Curve Optimizer).
+        let cpu_label = if p["cpu_test"]["kind"] == json!("cpu-per-core") { "per-core cpu test" } else { "cpu test" };
+        let older_per_core = if p["cpu_test"]["kind"] == json!("cpu-per-core") { "-" } else { "cpu_per_core_test" };
+        for (k, label) in [("cpu_test", cpu_label), (older_per_core, "per-core cpu test"), ("gpu_test", "gpu test")] {
             if !p[k].is_null() {
                 tags.push(format!("{label} {}", if p[k]["passed"] == json!(true) { "passed" } else { "FAILED" }));
             }
@@ -609,7 +613,7 @@ fn main() {
             if rest.iter().any(|a| a == "--off") {
                 req["enabled"] = json!(false);
             }
-            for (fl, key) in [("--cpu-max", "cpu_max_c"), ("--gpu-max", "gpu_max_c"), ("--seconds", "seconds")] {
+            for (fl, key) in [("--cpu-max", "cpu_max_c"), ("--gpu-max", "gpu_max_c"), ("--vram-max", "vram_max_c"), ("--seconds", "seconds")] {
                 if let Some(v) = flag(rest, fl).and_then(|v| v.parse::<f64>().ok()) {
                     req[key] = if key == "seconds" { json!(v as u64) } else { json!(v) };
                 }

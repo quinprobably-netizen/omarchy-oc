@@ -559,7 +559,7 @@ impl Core {
     }
 
     /// Switch to the fallback profile. `kind` ("cpu_temp", "gpu_temp",
-    /// "mce", "gpu_hang") and `value` (°C, or the error count) go in
+    /// "vram_temp", "mce", "gpu_hang") and `value` (°C, or the error count) go in
     /// `watchdog.last_trip`.
     fn fallback(&mut self, reason: String, kind: &str, value: f64) {
         let fb = self.fallback_profile();
@@ -695,11 +695,17 @@ impl Core {
         }
         let ct = self.cpu.reading.temp.unwrap_or(0.0);
         let gt = self.gpu.as_ref().and_then(|g| g.reading["temp"].as_f64()).unwrap_or(0.0);
-        let hot = ct >= wd.cpu_max_c || gt >= wd.gpu_max_c;
+        let vt = self.gpu.as_ref().and_then(|g| g.reading["vram_temp"].as_f64()).unwrap_or(0.0);
+        let hot = ct >= wd.cpu_max_c || gt >= wd.gpu_max_c || vt >= wd.vram_max_c;
         self.hot_secs = if hot { self.hot_secs + 1 } else { 0 };
         if self.hot_secs >= wd.seconds.max(1) {
-            let (what, kind, value) =
-                if ct >= wd.cpu_max_c { (format!("CPU at {ct:.0} °C"), "cpu_temp", ct) } else { (format!("GPU at {gt:.0} °C"), "gpu_temp", gt) };
+            let (what, kind, value) = if ct >= wd.cpu_max_c {
+                (format!("CPU at {ct:.0} °C"), "cpu_temp", ct)
+            } else if gt >= wd.gpu_max_c {
+                (format!("GPU at {gt:.0} °C"), "gpu_temp", gt)
+            } else {
+                (format!("GPU memory at {vt:.0} °C"), "vram_temp", vt)
+            };
             self.fallback(format!("{what} for {} s", wd.seconds), kind, value);
             return;
         }
@@ -782,6 +788,7 @@ impl Core {
                     "crashes": st.crashes,
                     "cpu_test": st.cpu,
                     "gpu_test": st.gpu,
+                    "cpu_per_core_test": st.cpu_per_core,
                     "tune": tune,
                 }))
             })
@@ -914,7 +921,10 @@ impl Core {
         if hw_errors > 0 {
             detail = format!("{detail} {hw_errors} kernel-reported hardware error(s)").trim().to_string();
         }
+        // A CLI per-core run says "cpu"; its per-core phases tell.
+        let per_core = kind == "cpu-per-core" || (kind != "gpu" && !run_load(r, &st).cores.is_empty());
         let res = TestResult {
+            kind: if per_core { "cpu-per-core".into() } else { kind.to_string() },
             time: now(),
             seconds: r.get("seconds").and_then(Value::as_f64).unwrap_or(now() - st.started),
             passed,
@@ -929,6 +939,9 @@ impl Core {
                 rec.gpu = Some(res.clone());
             } else {
                 rec.cpu = Some(res.clone());
+                if per_core {
+                    rec.cpu_per_core = Some(res.clone());
+                }
             }
         }
         self.clear_dirty();
@@ -1265,6 +1278,9 @@ impl Core {
                 if let Some(v) = req.get("gpu_max_c").and_then(Value::as_f64) {
                     w.gpu_max_c = v.clamp(60.0, 110.0);
                 }
+                if let Some(v) = req.get("vram_max_c").and_then(Value::as_f64) {
+                    w.vram_max_c = v.clamp(60.0, 110.0);
+                }
                 if let Some(v) = req.get("seconds").and_then(Value::as_u64) {
                     w.seconds = (v as u32).clamp(1, 120);
                 }
@@ -1401,6 +1417,12 @@ fn test_window(h: &History, load: &LoadWindow, kind: &str, started: f64, ended: 
         }
     });
     (from.max(started), load.until.unwrap_or(ended).min(ended))
+}
+
+/// The load window of a run that ends: the one the CLI sent in
+/// `r["load"]`, else the one the daemon read from its own run's progress.
+fn run_load(r: &Value, st: &StressState) -> LoadWindow {
+    r.get("load").and_then(|v| serde_json::from_value::<LoadWindow>(v.clone()).ok()).filter(|l| l.from.is_some()).unwrap_or_else(|| st.load.clone())
 }
 
 /// Each phase's tested core clock from the per-tick thread clocks
