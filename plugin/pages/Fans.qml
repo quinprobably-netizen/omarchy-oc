@@ -258,22 +258,20 @@ Column {
           urgent: modelData.urgent
         }
       }
-      Row {
-        visible: page.boardSensors.length > 0
-        spacing: sensorFlow.spacing
-        Repeater {
-          model: page.boardSensors
-          SensorReading {
-            required property var modelData
-            label: modelData.label
-            value: modelData.text
-            // Where the reading comes from: a board sensor by its usual
-            // wiring, not a curve input.
-            HoverHandler { id: boardHover }
-            Controls.ToolTip.visible: boardHover.hovered
-            Controls.ToolTip.delay: 400
-            Controls.ToolTip.text: modelData.tip
-          }
+      // Board and module sensors flow on with the rest, each reading
+      // free to wrap on its own, so the lines fill.
+      Repeater {
+        model: page.boardSensors
+        SensorReading {
+          required property var modelData
+          label: modelData.label
+          value: modelData.text
+          // Where the reading comes from: a board sensor by its usual
+          // wiring, or a DIMM's own sensor; not a curve input.
+          HoverHandler { id: boardHover }
+          Controls.ToolTip.visible: boardHover.hovered
+          Controls.ToolTip.delay: 400
+          Controls.ToolTip.text: modelData.tip
         }
       }
     }

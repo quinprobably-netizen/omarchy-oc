@@ -138,6 +138,26 @@ function dimmRows(info) {
   })
 }
 
+// The DIMM temperature sensors' readings (status mem.reading.dimm_temps:
+// [{dimm, slot, temp}], from an SPD hub or jc42 sensor) for the populated
+// rows, in their order: "43 °C" per row, "" where none can be matched.
+// The sensors carry no SMBIOS locator, so they are paired in slot order
+// only when there are as many readings as modules; otherwise nothing is
+// claimed for any row.
+function dimmTemps(st, populatedCount) {
+  var list = st && st.mem && st.mem.reading && Array.isArray(st.mem.reading.dimm_temps) ? st.mem.reading.dimm_temps : []
+  var n = Math.max(0, Math.floor(Number(populatedCount) || 0))
+  var out = []
+  for (var i = 0; i < n; i++) out.push("")
+  if (list.length === 0 || list.length !== n) return out
+  var sorted = list.slice().sort(function(a, b) { return (num(a && a.slot) || 0) - (num(b && b.slot) || 0) })
+  for (var j = 0; j < n; j++) {
+    var t = num(sorted[j] && sorted[j].temp)
+    if (t !== null) out[j] = Math.round(t) + " °C"
+  }
+  return out
+}
+
 // The one dim line under the populated modules: "3 empty slots: A0, B0,
 // B1" by short name; "" when every slot is filled.
 function emptySlotsText(rows) {
@@ -226,7 +246,15 @@ function layoutText(dimms) {
   return channelText(dimms)
 }
 
-// "16 GiB · DDR5-6400 · 1 of 4 slots · 1 DIMM (2×32-bit)": the header
+// The caption's form of the same fact, after "1 DIMM in 4 slots" has
+// counted the modules: "2×32-bit" for one DDR5 DIMM, else channelText.
+function busText(dimms) {
+  var fitted = (dimms || []).filter(function(d) { return d && d.populated })
+  if (fitted.length === 1 && /^DDR5/i.test(String(fitted[0].memory_type || ""))) return "2×32-bit"
+  return channelText(dimms)
+}
+
+// "16 GiB · DDR5-6400 · 1 DIMM in 4 slots · 2×32-bit": the header
 // caption, from SMBIOS when present (the speed is the configured one). No
 // voltage: SMBIOS's configured voltage is the JEDEC nominal, not the VDD an
 // EXPO/XMP kit really runs at, so printing it would mislead. The daemon's
@@ -248,9 +276,13 @@ function memCaption(info) {
     if (speed !== null) kind = kind !== "" ? kind + "-" + speed : speed + " MT/s"
     if (kind !== "") parts.push(kind)
   }
+  // The modules counted once: "1 DIMM in 4 slots", then how they are
+  // wired ("2×32-bit", "dual channel").
   var slots = num(m.slots_total), populated = num(m.slots_populated)
-  if (slots !== null && slots > 0) parts.push((populated !== null ? populated + " of " : "") + slots + " slots")
-  var layout = layoutText(dimms)
+  if (slots !== null && slots > 0) {
+    parts.push(populated !== null ? populated + (populated === 1 ? " DIMM" : " DIMMs") + " in " + slots + " slots" : slots + " slots")
+  }
+  var layout = busText(dimms)
   if (layout !== "") parts.push(layout)
   return parts.join(" · ")
 }
@@ -386,9 +418,23 @@ function hasExtraSeries(st) {
 // A History row's label: the name and the newest value, {name: "RAM",
 // value: "57 %", urgent} (the page draws "RAM · " dim and the value bold,
 // urgent above 90 % like the usage bars); value "" with no sample.
+//
+// `range` is what the row says at rest: the window's lowest and highest
+// sample ("54–60 %"; "57 %" when they round alike), so the History row
+// adds what the Usage row (the value now) does not say. "" with no sample.
 function historyLabel(name, series) {
   var end = ramEnd(series)
-  return { name: String(name), value: end ? end.text : "", urgent: end !== null && end.value / 100 > URGENT_FRAC }
+  var list = series && series.length !== undefined ? series : []
+  var lo = Infinity, hi = -Infinity
+  for (var i = 0; i < list.length; i++) {
+    var v = Number(list[i])
+    if (!isFinite(v)) continue
+    if (v < lo) lo = v
+    if (v > hi) hi = v
+  }
+  var range = ""
+  if (isFinite(lo)) range = Math.round(lo) === Math.round(hi) ? pct(hi / 100) : Math.round(lo) + "–" + pct(hi / 100)
+  return { name: String(name), value: end ? end.text : "", range: range, urgent: end !== null && end.value / 100 > URGENT_FRAC }
 }
 
 // The VRAM row's tooltip: the program holding the most VRAM, from the
@@ -413,6 +459,6 @@ if (typeof module !== "undefined") {
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramEnd: ramEnd, peakIn: peakIn, ramHistoryHint: ramHistoryHint,
     hasExtraSeries: hasExtraSeries, URGENT_FRAC: URGENT_FRAC,
-    layoutText: layoutText, vramSeries: vramSeries, pctSeries: pctSeries, historyLabel: historyLabel, vramTopText: vramTopText
+    layoutText: layoutText, busText: busText, dimmTemps: dimmTemps, vramSeries: vramSeries, pctSeries: pctSeries, historyLabel: historyLabel, vramTopText: vramTopText
   }
 }

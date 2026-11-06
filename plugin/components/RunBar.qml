@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 
@@ -18,6 +19,9 @@ Column {
   property var ticks: []
   property var current: null
   property var errorTicks: []
+  // One tooltip line per error tick, in the same order (lib/test.js
+  // errorTips); a tick without one has no tooltip.
+  property var errorTips: []
   property bool failed: false
   property string elapsedText: ""
   property string remainingText: ""
@@ -77,15 +81,30 @@ Column {
     }
 
     // An error at the moment it arrived: a 2 px urgent mark standing past
-    // the track's edges.
+    // the track's edges. Hovering it (a wider hit area round the mark)
+    // shows its `errorTips` line ("error at 1:12 · core 3 · 84 °C").
     Repeater {
       model: bar.errorTicks
       Rectangle {
+        id: errorTick
         required property var modelData
+        required property int index
+        readonly property string tip: bar.errorTips && index < bar.errorTips.length ? String(bar.errorTips[index]) : ""
         x: Math.round(Math.min(track.width - width, Number(modelData) * track.width))
         width: Math.max(2, Style.space(2))
         height: parent.height
         color: bar.urgent
+
+        MouseArea {
+          anchors.centerIn: parent
+          width: Style.space(10)
+          height: parent.height + Style.space(4)
+          hoverEnabled: true
+          acceptedButtons: Qt.NoButton
+          Controls.ToolTip.visible: containsMouse && errorTick.tip !== ""
+          Controls.ToolTip.delay: 200
+          Controls.ToolTip.text: errorTick.tip
+        }
       }
     }
   }

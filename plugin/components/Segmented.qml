@@ -6,7 +6,8 @@ import "../lib/tokens.js" as Tokens
 
 // A pick-one strip: a dim pill with the chosen segment filled.
 //
-// `options` is a string[] (label == value) or an array of {value, label}.
+// `options` is a string[] (label == value) or an array of {value, label}
+// (and `warn`, drawn only with `warnMarks`).
 // The caller owns the value: bind `value` to real state and act on
 // `changed(value)`. Set `enabled: false` to dim it and refuse clicks.
 // `hasCursor` rings it as the page's keyboard cursor; Left/Right
@@ -21,6 +22,11 @@ Rectangle {
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.caption
   property bool hasCursor: false
+  // Off by default: when on, an option object with `warn: true` gets a
+  // small ring in `urgent` after its label (a risky profile never kept,
+  // as the Overview chips mark it).
+  property bool warnMarks: false
+  property color urgent: Commons.Color.urgent
 
   signal changed(string value)
 
@@ -71,7 +77,11 @@ Rectangle {
         readonly property string v: seg.valueOf(modelData)
         readonly property bool on: v === seg.shownValue
 
-        implicitWidth: label.implicitWidth + Style.space(16)
+        // An option marked `warn` (with `warnMarks` on): a small urgent
+        // ring after its label, the Overview chips' never-kept mark.
+        readonly property bool warned: seg.warnMarks && !!modelData && typeof modelData === "object" && modelData.warn === true
+
+        implicitWidth: labelRow.implicitWidth + Style.space(16)
         implicitHeight: label.implicitHeight + Style.space(6)
         radius: seg.radius > 0 ? Math.max(2, seg.radius - seg.pad) : 0
         color: on ? Style.selectedFillFor(seg.foreground, seg.accent)
@@ -83,15 +93,31 @@ Rectangle {
         scale: mouse.pressed ? Tokens.PRESS_SCALE : 1
         Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
-        Text {
-          id: label
+        Row {
+          id: labelRow
           anchors.centerIn: parent
-          textFormat: Text.PlainText
-          text: seg.labelOf(cell.modelData)
-          color: cell.on ? seg.foreground : seg.dim
-          font.family: seg.fontFamily
-          font.pixelSize: seg.fontSize
-          font.bold: cell.on
+          spacing: Style.space(4)
+
+          Text {
+            id: label
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: seg.labelOf(cell.modelData)
+            color: cell.on ? seg.foreground : seg.dim
+            font.family: seg.fontFamily
+            font.pixelSize: seg.fontSize
+            font.bold: cell.on
+          }
+          Rectangle {
+            visible: cell.warned
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(7)
+            height: width
+            radius: width / 2
+            color: "transparent"
+            border.width: Math.max(1, Style.space(1.5))
+            border.color: seg.urgent
+          }
         }
 
         MouseArea {

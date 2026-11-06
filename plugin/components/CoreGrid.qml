@@ -13,6 +13,7 @@ import "../lib/tokens.js" as Tokens
 //                       or staged; "±0" dimmed at stock; urgent past −30,
 //                       outside the BIOS range)
 //     4957 MHz ✓        the core's clock now, and a verdict when there is one
+//    [=====-----]       the clock as a meter over the driver ceiling
 //
 // `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
 // mhz, test, errors}); `mhz` may be null (the clock line is then empty). A
@@ -44,14 +45,20 @@ Grid {
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
   property color okColor: accent
-  // Data marks: the clock bar along each tile's bottom edge (the core's
+  // Data marks: the clock meter at each tile's foot (the core's
   // clock over `ceilingMhz`, the driver ceiling; none without one or with
   // `showClock` off) and the small centred Curve Optimizer bar under a
   // non-zero offset (0 at the centre, −30 at the left end, +30 at the
   // right; Model.coBar).
   property color dataColor: accent
   property var ceilingMhz: null
+  // Lines the results-only grid keeps for each tile's verdict: 2 puts a
+  // tile's `verdictSub` (the loaded core's clock) under its word, and
+  // every tile reserves the line.
+  property int verdictLines: 1
   property string fontFamily: Style.font.family
+
+  FontMetrics { id: lineMetrics; font.family: grid.fontFamily; font.pixelSize: Style.font.caption }
 
   signal tapped(int core)
 
@@ -162,12 +169,13 @@ Grid {
           font.bold: true
 
           // The offset's size against the ±30 range, in the line's
-          // descent (no extra row): a faint track and, from its centre,
+          // descent (no extra row): a faint track with a tick at its
+          // centre (0, so "±0" still shows a mark) and, from the centre,
           // the value's share, in the value's own colour.
           Item {
             id: coTrack
             readonly property var span: Model.coBar(tile.modelData.co)
-            visible: span !== null
+            visible: Model.num(tile.modelData.co) !== null
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             width: Math.round(parent.width * 0.6)
@@ -178,29 +186,53 @@ Grid {
               color: Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.1)
             }
             Rectangle {
+              visible: coTrack.span !== null
               x: coTrack.span ? Math.round(coTrack.span.from * coTrack.width) : 0
               width: coTrack.span ? Math.max(1, Math.round((coTrack.span.to - coTrack.span.from) * coTrack.width)) : 0
               height: parent.height
               color: tile.beyond ? grid.urgent : tile.marked ? grid.accent : grid.dataColor
+            }
+            // The centre tick, a hair taller than the track.
+            Rectangle {
+              x: Math.round(coTrack.width / 2) - Math.floor(width / 2)
+              anchors.verticalCenter: parent.verticalCenter
+              width: 1
+              height: parent.height + Style.space(2)
+              color: Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.45)
             }
           }
         }
 
         Text {
           width: parent.width
+          // A results-only grid may keep a second line for the loaded
+          // core's clock (`verdictLines`); every tile reserves it, so the
+          // rows do not jump as the phases move on.
+          height: grid.verdictLines > 1 && !grid.showClock ? Math.ceil(lineMetrics.lineSpacing * grid.verdictLines) : implicitHeight
           horizontalAlignment: Text.AlignHCenter
           elide: Text.ElideRight
+          maximumLineCount: grid.showClock ? 1 : Math.max(1, grid.verdictLines)
           textFormat: Text.PlainText
           text: {
             var n = tile.modelData.errors > 0 ? String(tile.modelData.errors) : ""
             var v = tile.modelData.test === "pass" ? "✓" : tile.modelData.test === "fail" ? n + "✗" : tile.modelData.test === "run" ? "…" : ""
-            if (!grid.showClock) return tile.modelData.verdictText !== undefined ? String(tile.modelData.verdictText) : v
+            // "testing · 5100 MHz": on two lines when the grid keeps two.
+            var word = tile.modelData.verdictText !== undefined ? String(tile.modelData.verdictText) : v
+            var sub = tile.modelData.verdictSub ? String(tile.modelData.verdictSub) : ""
+            if (!grid.showClock) return sub === "" ? word : word + (grid.verdictLines > 1 ? "\n" : " · ") + sub
             var clock = Model.fmtMhz(tile.modelData.mhz)
             return [clock, v].filter(function(s) { return s !== "" }).join(" ")
           }
           color: tile.modelData.test === "fail" ? grid.urgent : grid.dim
           font.family: grid.fontFamily
           font.pixelSize: Style.font.caption
+        }
+
+        // Room for the clock meter under the clock line.
+        Item {
+          visible: clockMeter.visible
+          width: 1
+          height: clockMeter.height + Style.space(1)
         }
       }
 
@@ -214,17 +246,29 @@ Grid {
         color: tile.verdict
       }
 
-      // The clock bar: the core's clock over the ceiling, 2 px along the
-      // bottom edge, stacked on the verdict strip when one shows.
+      // The clock meter: the core's clock over the ceiling, a 3 px fill on
+      // a dim track inset 4 px from the tile's sides and bottom (the
+      // Memory usage row's anatomy), so it reads as a meter, not an
+      // underline; the verdict strip keeps the edge itself.
       Rectangle {
+        id: clockMeter
         readonly property var share: grid.showClock ? Model.coreClockShare(tile.modelData.mhz, grid.ceilingMhz) : null
         visible: share !== null
         anchors.left: parent.left
+        anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: verdictStrip.visible ? verdictStrip.height : 0
-        width: share !== null ? Math.round(parent.width * share) : 0
-        height: Math.max(2, Style.space(2))
-        color: grid.dataColor
+        anchors.margins: Style.space(4)
+        height: Math.max(2, Style.space(3))
+        radius: height / 2
+        color: Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.1)
+
+        Rectangle {
+          anchors.left: parent.left
+          height: parent.height
+          radius: parent.radius
+          width: clockMeter.share !== null ? Math.max(height, Math.round(parent.width * clockMeter.share)) : 0
+          color: grid.dataColor
+        }
       }
 
       MouseArea {

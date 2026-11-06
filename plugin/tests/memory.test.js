@@ -170,15 +170,15 @@ test("memNote and memSummary pass the daemon's text through plain()", () => {
 
 test("memCaption: sentence case, from SMBIOS when present: size, type-speed, slots, channels; no voltage", () => {
   assert.equal(Mem.memCaption(userInfo), "15.2 GiB · 4 slots")
-  assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · 2 of 4 slots · dual channel")
+  assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · 2 DIMMs in 4 slots · dual channel")
   // SMBIOS's configured voltage is the JEDEC nominal, not an EXPO kit's real VDD: left out.
-  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · 1 of 4 slots · 1 DIMM (2×32-bit)", "one DDR5 DIMM is two 32-bit subchannels")
+  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · 1 DIMM in 4 slots · 2×32-bit", "one DDR5 DIMM is two 32-bit subchannels, counted once")
   assert.equal(Mem.memCaption(null), "")
   assert.equal(Mem.memCaption({ mem: { meminfo_total_mib: 1024, slots_total: 0 } }), "1 GiB")
   // No channel, no type: each part is simply left out.
   const bare = { mem: { total_installed_mib: 8192, slots_total: 2, slots_populated: 1,
     dimms: [{ populated: true, locator: "DIMM 0", speed_mts: 3200 }] } }
-  assert.equal(Mem.memCaption(bare), "8 GiB · 3200 MT/s · 1 of 2 slots")
+  assert.equal(Mem.memCaption(bare), "8 GiB · 3200 MT/s · 1 DIMM in 2 slots")
 })
 
 test("usageRows: RAM, swap and VRAM with fractions, text and the urgent flag above 90 %", () => {
@@ -311,9 +311,20 @@ test("history rows: the VRAM series when the daemon records it, labels with the 
   const st = { history: { series: { mem_used_pct: [55, 57.2], vram_used_pct: [90, null, 96.4] } } }
   assert.deepEqual(Mem.vramSeries(st), [90, NaN, 96.4])
   assert.deepEqual(Mem.vramSeries({ history: { series: { mem_used_pct: [1, 2] } } }), [], "an older daemon: no VRAM row")
-  assert.deepEqual(Mem.historyLabel("RAM", Mem.ramSeries(st)), { name: "RAM", value: "57 %", urgent: false })
-  assert.deepEqual(Mem.historyLabel("VRAM", Mem.vramSeries(st)), { name: "VRAM", value: "96 %", urgent: true })
-  assert.deepEqual(Mem.historyLabel("VRAM", []), { name: "VRAM", value: "", urgent: false })
+  assert.deepEqual(Mem.historyLabel("RAM", Mem.ramSeries(st)), { name: "RAM", value: "57 %", range: "55–57 %", urgent: false })
+  assert.deepEqual(Mem.historyLabel("VRAM", Mem.vramSeries(st)), { name: "VRAM", value: "96 %", range: "90–96 %", urgent: true })
+  assert.deepEqual(Mem.historyLabel("VRAM", []), { name: "VRAM", value: "", range: "", urgent: false })
+  assert.equal(Mem.historyLabel("RAM", [57.2, 56.9, 57.4]).range, "57 %", "a flat window reads as one figure")
+})
+
+test("dimmTemps: a module's sensor reading, paired only when every module has one", () => {
+  const st = (temps) => ({ mem: { reading: { dimm_temps: temps } } })
+  assert.deepEqual(Mem.dimmTemps(st([{ dimm: "DIMM 1", slot: 1, temp: 43.4 }]), 1), ["43 °C"])
+  assert.deepEqual(Mem.dimmTemps(st([{ dimm: "DIMM 3", slot: 3, temp: 45 }, { dimm: "DIMM 1", slot: 1, temp: 41 }]), 2), ["41 °C", "45 °C"], "slot order")
+  assert.deepEqual(Mem.dimmTemps(st([{ dimm: "DIMM 1", slot: 1, temp: 43 }]), 2), ["", ""], "one reading for two modules: claim nothing")
+  assert.deepEqual(Mem.dimmTemps(st([{ dimm: "DIMM 1", slot: 1, temp: null }]), 1), [""], "a sensor that has not read yet")
+  assert.deepEqual(Mem.dimmTemps(st([]), 1), [""], "the live board: no sensors")
+  assert.deepEqual(Mem.dimmTemps(null, 1), [""])
 })
 
 test("vramTopText: the program holding the most VRAM", () => {

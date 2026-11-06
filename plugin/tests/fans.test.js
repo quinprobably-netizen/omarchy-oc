@@ -95,7 +95,7 @@ test("rpm and percent text", () => {
   assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "the command column: text only, no mark on the rpm bar")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
-  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 % of range", "the live readout names the smoothed temperature, and that % is a share of the calibrated range")
+  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature; the y axis title says % of range")
 })
 
 test("the meter is measured rpm over the calibrated max; a fan without a max has an empty meter", () => {
@@ -345,4 +345,12 @@ test("boardSensors: chipset and VRM from the it8689, gigabyte_wmi as the fallbac
   assert.deepEqual(F.boardSensors({ platform: { reading: { temps: [temps[0], temps[3]] } } }), [], "unmapped sensors are not named")
   assert.deepEqual(F.boardSensors({}), [])
   assert.deepEqual(F.boardSensors(null), [])
+})
+
+test("boardSensors: the DIMMs' own sensors after the board's, when they read", () => {
+  const one = { mem: { reading: { dimm_temps: [{ dimm: "DIMM 1", slot: 1, driver: "spd5118", temp: 43.4 }] } } }
+  assert.deepEqual(F.boardSensors(one), [{ id: "dimm/0", label: "DIMM", text: "43 °C", tip: "Module sensor (spd5118, DIMM 1)" }])
+  const two = { mem: { reading: { dimm_temps: [{ dimm: "DIMM 1", temp: 41 }, { dimm: "DIMM 3", temp: null }] } } }
+  assert.deepEqual(F.boardSensors(two).map(s => [s.label, s.text]), [["DIMM 1", "41 °C"]], "named by the daemon; an unread one is left out")
+  assert.deepEqual(F.boardSensors({ mem: { reading: { dimm_temps: [] } } }), [], "the live board has none")
 })

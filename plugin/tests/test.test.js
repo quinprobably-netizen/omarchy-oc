@@ -429,18 +429,19 @@ test("phaseMarks: per-core runs cut the bar at each phase and tint the current o
 
 test("logErrors / errorShares: an error's time is the line whose count rose", () => {
   let log = T.logErrors(null, { event: "test-progress", t: 5, errors: 0 })
-  assert.deepEqual(log, { errors: 0, times: [] })
+  assert.deepEqual(log, { errors: 0, times: [], marks: [], cores: {} })
   log = T.logErrors(log, { event: "test-progress", t: 40, errors: 1 })
   log = T.logErrors(log, { event: "test-progress", t: 41, errors: 1 })
   log = T.logErrors(log, { event: "test-progress", t: 90, errors: 3 })
-  assert.deepEqual(log, { errors: 3, times: [40, 90] })
+  assert.deepEqual([log.errors, log.times], [3, [40, 90]])
+  assert.deepEqual(log.marks, [{ t: 40, core: null, temp: null }, { t: 90, core: null, temp: null }])
   // Not a progress line: unchanged.
   assert.equal(T.logErrors(log, { event: "test-done", errors: 3 }), log)
   // A count that drops is a new run.
-  assert.deepEqual(T.logErrors(log, { event: "test-progress", t: 2, errors: 0 }), { errors: 0, times: [] })
+  assert.deepEqual(T.logErrors(log, { event: "test-progress", t: 2, errors: 0 }), { errors: 0, times: [], marks: [], cores: {} })
   // The first line the page sees (opened mid-run): errors already counted
   // have no known time.
-  assert.deepEqual(T.logErrors(null, { event: "test-progress", t: 300, errors: 2 }), { errors: 2, times: [] })
+  assert.deepEqual(T.logErrors(null, { event: "test-progress", t: 300, errors: 2 }), { errors: 2, times: [], marks: [], cores: {} })
   assert.deepEqual(T.errorShares([40, 90, 500], 200), [0.2, 0.45, 1])
   // A run starts on an empty list, after a verdict, or with another kind;
   // a later line of the same phase (which pushEvent folds into one) does not.
@@ -460,10 +461,40 @@ test("testView: elapsed and the planned total for the bar's ends", () => {
   assert.equal(T.testView([], { kind: "cpu", seconds: null, cores: [], running: true }).total, null)
 })
 
-test("traceBands: the run's temperature, then its clock", () => {
+test("traceBands: the run's temperature, its clock and its power; a GPU run's temperature and power", () => {
   const s = [{ key: "clock" }, { key: "temp" }, { key: "power" }]
-  assert.deepEqual(T.traceBands(s).map(x => x.key), ["temp", "clock"])
+  assert.deepEqual(T.traceBands(s).map(x => x.key), ["temp", "clock", "power"])
+  assert.deepEqual(T.traceBands(s, true).map(x => x.key), ["temp", "power"])
+  assert.deepEqual(T.traceBands([{ key: "temp" }]).map(x => x.key), ["temp"])
   assert.deepEqual(T.traceBands(null), [])
+})
+
+test("logErrors / errorTips: each error tick says when, and the core and temperature when known", () => {
+  const line = (t, errors, cores, phase) => ({ event: "test-progress", kind: "cpu-per-core", phase: phase || "all cores", t, errors, cores })
+  let log = T.logErrors(null, line(5, 0, [{ core: 0, errors: 0 }, { core: 3, errors: 0 }]))
+  assert.deepEqual(log.cores, { 0: 0, 3: 0 })
+  // Core 3's own count rose: the error is its.
+  log = T.logErrors(log, line(72, 1, [{ core: 0, errors: 0 }, { core: 3, errors: 1 }]), 84.4)
+  assert.deepEqual(log.marks, [{ t: 72, core: 3, temp: 84 }])
+  // No per-core counts: the phase's core.
+  log = T.logErrors(log, line(200, 2, null, "core 5"))
+  assert.deepEqual(log.marks[1], { t: 200, core: 5, temp: null })
+  assert.deepEqual(T.errorTips(log.marks, "error at %1"), ["error at 1:12 · core 3 · 84 °C", "error at 3:20 · core 5"])
+  // A GPU run: only the time.
+  assert.deepEqual(T.errorTips([{ t: 30, core: null, temp: null }]), ["error at 0:30"])
+  assert.deepEqual(T.errorTips(null), [])
+  assert.equal(require("../i18n/en.json")["test.error.at"], "error at %1")
+})
+
+test("tileStates: the core a per-core phase runs shows its clock under the load", () => {
+  const tiles = [{ core: 0, co: 0, mhz: 5100.4 }, { core: 1, co: 0, mhz: 2400 }, { core: 2, co: 0, mhz: null }]
+  const v = { core: 0, cores: [{ core: 0, state: "run", errors: 0 }, { core: 1, state: "ok", errors: 0 }, { core: 2, state: "idle", errors: 0 }] }
+  assert.deepEqual(T.tileStates(tiles, v).map(t => t.verdictSub), ["5100 MHz", "", ""])
+  // The all-core phase runs every core: no one clock to single out.
+  const all = { core: null, cores: [{ core: 0, state: "run", errors: 0 }, { core: 1, state: "run", errors: 0 }] }
+  assert.deepEqual(T.tileStates(tiles, all).map(t => t.verdictSub), ["", "", ""])
+  // The running core without a clock reading: nothing.
+  assert.equal(T.tileStates(tiles, { core: 2, cores: [{ core: 2, state: "run", errors: 0 }] })[2].verdictSub, "")
 })
 
 // ---- round 11: peaks, crashes, copy ------------------------------------------

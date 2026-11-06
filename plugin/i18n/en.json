@@ -113,6 +113,8 @@
   "cpu.chart.tctl": "Tctl limit",
   "cpu.chart.ppt": "PPT",
   "cpu.chart.spec": "%1 spec",
+  "cpu.chart.clock": "Clock · avg",
+  "cpu.chart.peak_core": "peak core",
   "cpu.limit.held_own": "until reboot",
   "cpu.clock.dense_tip": "Zen 4c cores top out near 3700–3800 MHz; a higher limit has no effect.",
   "page.fans": "Fans",
@@ -200,7 +202,7 @@
   "gpu.chart.limit": "PL1",
   "gpu.idle": "idle",
   "gpu.limits": "Limits",
-  "gpu.limits.hint": "clocks live · PL1 raise: Apply",
+  "gpu.limits.hint": "clocks live · power: Apply",
   "gpu.staged": "staged",
   "gpu.power": "Power (PL1)",
   "gpu.max_clock": "Max clock",
@@ -211,7 +213,10 @@
   "gpu.throttle.none": "none",
   "gpu.throttle": "Throttle: %1",
   "gpu.clients": "Using the GPU",
-  "gpu.clients.hint": "VRAM share · engine time",
+  "gpu.clients.hint": "VRAM · share · engine %",
+  "gpu.clients.col.vram": "VRAM",
+  "gpu.clients.col.share": "share",
+  "gpu.clients.col.busy": "engine %",
   "gpu.clients.none": "nothing is using the GPU",
   "gpu.unavailable": "No supported GPU (xe) found",
   "gpu.reset": "reset",
@@ -307,5 +312,6 @@
   "test.core.pending": "pending",
   "test.core.testing": "testing",
   "test.length.running": "running",
-  "test.crashes": "crashed %1× at boot"
+  "test.crashes": "crashed %1× at boot",
+  "test.error.at": "error at %1"
 }
