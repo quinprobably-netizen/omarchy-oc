@@ -17,15 +17,17 @@ import "../components"
 //
 //   prove      the run card, the page's dominant element: what to prove as
 //              tabs (CPU all cores · CPU per core · GPU) over a well that
-//              says in one sentence what that test does, how long to run
-//              it and one large Start. While a test runs the same card is
-//              the live run: headline, the loaded part's trace, progress
-//              with error ticks, the per-core verdicts and Stop. A failing
+//              says in one sentence what that test does, then "Run for
+//              [length]" and Start on one row. While a test runs the same
+//              card is the live run: headline (with the power draw), the
+//              loaded part's temperature and clock trace, progress with
+//              error ticks, the per-core verdicts and Stop. A failing
 //              core's safer Curve Optimizer value follows the card.
 //   read       Results: one line per profile with its CPU and GPU verdict
-//              ("✓ 40 min", "✗ 2 min · 3 errors"), the active profile first
-//              with what its last run measured; then History, a Section
-//              ("4 runs · last passed 7 h ago") with every recorded run.
+//              ("✓ 40 min", "✗ 2 min · 3 errors"), the active profile
+//              first ("Perf active") with what its last run measured. Each
+//              profile keeps one result per part, so this is the whole
+//              record (no separate history).
 //
 // The daemon owns the run (its test-progress / test-done events), so a
 // closed panel loses nothing.
@@ -112,7 +114,6 @@ Column {
   readonly property var tiles: T.tileStates(Model.coreTiles(st, run ? run.tune : tune, null, null), view,
     { pending: strings.t("test.core.pending"), testing: strings.t("test.core.testing") })
   readonly property bool showRun: view.running || view.done !== null
-  readonly property var history: T.testHistory(st, Model.profileLabel)
   // The profile the page is about: the running test's, else the active one.
   readonly property string shownProfile: running && run ? run.profile : root.active
   readonly property string shownProfileLabel: Model.plain(Model.profileLabel(shownProfile))
@@ -143,7 +144,19 @@ Column {
   // The live trace: the GPU's series for a GPU run, else the CPU's, in the
   // panel's data roles; the per-core run's phases on the progress bar.
   readonly property bool traceIsGpu: shownKind === "gpu"
-  readonly property var traceColors: ({ clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) })
+  // The clock in the data tint; the temperature (and the power, which is
+  // only text) neutral, also when hot.
+  readonly property var traceColors: ({ clock: String(root.dataColor), temp: String(root.dim), tempHot: String(root.dim), power: String(root.dim) })
+  readonly property var traceSeries: !running ? [] : traceIsGpu
+    ? Gpu.chartSeries(st, traceColors,
+        { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
+          idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max"),
+          hot: strings.t("gpu.chart.hot"), vram: strings.t("gpu.vram") }, ChartLib.holdBlips)
+    : Model.cpuChartSeries(st, run ? run.tune : tune, traceColors,
+        { clock: strings.t("cpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
+          max: strings.t("gpu.chart.max"), tctl: strings.t("cpu.chart.tctl"), ppt: strings.t("cpu.chart.ppt"),
+          spec: strings.t("cpu.chart.spec"), peakCore: strings.t("cpu.chart.peak_core") })
+  readonly property string tracePower: T.tracePower(traceSeries)
   readonly property var phases: T.phaseMarks(run ? run.kind : "", run ? run.seconds : null, coreList.map(function(c) { return c.core }),
     view.elapsed, view.running ? view.phase : "")
 
@@ -167,17 +180,15 @@ Column {
     root.edit("smu.co_cores." + s.core, s.co)
   }
 
-  // Opens the History section (the harness, a future pageArgs).
-  function openHistory() { historySection.setExpanded(true) }
+  // The ended run in the Results' verdict form (T.doneHeadline).
+  readonly property var done: T.doneHeadline(view.done, run ? run.seconds : null, view.elapsed, {
+    errors: function(n) { return strings.tn("test.errors", n) },
+    unrecorded: strings.t("test.unrecorded"),
+    stopped: strings.t("test.done.stopped")
+  })
 
   function headline() {
     var v = view, s = strings
-    if (v.done !== null) {
-      let h = v.done.interrupted ? s.t("test.stopped") : v.done.passed ? s.t("test.passed") : s.t("test.failed")
-      if (v.done.errors > 0) h += " · " + s.tn("test.errors", v.done.errors).arg(v.done.errors)
-      if (!v.done.recorded) h += " · " + s.t("test.unrecorded")
-      return h
-    }
     if (!v.running) return ""
     var parts = [s.t("test.running")]
     if (run && run.seconds === null) parts.push(s.t("test.cli"))
@@ -187,6 +198,8 @@ Column {
     else if (v.core !== null) parts.push(s.t("test.phase.core").arg(v.core))
     else parts.push(v.phase)
     if (v.rate !== "") parts.push(v.rate)
+    // The loaded part's power: the trace has no power band.
+    if (tracePower !== "") parts.push(tracePower)
     // The time left is at the progress bar's right end; the error count
     // follows in urgent (runningErrors).
     return parts.join(" · ")
@@ -197,6 +210,22 @@ Column {
     var v = view
     if (!v.running || v.done !== null || !(v.errors > 0)) return ""
     return strings.tn("test.errors", v.errors).arg(v.errors)
+  }
+
+  // The headline as Segments parts: words fg, figures mono, errors urgent.
+  function headlineParts() {
+    var sep = [["·", "w"]]
+    var d = done
+    var out = []
+    if (view.done !== null) {
+      out = Tokens.parts(d.text, "n", "f")
+      if (d.errors !== "") out = out.concat(sep, Tokens.parts(d.errors, "u", "u"))
+      if (d.note !== "") out = out.concat(sep, [[d.note, "w"]])
+      return out
+    }
+    var h = Tokens.parts(headline(), "n", "f")
+    var e = runningErrors()
+    return e !== "" ? h.concat(sep, Tokens.parts(e, "u", "u")) : h
   }
 
   function detail() {
@@ -223,10 +252,9 @@ Column {
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   // The card's controls in reading order (the tabs and the length drop out
   // while a test runs; Stop takes Start's place), the suggestion's Set,
-  // the live trace, then the History header.
+  // then the live trace.
   property int cursor: -1
   readonly property var focusables: [kindTabs, lengthSeg, actionButton, stopButton, setButton, traceChart]
-    .concat(historySection.keys([]))
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -395,55 +423,47 @@ Column {
         width: parent.width
         spacing: Style.space(10)
 
-        // "Running · core 3 · 40 blocks/s" then, from the first error, the
-        // count in urgent; "Passed" / "Failed · 2 errors" once it ended.
+        // "Running · core 3 · 40 blocks/s · 84 W" then, from the first
+        // error, the count in urgent; once it ended the Results' verdict
+        // form, "✓ 30 min" / "✗ 2 min · 3 errors" / "Stopped at 1:10".
+        // Figures in the mono, words and units in the sans.
         Row {
           width: parent.width
+          spacing: Style.space(6)
           Text {
-            width: Math.min(implicitWidth, parent.width - (errorsText.visible ? errorsText.implicitWidth : 0))
-            elide: Text.ElideRight
+            id: doneGlyph
+            visible: text !== ""
+            anchors.baseline: headlineParts.baseline
             textFormat: Text.PlainText
-            text: page.headline()
-            color: page.view.done !== null && !page.view.done.passed && !page.view.done.interrupted ? page.urgent
-              : page.view.done !== null && page.view.done.passed ? page.okColor : page.fg
+            text: page.done.glyph
+            color: page.done.state === "pass" ? page.okColor : page.urgent
             font.family: page.sans
             font.pixelSize: page.root.typeBody
             font.weight: Font.DemiBold
           }
-          Text {
-            id: errorsText
-            visible: text !== ""
-            textFormat: Text.PlainText
-            text: page.runningErrors() !== "" ? " · " + page.runningErrors() : ""
-            color: page.urgent
-            font.family: page.sans
-            font.pixelSize: page.root.typeBody
-            font.weight: Font.DemiBold
+          Segments {
+            id: headlineParts
+            root: page.root
+            maxWidth: parent.width - (doneGlyph.visible ? doneGlyph.implicitWidth + parent.spacing : 0)
+            parts: page.headlineParts()
           }
         }
 
         // The live trace while the run loads the part (the CPU page's
-        // bands, or the GPU page's for a GPU run): its temperature against
-        // the limit it throttles at, its clock against the ceiling (CPU
-        // runs) and its power against the PPT or its spec (CPU) or the
-        // PL1 (GPU).
+        // series, or the GPU page's for a GPU run), two bands
+        // (T.traceBands): its temperature from 30 °C against the limit it
+        // throttles at, and its clock from half the ceiling against that
+        // ceiling, so a throttle reads as a drop, not a flat line. The
+        // power is in the headline.
         Chart {
           id: traceChart
           hasCursor: page.focused === traceChart
           dim2: page.root.dim2
           visible: page.view.running && sampleCount > 1
           width: parent.width
-          height: page.traceIsGpu ? Style.space(96) : Style.space(130)
+          height: Style.space(130)
           color: "transparent"
-          series: T.traceBands(page.traceIsGpu
-            ? Gpu.chartSeries(page.st, page.traceColors,
-                { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
-                  idle: page.strings.t("gpu.idle"), limit: page.strings.t("gpu.chart.limit"), clockMax: page.strings.t("gpu.chart.max"),
-                  hot: page.strings.t("gpu.chart.hot"), vram: page.strings.t("gpu.vram") }, ChartLib.holdBlips)
-            : Model.cpuChartSeries(page.st, page.run ? page.run.tune : page.tune, page.traceColors,
-                { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
-                  max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
-                  spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core") }), page.traceIsGpu)
+          series: T.traceBands(page.traceSeries, page.traceIsGpu, { temp: page.traceColors.temp, clock: page.traceColors.clock })
           weights: []
           tick: ChartLib.historyTick(page.st ? page.st.history : null)
           // The window, stated at the axis row's left end ("last 2 min").
@@ -452,6 +472,7 @@ Column {
           foreground: page.fg
           accent: page.accent
           fontFamily: page.fontFamily
+          sansFamily: page.sans
         }
 
         // Elapsed | phases (per-core runs), errors as they came | time left.
@@ -545,10 +566,15 @@ Column {
           lineHeight: 1.08
         }
 
-        Row {
+        // "Run for [2 min | 10 min | 30 min | 1 h]" and, at the row's
+        // right end, the page's one primary action: Start (the tab and the
+        // strip beside it say which test, how long).
+        Item {
           width: parent.width
-          spacing: Style.space(12)
+          implicitHeight: Math.max(lengthSeg.implicitHeight, actionButton.implicitHeight)
           Text {
+            id: runForText
+            anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: page.strings.t("test.runfor")
@@ -558,6 +584,8 @@ Column {
           }
           Segmented {
             id: lengthSeg
+            anchors.left: runForText.right
+            anchors.leftMargin: Style.space(12)
             anchors.verticalCenter: parent.verticalCenter
             hasCursor: page.focused === lengthSeg
             options: T.LENGTHS
@@ -566,50 +594,39 @@ Column {
             foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.root.typeSmall
             onChanged: function(v) { page.seconds = v }
           }
-        }
-
-        // The one large Start; on its left, the per-core run's real total
-        // (the length is each phase's, so the run takes longer) or a
-        // refusal from the daemon (pending settings, a test already
-        // running) in urgent.
-        Item {
-          width: parent.width
-          implicitHeight: actionButton.implicitHeight
-          Column {
-            anchors.left: parent.left
-            anchors.right: actionButton.left
-            anchors.rightMargin: Style.space(12)
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(2)
-            Segments {
-              visible: page.perCore
-              root: page.root
-              size: page.root.typeSmall
-              maxWidth: parent.width
-              parts: Tokens.parts(page.strings.t("test.length.percore")
-                .arg(T.fmtSpan(T.totalSeconds("cpu-per-core", page.shownSeconds, page.coreList.length)))
-                .arg(T.fmtSpan(T.perCoreSeconds(page.shownSeconds, page.coreList.length))))
-            }
-            Note {
-              visible: page.startError !== ""
-              text: page.startError
-              color: page.urgent
-            }
-          }
           ActionButton {
             id: actionButton
             anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             hasCursor: page.focused === actionButton
-            text: page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
+            text: page.strings.t("test.start")
             primary: true
             enabled: page.alive && !page.running
             foreground: page.fg; accent: page.accent
             fontFamily: page.sans
             fontSize: page.root.typeBody
             horizontalPadding: Style.space(18)
-            verticalPadding: Style.space(9)
+            verticalPadding: Style.space(7)
             onClicked: page.start(page.kind)
           }
+        }
+
+        // Under the row: the per-core run's real total (the length is
+        // each phase's, so the run takes longer), or a refusal from the
+        // daemon (pending settings, a test already running) in urgent.
+        Segments {
+          visible: page.perCore
+          root: page.root
+          size: page.root.typeSmall
+          maxWidth: parent.width
+          parts: Tokens.parts(page.strings.t("test.length.percore")
+            .arg(T.fmtSpan(T.totalSeconds("cpu-per-core", page.shownSeconds, page.coreList.length)))
+            .arg(T.fmtSpan(T.perCoreSeconds(page.shownSeconds, page.coreList.length))))
+        }
+        Note {
+          visible: page.startError !== ""
+          text: page.startError
+          color: page.urgent
         }
       }
     }
@@ -729,26 +746,35 @@ Column {
         width: parent.width
         implicitHeight: Style.space(40)
         Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
-        // The active profile: the accent bar a changed Section carries.
-        Rectangle {
-          visible: resultRow.modelData.active
-          x: -Style.space(12)
-          anchors.verticalCenter: parent.verticalCenter
-          width: Math.max(2, Style.space(3))
-          height: Style.space(20)
-          radius: width / 2
-          color: page.accent
-        }
-        Text {
+        // The active profile: its name in the semibold and a dim
+        // "active" after it (the accent left bar means "changed from
+        // stock" elsewhere, so it is not used here).
+        Row {
+          id: nameRow
           anchors.verticalCenter: parent.verticalCenter
           width: resultsHead.cpuX - Style.space(10)
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: resultRow.modelData.label
-          color: page.fg
-          font.family: page.sans
-          font.pixelSize: page.root.typeBody
-          font.weight: resultRow.modelData.active ? Font.DemiBold : Font.Normal
+          spacing: Style.space(6)
+          Text {
+            anchors.baseline: activeWord.baseline
+            width: Math.min(implicitWidth, nameRow.width - (activeWord.visible ? activeWord.implicitWidth + nameRow.spacing : 0))
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: resultRow.modelData.label
+            color: page.fg
+            font.family: page.sans
+            font.pixelSize: page.root.typeBody
+            font.weight: resultRow.modelData.active ? Font.DemiBold : Font.Normal
+          }
+          Text {
+            id: activeWord
+            visible: resultRow.modelData.active
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: page.strings.t("test.results.active")
+            color: page.dim
+            font.family: page.sans
+            font.pixelSize: page.root.typeSmall
+          }
         }
         ResultCell { x: resultsHead.cpuX; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
         ResultCell { x: resultsHead.gpuX; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
@@ -814,104 +840,6 @@ Column {
           visible: resultRow.modelData.crashes > 0
           text: page.strings.t("test.crashes").arg(resultRow.modelData.crashes)
           color: page.urgent
-        }
-      }
-    }
-  }
-
-  // ---- history ----
-  Section {
-    id: historySection
-    visible: page.alive
-    root: page.root
-    width: parent.width
-    hasCursor: page.focused === historySection.header
-    name: page.strings.t("test.history")
-    summaryParts: Tokens.parts(page.history.length === 0 ? page.strings.t("test.history.none")
-      : T.historySummary(page.history, {
-          runs: function(n) { return page.strings.tn("test.runs", n) },
-          pass: page.strings.t("test.history.pass"),
-          fail: page.strings.t("test.history.fail")
-        }))
-    contentSpacing: Style.space(10)
-
-    // "co-test · CPU 2 min ........ 1 h ago  ✓ passed · 0 errors", the
-    // same on every row so the verdicts form one column; then, dim, the
-    // tester's figure, the run's peaks and its clock on as few lines as
-    // hold them (T.resultLines).
-    Repeater {
-      model: page.history
-
-      Column {
-        id: historyRow
-        required property var modelData
-        width: parent.width
-        spacing: Style.space(2)
-        readonly property bool passed: modelData.passed === true
-        readonly property var lines: T.resultLines(String(modelData.detail || ""), String(modelData.peakPart || ""),
-          String(modelData.clockPart || ""), function(s) { return captionMetrics.advanceWidth(s) }, width)
-
-        Item {
-          width: parent.width
-          implicitHeight: Math.max(historyLabel.implicitHeight, historyVerdict.implicitHeight)
-
-          Text {
-            id: historyLabel
-            anchors.left: parent.left
-            anchors.right: historyAgo.left
-            anchors.rightMargin: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: historyRow.modelData.label
-            color: page.fg
-            font.family: page.sans
-            font.pixelSize: page.root.typeBody
-          }
-          Text {
-            id: historyAgo
-            anchors.right: historyVerdict.left
-            anchors.rightMargin: Style.space(10)
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: historyRow.modelData.ago
-            color: page.dim
-            font.family: page.sans
-            font.pixelSize: page.root.typeSmall
-          }
-          // "✓ passed · 0 errors" / "✗ failed · 3 errors": the count on
-          // every row, dim at 0 and urgent above it.
-          Row {
-            id: historyVerdict
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: historyRow.passed ? page.strings.t("test.result.pass") : page.strings.t("test.result.fail")
-              color: historyRow.passed ? page.okColor : page.urgent
-              font.family: page.sans
-              font.pixelSize: page.root.typeSmall
-            }
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: " · " + page.strings.tn("test.errors", historyRow.modelData.errors).arg(historyRow.modelData.errors)
-              color: historyRow.modelData.errors > 0 ? page.urgent : page.dim
-              font.family: page.sans
-              font.pixelSize: page.root.typeSmall
-            }
-          }
-        }
-
-        Repeater {
-          model: historyRow.lines
-          Note {
-            required property var modelData
-            width: historyRow.width
-            text: modelData
-          }
         }
       }
     }

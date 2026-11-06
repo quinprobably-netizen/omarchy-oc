@@ -284,9 +284,6 @@
   "test.phase.all": "all cores",
   "test.phase.core": "core %1",
   "test.left": "%1 left",
-  "test.passed": "Passed",
-  "test.failed": "Failed",
-  "test.stopped": "Stopped",
   "test.unrecorded": "not recorded",
   "test.errors": {
     "one": "%1 error",
@@ -300,13 +297,9 @@
   "test.set": "Set %1",
   "test.set.after": "Staged now; Apply works once the run ends",
   "test.staged": "Staged",
-  "test.history": "History",
-  "test.history.none": "no results yet",
   "test.result.pass": "✓ passed",
   "test.result.fail": "✗ failed",
-  "test.start.cpu": "Start %1 CPU test",
-  "test.start.cpu-per-core": "Start %1 per-core CPU test",
-  "test.start.gpu": "Start %1 GPU test",
+  "test.start": "Start test",
   "test.length.percore": "≈ %1 total, %2 per core",
   "test.elapsed": "elapsed",
   "test.verdict.none": "untested",
@@ -318,7 +311,7 @@
   "test.core.testing": "testing",
   "test.crashes": "crashed %1× at boot",
   "test.error.at": "error at %1",
-  "safety.caption": "What happens when a profile misbehaves",
+  "safety.caption": "Watchdog, boot and automation",
   "safety.watchdog.on": "Watchdog on",
   "safety.watchdog.off": "Watchdog off",
   "safety.watchdog.never": "Never tripped",
@@ -329,7 +322,7 @@
   "safety.watchdog.hold": "for",
   "safety.watchdog.errors": "or the hardware reports an error",
   "safety.watchdog.fallback": "fall back to",
-  "safety.watchdog.note": "The CPU holds itself at %1 °C under load, so a trip above that fires only if that limit stops holding. An error is a machine check or a GPU reset while an overclock is on.",
+  "safety.watchdog.note": "The CPU holds itself at %1 °C under load, so a trip above that fires only if that limit fails.",
   "safety.revert": "Revert a risky profile unless kept within",
   "safety.revert.hint": "Keep on the bar makes it stay",
   "safety.boot": "At boot, apply the default profile",
@@ -359,10 +352,7 @@
   "test.results.gpu": "GPU",
   "test.results.none": "No profile has a recorded test yet",
   "test.results.untested": "untested",
-  "test.runs": {
-    "one": "%1 run",
-    "other": "%1 runs"
-  },
-  "test.history.pass": "last passed %1",
-  "test.history.fail": "last failed %1"
+  "test.results.active": "active",
+  "test.done.stopped": "Stopped at %1",
+  "safety.watchdog.errors.tip": "An error is a machine check or a GPU reset while an overclock is on."
 }

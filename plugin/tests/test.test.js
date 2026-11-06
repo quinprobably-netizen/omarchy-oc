@@ -394,7 +394,7 @@ test("the default run: 30 min (not short), per core when the profile sets Curve 
   assert.equal(strings["test.grid.preview"], undefined)
 })
 
-test("the Test page: the run card proves, Results reads a verdict per profile, History folds", () => {
+test("the Test page: the run card proves, Results reads a verdict per profile (no History)", () => {
   const strings = require("../i18n/en.json")
   assert.equal(strings["test.profile"], "On %1")
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
@@ -404,10 +404,21 @@ test("the Test page: the run card proves, Results reads a verdict per profile, H
   assert.ok(!/InfoTip \{/.test(page) && !/SectionLabel/.test(page), "no '?' glyphs, no old headings")
   for (const k of T.KINDS) assert.ok(strings["test.about." + k], "test.about." + k)
   // Every control is still there, in reading order.
-  const order = ["id: kindTabs", "id: stopButton", "id: lengthSeg", "id: actionButton", "id: setButton", "id: historySection"]
+  const order = ["id: kindTabs", "id: stopButton", "id: lengthSeg", "id: actionButton", "id: setButton"]
   const at = order.map(k => page.indexOf(k))
   assert.ok(at.every(i => i > 0), "every control is on the page")
   assert.match(page, /id: traceChart/)
+  // History repeated Results (a profile keeps one result per part): gone.
+  assert.ok(!/historySection|test\.history/.test(page), "no History section")
+  assert.equal(strings["test.history"], undefined)
+  // "Run for" and Start share one row; Start is the page's one primary button.
+  const runFor = page.indexOf('t("test.runfor")'), seg = page.indexOf("id: lengthSeg"), start = page.indexOf("id: actionButton")
+  assert.ok(runFor > 0 && runFor < seg && seg < start && page.slice(runFor, start).indexOf("Column {") < 0, "one row")
+  assert.equal((page.match(/primary: true/g) || []).length, 1, "one primary button")
+  assert.equal(strings["test.start"], "Start test")
+  // The active Results row: no accent bar (that bar means "changed from stock"); a dim "active".
+  assert.ok(!/accent bar a changed Section/.test(page))
+  assert.match(page, /t\("test\.results\.active"\)/)
   // An opener may pick the test: root.pageArgs.kind through T.kindArg.
   assert.match(page, /property string pickedKind: T\.kindArg\(root\.pageArgs\)/)
 })
@@ -439,16 +450,22 @@ test("resultsTable: a line per tested profile, the active one first (even untest
   assert.deepEqual(T.resultsTable(null, "max"), [])
 })
 
-test("historySummary: \"2 runs · last passed 7 h ago\"", () => {
+test("doneHeadline: an ended run in the Results' verdict form", () => {
   const strings = require("../i18n/en.json")
   const words = {
-    runs: n => (n === 1 ? strings["test.runs"].one : strings["test.runs"].other),
-    pass: strings["test.history.pass"], fail: strings["test.history.fail"]
+    errors: n => (n === 1 ? strings["test.errors"].one : strings["test.errors"].other),
+    unrecorded: strings["test.unrecorded"], stopped: strings["test.done.stopped"]
   }
-  assert.equal(T.historySummary([], words), "")
-  assert.equal(T.historySummary([{ passed: true, ago: "7 h ago" }, { passed: false, ago: "1 d ago" }], words), "2 runs · last passed 7 h ago")
-  assert.equal(T.historySummary([{ passed: false, ago: "1 d ago" }], words), "1 run · last failed 1 d ago")
-  assert.equal(T.historySummary([{ passed: true, ago: "" }], words), "1 run · last passed")
+  assert.deepEqual(T.doneHeadline({ passed: true, errors: 0, interrupted: false, recorded: true }, 1800, 1801, words),
+    { state: "pass", glyph: "✓", text: "30 min", errors: "", note: "" })
+  assert.deepEqual(T.doneHeadline({ passed: false, errors: 3, interrupted: false, recorded: true }, 1800, 130, words),
+    { state: "fail", glyph: "✗", text: "2 min", errors: "3 errors", note: "" })
+  assert.deepEqual(T.doneHeadline({ passed: false, errors: 0, interrupted: true, recorded: false }, 1800, 70, words),
+    { state: "stopped", glyph: "", text: "Stopped at 1:10", errors: "", note: "not recorded" })
+  assert.equal(T.doneHeadline({ passed: false, errors: 0, interrupted: true, recorded: true }, 1800, null, words).text, "Stopped")
+  assert.equal(T.doneHeadline({ passed: true, errors: 0, interrupted: false, recorded: true }, null, 95, words).text, "2 min", "a CLI run: how long it ran")
+  assert.equal(T.doneHeadline(null, 1800, 0, words).state, "")
+  assert.equal(T.historySummary, undefined, "the History summary went with History")
 })
 
 test("testHistory carries the short flag (the Last-result card tags it; history rows say the length in the label)", () => {
@@ -523,12 +540,27 @@ test("testView: elapsed and the planned total for the bar's ends", () => {
   assert.equal(T.testView([], { kind: "cpu", seconds: null, cores: [], running: true }).total, null)
 })
 
-test("traceBands: the run's temperature, its clock and its power; a GPU run's temperature and power", () => {
-  const s = [{ key: "clock" }, { key: "temp" }, { key: "power" }]
-  assert.deepEqual(T.traceBands(s).map(x => x.key), ["temp", "clock", "power"])
-  assert.deepEqual(T.traceBands(s, true).map(x => x.key), ["temp", "power"])
-  assert.deepEqual(T.traceBands([{ key: "temp" }]).map(x => x.key), ["temp"])
+test("traceBands: two bands, temperature and clock, floored so throttling shows; power is text", () => {
+  const s = [{ key: "clock", min: 0, max: 5800, limitAt: 5273, color: "#c", extra: { color: "#c", values: [] } },
+    { key: "temp", min: 0, max: 100, limitAt: 95, color: "#hot" }, { key: "power", values: [80, 84.4, NaN] }]
+  const b = T.traceBands(s, false, { temp: "#neutral", clock: "#data" })
+  assert.deepEqual(b.map(x => x.key), ["temp", "clock"], "no power band")
+  assert.equal(b[0].min, T.TRACE_TEMP_FLOOR_C)
+  assert.equal(T.TRACE_TEMP_FLOOR_C, 30)
+  assert.equal(b[0].max, 100)
+  assert.equal(b[0].color, "#neutral", "the temperature is neutral, also when hot")
+  assert.equal(b[1].min, 2600, "the clock from half its ceiling, to the 100 MHz")
+  assert.equal(b[1].color, "#data")
+  assert.equal(b[1].extra.color, "#data")
+  assert.equal(s[0].min, 0, "the source series are left alone")
+  assert.equal(s[0].extra.color, "#c")
+  assert.deepEqual(T.traceBands(s, true).map(x => x.key), ["temp", "clock"], "a GPU run: the same two")
+  assert.equal(T.traceBands([{ key: "clock", min: 0, max: 2400 }])[0].min, 1200, "no ceiling: half the scale top")
+  assert.equal(T.traceBands([{ key: "temp", min: 0, max: 20 }])[0].min, 0, "a scale under the floor keeps its own")
   assert.deepEqual(T.traceBands(null), [])
+  assert.equal(T.tracePower(s), "84 W", "the newest finite sample")
+  assert.equal(T.tracePower([{ key: "power", values: [] }]), "")
+  assert.equal(T.tracePower(null), "")
 })
 
 test("logErrors / errorTips: each error tick says when, and the core and temperature when known", () => {
