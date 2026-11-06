@@ -9,7 +9,8 @@ import "../components"
 
 // Overview page: header with the CPU temperature, the alert banner, the
 // limits-held-until-reboot line, the automation line, live tiles with
-// pinned sparklines (each a door to its page) and the profile chips.
+// pinned sparklines and the profile chips. The held line, the automation
+// line and every tile open a page, and each ends with a "›" to say so.
 Column {
   id: page
 
@@ -39,6 +40,16 @@ Column {
   readonly property var cpuMax: st && st.watchdog ? Model.num(st.watchdog.cpu_max_c) : null
 
   spacing: Style.space(10)
+
+  // The trailing "›" every clickable line ends with (tiles draw their own).
+  component Chevron: Text {
+    property bool hot: false
+    textFormat: Text.PlainText
+    text: "›"
+    color: hot ? page.fg : page.dim
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.bodySmall
+  }
 
   Timer {
     interval: 30000
@@ -125,20 +136,34 @@ Column {
     }
   }
 
-  // ---- limits held until reboot ----
+  // ---- limits held until reboot (a door to the CPU page) ----
   // The SMU keeps an earlier profile's limits when their stock values
   // could not be read back (no PM table): "Stock" above would be a lie.
-  Text {
+  Item {
     visible: page.alive && page.held !== ""
     width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: Model.HELD_MARK + " " + page.strings.t("overview.reboot").arg(page.held)
-    color: page.urgent
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    implicitHeight: heldText.implicitHeight
 
+    Text {
+      id: heldText
+      anchors.left: parent.left
+      anchors.right: heldChevron.left
+      anchors.rightMargin: Style.space(6)
+      wrapMode: Text.Wrap
+      textFormat: Text.PlainText
+      text: Model.HELD_MARK + " " + page.strings.t("overview.reboot").arg(page.held)
+      color: page.urgent
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+    Chevron {
+      id: heldChevron
+      anchors.right: parent.right
+      anchors.top: heldText.top
+      hot: heldMouse.containsMouse
+    }
     MouseArea {
+      id: heldMouse
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
@@ -173,8 +198,8 @@ Column {
       id: autoText
       anchors.left: autoDot.right
       anchors.leftMargin: Style.space(8)
-      anchors.right: parent.right
-      anchors.rightMargin: Style.space(10)
+      anchors.right: autoChevron.left
+      anchors.rightMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
       elide: Text.ElideRight
       textFormat: Text.PlainText
@@ -182,6 +207,13 @@ Column {
       color: page.fg
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
+    }
+    Chevron {
+      id: autoChevron
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      hot: autoMouse.containsMouse
     }
     MouseArea {
       id: autoMouse
@@ -240,7 +272,28 @@ Column {
     }
   }
 
+  // One note for all four sparklines: the window (the samples the pushed
+  // status carries, one per second) and the scale every tile pins.
+  Text {
+    visible: page.alive && Model.historySpan(page.st) !== ""
+    width: parent.width
+    elide: Text.ElideRight
+    textFormat: Text.PlainText
+    text: page.strings.t("overview.sparklines").arg(Model.historySpan(page.st))
+    color: page.dim
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.caption
+  }
+
   // ---- profiles ----
+  SectionLabel {
+    visible: page.alive
+    root: page.root
+    width: parent.width
+    text: page.strings.t("overview.profiles")
+    hint: page.strings.t("overview.profiles.hint")
+  }
+
   Flow {
     visible: page.alive
     width: parent.width
@@ -259,7 +312,7 @@ Column {
         accent: page.accent
         urgent: page.urgent
         fontFamily: page.fontFamily
-        tooltipText: modelData.summary + (modelData.warn ? (modelData.summary !== "" ? "\n" : "") + page.strings.t("profiles.untested") : "")
+        tooltipText: modelData.summary + (modelData.warn ? (modelData.summary !== "" ? "\n" : "") + page.strings.t("profiles.unconfirmed") : "")
         onClicked: page.root.applyProfile(modelData.name)
       }
     }

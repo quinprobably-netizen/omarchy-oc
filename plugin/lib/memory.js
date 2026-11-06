@@ -65,6 +65,31 @@ function slotNames(dimms) {
   })
 }
 
+// A slot's short name, channel letter and DIMM number: "A1" from channel A
+// and locator "DIMM 1", or straight from a locator like "DIMM_A2". "" when
+// the data has no channel to name.
+function shortSlot(d) {
+  var loc = String(d && d.locator || "")
+  var ch = channelOf(d)
+  if (ch === "") return ""
+  var m = loc.match(/([A-Z])(\d+)$/i)
+  if (m && m[1].toUpperCase() === ch) return ch + m[2]
+  m = loc.match(/(\d+)$/)
+  return m ? ch + m[1] : ""
+}
+
+// Short names for every slot, or the long ones (slotNames) when any slot
+// has no short name or two would share one.
+function shortSlotNames(dimms) {
+  var shorts = dimms.map(shortSlot)
+  var seen = {}
+  for (var i = 0; i < shorts.length; i++) {
+    if (shorts[i] === "" || seen[shorts[i]]) return slotNames(dimms)
+    seen[shorts[i]] = true
+  }
+  return shorts
+}
+
 // The speed a part number advertises: the first plausible DDR data rate
 // in it ("UD5-6000" -> 6000, "CMK32GX5M2B5600C36" -> 5600). null when the
 // name carries none.
@@ -75,34 +100,60 @@ function ratedFromPart(part) {
   return n >= 2400 && n <= 9600 ? n : null
 }
 
-// One row per slot. Empty slots keep their name and nothing else;
-// populated ones show size, type, "configured / max" (both are what the
-// BIOS reports, not the kit's rating), part and vendor. `oc` marks a
-// configured speed above the speed in the part name. Every string is
-// firmware text and goes through plain().
+// The speed cell: the configured speed first, then what it is measured
+// against. Above the part's rated speed: "6400 · rated 6000" (and `oc`);
+// below the SMBIOS maximum: "4800 · max 6000"; alone otherwise.
+function speedText(configured, max, rated) {
+  if (configured === null) return max !== null ? String(max) : ""
+  if (rated !== null && configured > rated) return configured + " · rated " + rated
+  if (max !== null && max !== configured) return configured + " · max " + max
+  return String(configured)
+}
+
+// One row per slot. Empty slots keep their names and nothing else;
+// populated ones show size, type, the speed (what the BIOS reports, not
+// the kit's rating), part and vendor. `slot` is the long name, `short` the
+// channel-and-number one the page prints. `oc` marks a configured speed
+// above the speed in the part name. Every string is firmware text and goes
+// through plain().
 function dimmRows(info) {
   var m = mem(info)
   var dimms = m && m.dimms ? m.dimms : []
-  var names = slotNames(dimms)
+  var names = slotNames(dimms), shorts = shortSlotNames(dimms)
   return dimms.map(function(d, i) {
-    if (!d.populated) return { slot: names[i], populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false }
+    if (!d.populated) return { slot: names[i], short: shorts[i], populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false }
     var max = num(d.speed_mts), configured = num(d.configured_speed_mts)
-    var speed = ""
-    if (configured !== null && max !== null) speed = configured + " / " + max
-    else if (max !== null) speed = String(max)
-    else if (configured !== null) speed = String(configured)
     var rated = ratedFromPart(d.part_number)
     return {
       slot: names[i],
+      short: shorts[i],
       populated: true,
       size: fmtSize(d.size_mib),
       type: plain(d.memory_type),
-      speed: speed,
+      speed: speedText(configured, max, rated),
       part: plain(d.part_number),
       vendor: plain(d.manufacturer),
       oc: configured !== null && rated !== null && configured > rated
     }
   })
+}
+
+// The one dim line under the populated modules: "3 empty slots: A0, B0,
+// B1" by short name; "" when every slot is filled.
+function emptySlotsText(rows) {
+  var empty = (rows || []).filter(function(r) { return !r.populated }).map(function(r) { return r.short || r.slot })
+  if (empty.length === 0) return ""
+  return empty.length + (empty.length === 1 ? " empty slot: " : " empty slots: ") + empty.join(", ")
+}
+
+// The widest text the slot column must hold: the header or a populated
+// row's name, whichever is longest (the column is sized to it).
+function widestSlot(rows, header) {
+  var widest = String(header || "")
+  for (var i = 0; i < (rows || []).length; i++) {
+    if (rows[i].populated && rows[i].short.length > widest.length) widest = rows[i].short
+  }
+  return widest
 }
 
 // "single channel" / "dual channel" / "quad channel" from the channels the
@@ -118,14 +169,6 @@ function channelText(dimms) {
   if (n === 0) return ""
   var words = { 1: "single", 2: "dual", 3: "triple", 4: "quad" }
   return words[n] ? words[n] + " channel" : n + " channels"
-}
-
-// 1100 -> "1.1 V", 1350 -> "1.35 V".
-function fmtVolts(mv) {
-  var n = num(mv)
-  if (n === null) return ""
-  var s = (n / 1000).toFixed(2).replace(/0$/, "")
-  return s + " V"
 }
 
 // The i18n key of the line under the (missing) DIMM table: the root hint
@@ -166,9 +209,10 @@ function spdRows(info) {
 
 // ---- text -----------------------------------------------------------------
 
-// "16 GiB · DDR5-6400 · 1 of 4 slots · single channel · 1.1 V": the header
-// caption, from SMBIOS when present (the speed is the configured one; the
-// voltage the configured one of the first populated slot). The daemon's
+// "16 GiB · DDR5-6400 · 1 of 4 slots · single channel": the header
+// caption, from SMBIOS when present (the speed is the configured one). No
+// voltage: SMBIOS's configured voltage is the JEDEC nominal, not the VDD an
+// EXPO/XMP kit really runs at, so printing it would mislead. The daemon's
 // `summary` says the same at a length the header cannot hold.
 function memCaption(info) {
   var m = mem(info)
@@ -191,10 +235,6 @@ function memCaption(info) {
   if (slots !== null && slots > 0) parts.push((populated !== null ? populated + " of " : "") + slots + " slots")
   var channels = channelText(dimms)
   if (channels !== "") parts.push(channels)
-  if (first) {
-    var volts = fmtVolts(first.configured_voltage_mv)
-    if (volts !== "") parts.push(volts)
-  }
   return parts.join(" · ")
 }
 
@@ -247,10 +287,31 @@ function memHeadline(st, label) {
   return { value: ram.value, valueLabel: label, urgent: ram.urgent }
 }
 
+// ---- history --------------------------------------------------------------
+
+// RAM used (%) over the samples the pushed status carries, missing ones as
+// NaN gaps, for the sparkline under the usage bars.
+function ramSeries(st) {
+  var h = st && st.history && st.history.series ? st.history.series.mem_used_pct : null
+  if (!h) return []
+  return h.map(function(v) { var n = num(v); return n === null ? NaN : n })
+}
+
+// What the sparkline covers: "last 2 min · 0 to 100 %". The window is the
+// sample count at the daemon's one sample per second (server.rs
+// PUSH_HISTORY); a young daemon has fewer, and the note says so.
+function ramHistoryNote(st) {
+  var n = ramSeries(st).length
+  if (n < 2) return ""
+  var span = n < 60 ? n + " s" : (n / 60) % 1 === 0 ? n / 60 + " min" : (n / 60).toFixed(1) + " min"
+  return "last " + span + " · 0 to 100 %"
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
     usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames,
-    ratedFromPart: ratedFromPart, channelText: channelText, fmtVolts: fmtVolts
+    ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
+    speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramHistoryNote: ramHistoryNote
   }
 }

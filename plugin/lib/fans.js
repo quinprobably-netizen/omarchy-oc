@@ -59,10 +59,11 @@ function sensorRows(st, skipId) {
 }
 
 // A fan's short name, the same as Model.fanName on the Overview: the
-// daemon's label without the word "fan" ("System fan 1" → "Sys 1").
+// daemon's label without the word "fan" ("System fan 1" → "Sys1", the
+// number glued on so it never runs into a reading).
 function fanName(f) {
   var s = plain(f && (f.label || f.id) || "")
-  s = s.replace(/^System fan\b/i, "Sys").replace(/\s*\bfan\b/i, "").trim()
+  s = s.replace(/^System fan\s*/i, "Sys").replace(/\s*\bfan\b/i, "").trim()
   return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
 }
 
@@ -194,8 +195,10 @@ function ignoresPwm(f) {
   return !!f && f.connected === true && f.responsive === false
 }
 
+// Short: it sits in the row's command column (the hint under the row says
+// the BIOS drives a PWM-deaf fan).
 function fanTag(f) {
-  if (ignoresPwm(f)) return "ignores PWM · BIOS"
+  if (ignoresPwm(f)) return "ignores PWM"
   if (f && f.kind === "gpu") return ""
   return f && f.connected && !f.calibrated ? "uncalibrated" : ""
 }
@@ -260,11 +263,17 @@ function curveSource(st) {
   return p === "" ? "" : p + " profile"
 }
 
-// The chart's x axis: the sensor driving the selected curve, in °C.
+// The chart's x axis title: the sensor driving the selected curve. The
+// tick labels are bare degrees ("40°"), so the title names the unit.
 function axisLabel(st, tab) {
   if (!tab) return ""
   var s = sensor(st, tab.sensor)
-  return plain(s && s.label ? s.label : tab.sensor) + " °C"
+  return plain(s && s.label ? s.label : tab.sensor) + " temperature"
+}
+
+// A point on the curve, as the editor's readout prints it: "57 °C → 12 %".
+function readoutText(t, p) {
+  return Math.round(Number(t)) + " °C → " + Math.round(Number(p)) + " %"
 }
 
 // The temperature up to which the curve commands 0 % (its stop zone), or
@@ -374,6 +383,13 @@ function percentText(f) {
   return f && f.percent !== null && f.percent !== undefined ? Math.round(Number(f.percent)) + " %" : ""
 }
 
+// The row's command column: "cmd 35 %", what omarchy-fand asks of the fan
+// (the tick on the bar); "" when it commands nothing (BIOS mode).
+function commandText(f) {
+  var p = percentText(f)
+  return p === "" ? "" : "cmd " + p
+}
+
 function clamp01(s) {
   return Math.max(0, Math.min(1, isFinite(s) ? s : 0))
 }
@@ -428,6 +444,7 @@ if (typeof module !== "undefined") {
     hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,
     sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, curveSource: curveSource, axisLabel: axisLabel,
     stopZoneEnd: stopZoneEnd, stopMeaning: stopMeaning, stopZoneLabel: stopZoneLabel, stopText: stopText,
-    followsText: followsText, commandShare: commandShare, hasCommand: hasCommand
+    followsText: followsText, commandShare: commandShare, hasCommand: hasCommand, commandText: commandText,
+    readoutText: readoutText
   }
 }

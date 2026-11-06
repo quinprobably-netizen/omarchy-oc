@@ -92,6 +92,9 @@ test("rpm and percent text", () => {
   assert.equal(F.rpmText({ rpm: 0, stalled: true }), "stalled")
   assert.equal(F.percentText({ percent: 35.3 }), "35 %")
   assert.equal(F.percentText({ percent: null }), "")
+  assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "what the tick shows")
+  assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
+  assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
 })
 
 test("the meter is measured rpm over the calibrated max; the tick is the command", () => {
@@ -151,9 +154,9 @@ test("fan names match the Overview's (one name per fan everywhere)", () => {
     { label: "CPU fan", role: "cpu" }, { label: "System fan 1", role: "case" }, { label: "System fan 2", role: "case" },
     { label: "GPU fan", role: "gpu" }, { label: "", id: "", role: "gpu" }, { label: "<i>x</i> fan" },
   ]
-  assert.deepEqual(fans.map(F.fanName), ["CPU", "Sys 1", "Sys 2", "GPU", "GPU", "‹i›x‹/i›"])
+  assert.deepEqual(fans.map(F.fanName), ["CPU", "Sys1", "Sys2", "GPU", "GPU", "‹i›x‹/i›"])
   assert.deepEqual(fans.map(F.fanName), fans.map(M.fanName))
-  assert.deepEqual(F.fanRows(status, null).map(r => r.name), ["CPU", "Sys 1"])
+  assert.deepEqual(F.fanRows(status, null).map(r => r.name), ["CPU", "Sys1"])
 })
 
 test("the CPU fan's calibrated maximum for the Overview sparkline", () => {
@@ -168,8 +171,8 @@ test("curve section: source, axis label, stop zone and what 0 % means", () => {
   assert.equal(F.curveSource({ ...status, profile: "custom", profiles: [...status.profiles, { id: "custom", label: "Custom" }] }), "Custom profile")
   assert.equal(F.curveSource(null), "")
   const tabs = F.curveTabs(status)
-  assert.equal(F.axisLabel(status, tabs[0]), "CPU °C")
-  assert.equal(F.axisLabel(status, tabs[2]), "GPU °C")
+  assert.equal(F.axisLabel(status, tabs[0]), "CPU temperature", "the ticks are bare degrees; the title names the unit")
+  assert.equal(F.axisLabel(status, tabs[2]), "GPU temperature")
   assert.equal(F.axisLabel(status, null), "")
   assert.equal(F.stopZoneEnd([[45, 0], [60, 12], [90, 100]]), 45)
   assert.equal(F.stopZoneEnd([[45, 0], [60, 0], [90, 100]]), 60, "the last 0 % point")
@@ -236,7 +239,7 @@ test("PWM-deaf fans get a tag, a fix hint and a re-test state", () => {
   assert.equal(F.ignoresPwm(deaf), true)
   assert.equal(F.ignoresPwm(ok), false)
   assert.equal(F.ignoresPwm(empty), false)
-  assert.equal(F.fanTag(deaf), "ignores PWM · BIOS")
+  assert.equal(F.fanTag(deaf), "ignores PWM")
   assert.equal(F.fanTag(ok), "")
   assert.equal(F.fanTag({ connected: true, calibrated: false }), "uncalibrated")
   assert.match(F.fanHint(deaf), /Voltage mode in the BIOS/)

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Ui as Ui
 import "../Model.js" as Model
@@ -254,6 +255,10 @@ Column {
   Repeater {
     model: page.fansAlive ? page.rows : []
 
+    // One fan: name | bar | rpm (bold: what the bar shows) | "cmd 7 %"
+    // (dim: what the tick shows). The name is a RowLabel and the bar
+    // starts at root.labelWidth and stretches, so this column lines up
+    // with every other settings row in the panel.
     Item {
       id: fanRow
       required property var modelData
@@ -264,30 +269,30 @@ Column {
       width: parent.width
       implicitHeight: line.implicitHeight + (fanHint.visible ? Style.space(2) + fanHint.implicitHeight : 0)
 
-      Row {
+      Item {
         id: line
         width: parent.width
-        spacing: Style.space(8)
+        implicitHeight: Math.max(nameLabel.implicitHeight, readouts.implicitHeight, Style.space(18))
 
-        Text {
-          width: line.width - track.width - pct.width - rpm.width - line.spacing * 3
-            - (retestButton.visible ? retestButton.width + line.spacing : 0)
+        RowLabel {
+          id: nameLabel
+          root: page.root
+          anchors.left: parent.left
           anchors.verticalCenter: parent.verticalCenter
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: fanRow.modelData.name + (fanRow.tag !== "" ? " · " + fanRow.tag : "")
-          color: fanRow.deaf ? page.dim : page.fg
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.bodySmall
+          text: fanRow.modelData.name
         }
 
         // The bar is what the fan measurably does (rpm over its calibrated
-        // maximum); the tick is what omarchy-fand commands.
+        // maximum); the tick, in the live-draw colour, is what omarchy-fand
+        // commands. The tooltip says so at length.
         Rectangle {
           id: track
-          width: Style.space(90)
-          height: Style.space(5)
+          anchors.left: nameLabel.right
+          anchors.leftMargin: Style.space(8)
+          anchors.right: readouts.left
+          anchors.rightMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
+          height: Style.space(5)
           radius: height / 2
           color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.12)
           Rectangle {
@@ -303,54 +308,74 @@ Column {
             height: parent.height + Style.space(4)
             anchors.verticalCenter: parent.verticalCenter
             x: Math.round(Math.min(parent.width - width, parent.width * Fans.commandShare(fanRow.modelData)))
-            color: page.root.stockColor
+            color: page.root.powerColor
             Behavior on x { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+          }
+          MouseArea {
+            anchors.fill: parent
+            anchors.topMargin: -Style.space(5)
+            anchors.bottomMargin: -Style.space(5)
+            hoverEnabled: true
+            acceptedButtons: Qt.NoButton
+            Controls.ToolTip.visible: containsMouse
+            Controls.ToolTip.delay: 400
+            Controls.ToolTip.text: page.strings.t("fans.bar.tip")
           }
         }
 
-        Text {
-          id: pct
-          width: Style.space(34)
+        Row {
+          id: readouts
+          anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          horizontalAlignment: Text.AlignRight
-          textFormat: Text.PlainText
-          text: Fans.percentText(fanRow.modelData)
-          color: page.dim
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
+          spacing: Style.space(8)
 
-        Text {
-          id: rpm
-          width: Style.space(64)
-          anchors.verticalCenter: parent.verticalCenter
-          horizontalAlignment: Text.AlignRight
-          textFormat: Text.PlainText
-          text: Fans.rpmText(fanRow.modelData)
-          color: fanRow.modelData.stalled ? page.urgent : fanRow.resting ? page.dim : page.fg
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.bold: !fanRow.resting
-        }
+          Text {
+            id: rpm
+            width: Style.space(64)
+            anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight
+            textFormat: Text.PlainText
+            text: Fans.rpmText(fanRow.modelData)
+            color: fanRow.modelData.stalled ? page.urgent : fanRow.resting ? page.dim : page.fg
+            font.family: page.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            font.bold: !fanRow.resting
+          }
 
-        // Fans that ignored PWM: check again on demand (omarchy-fand also
-        // does this at every start, e.g. after a BIOS change).
-        Ui.Button {
-          id: retestButton
-          visible: fanRow.deaf
-          anchors.verticalCenter: parent.verticalCenter
-          iconText: "󰑓"
-          iconSpinning: fanRow.retesting
-          text: fanRow.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
-          tooltipText: page.strings.t("fans.retest.tip")
-          fontSize: Style.font.caption
-          foreground: page.fg
-          fontFamily: page.fontFamily
-          horizontalPadding: Style.space(6)
-          verticalPadding: Style.space(2)
-          bordered: true
-          enabled: !page.calibrating
-          onClicked: page.retest(fanRow.modelData.id)
+          // The command, or why there is none to compare with ("uncalibrated",
+          // "ignores PWM": then the bar is the command itself or the BIOS's).
+          Text {
+            id: cmd
+            width: Style.space(80)
+            anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: fanRow.tag !== "" ? fanRow.tag : Fans.commandText(fanRow.modelData)
+            color: page.dim
+            font.family: page.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+
+          // Fans that ignored PWM: check again on demand (omarchy-fand also
+          // does this at every start, e.g. after a BIOS change).
+          Ui.Button {
+            id: retestButton
+            visible: fanRow.deaf
+            anchors.verticalCenter: parent.verticalCenter
+            iconText: "󰑓"
+            iconSpinning: fanRow.retesting
+            text: fanRow.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
+            tooltipText: page.strings.t("fans.retest.tip")
+            fontSize: Style.font.caption
+            foreground: page.fg
+            fontFamily: page.fontFamily
+            horizontalPadding: Style.space(6)
+            verticalPadding: Style.space(2)
+            bordered: true
+            enabled: !page.calibrating
+            onClicked: page.retest(fanRow.modelData.id)
+          }
         }
       }
 

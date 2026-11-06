@@ -204,6 +204,16 @@ test("automation line", () => {
   assert.equal(M.automationLine(idle), "Auto on · base Balanced · no rules · watchdog off")
 })
 
+test("historySpan: the sparkline window from the samples carried (one per second)", () => {
+  assert.equal(M.historySpan({ history: { t: new Array(120).fill(0), series: {} } }), "2 min")
+  assert.equal(M.historySpan({ history: { t: new Array(90).fill(0), series: {} } }), "1.5 min")
+  assert.equal(M.historySpan({ history: { t: new Array(45).fill(0), series: {} } }), "45 s", "a young daemon: fewer samples, a shorter window")
+  assert.equal(M.historySpan({ history: { series: { cpu_mhz: [1, 2, 3] } } }), "3 s", "no t: the longest series")
+  assert.equal(M.historySpan(status), "3 s")
+  assert.equal(M.historySpan({}), "")
+  assert.equal(M.historySpan(null), "")
+})
+
 test("series pulls a history series as numbers", () => {
   assert.deepEqual(M.series(status, "cpu_mhz"), [4000, NaN, 4500])
   assert.deepEqual(M.series(status, "nope"), [])
@@ -548,7 +558,7 @@ test("the CPU page is wired into the rail", () => {
 
 test("tile summaries", () => {
   const cpu = M.cpuTile(status)
-  assert.equal(cpu.title, "CPU · 2c")
+  assert.equal(cpu.title, "CPU · 2c · avg clock", "the value is the mean core clock")
   assert.equal(cpu.value, "4563 MHz")
   assert.equal(cpu.sub, "71 °C · 38 W of 120 W")
   const gpu = M.gpuTile(status)
@@ -559,17 +569,17 @@ test("tile summaries", () => {
   assert.equal(mem.value, "57 %")
   assert.equal(mem.sub, "8.8 / 15.2 GiB · VRAM 6.8 GiB")
   const fans = M.fansTile(status)
-  assert.equal(fans.title, "Fans · Perf")
+  assert.equal(fans.title, "Fans · performance curve", "the fan curve, not a second OC profile")
   assert.equal(fans.value, "CPU 1662 rpm", "the headline names the fan")
-  assert.equal(fans.sub, "Sys 1 1599 · GPU 3059", "the same short names as the Fans page")
+  assert.equal(fans.sub, "Sys1 1599 · GPU 3059 rpm", "the same short names as the Fans page, the unit once")
   assert.equal(M.gpuTile({ ...status, gpu: null }).value, "—")
   assert.equal(M.fansTile({ ...status, fans: { available: false, fans: [] } }).value, "—")
 })
 
 test("fan names: the daemon label without 'fan', no two fans called 'case'", () => {
   assert.equal(M.fanName({ label: "CPU fan", role: "cpu" }), "CPU")
-  assert.equal(M.fanName({ label: "System fan 1", role: "case" }), "Sys 1")
-  assert.equal(M.fanName({ label: "System fan 2", role: "case" }), "Sys 2")
+  assert.equal(M.fanName({ label: "System fan 1", role: "case" }), "Sys1", "no space: the number must not run into a reading")
+  assert.equal(M.fanName({ label: "System fan 2", role: "case" }), "Sys2")
   assert.equal(M.fanName({ label: "GPU fan", role: "gpu" }), "GPU")
   assert.equal(M.fanName({ label: "Rear fan", role: "case" }), "Rear")
   assert.equal(M.fanName({ label: "", id: "", role: "gpu" }), "GPU")
@@ -585,8 +595,11 @@ test("fans tile: a resting fan reads off, the sparkline runs 0 to the calibrated
   ] } }
   const t = M.fansTile(st, 1650)
   assert.equal(t.value, "CPU 507 rpm")
-  assert.equal(t.sub, "Sys 1 864 · Sys 2 224 · GPU off")
-  assert.equal(t.title, "Fans · silent")
+  assert.equal(t.sub, "Sys1 864 · Sys2 224 rpm · GPU off", "names and numbers apart; rpm once, after the last reading")
+  assert.equal(t.title, "Fans · silent curve")
+  assert.equal(M.fanList([st.fans.fans[1]]), "Sys1 864 rpm")
+  assert.equal(M.fanList([st.fans.fans[3]]), "GPU off", "no reading, no unit")
+  assert.equal(M.fanList([]), "")
   assert.deepEqual([t.min, t.max], [0, 1650])
   assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 0 }] } }).value, "CPU off")
   // No calibrated maximum: the floor is still 0, the ceiling the series' peak rounded up.
