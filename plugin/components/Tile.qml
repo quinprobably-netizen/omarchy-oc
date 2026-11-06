@@ -2,7 +2,11 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// One Overview tile: caption, big value, detail line, sparkline.
+// One Overview tile: caption, big value, detail line, sparkline. Click it
+// to open its page (`clicked`); it tints on hover so it reads as a button.
+//
+// `min`/`max` pin the sparkline's scale so the line's height means
+// magnitude (Sparkline falls back to the data's range without them).
 Rectangle {
   id: tile
 
@@ -10,13 +14,20 @@ Rectangle {
   property string value: ""
   property string sub: ""
   property var values: []
+  property var min: null
+  property var max: null
+  property bool clickable: true
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
   readonly property color dim: Qt.darker(foreground, 1.4)
+  readonly property bool hot: clickable && mouseArea.containsMouse
+
+  signal clicked()
 
   radius: Style.cornerRadius
-  color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
+  color: Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.11 : 0.06)
+  Behavior on color { ColorAnimation { duration: Style.duration(120) } }
   implicitHeight: column.implicitHeight + Style.space(16)
 
   Column {
@@ -59,7 +70,18 @@ Rectangle {
       width: parent.width
       height: Style.space(30)
       values: tile.values
+      min: tile.min
+      max: tile.max
       color: tile.accent
     }
+  }
+
+  MouseArea {
+    id: mouseArea
+    anchors.fill: parent
+    enabled: tile.clickable
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    onClicked: tile.clicked()
   }
 }

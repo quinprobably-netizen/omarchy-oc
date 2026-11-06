@@ -215,7 +215,7 @@ Panel {
 
   // ---- bar ---------------------------------------------------------------
 
-  readonly property bool iconOnly: barMode === "Icon" && pending === null && alive
+  readonly property bool iconOnly: barMode === "Icon" && pending === null && alive && Model.heldUntilReboot(status) === ""
   readonly property bool urgentState: !alive || alert !== ""
 
   implicitWidth: iconOnly ? iconButton.implicitWidth : textButton.implicitWidth

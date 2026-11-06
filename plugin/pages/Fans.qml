@@ -44,6 +44,11 @@ Column {
   readonly property bool biosMode: fansAlive && fst.mode === "auto"
   readonly property bool critical: fansAlive && Fans.hasCritical(fst)
   readonly property bool stalled: fansAlive && Fans.hasStall(fst)
+  // The header corner shows the CPU sensor; the row under it the rest.
+  readonly property var cpuSensor: fansAlive ? Fans.sensor(fst, "cpu") : null
+  readonly property var otherSensors: fansAlive ? Fans.sensorRows(fst, "cpu") : []
+  readonly property string followsText: Fans.followsText(fst, tab)
+  readonly property string stopText: Fans.stopText(fst, tab)
 
   property bool confirmCalibrate: false
 
@@ -149,27 +154,6 @@ Column {
     tabKey = tabs[(i + (direction < 0 ? -1 : 1) + tabs.length) % tabs.length].key
   }
 
-  component Section: Text {
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-    font.bold: true
-    font.letterSpacing: 1.2
-    topPadding: Style.space(4)
-  }
-
-  component RowLabel: Text {
-    width: Style.space(52)
-    anchors.verticalCenter: parent.verticalCenter
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
-
   component Hint: Text {
     width: parent.width
     wrapMode: Text.Wrap
@@ -180,50 +164,14 @@ Column {
   }
 
   // ---- header ----
-  Item {
+  PageHeader {
+    root: page.root
     width: parent.width
-    implicitHeight: Math.max(headLabels.implicitHeight, headRight.implicitHeight)
-
-    Column {
-      id: headLabels
-      anchors.left: parent.left
-      anchors.right: headRight.left
-      anchors.rightMargin: Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: page.strings.t("page.fans")
-        color: page.critical || page.stalled ? page.urgent : page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.title
-        font.bold: true
-      }
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        elide: Text.ElideRight
-        text: Fans.caption(page.fst, page.fansAlive).toUpperCase()
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-      }
-    }
-
-    Text {
-      id: headRight
-      textFormat: Text.PlainText
-      text: Fans.formatTemp(Fans.sensorTemp(page.fst, "cpu"))
-      color: page.critical ? page.urgent : page.fg
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.display
-      font.bold: true
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-    }
+    title: page.strings.t("page.fans")
+    caption: Fans.caption(page.fst, page.fansAlive)
+    value: page.cpuSensor ? (page.cpuSensor.ok === false ? "lost" : Fans.formatTemp(Number(page.cpuSensor.temp))) : ""
+    valueLabel: page.cpuSensor ? Fans.plain(page.cpuSensor.label) : ""
+    valueUrgent: page.critical || page.stalled
   }
 
   // ---- offline ----
@@ -249,27 +197,27 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  // ---- sensors ----
+  // ---- the other sensors (the CPU is the header figure) ----
   Flow {
-    visible: page.fansAlive
+    visible: page.fansAlive && page.otherSensors.length > 0
     width: parent.width
     spacing: Style.space(14)
     Repeater {
-      model: page.fansAlive && page.fst.sensors ? page.fst.sensors : []
+      model: page.otherSensors
       Row {
         required property var modelData
         spacing: Style.space(5)
         Text {
           textFormat: Text.PlainText
-          text: Fans.plain(modelData.label)
+          text: modelData.label
           color: page.dim
           font.family: page.fontFamily
           font.pixelSize: Style.font.bodySmall
         }
         Text {
           textFormat: Text.PlainText
-          text: modelData.ok === false ? "lost" : Fans.formatTemp(Number(modelData.temp))
-          color: modelData.ok === false || Number(modelData.temp) >= Number(modelData.critical) ? page.urgent : page.fg
+          text: modelData.text
+          color: modelData.urgent ? page.urgent : page.fg
           font.family: page.fontFamily
           font.pixelSize: Style.font.bodySmall
           font.bold: true
@@ -283,7 +231,7 @@ Column {
     visible: page.fansAlive
     width: parent.width
     spacing: Style.space(8)
-    RowLabel { text: page.strings.t("fans.profile") }
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("fans.profile") }
     Segmented {
       anchors.verticalCenter: parent.verticalCenter
       options: Fans.profileOptions(page.fst)
@@ -295,6 +243,14 @@ Column {
   }
 
   // ---- fans ----
+  SectionLabel {
+    visible: page.fansAlive && page.rows.length > 0
+    root: page.root
+    width: parent.width
+    text: page.strings.t("fans.fans")
+    hint: page.strings.t("fans.fans.hint")
+  }
+
   Repeater {
     model: page.fansAlive ? page.rows : []
 
@@ -304,6 +260,7 @@ Column {
       readonly property bool deaf: Fans.ignoresPwm(modelData)
       readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
       readonly property string tag: Fans.fanTag(modelData)
+      readonly property bool resting: !modelData.stalled && Model.num(modelData.rpm) === 0
       width: parent.width
       implicitHeight: line.implicitHeight + (fanHint.visible ? Style.space(2) + fanHint.implicitHeight : 0)
 
@@ -318,12 +275,14 @@ Column {
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
           textFormat: Text.PlainText
-          text: fanRow.modelData.label + (fanRow.tag !== "" ? " · " + fanRow.tag : "")
+          text: fanRow.modelData.name + (fanRow.tag !== "" ? " · " + fanRow.tag : "")
           color: fanRow.deaf ? page.dim : page.fg
           font.family: page.fontFamily
           font.pixelSize: Style.font.bodySmall
         }
 
+        // The bar is what the fan measurably does (rpm over its calibrated
+        // maximum); the tick is what omarchy-fand commands.
         Rectangle {
           id: track
           width: Style.space(90)
@@ -337,6 +296,15 @@ Column {
             color: fanRow.modelData.stalled ? page.urgent : page.accent
             width: Math.max(height, parent.width * Fans.speedShare(fanRow.modelData))
             Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+          }
+          Rectangle {
+            visible: Fans.hasCommand(fanRow.modelData)
+            width: 2
+            height: parent.height + Style.space(4)
+            anchors.verticalCenter: parent.verticalCenter
+            x: Math.round(Math.min(parent.width - width, parent.width * Fans.commandShare(fanRow.modelData)))
+            color: page.root.stockColor
+            Behavior on x { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
           }
         }
 
@@ -359,10 +327,10 @@ Column {
           horizontalAlignment: Text.AlignRight
           textFormat: Text.PlainText
           text: Fans.rpmText(fanRow.modelData)
-          color: fanRow.modelData.stalled ? page.urgent : page.fg
+          color: fanRow.modelData.stalled ? page.urgent : fanRow.resting ? page.dim : page.fg
           font.family: page.fontFamily
           font.pixelSize: Style.font.bodySmall
-          font.bold: true
+          font.bold: !fanRow.resting
         }
 
         // Fans that ignored PWM: check again on demand (omarchy-fand also
@@ -371,7 +339,7 @@ Column {
           id: retestButton
           visible: fanRow.deaf
           anchors.verticalCenter: parent.verticalCenter
-          iconText: "\uDB81\uDC53"
+          iconText: "󰑓"
           iconSpinning: fanRow.retesting
           text: fanRow.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
           tooltipText: page.strings.t("fans.retest.tip")
@@ -408,10 +376,12 @@ Column {
   }
 
   // ---- curve editor ----
-  Section {
+  SectionLabel {
     visible: page.fansAlive && page.tab !== null
+    root: page.root
     width: parent.width
-    text: (page.strings.t("fans.curve") + (page.tab ? " · " + page.tab.label : "")).toUpperCase()
+    text: page.strings.t("fans.curve")
+    hint: Fans.curveSource(page.fst)
   }
 
   Segmented {
@@ -423,11 +393,21 @@ Column {
     onChanged: function(v) { page.tabKey = v }
   }
 
+  // A role with several curves (the GPU fan: GPU and VRAM) runs at the
+  // highest of them; omarchy-fand names the one winning now.
+  Hint {
+    visible: page.fansAlive && page.followsText !== ""
+    text: page.followsText
+  }
+
   CurveEditor {
     visible: page.fansAlive && page.tab !== null
     width: parent.width
     points: page.tab ? page.tab.points : []
     currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
+    axisLabel: Fans.axisLabel(page.fst, page.tab)
+    stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
+    stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
     foreground: page.fg
     accent: page.accent
     fontFamily: page.fontFamily
@@ -437,9 +417,10 @@ Column {
 
   Hint {
     visible: page.fansAlive && page.tab !== null
-    text: page.fansAlive && page.fst.profile !== "custom"
+    text: (page.fansAlive && page.fst.profile !== "custom"
       ? page.strings.t("fans.curve.hint.fork").arg(Fans.profileLabel(page.fst))
-      : page.strings.t("fans.curve.hint")
+      : page.strings.t("fans.curve.hint"))
+      + (page.stopText !== "" ? " " + page.stopText : "")
   }
 
   // ---- actions ----
@@ -450,7 +431,7 @@ Column {
 
     Ui.Button {
       anchors.verticalCenter: parent.verticalCenter
-      iconText: page.calibrating ? "\uDB81\uDC53" : "\uDB81\uDD1B"
+      iconText: page.calibrating ? "󰑓" : "󰔛"
       iconSpinning: page.calibrating
       text: page.calibrating
         ? Fans.calibrationText(page.fst)
@@ -476,16 +457,17 @@ Column {
     }
   }
 
+  // omarchy-fand's own word: a rejected fan command, or its status message
+  // (daemon errors and messages are the footer line in Panel.qml).
   Text {
     readonly property string msg: page.fansError !== "" ? page.fansError
-      : page.root.error !== "" ? page.root.error
-      : (page.fansAlive ? String(page.fst.message || "") : "")
+      : (page.fansAlive ? Fans.plain(page.fst.message || "") : "")
     visible: msg !== ""
     width: parent.width
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
     text: msg
-    color: page.fansError !== "" || page.root.error !== "" || msg.indexOf("failed") >= 0 ? page.urgent : page.dim
+    color: page.fansError !== "" || msg.indexOf("failed") >= 0 ? page.urgent : page.dim
     font.family: page.fontFamily
     font.pixelSize: Style.font.caption
   }

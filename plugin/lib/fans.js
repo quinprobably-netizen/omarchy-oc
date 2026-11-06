@@ -38,7 +38,44 @@ function sensorTemp(st, id) {
 }
 
 function formatTemp(value) {
-  return isFinite(value) ? Math.round(value) + "°" : "—"
+  return isFinite(value) ? Math.round(value) + " °C" : "—"
+}
+
+// The sensor row under the header: every sensor omarchy-fand watches but
+// `skipId` (the one the header corner already shows), with its reading
+// and whether it is lost or at its critical temperature.
+function sensorRows(st, skipId) {
+  if (!st || !st.sensors) return []
+  return st.sensors.filter(function(s) { return s.id !== skipId }).map(function(s) {
+    var lost = s.ok === false
+    var temp = s.temp === null || s.temp === undefined ? NaN : Number(s.temp)
+    return {
+      id: String(s.id),
+      label: plain(s.label || s.id),
+      text: lost ? "lost" : formatTemp(temp),
+      urgent: lost || (isFinite(temp) && temp >= Number(s.critical))
+    }
+  })
+}
+
+// A fan's short name, the same as Model.fanName on the Overview: the
+// daemon's label without the word "fan" ("System fan 1" → "Sys 1").
+function fanName(f) {
+  var s = plain(f && (f.label || f.id) || "")
+  s = s.replace(/^System fan\b/i, "Sys").replace(/\s*\bfan\b/i, "").trim()
+  return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
+}
+
+// The calibrated maximum of the first fan in `role` (the CPU fan for the
+// Overview sparkline's ceiling), or null when none is calibrated.
+function maxRpm(st, role) {
+  var fans = connectedFans(st)
+  for (var i = 0; i < fans.length; i++) {
+    if (fans[i].role !== role) continue
+    var m = Number(fans[i].max_rpm)
+    if (isFinite(m) && m > 0) return m
+  }
+  return null
 }
 
 function connectedFans(st) {
@@ -176,17 +213,18 @@ function retestRunning(st, fanId) {
   return !!c && c.kind === "retest" && (!fanId || (c.fans || []).indexOf(fanId) >= 0)
 }
 
+// Lower case: it sits mid-sentence in the caption.
 function modeLabel(st, alive) {
-  if (!st || !alive) return "Offline"
-  if (st.calibration) return (st.calibration.kind === "retest" ? "Re-testing " : "Calibrating ") + Math.round(Number(st.calibration.progress || 0) * 100) + "%"
+  if (!st || !alive) return "offline"
+  if (st.calibration) return (st.calibration.kind === "retest" ? "re-testing " : "calibrating ") + Math.round(Number(st.calibration.progress || 0) * 100) + " %"
   if (st.mode === "auto") return "BIOS"
-  return "Curve"
+  return "curve"
 }
 
 function profileLabel(st) {
   if (!st || !st.profiles) return ""
-  for (var i = 0; i < st.profiles.length; i++) if (st.profiles[i].id === st.profile) return st.profiles[i].label
-  return st.profile || ""
+  for (var i = 0; i < st.profiles.length; i++) if (st.profiles[i].id === st.profile) return plain(st.profiles[i].label)
+  return plain(st.profile || "")
 }
 
 // {value, label} per omarchy-fand profile, for the Segmented control.
@@ -197,10 +235,14 @@ function profileOptions(st) {
   })
 }
 
-// Under the title: "Balanced · Curve · omarchy-fand".
+// Under the title, sentence case: "Balanced · curve · omarchy-fand".
 function caption(st, alive) {
   if (!st || !alive) return "Offline"
   return profileLabel(st) + " · " + modeLabel(st, alive) + " · omarchy-fand"
+}
+
+function capitalise(s) {
+  return s.length > 0 ? s.charAt(0).toUpperCase() + s.substring(1) : s
 }
 
 // What the calibrate button says while omarchy-fand works: its step, with
@@ -208,8 +250,94 @@ function caption(st, alive) {
 function calibrationText(st) {
   var c = st && st.calibration
   if (!c) return ""
-  var pct = Math.round(Number(c.progress || 0) * 100) + "%"
-  return c.step ? plain(c.step) + " · " + pct : modeLabel(st, true)
+  var pct = Math.round(Number(c.progress || 0) * 100) + " %"
+  return c.step ? plain(c.step) + " · " + pct : capitalise(modeLabel(st, true))
+}
+
+// The hint next to the "Curve" section: whose curves these are.
+function curveSource(st) {
+  var p = profileLabel(st)
+  return p === "" ? "" : p + " profile"
+}
+
+// The chart's x axis: the sensor driving the selected curve, in °C.
+function axisLabel(st, tab) {
+  if (!tab) return ""
+  var s = sensor(st, tab.sensor)
+  return plain(s && s.label ? s.label : tab.sensor) + " °C"
+}
+
+// The temperature up to which the curve commands 0 % (its stop zone), or
+// null when it never does. The curve is flat left of its first point.
+function stopZoneEnd(points) {
+  if (!points || points.length === 0 || Number(points[0][1]) !== 0) return null
+  var end = T_MAX
+  for (var i = 0; i < points.length; i++) {
+    if (Number(points[i][1]) !== 0) break
+    // Flat at 0 past the last point too: the zone runs to the chart's edge.
+    end = i === points.length - 1 ? T_MAX : Number(points[i][0])
+  }
+  return Math.min(T_MAX, end)
+}
+
+function roleFans(st, role) {
+  return connectedFans(st).filter(function(f) { return f.role === role })
+}
+
+function roleNoun(role) {
+  return role === "gpu" ? "the GPU fan" : role === "cpu" ? "the CPU fan" : "case fans"
+}
+
+// Whether 0 % stops the fans of this role ("stop"), holds them at their
+// calibrated floor ("floor"), does either depending on the fan ("mixed"),
+// or there is no fan to say ("").
+function stopMeaning(st, role) {
+  var fans = roleFans(st, role)
+  if (fans.length === 0) return ""
+  var stops = fans.filter(function(f) { return f.allow_stop === true }).length
+  return stops === fans.length ? "stop" : stops === 0 ? "floor" : "mixed"
+}
+
+// The short label drawn inside the chart's stop zone.
+function stopZoneLabel(st, tab) {
+  if (!tab) return ""
+  var m = stopMeaning(st, tab.role)
+  return m === "stop" ? "off" : m === "floor" ? "slowest" : m === "mixed" ? "off or slowest" : ""
+}
+
+// The sentence under the chart saying what 0 % does to this role's fans.
+function stopText(st, tab) {
+  if (!tab) return ""
+  var m = stopMeaning(st, tab.role)
+  var noun = roleNoun(tab.role)
+  var plural = tab.role === "case"
+  if (m === "stop") return "At 0 % " + noun + (plural ? " stop." : " stops.")
+  if (m === "floor") return "At 0 % " + noun + (plural ? " run at their" : " runs at its") + " slowest calibrated speed."
+  if (m === "mixed") return "At 0 % some case fans stop, the others run at their slowest speed."
+  return ""
+}
+
+// omarchy-fand drives a fan at the highest demand of its role's curves
+// (profiles.rs: "A fan's demand is the max over its role's curves") and
+// reports the winning sensor as the fan's `reason`. For a role with more
+// than one curve: "Follows the higher of the GPU and VRAM curves · now VRAM".
+function followsText(st, tab) {
+  if (!st || !tab || !st.curves || !st.curves[tab.role]) return ""
+  var ids = Object.keys(st.curves[tab.role]).filter(function(sid) { return sensor(st, sid) !== null })
+  if (ids.length < 2) return ""
+  var names = ids.map(function(sid) { var s = sensor(st, sid); return plain(s.label || sid) })
+  var head = roleNoun(tab.role)
+  head = head.charAt(0).toUpperCase() + head.substring(1)
+  var which = ids.length === 2 ? "higher" : "highest"
+  var list = names.length === 2 ? names.join(" and ") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+  var text = head + (tab.role === "case" ? " follow" : " follows") + " the " + which + " of the " + list + " curves"
+  var fans = roleFans(st, tab.role)
+  var now = null
+  for (var i = 0; i < fans.length; i++) {
+    if (fans[i].reason && ids.indexOf(fans[i].reason) >= 0) { now = sensor(st, fans[i].reason); break }
+  }
+  if (now) text += " · now " + plain(now.label || now.id)
+  return text
 }
 
 // The listed fans (omarchy-fand's connected ones) with the live reading
@@ -224,6 +352,7 @@ function fanRows(st, oc) {
     var out = {}
     for (var k in f) out[k] = f[k]
     out.label = plain(f.label || f.id)
+    out.name = fanName(f)
     if (l) {
       if (l.rpm !== undefined) out.rpm = l.rpm
       if (l.percent !== undefined) out.percent = l.percent
@@ -232,24 +361,44 @@ function fanRows(st, oc) {
   })
 }
 
+// "812 rpm"; a resting fan reads "off", a fan that should spin but does
+// not "stalled".
 function rpmText(f) {
-  if (f && f.stalled) return "STALLED"
-  return f && f.rpm !== null && f.rpm !== undefined ? Math.round(Number(f.rpm)) + " rpm" : "—"
+  if (f && f.stalled) return "stalled"
+  if (!f || f.rpm === null || f.rpm === undefined) return "—"
+  var rpm = Math.round(Number(f.rpm))
+  return rpm === 0 ? "off" : rpm + " rpm"
 }
 
 function percentText(f) {
   return f && f.percent !== null && f.percent !== undefined ? Math.round(Number(f.percent)) + " %" : ""
 }
 
-// Fill of the speed bar. In BIOS mode there is no commanded percent, so
-// the rpm share of the calibrated maximum stands in.
+function clamp01(s) {
+  return Math.max(0, Math.min(1, isFinite(s) ? s : 0))
+}
+
+// Fill of the speed bar: what the fan measurably does, its rpm as a share
+// of its calibrated maximum. A fan without a calibrated maximum (the GPU
+// fan, whose driver reports no ceiling) falls back to its commanded share.
 function speedShare(f) {
   if (!f) return 0
-  var s
-  if (f.percent !== null && f.percent !== undefined) s = Number(f.percent) / 100
-  else if (f.max_rpm) s = (Number(f.rpm) || 0) / Number(f.max_rpm)
-  else s = 0
-  return Math.max(0, Math.min(1, isFinite(s) ? s : 0))
+  var max = Number(f.max_rpm)
+  if (isFinite(max) && max > 0 && f.rpm !== null && f.rpm !== undefined) return clamp01(Number(f.rpm) / max)
+  return commandShare(f)
+}
+
+// The commanded duty, drawn as a tick on the track; 0 when omarchy-fand
+// is not commanding (BIOS mode: percent is null).
+function commandShare(f) {
+  if (!f || f.percent === null || f.percent === undefined) return 0
+  return clamp01(Number(f.percent) / 100)
+}
+
+// Whether the tick says anything: there is a command and a measured rpm
+// to compare it with.
+function hasCommand(f) {
+  return !!f && f.percent !== null && f.percent !== undefined && isFinite(Number(f.max_rpm)) && Number(f.max_rpm) > 0
 }
 
 function hasStall(st) {
@@ -276,6 +425,9 @@ if (typeof module !== "undefined") {
     ignoresPwm: ignoresPwm, fanTag: fanTag, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
     profileLabel: profileLabel, profileOptions: profileOptions, caption: caption, calibrationText: calibrationText,
     fanRows: fanRows, rpmText: rpmText, percentText: percentText, speedShare: speedShare, hasStall: hasStall,
-    hasCritical: hasCritical, cpuFanRpm: cpuFanRpm
+    hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,
+    sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, curveSource: curveSource, axisLabel: axisLabel,
+    stopZoneEnd: stopZoneEnd, stopMeaning: stopMeaning, stopZoneLabel: stopZoneLabel, stopText: stopText,
+    followsText: followsText, commandShare: commandShare, hasCommand: hasCommand
   }
 }

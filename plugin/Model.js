@@ -246,19 +246,83 @@ function profileEntry(st, name) {
 }
 
 // One chip per profile. A risky profile that has never been kept through
-// its Keep/Revert window is drawn as a warning.
+// its Keep/Revert window is drawn as a warning. Only built-ins carry an
+// icon: a user profile has nothing to draw but its name, and the chips
+// must fit one row.
 function profileChips(st) {
   if (!st || !st.profiles) return []
   return st.profiles.map(function(p) {
     return {
       name: p.name,
-      label: profileLabel(p.name),
-      icon: profileIcon(p.name),
+      label: plain(profileLabel(p.name)),
+      icon: p.builtin ? profileIcon(p.name) : "",
       on: p.name === st.active,
       warn: !!p.risky && !p.confirmed,
-      builtin: !!p.builtin
+      builtin: !!p.builtin,
+      summary: profileSummary(p)
     }
   })
+}
+
+var EPP_SHORT = { power: "power", balance_power: "bal-pwr", balance_performance: "bal-perf", performance: "perf" }
+
+// One line saying what a profile sets, from its tune: "PPT 120/110 W ·
+// Tctl 95 °C · CO −10 · GPU 190 W". A profile that sets nothing is stock.
+function profileSummary(p) {
+  var t = p && p.tune ? p.tune : null
+  if (!t) return ""
+  var parts = []
+  var smu = t.smu || {}, cpu = t.cpu || {}, gpu = t.gpu || {}, fans = t.fans || {}, plat = t.platform || {}
+  var fast = num(smu.fast_w), slow = num(smu.slow_w)
+  if (fast !== null && slow !== null) parts.push("PPT " + fast + "/" + slow + " W")
+  else if (fast !== null) parts.push("PPT fast " + fast + " W")
+  else if (slow !== null) parts.push("PPT slow " + slow + " W")
+  if (num(smu.stapm_w) !== null) parts.push("STAPM " + num(smu.stapm_w) + " W")
+  if (num(smu.tctl_c) !== null) parts.push("Tctl " + num(smu.tctl_c) + " °C")
+  if (num(smu.tdc_a) !== null) parts.push("TDC " + num(smu.tdc_a) + " A")
+  if (num(smu.edc_a) !== null) parts.push("EDC " + num(smu.edc_a) + " A")
+  var coCores = smu.co_cores ? Object.keys(smu.co_cores).length : 0
+  if (num(smu.co_all) !== null) parts.push("CO " + fmtCo(smu.co_all) + (coCores ? " (" + coCores + " per core)" : ""))
+  else if (coCores) parts.push("CO on " + coCores + (coCores === 1 ? " core" : " cores"))
+  if (cpu.boost === false) parts.push("no boost")
+  if (cpu.smt === false) parts.push("SMT off")
+  if (cpu.epp) parts.push("EPP " + (EPP_SHORT[cpu.epp] || plain(cpu.epp)))
+  else if (cpu.governor) parts.push("governor " + plain(cpu.governor))
+  if (cpu.pstate_mode) parts.push("pstate " + plain(cpu.pstate_mode))
+  if (num(cpu.max_mhz) !== null) parts.push("CPU ≤ " + num(cpu.max_mhz) + " MHz")
+  if (num(cpu.min_mhz) !== null) parts.push("CPU ≥ " + num(cpu.min_mhz) + " MHz")
+  if (cpu.idle_max) parts.push("≤" + plain(cpu.idle_max))
+  if (num(gpu.power_w) !== null) parts.push("GPU " + num(gpu.power_w) + " W")
+  if (num(gpu.max_mhz) !== null) parts.push("GPU ≤ " + num(gpu.max_mhz) + " MHz")
+  if (num(gpu.min_mhz) !== null) parts.push("GPU ≥ " + num(gpu.min_mhz) + " MHz")
+  if (gpu.power_profile === "power_saving") parts.push("GPU power saving")
+  if (fans.profile) parts.push("fans " + plain(fans.profile))
+  if (plat.aspm) parts.push("ASPM " + plain(plat.aspm))
+  if (parts.length === 0) return p.builtin ? "Everything at stock" : "Sets nothing yet: stock"
+  return parts.join(" · ")
+}
+
+// Readable names for the SMU fields the daemon could not put back (its
+// `needs_reboot` list: PM-table stems and co_all / co[N]).
+var REBOOT_LABELS = {
+  stapm: "STAPM", fast: "PPT fast", slow: "PPT slow", tctl: "Temp limit",
+  tdc: "TDC", edc: "EDC", soc_tdc: "SoC TDC", soc_edc: "SoC EDC", co_all: "Curve Optimizer"
+}
+
+function rebootLabel(field) {
+  var f = String(field)
+  if (REBOOT_LABELS[f]) return REBOOT_LABELS[f]
+  var m = f.match(/^co\[(\d+)\]$/)
+  if (m) return "CO core " + m[1]
+  return plain(f)
+}
+
+// "PPT fast, Temp limit": the limits still in force from an earlier
+// profile because the stock values could not be read back, or "" when
+// nothing is held. The panel says "Stock" otherwise, so this must show.
+function heldUntilReboot(st) {
+  var list = st && st.smu && st.smu.needs_reboot ? st.smu.needs_reboot : []
+  return list.map(rebootLabel).join(", ")
 }
 
 function automationLine(st) {
@@ -278,31 +342,45 @@ function series(st, name) {
   return h.map(function(v) { var n = num(v); return n === null ? NaN : n })
 }
 
+// Every tile pins its sparkline (`min`/`max`) so the line's height means
+// magnitude: a clock at a third of its ceiling sits a third of the way up,
+// and does not fill the tile because the last two minutes were flat.
+
+// The CPU sparkline runs 0 to the boost ceiling (cpuinfo_max_freq), or
+// 5000 MHz when the knobs have not been read.
+var CPU_MHZ_FALLBACK = 5000
+
 function cpuTile(st) {
   var r = reading(st, "cpu")
   var cores = st && st.cpu && st.cpu.cores ? st.cpu.cores.length : 0
-  var sub = fmt(r ? r.temp : null, 0, "°")
+  var k = st && st.cpu ? st.cpu.knobs : null
+  var sub = fmt(r ? r.temp : null, 0, " °C")
   var w = r ? num(r.package_w) : null
   if (w !== null) {
     var lim = st.smu && st.smu.limits ? num(st.smu.limits.fast_limit) : null
     sub += " · " + fmt(w, 0, " W") + (lim !== null ? " of " + fmt(lim, 0, " W") : "")
   }
+  var ceiling = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
   return {
     title: "CPU" + (cores ? " · " + cores + "c" : ""),
     value: r && num(r.mhz_avg) !== null ? fmt(r.mhz_avg, 0, " MHz") : "—",
     sub: sub,
-    seriesName: "cpu_mhz"
+    seriesName: "cpu_mhz",
+    min: 0,
+    max: ceiling || CPU_MHZ_FALLBACK
   }
 }
 
 // xe reports act_mhz 0 while the GT sleeps in rc6: the tile reads
-// `idleText` then, and its sparkline draws such samples as gaps (gapZero).
+// `idleText` then. The sparkline keeps those zeros as a flat floor (0 MHz
+// is a true clock, not a missing sample) and runs 0 to rp0, the hardware
+// maximum, so a 700 MHz idle sits low and a 2400 MHz load fills the tile.
 function gpuTile(st, idleText) {
   var g = st ? st.gpu : null
   var r = g ? g.reading : null
   var sub = ""
   if (r) {
-    sub = fmt(r.temp, 0, "°")
+    sub = fmt(r.temp, 0, " °C")
     var w = num(r.power_w)
     if (w !== null) {
       var lim = g.knobs ? num(g.knobs.power_w) : null
@@ -311,22 +389,21 @@ function gpuTile(st, idleText) {
   }
   var mhz = r ? num(r.act_mhz) : null
   var idle = mhz === 0
+  var ceiling = g && g.knobs ? (num(g.knobs.rp0_mhz) || num(g.knobs.max_mhz)) : null
   return {
-    title: "GPU" + (g && g.name ? " · " + g.name : ""),
+    title: "GPU" + (g && g.name ? " · " + plain(g.name) : ""),
     value: idle ? (idleText || "idle") : mhz !== null ? fmt(mhz, 0, " MHz") : "—",
     sub: sub,
     idle: idle,
     seriesName: "gpu_mhz",
-    gapZero: true
+    min: 0,
+    max: ceiling
   }
 }
 
-// A tile's sparkline samples; zeros become gaps for a tile that asks (the
-// GPU clock, where 0 means asleep, not slow).
+// A tile's sparkline samples (missing samples are gaps, zeros stay zeros).
 function tileSeries(st, tile) {
-  var vals = series(st, tile ? tile.seriesName : "")
-  if (!tile || !tile.gapZero) return vals
-  return vals.map(function(v) { return v === 0 ? NaN : v })
+  return series(st, tile ? tile.seriesName : "")
 }
 
 function memTile(st) {
@@ -341,25 +418,51 @@ function memTile(st) {
     title: "Memory",
     value: r && num(r.used_pct) !== null ? fmt(r.used_pct, 0, " %") : "—",
     sub: sub,
-    seriesName: "mem_used_pct"
+    seriesName: "mem_used_pct",
+    min: 0,
+    max: 100
   }
 }
 
-function fansTile(st) {
+// A fan's short name, the same on every page: the daemon's label without
+// the word "fan" ("CPU fan" → "CPU", "System fan 1" → "Sys 1"), so a tile
+// line like "Sys 1 864 · Sys 2 224 · GPU off" fits and names each fan.
+function fanName(f) {
+  var s = plain(f && (f.label || f.id) || "")
+  s = s.replace(/^System fan\b/i, "Sys").replace(/\s*\bfan\b/i, "").trim()
+  return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
+}
+
+// The headline is the CPU fan, named ("CPU 507 rpm"); the other fans line
+// up under it by name, a resting fan as "off". `maxRpm` is the CPU fan's
+// calibrated maximum (omarchy-fand knows it; the pushed status does not),
+// the sparkline's ceiling; unknown, the ceiling is the series' own peak
+// rounded up, with the floor still pinned at 0.
+function fansTile(st, maxRpm) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
   var cpu = null, rest = []
   for (var i = 0; i < list.length; i++) {
     var x = list[i]
-    if (num(x.rpm) === null) continue
+    var rpm = num(x.rpm)
+    if (rpm === null) continue
     if (x.role === "cpu" && cpu === null) cpu = x
-    else rest.push((x.role === "gpu" ? "GPU " : x.role === "case" ? "case " : "") + fmt(x.rpm, 0))
+    else rest.push(fanName(x) + " " + (rpm === 0 ? "off" : fmt(rpm, 0)))
+  }
+  var max = num(maxRpm)
+  if (max === null || max <= 0) {
+    var peak = 0
+    var vals = series(st, "fan_cpu")
+    for (var j = 0; j < vals.length; j++) if (isFinite(vals[j]) && vals[j] > peak) peak = vals[j]
+    max = Math.max(1000, Math.ceil(peak / 500) * 500)
   }
   return {
-    title: "Fans" + (f && f.profile ? " · " + profileLabel(f.profile) : ""),
-    value: cpu ? fmt(cpu.rpm, 0, " rpm") : "—",
+    title: "Fans" + (f && f.profile ? " · " + plain(profileLabel(f.profile)) : ""),
+    value: cpu ? fanName(cpu) + " " + (num(cpu.rpm) === 0 ? "off" : fmt(cpu.rpm, 0, " rpm")) : "—",
     sub: rest.join(" · "),
-    seriesName: "fan_cpu"
+    seriesName: "fan_cpu",
+    min: 0,
+    max: max
   }
 }
 
@@ -697,11 +800,15 @@ function smuFieldLabel(name, labels) {
 
 // ---- bar ------------------------------------------------------------------
 
+// The mark after the profile icon while SMU limits from an earlier profile
+// are still in force (heldUntilReboot): "Stock" alone would be a lie.
+var HELD_MARK = "↻"
+
 function barLabel(st, alive, mode) {
   if (!st || !alive) return "OC offline"
   var remaining = pendingRemaining(st)
   if (remaining >= 0) return "KEEP " + remaining + "s"
-  var icon = profileIcon(st.active)
+  var icon = profileIcon(st.active) + (heldUntilReboot(st) !== "" ? HELD_MARK : "")
   if (mode === "Icon") return icon
   if (mode === "Clocks") return icon + " " + ghz(cpuMhz(st)) + " · " + ghz(gpuMhz(st))
   return icon + " " + fmt(cpuTemp(st), 0, "°") + " · " + fmt(gpuTemp(st), 0, "°")
@@ -717,10 +824,12 @@ function tooltip(st, alive) {
   var remaining = pendingRemaining(st)
   if (remaining >= 0) head += " · keep within " + remaining + " s"
   lines.push(plain(head))
+  var held = heldUntilReboot(st)
+  if (held !== "") lines.push(HELD_MARK + " CPU limits held until reboot: " + held)
   var c = reading(st, "cpu")
-  if (c) lines.push("CPU " + fmt(c.mhz_avg, 0, " MHz") + " · " + fmt(c.temp, 0, "°") + (num(c.package_w) !== null ? " · " + fmt(c.package_w, 0, " W") : ""))
+  if (c) lines.push("CPU " + fmt(c.mhz_avg, 0, " MHz") + " · " + fmt(c.temp, 0, " °C") + (num(c.package_w) !== null ? " · " + fmt(c.package_w, 0, " W") : ""))
   var g = st.gpu
-  if (g && g.reading) lines.push(plain(g.name || "GPU") + " " + fmt(g.reading.act_mhz, 0, " MHz") + " · " + fmt(g.reading.temp, 0, "°") + " · " + fmt(g.reading.power_w, 0, " W"))
+  if (g && g.reading) lines.push(plain(g.name || "GPU") + " " + fmt(g.reading.act_mhz, 0, " MHz") + " · " + fmt(g.reading.temp, 0, " °C") + " · " + fmt(g.reading.power_w, 0, " W"))
   if (st.alert) lines.push("Alert: " + plain(st.alert))
   return lines.join("\n")
 }
@@ -834,6 +943,8 @@ if (typeof module !== "undefined") {
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, edcFor: edcFor, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
     fmtGhz: fmtGhz, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
-    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, smuFieldLabel: smuFieldLabel
+    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, smuFieldLabel: smuFieldLabel,
+    profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
+    HELD_MARK: HELD_MARK
   }
 }
