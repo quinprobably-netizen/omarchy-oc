@@ -448,33 +448,36 @@ test("limitView: a value the SMU keeps until reboot is held", () => {
 })
 
 test("limitReadout: a set value, held, and stock with the tick's provenance", () => {
-  const w = { held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec", boot: "%1 at boot" }
+  const w = { held: "held until reboot", heldUnknown: "unknown", stock: "stock", spec: "%1 spec", boot: "%1 stock", noSpec: "no spec" }
+  // Set: the number on line 1, provenance on line 2 (never state on line 1).
   assert.deepEqual(M.limitReadout({ value: 88, held: false, set: true }, " W", w), { readout: "88 W", note: "" })
-  assert.deepEqual(M.limitReadout({ value: 60, held: false, set: true, stock: 75 }, " A", w), { readout: "60 A", note: "" })
-  assert.deepEqual(M.limitReadout({ value: 120, held: true }, " W", w), { readout: "120 W held", note: "" })
-  assert.deepEqual(M.limitReadout({ value: null, held: true }, " W", w), { readout: "held", note: "" })
+  assert.deepEqual(M.limitReadout({ value: 120, held: false, set: true, stock: 88, stockSpec: true }, " W", w), { readout: "120 W", note: "88 W spec" })
+  assert.deepEqual(M.limitReadout({ value: 60, held: false, set: true, stock: 75 }, " A", w), { readout: "60 A", note: "75 A stock" })
+  // Held: the number, then "held until reboot".
+  assert.deepEqual(M.limitReadout({ value: 120, held: true, stock: 88, stockSpec: true }, " W", w), { readout: "120 W", note: "held until reboot" })
+  assert.deepEqual(M.limitReadout({ value: null, held: true }, " W", w), { readout: "unknown", note: "held until reboot" })
   // Unset: it reads "stock", never "auto". The tick's value and where it
-  // comes from go on the note line when known.
-  assert.deepEqual(M.limitReadout({ value: null, held: false }, " W", w), { readout: "stock", note: "" })
+  // comes from go on the note line.
+  assert.deepEqual(M.limitReadout({ value: null, held: false }, " W", w), { readout: "stock", note: "no spec" })
   assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 88, stockSpec: true }, " W", w), { readout: "stock", note: "88 W spec" })
-  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 75, stockSpec: false }, " W", w), { readout: "stock", note: "75 W at boot" })
-  assert.deepEqual(M.limitReadout(null, " W", w), { readout: "stock", note: "" })
+  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 75, stockSpec: false }, " W", w), { readout: "stock", note: "75 W stock" })
+  assert.deepEqual(M.limitReadout(null, " W", w), { readout: "stock", note: "no spec" })
   // No tick at all (STAPM): the note says there is no spec to lean on.
-  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: null }, " W", { ...w, noSpec: "no spec" }), { readout: "stock", note: "no spec" })
-  assert.deepEqual(M.limitReadout({ value: 110, held: false, set: true, stock: null }, " W", { ...w, noSpec: "no spec" }), { readout: "110 W", note: "" })
+  assert.deepEqual(M.limitReadout({ value: 110, held: false, set: true, stock: null }, " W", w), { readout: "110 W", note: "" })
   // With a PM table the stock value is in force: the number, then "stock".
   assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: false, stock: 88 }, " W", w), { readout: "88 W", note: "stock" })
-  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: true, stock: 88 }, " W", w), { readout: "88 W", note: "" }, "staged back to stock: the staged line takes the slot")
-  assert.deepEqual(M.limitReadout({ value: 80, held: false, set: false, staged: false, stock: 88 }, " W", w), { readout: "80 W", note: "" }, "a value nobody asked for is not stock")
+  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: true, stock: 88 }, " W", w), { readout: "88 W", note: "88 W stock" }, "staged back to stock: the staged line takes the slot")
+  assert.deepEqual(M.limitReadout({ value: 80, held: false, set: false, staged: false, stock: 88 }, " W", w), { readout: "80 W", note: "88 W stock" }, "a value nobody asked for is not stock")
   // The real thing: the 8500G without a PM table.
   assert.deepEqual(M.limitReadout(M.limitView(noTable(), "fast", "smu.fast_w", null, null), " W", w), { readout: "stock", note: "88 W spec" })
   assert.deepEqual(M.limitReadout(M.limitView(noTable(), "tdc", "smu.tdc_a", null, null), " A", w), { readout: "stock", note: "75 A spec" })
   assert.deepEqual(M.limitReadout(M.limitView(noTable(), "edc", "smu.edc_a", null, null), " A", w), { readout: "stock", note: "150 A spec" })
-  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "stapm", "smu.stapm_w", null, null), " W", w), { readout: "stock", note: "" })
+  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "stapm", "smu.stapm_w", null, null), " W", w), { readout: "stock", note: "no spec" })
+  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, null), " W", w), { readout: "120 W", note: "88 W spec" })
   // With the PM table, an untouched limit: its number over "stock".
   const live = { ...status6, caps: { smu: true, pm_table: true }, smu: { ...smuLive, needs_reboot: [] } }
   assert.deepEqual(M.limitReadout(M.limitView(live, "slow", "smu.slow_w", null, null), " W", w), { readout: "75 W", note: "stock" })
-  assert.deepEqual(M.limitReadout(M.limitView(live, "slow", "smu.slow_w", { smu: { slow_w: 75 } }, null), " W", w), { readout: "75 W", note: "" }, "set to the stock number is still set")
+  assert.deepEqual(M.limitReadout(M.limitView(live, "slow", "smu.slow_w", { smu: { slow_w: 75 } }, null), " W", w), { readout: "75 W", note: "75 W stock" }, "set to the stock number is still set")
 })
 
 test("CPU_SPECS: the 8500G's TDC/EDC are the AM5 65 W socket limits, inside the slider bounds", () => {
@@ -526,8 +529,8 @@ test("limitView: the 8500G's ranges and spec tints; a held value past the track 
   const held = M.limitView(noTable({ applied: { fast_w: 190 } }), "fast", "smu.fast_w", null, null)
   assert.equal(held.value, 190)
   assert.equal(held.max, 176)
-  const w = { held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec", boot: "%1 at boot" }
-  assert.equal(M.limitReadout(held, " W", w).readout, "190 W held")
+  const w = { held: "held until reboot", heldUnknown: "unknown", stock: "stock", spec: "%1 spec", boot: "%1 stock" }
+  assert.deepEqual(M.limitReadout(held, " W", w), { readout: "190 W", note: "held until reboot" })
   const staged = M.limitView(st, "fast", "smu.fast_w", null, { "smu.fast_w": 200 })
   assert.equal(M.limitReadout(staged, " W", w).readout, "200 W")
 })
@@ -564,7 +567,7 @@ const clockSt = { ...status6, cpu: { ...status6.cpu, knobs: { ...status6.cpu.kno
 
 test("cpuClockView: the hardware range, the stock floor, and the value's sources", () => {
   const min = M.cpuClockView(clockSt, "min", null, {}, {}, null)
-  assert.deepEqual(min, { key: "cpu.min_mhz", value: 2394, stock: 2394, min: 404, max: 5273, set: false, staged: false })
+  assert.deepEqual(min, { key: "cpu.min_mhz", which: "min", value: 2394, stock: 2394, spec: null, tick: 2394, min: 404, max: 5273, set: false, staged: false })
   const max = M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, {}, {}, null)
   assert.deepEqual([max.value, max.stock, max.set], [4500, 5273, true])
   // Unset, the dense max follows max_mhz.
@@ -580,10 +583,32 @@ test("cpuClockView: the hardware range, the stock floor, and the value's sources
   // No knobs: a fallback range, nothing shown.
   const none = M.cpuClockView(null, "max", null, {}, {}, null)
   assert.deepEqual([none.value, none.stock, none.min, none.max], [null, null, 400, 5000])
-  // The readout reuses limitReadout: an untouched floor reads as stock.
-  const w = { held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec", boot: "%1 at boot" }
-  assert.deepEqual(M.limitReadout(min, " MHz", w), { readout: "2394 MHz", note: "stock" })
-  assert.deepEqual(M.limitReadout(max, " MHz", w), { readout: "4500 MHz", note: "" })
+})
+
+test("cpuClockView/clockReadout: amd-pstate's 5273 MHz against the 8500G's rated clocks", () => {
+  const w = { stock: "stock", spec: "%1 spec", boot: "%1 stock", driverMax: "driver max" }
+  const view = (which, tune, staged) => M.cpuClockView(clockSt, which, tune || null, {}, {}, staged || null)
+  // The spec rides on the max rows and moves the tick there.
+  assert.equal(M.cpuSpec(clockSt).fmax, 5000)
+  assert.equal(M.cpuSpec(clockSt).fmax_dense, 3700)
+  assert.deepEqual([view("max").spec, view("max").tick, view("max").stock], [5000, 5000, 5273])
+  assert.deepEqual([view("max_dense").spec, view("max_dense").tick], [3700, 3700])
+  assert.deepEqual([view("min").spec, view("min").tick], [null, 2394])
+  // Untouched: the clock, then what it is.
+  assert.deepEqual(M.clockReadout(view("max"), w), { readout: "5273 MHz", note: "driver max · 5.0 GHz spec" })
+  assert.deepEqual(M.clockReadout(view("max_dense"), w), { readout: "5273 MHz", note: "3.7 GHz spec" })
+  assert.deepEqual(M.clockReadout(view("min"), w), { readout: "2394 MHz", note: "stock" })
+  // Set: the clock, then the rating (or the stock clock) for reference.
+  const tune = { cpu: { max_mhz: 4500, min_mhz: 1000 } }
+  assert.deepEqual(M.clockReadout(view("max", tune), w), { readout: "4500 MHz", note: "5.0 GHz spec" })
+  assert.deepEqual(M.clockReadout(view("max_dense", tune), w), { readout: "4500 MHz", note: "3.7 GHz spec" }, "following Max")
+  assert.deepEqual(M.clockReadout(view("min", tune), w), { readout: "1000 MHz", note: "2394 MHz stock" })
+  // A part not in CPU_SPECS: no rating, the tick stays on the stock clock.
+  const other = { ...clockSt, cpu: { ...clockSt.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" } }
+  const o = M.cpuClockView(other, "max", null, {}, {}, null)
+  assert.deepEqual([o.spec, o.tick], [null, 5273])
+  assert.deepEqual(M.clockReadout(o, w), { readout: "5273 MHz", note: "stock" })
+  assert.deepEqual(M.clockReadout(M.cpuClockView(null, "max", null, {}, {}, null), w), { readout: "stock", note: "" })
 })
 
 test("clampCpuClock keeps the floor under both ceilings", () => {

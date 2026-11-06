@@ -400,6 +400,21 @@ function verdictChip(st, name) {
   return { state: profileVerdict(st, name), ago: newest !== null ? newest.ago : "" }
 }
 
+// The header's verdict line, labelled with the profile it is about like
+// the other pages' corner figures name their sensor: "Stock · untested",
+// "Stock · ✓ passed 1 h ago", "Max · ✗ failed". `label` is the profile's
+// shown name; `words`: {pass: "✓ passed", fail: "✗ failed", none:
+// "untested"}. `state` is profileVerdict's ("" | "pass" | "fail"): the
+// page draws "" dim, "pass" in okColor, "fail" urgent.
+function verdictLine(st, name, label, words) {
+  var v = verdictChip(st, name)
+  var text = v.state === "pass" ? words.pass + (v.ago !== "" ? " " + v.ago : "")
+    : v.state === "fail" ? words.fail
+    : words.none
+  var l = plain(label)
+  return { text: l !== "" ? l + " · " + text : text, state: v.state }
+}
+
 // Every profile's recorded CPU and GPU result, newest first:
 // [{profile, kind, time, seconds, passed, errors, detail, label, ago,
 // short}]. `ago` is relative to status.time ("2 h ago"; "" when unknown);
@@ -426,7 +441,7 @@ function testHistory(st) {
 if (typeof module !== "undefined") {
   module.exports = {
     KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
-    DEFAULT_SECONDS: DEFAULT_SECONDS, defaultKind: defaultKind, verdictChip: verdictChip,
+    DEFAULT_SECONDS: DEFAULT_SECONDS, defaultKind: defaultKind, verdictChip: verdictChip, verdictLine: verdictLine,
     isShort: isShort, hasCo: hasCo, profileResults: profileResults, profileVerdict: profileVerdict,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,

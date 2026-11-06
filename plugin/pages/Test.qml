@@ -93,8 +93,10 @@ Column {
   // Its recorded results (the "Last result" card) and their verdict (the
   // header figure while no test runs).
   readonly property var lastResults: T.profileResults(st, shownProfile)
-  readonly property string verdict: T.profileVerdict(st, shownProfile)
-  readonly property string verdictAgo: T.verdictChip(st, shownProfile).ago
+  // "Stock · untested", "Stock · ✓ passed 1 h ago", "Max · ✗ failed".
+  readonly property var verdictLine: T.verdictLine(st, shownProfile, shownProfileLabel, {
+    pass: strings.t("test.result.pass"), fail: strings.t("test.result.fail"), none: strings.t("test.verdict.none")
+  })
   // The active profile sets Curve Optimizer: the per-core test is the one
   // that checks it, so it is picked until the user picks another.
   readonly property bool hasCo: T.hasCo(tune)
@@ -277,9 +279,10 @@ Column {
   // ---- header ----
   // The corner figure is the elapsed clock while a test runs (the display
   // slot holds numbers only). Otherwise plain text carries the profile's
-  // verdict (no pill: it is a reading, not a button): "untested" dim,
-  // "✓ passed · 1 h ago" in root.okColor, "✗ failed" urgent. Words and
-  // ✓/✗ only; the hollow ring is the Overview's never-kept mark.
+  // verdict, named like the other pages' figures (no pill: it is a reading,
+  // not a button): "Stock · untested" dim, "Stock · ✓ passed 1 h ago" in
+  // root.okColor, "Max · ✗ failed" urgent. Words and ✓/✗ only; the hollow
+  // ring is the Overview's never-kept mark.
   PageHeader {
     root: page.root
     width: parent.width
@@ -295,11 +298,8 @@ Column {
       visible: !!page.st && !page.running
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: page.verdict === "pass"
-        ? page.strings.t("test.result.pass") + (page.verdictAgo !== "" ? " · " + page.verdictAgo : "")
-        : page.verdict === "fail" ? page.strings.t("test.result.fail")
-        : page.strings.t("test.verdict.none")
-      color: page.verdict === "fail" ? page.urgent : page.verdict === "pass" ? page.okColor : page.dim
+      text: page.verdictLine.text
+      color: page.verdictLine.state === "fail" ? page.urgent : page.verdictLine.state === "pass" ? page.okColor : page.dim
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
     }
@@ -480,17 +480,16 @@ Column {
           }
         }
       }
-    }
-  }
 
-  // ---- the cores, before a run ----
-  // No grid until a run reports per-core results: live clocks in the
-  // CPU page's tiles would look editable and mean nothing here. One dim
-  // line says where the results will go.
-  Caption {
-    visible: page.alive && !page.showRun && page.coreList.length > 0
-    width: parent.width
-    text: page.strings.t("test.grid.preview")
+      // No core grid until a run reports per-core results (live clocks in
+      // the CPU page's tiles would look editable and mean nothing here):
+      // the card's last line says where the results will go.
+      Caption {
+        visible: page.coreList.length > 0
+        width: parent.width
+        text: page.strings.t("test.grid.preview")
+      }
+    }
   }
 
   // ---- progress ----
@@ -610,72 +609,80 @@ Column {
   Repeater {
     model: page.alive ? page.history : []
 
-    Item {
+    // "co-test · CPU 2 min   AVX-512, 37878 …   1 h ago  ✓ passed": the
+    // label carries the length, so no "short" tag here (the Last-result
+    // card keeps it). The tester's detail stays on the line when it fits
+    // whole; otherwise it takes a dim second line at full width, never cut
+    // mid-number.
+    Column {
       id: historyRow
       required property var modelData
       width: parent.width
-      implicitHeight: Math.max(historyLabel.implicitHeight, historyVerdict.implicitHeight)
+      spacing: Style.space(2)
       readonly property bool passed: modelData.passed === true
+      readonly property bool detailFits: historyDetail.text === ""
+        || historyLabel.implicitWidth + historyDetail.implicitWidth + historyAgo.implicitWidth + historyVerdict.implicitWidth
+           + Style.space(8) * 3 <= width
 
-      Text {
-        id: historyLabel
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: historyRow.modelData.label
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
-      Text {
-        anchors.left: historyLabel.right
-        anchors.leftMargin: Style.space(8)
-        anchors.right: historyTag.left
-        anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: historyRow.modelData.detail
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      // A run under 30 min: "short (<30 min)".
-      Tag {
-        id: historyTag
-        anchors.right: historyAgo.left
-        anchors.rightMargin: visible ? Style.space(8) : 0
-        anchors.verticalCenter: parent.verticalCenter
-        visible: historyRow.modelData.short
-        width: visible ? implicitWidth : 0
-        text: page.shortTag
-      }
-      Text {
-        id: historyAgo
-        anchors.right: historyVerdict.left
-        anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: historyRow.modelData.ago
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      // "✓ passed" / "✗ failed · 3 errors".
-      Row {
-        id: historyVerdict
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 0
-        Verdict { passed: historyRow.passed }
+      Item {
+        width: parent.width
+        implicitHeight: Math.max(historyLabel.implicitHeight, historyVerdict.implicitHeight)
+
         Text {
-          visible: !historyRow.passed && historyRow.modelData.errors > 0
+          id: historyLabel
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
-          text: " · " + page.strings.tn("test.errors", historyRow.modelData.errors).arg(historyRow.modelData.errors)
-          color: page.urgent
+          text: historyRow.modelData.label
+          color: page.fg
           font.family: page.fontFamily
           font.pixelSize: Style.font.bodySmall
         }
+        Text {
+          id: historyDetail
+          visible: historyRow.detailFits
+          anchors.left: historyLabel.right
+          anchors.leftMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: historyRow.modelData.detail
+          color: page.dim
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Text {
+          id: historyAgo
+          anchors.right: historyVerdict.left
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: historyRow.modelData.ago
+          color: page.dim
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        // "✓ passed" / "✗ failed · 3 errors".
+        Row {
+          id: historyVerdict
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 0
+          Verdict { passed: historyRow.passed }
+          Text {
+            visible: !historyRow.passed && historyRow.modelData.errors > 0
+            textFormat: Text.PlainText
+            text: " · " + page.strings.tn("test.errors", historyRow.modelData.errors).arg(historyRow.modelData.errors)
+            color: page.urgent
+            font.family: page.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+        }
+      }
+
+      Caption {
+        visible: !historyRow.detailFits
+        width: parent.width
+        text: historyRow.modelData.detail
       }
     }
   }

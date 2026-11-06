@@ -230,7 +230,27 @@ test("the History hint is the window alone; the scale is on the chart", () => {
   assert.equal(strings["memory.history.hint"].replace("%1", "2 min"), "last 2 min")
   assert.ok(strings["memory.history.hint"].length <= 30, "a section hint is one short fact")
   assert.equal(strings["memory.history.ceiling"], "100 %")
-  assert.equal(strings["memory.history.mid"], "50 %")
+  assert.equal(strings["memory.history.mid"], undefined, "no unlabelled mid rule, no label for it")
+})
+
+test("ramEnd: the line's end label is the newest sample it ends on", () => {
+  assert.deepEqual(Mem.ramEnd([50, 52.5, 59.3]), { value: 59.3, text: "59 %" })
+  assert.deepEqual(Mem.ramEnd([50, 61.6, NaN]), { value: 61.6, text: "62 %" }, "a missing newest sample: the line ends on the last one drawn")
+  assert.deepEqual(Mem.ramEnd(Mem.ramSeries({ history: { series: { mem_used_pct: [10, 120] } } })), { value: 100, text: "100 %" })
+  assert.equal(Mem.ramEnd([NaN, NaN]), null)
+  assert.equal(Mem.ramEnd([]), null)
+  assert.equal(Mem.ramEnd(null), null)
+})
+
+test("peakIn: the line's highest point under a corner label", () => {
+  const s = [10, 80, 20, 30, NaN, 40, 50, 60, 70, 90, 55]
+  assert.equal(Mem.peakIn(s, 0, 0.1), 80, "the oldest tenth: samples 0 and 1")
+  assert.equal(Mem.peakIn(s, 0, 0), 10)
+  assert.equal(Mem.peakIn(s, 0.3, 0.5), 40, "a NaN gap is skipped")
+  assert.equal(Mem.peakIn(s, 0, 1), 90)
+  assert.equal(Mem.peakIn([], 0, 1), -Infinity)
+  assert.equal(Mem.peakIn(null, 0, 1), -Infinity)
+  assert.equal(Mem.peakIn([NaN], 0, 1), -Infinity)
 })
 
 test("hasExtraSeries: the chart stays RAM-only until the daemon records swap or VRAM", () => {

@@ -42,10 +42,8 @@ Column {
   // the Repeaters would rebuild their delegates every second.
   property var rules: []
   property var profiles: []
-  // The "Otherwise use" and "Fall back to" chips (the same Chip as the
-  // Overview); the fallback row leaves out profiles with overclock settings.
-  property var chips: []
-  property var fallbackChips: []
+  // The fallback picker leaves out profiles with overclock settings.
+  property var fallbackProfiles: []
   property var matchers: []
   readonly property string base: st ? String(st.base || "") : ""
   readonly property string fallback: wd ? String(wd.fallback || "") : ""
@@ -78,10 +76,8 @@ Column {
     }
     var nextProfiles = Auto.profileOptions(st, Model.profileLabel, Model.profileIcon)
     if (Auto.listChanged(profiles, nextProfiles)) profiles = nextProfiles
-    var nextChips = Auto.chipRows(st, Model.profileLabel, Model.profileIcon)
-    if (Auto.listChanged(chips, nextChips)) chips = nextChips
-    var nextFallbacks = Auto.fallbackChipRows(st, Model.profileLabel, Model.profileIcon)
-    if (Auto.listChanged(fallbackChips, nextFallbacks)) fallbackChips = nextFallbacks
+    var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel, Model.profileIcon)
+    if (Auto.listChanged(fallbackProfiles, nextFallbacks)) fallbackProfiles = nextFallbacks
     refreshMatchers()
   }
   Component.onCompleted: stChanged()
@@ -150,14 +146,14 @@ Column {
   spacing: Style.space(8)
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // The rules, the add-rule program pills and the two chip rows are one
-  // stop each (←/→ move inside them). A control that hides itself when
-  // activated (Add a rule, Cancel) hands the cursor to the next one.
+  // The rules and the add-rule program pills are one stop each (←/→ move
+  // inside them). A control that hides itself when activated (Add a rule,
+  // Cancel) hands the cursor to the next one.
   property int cursor: -1
   readonly property var focusables: [
-    autoToggle, ruleRepeater, addButton, addProfileSeg, pickFlow, cancelButton, otherwiseChips,
+    autoToggle, ruleRepeater, addButton, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
     bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, setTripButton, errorsToggle,
-    fallbackChipFlow, confirmSeg
+    fallbackSeg, confirmSeg
   ]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
@@ -182,20 +178,34 @@ Column {
   // A settings row whose control can outgrow the control column (a profile
   // strip with seven names and their glyphs): then the control drops under
   // the label and takes the row's full width instead of running past the
-  // edge. Otherwise it is a SettingRow.
+  // edge. Otherwise it is a SettingRow. A `hint` sits after the control,
+  // or on the label's line in the control column once the row wraps.
   component WrapRow: Item {
     id: wrap
     property alias label: wrapLabel.text
+    property alias hint: wrapHint.text
     default property alias content: slot.data
     readonly property real slotWidth: slot.childrenRect.width
     readonly property real slotHeight: slot.childrenRect.height
-    readonly property bool wraps: slotWidth > width - page.controlX
+    readonly property real hintSpace: wrapHint.text !== "" ? wrapHint.implicitWidth + Style.space(8) : 0
+    readonly property bool wraps: slotWidth + hintSpace > width - page.controlX
     width: parent.width
     implicitHeight: wraps ? wrapLabel.implicitHeight + Style.space(6) + slotHeight : Math.max(wrapLabel.implicitHeight, slotHeight)
     RowLabel {
       id: wrapLabel
       root: page.root
       y: wrap.wraps ? 0 : Math.round((wrap.implicitHeight - implicitHeight) / 2)
+    }
+    Text {
+      id: wrapHint
+      visible: text !== ""
+      x: wrap.wraps ? page.controlX : page.controlX + wrap.slotWidth + Style.space(8)
+      y: wrap.wraps ? wrapLabel.y + Math.round((wrapLabel.implicitHeight - implicitHeight) / 2)
+        : Math.round((wrap.implicitHeight - implicitHeight) / 2)
+      textFormat: Text.PlainText
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
     }
     Item {
       id: slot
@@ -226,53 +236,6 @@ Column {
     color: page.dim
     font.family: page.fontFamily
     font.pixelSize: Style.font.caption
-  }
-
-  // A row of profile chips in the control column, the Overview's Chip and
-  // Flow: a built-in filled with its glyph, a user profile outlined, the
-  // chosen one in accent. It wraps inside the column when the names do
-  // not fit one line. One keyboard stop: the cursor lands on the chosen
-  // chip, ←/→ walk the chips, Enter picks the focused one.
-  component ProfileChips: Flow {
-    id: chipRow
-    property var model: []
-    property string chosen: ""
-    property bool hasCursor: false
-    signal picked(string name)
-    width: parent.width - page.root.labelWidth - parent.spacing
-    spacing: Style.space(5)
-    opacity: enabled ? 1 : 0.45
-
-    property int keyIndex: 0
-    readonly property int keyCount: chipRepeater.count
-    readonly property bool keyEnabled: keyCount > 0
-    readonly property int keyAt: Focus.clamp(keyIndex, keyCount)
-    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, keyCount, dx) }
-    function keyActivate() { Focus.activate(chipRepeater.itemAt(keyAt)) }
-    function keyEnter() {
-      for (var i = 0; i < model.length; i++) if (model[i].name === chosen) keyIndex = i
-    }
-
-    Repeater {
-      id: chipRepeater
-      model: chipRow.model
-      Chip {
-        required property var modelData
-        required property int index
-        hasCursor: chipRow.hasCursor && chipRow.keyAt === index
-        icon: modelData.icon
-        text: modelData.label
-        on: modelData.name === chipRow.chosen
-        warn: modelData.warn
-        user: !modelData.builtin
-        foreground: page.fg
-        accent: page.accent
-        urgent: page.urgent
-        fontFamily: page.fontFamily
-        tooltipText: modelData.warn ? page.strings.t("profiles.unconfirmed") : ""
-        onClicked: if (!on) chipRow.picked(modelData.name)
-      }
-    }
   }
 
   // A pill in the add-rule picker.
@@ -503,16 +466,19 @@ Column {
     }
   }
 
-  SettingRow {
+  // A setting, so a pick-one strip (the Overview's chips mean "apply");
+  // picking one applies it at once, hence the hint.
+  WrapRow {
     visible: page.alive
     label: page.strings.t("auto.otherwise")
-    ProfileChips {
-      id: otherwiseChips
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === otherwiseChips
-      model: page.chips
-      chosen: page.base
-      onPicked: function(name) { page.root.applyProfile(name) }
+    hint: page.strings.t("auto.otherwise.hint")
+    Segmented {
+      id: otherwiseSeg
+      hasCursor: page.focused === otherwiseSeg
+      options: page.profiles
+      value: page.base
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onChanged: function(v) { page.root.applyProfile(v) }
     }
   }
 
@@ -681,17 +647,17 @@ Column {
     Hint { text: page.strings.t("auto.watchdog.errors.hint") }
   }
 
-  SettingRow {
+  WrapRow {
     visible: page.alive
     label: page.strings.t("auto.watchdog.fallback")
-    ProfileChips {
-      id: fallbackChipFlow
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === fallbackChipFlow
-      model: page.fallbackChips
-      chosen: page.fallback
+    Segmented {
+      id: fallbackSeg
+      hasCursor: page.focused === fallbackSeg
+      options: page.fallbackProfiles
+      value: page.fallback
       enabled: page.wdOn
-      onPicked: function(name) { page.request("watchdog", { fallback: name }) }
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onChanged: function(v) { page.request("watchdog", { fallback: v }) }
     }
   }
 
