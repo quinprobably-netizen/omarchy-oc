@@ -10,19 +10,22 @@ import "../components"
 // Fans page (the A+B design): what the qqq.fans widget did, through
 // omarchy-ocd's `fans` proxy to omarchy-fand.
 //
-//   Fans                                              CPU 41 °C
-//   Four fans on the Quiet curve set
-//   Quiet ┌Normal┐ Cool  Full  Custom          (curve sets: tabs on the card)
+//   Fans
+//   Four fans on the Normal curve
+//   Quiet ┌Normal┐ Cool  Full  Edited          (the curves: tabs on the card)
 //   ┌─────┘      └─────────────────────────────┐
-//   │ CPU fan follows CPU temperature   now 41 °C → 38 % │
-//   │ (the curve editor)                                  │
-//   │ Drag a point to start a Custom curve from Normal.   │
+//   │ CPU fan speed % by CPU temperature   now 41 °C → 38 % │
+//   │ (the curve editor)                                     │
+//   │ Drag a point to start an Edited curve from Normal.     │
 //   └─────────────────────────────────────────────┘
 //   ▔▔▔▔▔▔  ──────  ──────  ──────            (the fan picker: which curve)
 //   CPU     Case 1  Case 2  GPU
-//   874 rpm …
+//   874 rpm …                                 (what each follows: its tooltip)
 //   Sensors                          hottest Chipset 55 °C ⌄
 //   [Calibrate fans]                      Hand fans to BIOS [ ]
+//
+// The card heading's "now 41 °C" is the page's one temperature for the
+// picked fan (the one its curve reads); the header carries none.
 //
 // Two statuses: `st` is omarchy-ocd's pushed status (live rpm/percent in
 // st.fans.fans every tick, the board sensors); `fst` is omarchy-fand's full
@@ -62,9 +65,6 @@ Column {
   readonly property var tabs: Fans.curveTabs(fst)
   readonly property bool calibrating: fansAlive && !!fst.calibration
   readonly property bool biosMode: fansAlive && fst.mode === "auto"
-  readonly property bool critical: fansAlive && Fans.hasCritical(fst)
-  readonly property bool stalled: fansAlive && Fans.hasStall(fst)
-  readonly property var cpuSensor: fansAlive ? Fans.sensor(fst, "cpu") : null
   readonly property var sensorList: fansAlive ? Fans.sensorList(fst, st) : []
 
   // ---- which curve the card edits ----
@@ -217,7 +217,7 @@ Column {
   }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // Tab walks the page top to bottom: the curve sets (←/→ switch), the
+  // Tab walks the page top to bottom: the curves (←/→ switch), the
   // card's curve switch on a fan with two curves, the curve's points, the
   // fan picker (←/→ pick the fan whose curve the card shows), the re-test
   // buttons of PWM-deaf fans, Sensors, Calibrate, the BIOS switch.
@@ -286,16 +286,14 @@ Column {
   }
 
   // ---- header ----
+  // No corner figure: the temperature that matters is the picked fan's,
+  // in the card's heading. A lost or critical sensor is the Sensors
+  // summary's (urgent), a stalled fan its picker column's.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("page.fans")
     caption: Fans.caption(page.fst, page.fansAlive, page.columns.length)
-    valueParts: !page.cpuSensor ? []
-      : page.cpuSensor.ok === false ? [[Fans.plain(page.cpuSensor.label), "h"], ["lost", "u"]]
-      : isFinite(Number(page.cpuSensor.temp)) ? [[Fans.plain(page.cpuSensor.label), "h"], [String(Math.round(Number(page.cpuSensor.temp))), "n"], ["°C", "w"]]
-      : []
-    valueUrgent: page.critical || page.stalled
   }
 
   // omarchy-fand away: the offline card's anatomy (the status poll is the
@@ -323,9 +321,9 @@ Column {
     font.pixelSize: page.root.typeSmall
   }
 
-  // ---- the curve sets and the card ----
-  // Everything here takes effect as it is touched. A set's tab picks the
-  // set (Quiet … Custom); the card shows the picked fan's curve in it.
+  // ---- the curves and the card ----
+  // Everything here takes effect as it is touched. A tab picks the
+  // curve (Quiet … Edited); the card shows the picked fan's curve in it.
   Column {
     id: curveBlock
     visible: page.fansAlive && page.tab !== null
@@ -369,9 +367,10 @@ Column {
         width: parent.width
         spacing: 0
 
-        // "CPU fan  follows CPU temperature            now 41 °C → 38 %"
-        // A role with two curves names them in a small switch instead:
-        // "Case fans  follow [CPU|GPU]".
+        // "CPU fan  speed % by CPU temperature         now 41 °C → 38 %":
+        // whose curve, what the chart plots (said once here: the y axis is
+        // fan speed %), and the live point. A role with two curves names
+        // them in a small switch instead: "Case fans  speed % by [CPU|GPU]".
         Item {
           x: Style.space(12)
           width: parent.width - Style.space(24)
@@ -394,8 +393,7 @@ Column {
             Text {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
-              text: Fans.followsVerb(page.fst, page.role)
-                + (curveSwitch.visible || !page.tab ? "" : " " + Fans.axisLabel(page.fst, page.tab))
+              text: Fans.headingAxis(page.fst, page.tab, curveSwitch.visible)
               color: page.dim
               font.family: page.sans
               font.pixelSize: page.root.typeSmall
@@ -419,8 +417,9 @@ Column {
             }
           }
 
-          // The live operating point: the temperature the curve is read
-          // at (omarchy-fand's smoothed one) and what it commands there.
+          // The live operating point, "now 55 °C → 8 %": the temperature
+          // the curve is read at (omarchy-fand's smoothed one; the tooltip
+          // says so) and the speed it sets there.
           Segments {
             id: liveReadout
             root: page.root
@@ -596,12 +595,14 @@ Column {
                 : [[fanCol.rpm[0], fanCol.modelData.stalled ? "u" : "w"]]
               numberColor: fanCol.isPicked || fanCol.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.78)
             }
+            // What a fan's curves follow is its tooltip (and, for the
+            // picked fan, the card's heading); only a fault takes a line.
             Text {
-              visible: text !== ""
+              visible: fanCol.deaf
               width: parent.width
               elide: Text.ElideRight
               textFormat: Text.PlainText
-              text: fanCol.deaf ? "ignores PWM" : fanCol.modelData.follows
+              text: "ignores PWM"
               color: page.dim
               font.family: page.sans
               font.pixelSize: page.typeHint
@@ -612,7 +613,9 @@ Column {
               visible: fanCol.deaf
               primary: false
               compact: true
-              iconText: "󰑓"
+              // The panel's plain secondary button; the glyph only turns
+              // while the re-test runs.
+              iconText: fanCol.retesting ? "󰑓" : ""
               iconSpinning: fanCol.retesting
               text: fanCol.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
               tooltipText: page.strings.t("fans.retest.tip")
@@ -740,24 +743,26 @@ Column {
       id: calibrateButton
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
+      // The panel's one outlined neutral button (as Add a rule, Stop):
+      // no idle glyph, no colour of its own; the confirm step is words,
+      // the glyph only turns while omarchy-fand measures.
       primary: false
       hasCursor: page.focused === calibrateButton
-      iconText: page.calibrating ? "󰑓" : "\uDB81\uDD1F"
+      iconText: page.calibrating ? "󰑓" : ""
       iconSpinning: page.calibrating
       text: page.calibrating
         ? Fans.calibrationText(page.fst)
         : page.strings.t(page.confirmCalibrate ? "fans.calibrate.confirm" : "fans.calibrate")
       tooltipText: page.strings.t("fans.calibrate.tip")
-      foreground: page.confirmCalibrate ? page.urgent : page.fg
+      foreground: page.fg
       accent: page.accent
       fontFamily: page.sans
       fontSize: page.root.typeSmall
-      verticalPadding: Style.space(6)
       enabled: !page.calibrating
       onClicked: page.calibrate()
     }
 
-    // The alternative to every curve set: the BIOS runs the fans on its
+    // The alternative to every curve: the BIOS runs the fans on its
     // own curve (then no tab is selected and the caption says so).
     Toggle {
       id: biosToggle

@@ -898,7 +898,7 @@ function homeFans(st, curveLabel) {
 }
 
 // lib/fans.js PROFILE_NAMES: the daemon's ids, shown under these names.
-var FAN_PROFILE_SHORT = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Custom" }
+var FAN_PROFILE_SHORT = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Edited" }
 
 function fanProfileName(token, label) {
   var l = plain(label || "")

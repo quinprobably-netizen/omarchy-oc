@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "../lib/fans.js" as Fans
+import "../lib/tokens.js" as Tokens
 
 // Temperature -> fan speed chart with draggable points (ported from the
 // qqq.fans widget).
@@ -15,11 +16,12 @@ import "../lib/fans.js" as Fans
 //
 // Edits are reported through `edited(points)`; the Fans page sends them to
 // omarchy-fand through the daemon's `fans` proxy, and omarchy-fand forks the
-// active profile into "custom" on the first edit.
+// active profile into "custom" (shown as "Edited") on the first edit.
 //
 // The live operating point is a dot on the curve with a dashed line; its
 // figures ("now 41 °C → 38 %") are the page's, in the card's heading. The
-// ticks are compact mono ("100%", "40°") in `labelColor`.
+// ticks ("100%", "40°") and the readout follow the type rule: figures in
+// the mono (`fontFamily`), units and words in the sans (`sansFamily`).
 Item {
   id: root
 
@@ -176,23 +178,36 @@ Item {
         ctx.fillRect(root.padL, root.padT, stopW, root.plotH)
       }
 
-      // grid + axis labels ("100%", "40°"): a line every 20 °C and 25 %
+      // grid + axis labels ("100%", "40°"): a line every 20 °C and 25 %;
+      // the figure in the mono, its unit in the sans right after it
       ctx.lineWidth = 1
       ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.09)
       ctx.fillStyle = root.labelColor
-      ctx.textAlign = "center"
+      ctx.textAlign = "left"
       ctx.textBaseline = "top"
+      ctx.font = sansFont
+      var degW = ctx.measureText("°").width
+      var pctW = ctx.measureText("%").width
       for (var t = Fans.T_MIN; t <= Fans.T_MAX; t += 20) {
         var gx = Math.round(root.xOf(t)) + 0.5
         ctx.beginPath(); ctx.moveTo(gx, root.padT); ctx.lineTo(gx, root.padT + root.plotH); ctx.stroke()
-        ctx.fillText(t + "°", gx, root.padT + root.plotH + Style.space(6))
+        ctx.font = monoFont
+        var tw = ctx.measureText(String(t)).width
+        var tx = gx - (tw + degW) / 2
+        var ty = root.padT + root.plotH + Style.space(6)
+        ctx.fillText(String(t), tx, ty)
+        ctx.font = sansFont
+        ctx.fillText("°", tx + tw, ty)
       }
       ctx.textAlign = "right"
       ctx.textBaseline = "middle"
       for (var p = 0; p <= 100; p += 25) {
         var gy = Math.round(root.yOf(p)) + 0.5
         ctx.beginPath(); ctx.moveTo(root.padL, gy); ctx.lineTo(root.padL + root.plotW, gy); ctx.stroke()
-        ctx.fillText(p + "%", root.padL - Style.space(8), gy)
+        ctx.font = sansFont
+        ctx.fillText("%", root.padL - Style.space(8), gy)
+        ctx.font = monoFont
+        ctx.fillText(String(p), root.padL - Style.space(8) - pctW, gy)
       }
 
       // words in the sans
@@ -306,6 +321,11 @@ Item {
     readonly property real at: has ? pt[0] : probe ? root.probeTemp : 0
     readonly property real atP: has ? pt[1] : probe ? Fans.interp(root.shown, root.probeTemp) : 0
     readonly property real above: root.yOf(atP) - height - root.handle
+    // What Segments reads off the panel root: the two families, in the
+    // tooltip's one text colour.
+    readonly property var typeRoot: ({ sansFamily: root.sansFamily, fontFamily: root.fontFamily, typeBody: Style.font.bodySmall,
+      fg: Commons.Color.tooltip.text, dim: Commons.Color.tooltip.text, dim2: Commons.Color.tooltip.text,
+      accent: root.accent, urgent: root.accent })
     visible: has || probe
     color: Commons.Color.tooltip.background
     border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.3)
@@ -316,16 +336,17 @@ Item {
     x: Math.min(root.width - width, Math.max(0, root.xOf(at) - width / 2))
     y: above >= 0 ? above : root.yOf(atP) + root.handle
 
-    Text {
+    // "72 °C → 48 %": figures mono, units and key words sans.
+    Segments {
       id: readoutText
       anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: readout.has && readout.keyed ? Fans.keyReadoutText(readout.at, readout.atP, root.keyMode, root.keyWords)
-        : Fans.readoutText(readout.at, readout.atP)
-      color: Commons.Color.tooltip.text
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      font.bold: readout.has
+      root: readout.typeRoot
+      size: Style.font.bodySmall
+      wordColor: Commons.Color.tooltip.text
+      numberColor: Commons.Color.tooltip.text
+      hintColor: Commons.Color.tooltip.text
+      parts: Tokens.parts(readout.has && readout.keyed ? Fans.keyReadoutText(readout.at, readout.atP, root.keyMode, root.keyWords)
+        : Fans.readoutText(readout.at, readout.atP))
     }
   }
 

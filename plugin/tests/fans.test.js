@@ -73,7 +73,7 @@ test("fans copy: no y axis title (the ticks end in %), the BIOS switch in words,
   assert.equal(strings["fans.bios"], "Hand fans to BIOS", "the bottom row's switch says what it does")
   assert.match(strings["fans.bios.info"], /motherboard's own curve/)
   assert.equal(strings["fans.bios.tip"], undefined, "folded into the curve card's help")
-  assert.equal(strings["fans.curve.hint.fork"], "Drag a point to start a Custom curve from %1. Double-click adds a point.", "the card's one hint line (the mockup's)")
+  assert.equal(strings["fans.curve.hint.fork"], "Drag a point to start an Edited curve from %1. Double-click adds a point.", "the card's one hint line (the mockup's)")
   for (const k of Object.keys(strings)) {
     if (k.indexOf("fans.") === 0 && typeof strings[k] === "string") assert.ok(!/profile/i.test(strings[k]), k + " must say curve, not profile")
   }
@@ -146,7 +146,7 @@ test("labels", () => {
   assert.equal(F.modeLabel({ ...status, calibration: { progress: 0.42 } }, true), "calibrating 42 %")
   assert.equal(F.modeLabel(null, true), "offline")
   assert.equal(F.profileLabel(status), "Normal", "the display name, the daemon id stays on the wire")
-  assert.equal(F.profileLabel({ ...status, profile: "custom" }), "Custom")
+  assert.equal(F.profileLabel({ ...status, profile: "custom" }), "Edited", "the daemon's custom curve, not to be taken for the custom overclock profile")
   assert.equal(F.profileName("mine", "<b>"), "‹b›", "an unknown id keeps the daemon's label")
   assert.equal(F.formatTemp(45.2), "45 °C")
   assert.equal(F.formatTemp(NaN), "—")
@@ -159,20 +159,20 @@ test("labels", () => {
 })
 
 test("no on-screen note about what an edit does; the caption stays identity only", () => {
-  assert.equal(F.forkNote, undefined, "no on-screen fork note: the Curve heading's info says edits to a built-in curve save as Custom")
+  assert.equal(F.forkNote, undefined, "no on-screen fork note: the Curve heading's info says edits to a built-in curve save as Edited")
   assert.equal(F.caption(status, true).indexOf("edit"), -1)
 })
 
-test("header caption: how many fans on which curve set, BIOS control, and calibration text", () => {
-  assert.equal(F.caption(status, true), "Two fans on the Normal curve set", "the connected fans, counted in words")
-  assert.equal(F.caption(status, true, 4), "Four fans on the Normal curve set")
-  assert.equal(F.caption({ ...status, profile: "performance" }, true, 4), "Four fans on the Cool curve set", "the set by its tab's name, no 'curve mode'")
-  assert.equal(F.caption({ ...status, profile: "silent" }, true, 1), "One fan on the Quiet curve set")
-  assert.equal(F.caption(status, true, 14), "14 fans on the Normal curve set")
+test("header caption: how many fans on which curve, BIOS control, and calibration text", () => {
+  assert.equal(F.caption(status, true), "Two fans on the Normal curve", "the connected fans, counted in words")
+  assert.equal(F.caption(status, true, 4), "Four fans on the Normal curve")
+  assert.equal(F.caption({ ...status, profile: "performance" }, true, 4), "Four fans on the Cool curve", "the set by its tab's name, no 'curve mode'")
+  assert.equal(F.caption({ ...status, profile: "silent" }, true, 1), "One fan on the Quiet curve")
+  assert.equal(F.caption(status, true, 14), "14 fans on the Normal curve")
   assert.equal(F.profileShort({ ...status, profile: "performance" }), "Cool")
-  assert.equal(F.caption({ ...status, mode: "auto" }, true, 4), "Four fans under BIOS control", "the BIOS switch is the alternative to a curve set")
-  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true, 4), "Four fans on the Normal curve set · calibrating", "the progress is the button's")
-  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true, 4), "Four fans on the Normal curve set · re-testing")
+  assert.equal(F.caption({ ...status, mode: "auto" }, true, 4), "Four fans under BIOS control", "the BIOS switch is the alternative to a curve")
+  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true, 4), "Four fans on the Normal curve · calibrating", "the progress is the button's")
+  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true, 4), "Four fans on the Normal curve · re-testing")
   assert.equal(F.caption(null, true), "Offline")
   assert.equal(F.fanCount(0), "No fans")
   assert.equal(F.calibrationText(status), "")
@@ -443,29 +443,40 @@ test("picking a fan picks its role's curve; a role with two remembers which", ()
   assert.deepEqual(F.sensorOptions(abStatus, tabs, "cpu"), [], "one curve: no switch")
 })
 
-test("the curve card's heading: whose curve, and the verb agreeing with it", () => {
+test("the curve card's heading: whose curve and, once, what the chart plots", () => {
   assert.equal(F.curveOwner(abStatus, "cpu"), "CPU fan")
   assert.equal(F.curveOwner(abStatus, "gpu"), "GPU fan")
   assert.equal(F.curveOwner(abStatus, "case"), "Case fans", "the case curves drive every case fan")
-  assert.equal(F.followsVerb(abStatus, "case"), "follow")
-  assert.equal(F.followsVerb(abStatus, "cpu"), "follows")
   const oneCase = { ...abStatus, fans: abStatus.fans.filter(f => f.id !== "it/pwm3") }
   assert.equal(F.curveOwner(oneCase, "case"), "Case fan")
-  assert.equal(F.followsVerb(oneCase, "case"), "follows")
+  assert.equal(F.followsVerb, undefined, "the heading says 'speed % by', no verb to agree")
+  const tabs = F.curveTabs(abStatus)
+  assert.equal(F.headingAxis(abStatus, F.findTab(tabs, "cpu:cpu"), false), "speed % by CPU temperature", "the y axis is fan speed %, said once")
+  assert.equal(F.headingAxis(abStatus, F.findTab(tabs, "case:gpu"), true), "speed % by", "the switch names the sensors")
+  assert.equal(F.headingAxis(abStatus, null, false), "")
+})
+
+test("the picker shows no 'follows' line: the picked fan's is the heading, every fan's its tooltip", () => {
+  const cols = F.fanColumns(abStatus, null)
+  assert.equal(F.fanTip(cols[1]).split("\n")[0], "Follows CPU, GPU temp")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  assert.ok(!/modelData\.follows/.test(page), "no per-fan follows line under the picker")
+  assert.ok(!/valueParts/.test(page), "no header temperature: the card's 'now' figure is the page's one")
 })
 
 test("the live readout is the temperature the curve is read at, and what it commands there", () => {
   const tabs = F.curveTabs(abStatus)
   const cpu = F.findTab(tabs, "cpu:cpu"), gpu = F.findTab(tabs, "gpu:gpu")
   assert.deepEqual(F.liveParts(abStatus, gpu), [["now", "h"], ["59", "n"], ["°C", "w"], ["→", "h"], ["20", "n"], ["%", "w"]], "held matches the sensor: now")
-  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 2), [["smoothed", "h"], ["56", "n"]], "the held temperature, named smoothed while it trails the sensor")
+  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 2), [["now", "h"], ["56", "n"]], "the held temperature, always called now (the tooltip says it is smoothed)")
   assert.equal(F.liveParts(abStatus, cpu)[4][0], "2", "the curve at 56 °C")
   assert.equal(F.liveParts(abStatus, cpu, [[40, 50], [80, 50]])[4][0], "50", "a draft being dragged reads live")
   const lost = { ...abStatus, sensors: abStatus.sensors.map(s => s.id === "cpu" ? { ...s, ok: false } : s) }
   assert.deepEqual(F.liveParts(lost, cpu), [], "a lost sensor: no readout")
   assert.deepEqual(F.liveParts(abStatus, null), [])
-  assert.match(F.liveTip(abStatus, cpu), /smoothed CPU temperature \(56 °C; the sensor reads 52 °C now\)/)
-  assert.match(F.liveTip(abStatus, gpu), /trails quick spikes/)
+  assert.match(F.liveTip(abStatus, cpu), /^The CPU temperature the curve reads and the fan speed it sets there\. omarchy-fand smooths/)
+  assert.match(F.liveTip(abStatus, cpu), /the sensor itself reads 52 °C\.$/)
+  assert.match(F.liveTip(abStatus, gpu), /short spikes do not make the fans hunt\.$/)
 })
 
 test("Sensors section: every sensor, the board's after fand's; the summary names the hottest or one in trouble", () => {

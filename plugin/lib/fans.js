@@ -13,9 +13,11 @@
 var ROLE_SHORT = { cpu: "CPU", case: "Case", gpu: "GPU" }
 var PROFILE_ICONS = { silent: "\uDB82\uDD04", balanced: "\uDB83\uDF85", performance: "\uDB81\uDCC5", full: "\uDB80\uDE10", custom: "\uDB81\uDC93" }
 // The daemon's profile ids keep their names on the wire; the panel shows
-// them as Quiet / Normal / Cool / Full / Custom, on the chips, the page
-// caption ("Cool curve") and the Overview tile alike.
-var PROFILE_NAMES = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Custom" }
+// them as Quiet / Normal / Cool / Full / Edited, on the tabs, the page
+// caption ("Cool curve") and Home alike. The daemon's "custom" (the curve
+// an edit forks off a built-in one) reads "Edited", so it is not taken for
+// the "custom" overclock profile.
+var PROFILE_NAMES = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Edited" }
 var PROFILE_SHORT = PROFILE_NAMES
 
 function profileName(id, label) {
@@ -275,7 +277,7 @@ function fanCount(n) {
 }
 
 // Under the title: how many fans and what runs them, "Four fans on the
-// Quiet curve set" (the set by its tab's name); "Four fans under BIOS
+// Quiet curve" (by its tab's name, as Home says it); "Four fans under BIOS
 // control" when the board runs them (the BIOS switch is the alternative,
 // so there is no "curve mode"); "· calibrating" or "· re-testing" after it
 // while omarchy-fand works (the progress is the button's, not repeated
@@ -283,7 +285,7 @@ function fanCount(n) {
 function caption(st, alive, n) {
   if (!st || !alive) return "Offline"
   var count = fanCount(n === undefined || n === null ? connectedFans(st).length : n)
-  var head = st.mode === "auto" ? count + " under BIOS control" : count + " on the " + profileShort(st) + " curve set"
+  var head = st.mode === "auto" ? count + " under BIOS control" : count + " on the " + profileShort(st) + " curve"
   if (!st.calibration) return head
   return head + " · " + (st.calibration.kind === "retest" ? "re-testing" : "calibrating")
 }
@@ -528,11 +530,14 @@ function commandText(f) {
   return p === "" ? "" : "PWM " + p
 }
 
-// The fan row's tooltip, one line per fact: the rpm against the fan's
-// calibrated maximum ("903 of 1580 rpm"), the commanded PWM, and for a
-// PWM-deaf fan how to make it controllable.
+// The fan row's tooltip, one line per fact: what its curves follow
+// ("Follows CPU, GPU temp", fanColumns; for the picked fan the card's
+// heading says it), the rpm against the fan's calibrated maximum ("903 of
+// 1580 rpm"), the commanded PWM, and for a PWM-deaf fan how to make it
+// controllable.
 function fanTip(f) {
   var lines = []
+  if (f && f.follows) lines.push("Follows " + f.follows)
   if (hasMax(f)) lines.push(meterText(f))
   if (ignoresPwm(f)) lines.push("Ignores PWM. " + fanHint(f))
   else if (commandText(f) !== "") lines.push(commandText(f) + " commanded")
@@ -623,40 +628,46 @@ function curveOwner(st, role) {
   return (ROLE_SHORT[role] || plain(role)) + " fan"
 }
 
-// "follows" / "follow", agreeing with curveOwner.
-function followsVerb(st, role) {
-  return role === "case" && roleFans(st, role).length > 1 ? "follow" : "follows"
-}
-
 // The curve's live operating point for the card's corner, as Segments
 // parts: [["now","h"],["41","n"],["°C","w"],["→","h"],["38","n"],["%","w"]].
 // It is the temperature the curve is actually read at, omarchy-fand's
-// smoothed (held) one, and what the curve commands there. The word is
-// "now" while that matches the sensor, "smoothed" while it trails it.
-// [] without a reading.
+// smoothed (held) one, and the speed the curve sets there: the page's one
+// temperature for the picked fan. Always "now", one word whatever the
+// sensor does; liveTip says the figure is smoothed and what the sensor
+// itself reads. [] without a reading.
 function liveParts(st, tab, points) {
   if (!tab) return []
   var s = sensor(st, tab.sensor)
   if (!s || s.ok === false) return []
   var held = Number(s.held !== undefined && s.held !== null ? s.held : s.temp)
   if (!isFinite(held)) return []
-  var now = Number(s.temp)
-  var word = !isFinite(now) || Math.round(now) === Math.round(held) ? "now" : "smoothed"
   var p = interp(points || tab.points, held)
-  return [[word, "h"], [String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
+  return [["now", "h"], [String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
 }
 
-// The live readout's tooltip: which temperature the curve reads and why.
+// The live readout's tooltip: what the two figures are, that the
+// temperature is smoothed and why, and the sensor's own reading when it
+// differs.
 function liveTip(st, tab) {
   if (!tab) return ""
   var s = sensor(st, tab.sensor)
   if (!s) return ""
   var name = plain(s.label || tab.sensor)
   var now = Number(s.temp), held = Number(s.held)
-  var head = "The curve is read at omarchy-fand's smoothed " + name + " temperature"
+  var head = "The " + name + " temperature the curve reads and the fan speed it sets there. "
+    + "omarchy-fand smooths the temperature so short spikes do not make the fans hunt"
   if (isFinite(now) && isFinite(held) && Math.round(now) !== Math.round(held))
-    return head + " (" + Math.round(held) + " °C; the sensor reads " + Math.round(now) + " °C now)."
-  return head + ", which trails quick spikes so the fans do not hunt."
+    return head + "; the sensor itself reads " + Math.round(now) + " °C."
+  return head + "."
+}
+
+// The card heading's words after the owner ("CPU fan"): what the chart
+// plots, said once, "speed % by CPU temperature"; with the curve switch
+// (a role with two curves) the sensor names are the switch, so just
+// "speed % by".
+function headingAxis(st, tab, switched) {
+  if (!tab) return ""
+  return switched ? "speed % by" : "speed % by " + axisLabel(st, tab)
 }
 
 // The curve switch inside the card for a role with several curves:
@@ -730,7 +741,7 @@ if (typeof module !== "undefined") {
     readoutText: readoutText, liveReadoutText: liveReadoutText, meterText: meterText, fanTip: fanTip, boardSensors: boardSensors,
     KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
     nudgePoint: nudgePoint, keyReadoutText: keyReadoutText,
-    fanCount: fanCount, roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, curveOwner: curveOwner, followsVerb: followsVerb,
+    fanCount: fanCount, roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, curveOwner: curveOwner, headingAxis: headingAxis,
     liveParts: liveParts, liveTip: liveTip, sensorOptions: sensorOptions, sensorList: sensorList, sensorSummary: sensorSummary, rpmParts: rpmParts
   }
 }

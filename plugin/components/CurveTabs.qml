@@ -3,11 +3,11 @@ import qs.Commons
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 
-// The fan curve sets as tabs on top of the curve card (the A+B Fans page):
+// The fan curves (Quiet … Edited) as tabs on top of the curve card (the A+B Fans page):
 //
-//    Quiet  Normal ┌▔▔▔▔┐ Full  Custom
+//    Quiet  Normal ┌▔▔▔▔┐ Full  Edited
 //   ┌──────────────┘Cool└──────────────────┐
-//   │ the card: the set's curve             │
+//   │ the card: the picked fan's curve │
 //
 // The selected tab is filled with the card's colour (`fill`) and opens
 // into it, with an accent bar along its top; the others are plain dim
