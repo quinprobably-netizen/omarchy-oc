@@ -106,22 +106,57 @@ function lastFinite(vals) {
   return null
 }
 
-// Where the n bands of a stacked chart sit: [{top, height}], the bands
-// equal and `gap` pixels apart (the separator), the last one taking the
-// rounding remainder.
-function bands(n, height, gap) {
+// A copy of `vals` with short runs of zeros held at the clock before them.
+// A GPU in rc6 reads 0 MHz for a sample or two between frames even under
+// load; plotted as they come, those blips turn a busy clock into a
+// sawtooth. A run of at most `maxRun` zeros after a positive sample
+// carries that sample instead; a longer run is real idle and stays at 0.
+// Unlike Model.tileSeries the trailing run is held too, so the line's end
+// and the value read from it (lastFinite) agree: the readout says idle
+// only once the current run of zeros is longer than `maxRun`.
+function holdBlips(vals, maxRun) {
+  var list = vals || []
+  var span = Math.max(0, Number(maxRun) || 0)
+  var out = list.slice()
+  for (var i = 1; i < out.length; i++) {
+    if (finite(out[i]) !== 0 || !(finite(out[i - 1]) > 0)) continue
+    var j = i
+    while (j < out.length && finite(out[j]) === 0) j++
+    if (j - i <= span) for (var k = i; k < j; k++) out[k] = out[i - 1]
+    i = j - 1
+  }
+  return out
+}
+
+// Where the n bands of a stacked chart sit: [{top, height}], `gap` pixels
+// apart (the separator), the last one taking the rounding remainder. The
+// bands are equal unless `weights` gives a share per band ([2, 1, 1]: the
+// first twice the others); a missing or unusable weight counts as 1.
+function bands(n, height, gap, weights) {
   var count = Math.max(0, Math.floor(Number(n) || 0))
   var out = []
   if (count === 0) return out
-  var each = (height - gap * (count - 1)) / count
+  var w = [], total = 0
   for (var i = 0; i < count; i++) {
-    var top = Math.round(i * (each + gap))
-    var bottom = i === count - 1 ? height : Math.round((i + 1) * (each + gap) - gap)
+    var wi = weights && i < weights.length ? Number(weights[i]) : NaN
+    w.push(isFinite(wi) && wi > 0 ? wi : 1)
+    total += w[i]
+  }
+  var inner = height - gap * (count - 1)
+  var y = 0
+  for (var b = 0; b < count; b++) {
+    var top = Math.round(y)
+    y += inner * w[b] / total
+    var bottom = b === count - 1 ? height : Math.round(y)
     out.push({ top: top, height: Math.max(0, bottom - top) })
+    y += gap
   }
   return out
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { scaleOf: scaleOf, sampleCount: sampleCount, segments: segments, bridge: bridge, bandY: bandY, bands: bands, lastFinite: lastFinite }
+  module.exports = {
+    scaleOf: scaleOf, sampleCount: sampleCount, segments: segments, bridge: bridge, bandY: bandY, bands: bands,
+    lastFinite: lastFinite, holdBlips: holdBlips
+  }
 }

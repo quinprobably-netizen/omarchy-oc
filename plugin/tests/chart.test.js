@@ -101,4 +101,44 @@ test("bands: n equal strips with a separator gap between them, filling the heigh
   assert.deepEqual(C.bands(1, 50, 1), [{ top: 0, height: 50 }])
   assert.deepEqual(C.bands(0, 50, 1), [])
   assert.deepEqual(C.bands(2, 21, 1), [{ top: 0, height: 10 }, { top: 11, height: 10 }])
+  // An empty weight list is the equal split.
+  assert.deepEqual(C.bands(3, 110, 1, []), C.bands(3, 110, 1))
+})
+
+test("bands: weights share the height out, the clock band taking half", () => {
+  // 150 px, [2, 1, 1]: 148 px of plot split 74 / 37 / 37.
+  assert.deepEqual(C.bands(3, 150, 1, [2, 1, 1]), [{ top: 0, height: 74 }, { top: 75, height: 37 }, { top: 113, height: 37 }])
+  // Rounding never loses a pixel: the bands plus the gaps fill the height.
+  const b = C.bands(3, 151, 1, [2, 1, 1])
+  assert.equal(b[2].top + b[2].height, 151)
+  assert.equal(b[0].height + b[1].height + b[2].height, 149)
+  // A missing or unusable weight is 1.
+  assert.deepEqual(C.bands(3, 150, 1, [2]), C.bands(3, 150, 1, [2, 1, 1]))
+  assert.deepEqual(C.bands(3, 150, 1, [2, "x", -3]), C.bands(3, 150, 1, [2, 1, 1]))
+  assert.deepEqual(C.bands(3, 150, 1, [0, 0, 0]), C.bands(3, 150, 1))
+})
+
+test("holdBlips: short runs of zeros after a busy sample hold its clock, long runs are idle", () => {
+  // One or two rc6 blips inside a busy stretch: held at the clock before.
+  assert.deepEqual(C.holdBlips([700, 0, 700, 0, 0, 2400], 2), [700, 700, 700, 700, 700, 2400])
+  // Three zeros is real idle: left at 0.
+  assert.deepEqual(C.holdBlips([700, 0, 0, 0, 700], 2), [700, 0, 0, 0, 700])
+  // A trailing run of at most maxRun is held too (the line's end and the
+  // readout agree); once it is longer the whole run drops to 0.
+  assert.deepEqual(C.holdBlips([700, 0], 2), [700, 700])
+  assert.deepEqual(C.holdBlips([700, 0, 0], 2), [700, 700, 700])
+  assert.deepEqual(C.holdBlips([700, 0, 0, 0], 2), [700, 0, 0, 0])
+  // Zeros after a gap or at the start have no clock to hold.
+  assert.deepEqual(C.holdBlips([0, 0, 700], 2), [0, 0, 700])
+  assert.deepEqual(C.holdBlips([700, NaN, 0, 700], 2), [700, NaN, 0, 700])
+  // Gaps inside the run break it (a gap is not a zero).
+  assert.deepEqual(C.holdBlips([700, 0, NaN, 0, 700], 2), [700, 700, NaN, 0, 700])
+  // maxRun 0 (or nothing) holds nothing; the input is not mutated.
+  const src = [700, 0, 700]
+  assert.deepEqual(C.holdBlips(src, 0), [700, 0, 700])
+  assert.deepEqual(C.holdBlips(src, undefined), [700, 0, 700])
+  assert.deepEqual(C.holdBlips(src, 1), [700, 700, 700])
+  assert.deepEqual(src, [700, 0, 700])
+  assert.deepEqual(C.holdBlips(null, 2), [])
+  assert.deepEqual(C.holdBlips([], 2), [])
 })

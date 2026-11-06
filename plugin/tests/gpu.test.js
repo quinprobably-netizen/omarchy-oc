@@ -1,6 +1,7 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const G = require("../lib/gpu.js")
+const C = require("../lib/chart.js")
 const M = require("../Model.js")
 
 // The gpu block of one daemon status event (see src/gpu.rs), plus the
@@ -117,23 +118,28 @@ test("clampClockEdit: the pair the daemon sees stays valid", () => {
   assert.equal(G.clampClockEdit("min", 700.4, null, null, null), 700)
 })
 
-test("gpuHeadline: vendor, PCIe generation, ReBAR; the temperature figure labelled with the sensor and draw", () => {
-  const h = G.gpuHeadline(status, info)
-  assert.equal(h.caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB")
+test("gpuHeadline: vendor, PCIe generation, ReBAR, VRAM temperature; the temperature figure labelled with the sensor and draw", () => {
+  const h = G.gpuHeadline(status, info, "VRAM")
+  assert.equal(h.caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB · VRAM 46 °C")
   assert.equal(h.value, "38 °C")
   assert.equal(h.valueLabel, "GPU · 42 W")
-  assert.equal(G.gpuHeadline(status, null).caption, "Arc A580")
+  assert.equal(G.gpuHeadline(status, null).caption, "Arc A580 · VRAM 46 °C")
+  // No memory sensor: hardware identity only.
+  const noVram = { gpu: { name: "Arc A580", reading: { temp: 38 } } }
+  assert.equal(G.gpuHeadline(noVram, info).caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB")
+  assert.equal(G.gpuHeadline(noVram, null).caption, "Arc A580")
   assert.equal(G.gpuHeadline(null, null).caption, "")
   assert.equal(G.gpuHeadline(null, null).value, "—")
   assert.equal(G.gpuHeadline(null, null).valueLabel, "GPU")
   assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 51 } } }, null).valueLabel, "GPU")
   const evil = { gpu: { name: "<b>x</b>", pcie_link: { speed: "8.0 GT/s PCIe", width: 16 }, resizable_bar: false } }
-  assert.equal(G.gpuHeadline(status, evil).caption, "‹b›x‹/b› · PCIe 3.0 ×16")
+  assert.equal(G.gpuHeadline(status, evil).caption, "‹b›x‹/b› · PCIe 3.0 ×16 · VRAM 46 °C")
 })
 
 test("chartSeries: three strips on pinned scales, live values only, the PL1 as the power limit", () => {
   const labels = { clock: "Clock", temp: "Temp", power: "Power", idle: "idle", limit: "PL1" }
-  const s = G.chartSeries(status, { clock: "#b57bff", temp: "#e8c26a", power: "#ff6b8b" }, labels)
+  const colors = { clock: "#b57bff", temp: "#e8c26a", tempHot: "#ff0000", power: "#ff6b8b" }
+  const s = G.chartSeries(status, colors, labels)
   assert.equal(s.length, 3)
   assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
   assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
@@ -142,17 +148,21 @@ test("chartSeries: three strips on pinned scales, live values only, the PL1 as t
   assert.equal(s[0].color, "#b57bff")
   assert.equal(s[0].value, "2400 MHz")
   assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit], [0, 2400, true, ""])
-  // The temperature scale is 0..100 with no limit claimed (xe gives none).
+  // The temperature scale is 0..100 with no limit claimed (xe gives none);
+  // at 40 °C and not throttling the line is the neutral colour.
   assert.equal(s[1].value, "40 °C")
+  assert.equal(s[1].color, "#e8c26a")
+  assert.equal(s[1].hot, false)
   assert.deepEqual([s[1].min, s[1].max, s[1].fill, s[1].limit], [0, 100, false, ""])
   // Power: 0..the PL1 in force, the limit line labelled.
   assert.equal(s[2].value, "120 W")
+  assert.equal(s[2].color, "#ff6b8b")
   assert.deepEqual([s[2].min, s[2].max, s[2].fill, s[2].limit], [0, 150, false, "PL1"])
   // No value ever carries the scale top ("44 / 250 W" read as a 250 W limit).
   for (const x of s) assert.ok(!x.value.includes("/"), x.value)
-  // xe reports act_mhz 0 while the GT sleeps in rc6: plotted as 0 (the
-  // floor), not a gap, and the value says "idle" while the latest sample
-  // is one.
+  // xe reports act_mhz 0 while the GT sleeps in rc6: without a hold it is
+  // plotted as 0 (the floor), not a gap, and the value says "idle" while
+  // the latest sample is one.
   const idle = { history: { series: { gpu_mhz: [600, 0, 600, 0] } } }
   const si = G.chartSeries(idle, {}, labels)
   assert.deepEqual(si[0].values, [600, 0, 600, 0])
@@ -173,6 +183,43 @@ test("chartSeries: three strips on pinned scales, live values only, the PL1 as t
   assert.deepEqual(empty.map(x => x.label), ["Clock", "Temp", "Power"])
 })
 
+test("chartSeries with holdBlips: rc6 blips hold the clock, idle only once the run is longer than two", () => {
+  const mk = mhz => G.chartSeries({ history: { series: { gpu_mhz: mhz } } }, {}, {}, C.holdBlips)[0]
+  // One or two zeros inside a busy stretch (the sawtooth): held.
+  assert.deepEqual(mk([700, 0, 700, 0, 0, 2400]).values, [700, 700, 700, 700, 700, 2400])
+  // The current run of zeros is two long: still the previous clock.
+  assert.equal(mk([700, 0, 0]).value, "700 MHz")
+  assert.deepEqual(mk([700, 0, 0]).values, [700, 700, 700])
+  // Three: real idle, plotted at 0.
+  assert.equal(mk([700, 0, 0, 0]).value, "idle")
+  assert.deepEqual(mk([700, 0, 0, 0]).values, [700, 0, 0, 0])
+  // A long idle stretch stays at the floor, and the first busy sample
+  // after it reads as a clock again.
+  assert.equal(mk([0, 0, 0, 0, 0]).value, "idle")
+  assert.equal(mk([0, 0, 0, 0, 600]).value, "600 MHz")
+  assert.equal(G.BLIP_RUN, 2)
+})
+
+test("isHot / the temperature colour: urgent only when throttling or at 90 °C", () => {
+  const colors = { temp: "#aaa", tempHot: "#f00" }
+  const at = (t, throttled) => G.chartSeries(
+    { gpu: { reading: { throttled: !!throttled } }, history: { series: { gpu_temp: [40, t] } } }, colors)[1]
+  assert.equal(at(89).color, "#aaa")
+  assert.equal(at(90).color, "#f00")
+  assert.equal(at(90).hot, true)
+  assert.equal(at(50, true).color, "#f00")
+  assert.ok(G.isHot(status, [40]) === false)
+  assert.ok(G.isHot({ gpu: { reading: { throttled: true } } }, []))
+  assert.ok(!G.isHot(null, []))
+  assert.ok(!G.isHot(null, [NaN]))
+  assert.ok(G.isHot(null, [95, NaN]))
+  // No tempHot given: the hot line falls back to the temp colour, then the default.
+  assert.equal(G.chartSeries({ history: { series: { gpu_temp: [95] } } }, { temp: "#aaa" })[1].color, "#aaa")
+  assert.equal(G.TEMP_HOT_C, 90)
+  // The chart's band shares: the clock half, the others a quarter each.
+  assert.deepEqual(G.CHART_WEIGHTS, [2, 1, 1])
+})
+
 test("windowText: the note comes from the pushed sample count and tick, not a constant", () => {
   const t = []
   for (let i = 0; i < 120; i++) t.push(1000 + i)
@@ -190,10 +237,25 @@ test("windowText: the note comes from the pushed sample count and tick, not a co
   assert.equal(G.windowText(null), "")
 })
 
-test("captionWith / powerReadout", () => {
-  assert.equal(G.captionWith("Arc A580", "edits save to custom"), "Arc A580 · edits save to custom")
+test("captionWith / powerReadout / powerNote / offStock", () => {
+  // The Limits hint gains the edit note while the active profile is a built-in.
+  assert.equal(G.captionWith("clocks live · power above stock set with Apply", "saves to custom"),
+    "clocks live · power above stock set with Apply · saves to custom")
   assert.equal(G.captionWith("Arc A580", ""), "Arc A580")
   assert.equal(G.captionWith("", "edits save to custom"), "edits save to custom")
+  // The live draw under the PL1 readout while the limit is on stock (or
+  // unset); off stock the line goes to the reset link instead.
+  assert.equal(G.powerNote(41.9, 150, 150, "%1 now"), "42 W now")
+  assert.equal(G.powerNote(41.9, null, 150, "%1 now"), "42 W now")
+  assert.equal(G.powerNote(41.9, 150, 150), "42 W now")
+  assert.equal(G.powerNote(41.9, 120, 150, "%1 now"), "")
+  assert.equal(G.powerNote(null, 150, 150, "%1 now"), "")
+  assert.equal(G.offStock(120, 150), true)
+  assert.equal(G.offStock(150, 150), false)
+  assert.equal(G.offStock(null, 150), false)
+  // Stock unknown: any value is something to reset.
+  assert.equal(G.offStock(150, null), true)
+  assert.equal(G.powerNote(41.9, 150, null, "%1 now"), "")
   // The PL1 readout names stock only when the limit in force is stock
   // and nothing is staged over it.
   assert.equal(G.powerReadout(150, 150, false, "stock"), "150 W · stock")

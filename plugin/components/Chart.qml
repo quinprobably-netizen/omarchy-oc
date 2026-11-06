@@ -5,11 +5,12 @@ import "../lib/chart.js" as ChartLib
 
 // Stacked strips: one band per series, each on its own pinned scale, so
 // a clock in MHz, a temperature and a power draw stack in one box without
-// their heights pretending to be comparable. A band carries its label in
-// dim text at the top left and its live value, in the series colour, in
-// a gutter on the right at the height where the line ends. Thin
-// separators divide the bands; `note` (the time window) sits once in the
-// top-right corner.
+// their heights pretending to be comparable. A band carries its label as
+// a small dim tag laid over the plot's top-left corner (the line passes
+// under it, so the whole band height is plot) and its live value, in the
+// series colour, in a gutter on the right at the height where the line
+// ends. Thin separators divide the bands; `note` (the time window) sits
+// once in the top-right corner.
 //
 //   series   [{values, color, label, value, min, max, fill, limit}]
 //            `min`/`max` pin the band's scale (a missing one comes from
@@ -20,11 +21,14 @@ import "../lib/chart.js" as ChartLib
 //            ones break the line, and a run shorter than `minRun` samples
 //            is drawn as dots and never filled.
 //   note     dim text in the top-right corner ("last 2 min")
+//   weights  a share per band ([2, 1, 1]: the first band twice as tall as
+//            the others); empty for equal bands
 Rectangle {
   id: chart
 
   property var series: []
   property string note: ""
+  property var weights: []
   property int minRun: 4
   property int maxGap: 2
   property color foreground: Commons.Color.foreground
@@ -32,12 +36,14 @@ Rectangle {
 
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property var list: series || []
-  readonly property var bandList: ChartLib.bands(list.length, height, 1)
+  readonly property var bandList: ChartLib.bands(list.length, height, 1, weights || [])
   // The plot area: a small inset on the left, the value gutter on the
-  // right; the label row at the top of each band is kept clear.
+  // right, a hair of room at the top so a line on its ceiling still shows.
   readonly property real padX: Style.space(6)
-  readonly property real padTop: labelMetrics.height + Style.space(1)
+  readonly property real padTop: Style.space(2)
   readonly property real padBottom: Style.space(3)
+  // The faint backing behind a tag laid over the plot.
+  readonly property color tagColor: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 0.7)
   readonly property real gutter: valueMetrics.advanceWidth + Style.space(14)
   readonly property real plotRight: Math.max(padX, width - gutter)
 
@@ -50,17 +56,11 @@ Rectangle {
     return best
   }
 
-  implicitHeight: Style.space(114)
+  implicitHeight: Style.space(150)
   radius: Style.cornerRadius
   color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
   clip: true
 
-  TextMetrics {
-    id: labelMetrics
-    font.family: chart.fontFamily
-    font.pixelSize: Style.font.caption
-    text: "Ag"
-  }
   TextMetrics {
     id: valueMetrics
     font.family: chart.fontFamily
@@ -80,7 +80,7 @@ Rectangle {
       function onForegroundChanged() { canvas.requestPaint() }
       function onMinRunChanged() { canvas.requestPaint() }
       function onMaxGapChanged() { canvas.requestPaint() }
-      function onPadTopChanged() { canvas.requestPaint() }
+      function onBandListChanged() { canvas.requestPaint() }
       function onGutterChanged() { canvas.requestPaint() }
     }
 
@@ -177,9 +177,9 @@ Rectangle {
     }
   }
 
-  // Per band: the label (top left), the limit's name (top right of the
-  // plot, over its dashed line) and the live value in the gutter, level
-  // with the line's end.
+  // Per band: the label tag (top left, over the plot), the limit's name
+  // (top right of the plot, on its dashed line) and the live value in
+  // the gutter, level with the line's end.
   Repeater {
     model: chart.list
 
@@ -203,26 +203,43 @@ Rectangle {
       width: chart.width
       height: geom.height
 
-      Text {
-        x: chart.padX
+      Rectangle {
+        visible: labelText.text !== ""
+        x: chart.padX - Style.space(2)
         y: Style.space(1)
-        textFormat: Text.PlainText
-        text: String(band.modelData.label || "")
-        color: chart.dim
-        font.family: chart.fontFamily
-        font.pixelSize: Style.font.caption
+        width: labelText.width + Style.space(4)
+        height: labelText.height
+        radius: Style.cornerRadius > 0 ? Style.space(2) : 0
+        color: chart.tagColor
+        Text {
+          id: labelText
+          x: Style.space(2)
+          textFormat: Text.PlainText
+          text: String(band.modelData.label || "")
+          color: chart.dim
+          font.family: chart.fontFamily
+          font.pixelSize: Style.font.caption
+        }
       }
 
-      Text {
-        visible: text !== ""
+      Rectangle {
+        visible: limitText.text !== ""
         x: chart.plotRight - width - Style.space(4)
         y: Style.space(1)
-        textFormat: Text.PlainText
-        text: String(band.modelData.limit || "")
-        color: chart.dim
-        opacity: 0.8
-        font.family: chart.fontFamily
-        font.pixelSize: Style.font.caption
+        width: limitText.width + Style.space(4)
+        height: limitText.height
+        radius: Style.cornerRadius > 0 ? Style.space(2) : 0
+        color: chart.tagColor
+        Text {
+          id: limitText
+          x: Style.space(2)
+          textFormat: Text.PlainText
+          text: String(band.modelData.limit || "")
+          color: chart.dim
+          opacity: 0.8
+          font.family: chart.fontFamily
+          font.pixelSize: Style.font.caption
+        }
       }
 
       Text {
