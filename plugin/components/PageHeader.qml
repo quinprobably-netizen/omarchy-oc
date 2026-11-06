@@ -14,6 +14,8 @@ import "../lib/tokens.js" as Tokens
 //   valueParts   instead of `value`, rich segments (Segments.qml kinds),
 //                e.g. [["52","n"],["°C","w"],["19","n"],["W","w"]]
 //   valueLabel   a small dim word under the figure ("CPU")
+//   valueLabelParts  instead of `valueLabel`, rich segments in the small
+//                size (the CPU page's "Zen 4 5.1 · Zen 4c 3.7 GHz")
 //   backText     a back link over the title on a sub-page ("‹ Home"). It
 //                follows root.backText (Panel.qml sets it while a sub-page
 //                is shown), so a page needs no wiring; set it to override.
@@ -35,6 +37,7 @@ Item {
   property string value: ""
   property var valueParts: []
   property string valueLabel: ""
+  property var valueLabelParts: []
   property bool valueUrgent: false
   property string backText: root && root.backText !== undefined ? String(root.backText) : ""
   property bool backToRoot: true
@@ -135,8 +138,15 @@ Item {
         parts: head.figureParts
         size: head.root.typeBody
       }
+      Segments {
+        visible: head.valueLabelParts.length > 0
+        anchors.right: parent.right
+        root: head.root
+        parts: head.valueLabelParts
+        size: head.root.typeSmall
+      }
       Text {
-        visible: head.valueLabel !== ""
+        visible: head.valueLabel !== "" && head.valueLabelParts.length === 0
         anchors.right: parent.right
         textFormat: Text.PlainText
         text: head.valueLabel

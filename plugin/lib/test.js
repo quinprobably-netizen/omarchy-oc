@@ -363,6 +363,25 @@ function hasCo(tune) {
   return false
 }
 
+// Model.js isPerCoreRun / perCoreUntested (this file cannot import it):
+// a profile that sets Curve Optimizer is "tested" only once a per-core
+// run passed on it. A recorded CPU result was a per-core run by its
+// `kind`, else (recorded before results carried one) by its per-core
+// peaks.
+function isPerCoreRun(r) {
+  if (!r || typeof r !== "object") return false
+  if (r.kind) return r.kind === "cpu-per-core"
+  var pk = r.peaks && typeof r.peaks === "object" ? r.peaks : null
+  return !!pk && ((Array.isArray(pk.cores) && pk.cores.length > 0) || pk.cpu_mhz_series === "cpu_mhz_max")
+}
+
+function perCoreUntested(p) {
+  if (!p || !hasCo(p.tune)) return false
+  var r = p.cpu_per_core_test && typeof p.cpu_per_core_test === "object" ? p.cpu_per_core_test
+    : isPerCoreRun(p.cpu_test) ? p.cpu_test : null
+  return !(r && r.passed === true)
+}
+
 // The test picked by default for a profile: the per-core one when the
 // profile sets any Curve Optimizer value (that is the test that checks
 // each core at its own offset), else the all-core one.
@@ -499,16 +518,21 @@ function profileCrashes(st, name) {
   return 0
 }
 
-// One recorded result as the page lists it. `coHint`: a short all-core CPU
-// pass on a profile with Curve Optimizer set says little about the
-// per-core margins, so the page points at the per-core test. `peaks`:
-// peaksLine ("" for a result recorded without them).
+// One recorded result as the page lists it. `coHint`: an all-core CPU
+// pass on a profile with Curve Optimizer set and no per-core pass
+// (perCoreUntested) says little about the per-core margins, so the page
+// points at the per-core test; the Results cell then reads "all-core
+// 2 min" with its ✓ dim (`coUntested`). On a CO profile `cell` names the
+// CPU run's kind ("all-core 2 min", "per-core 30 min"); else it is
+// `length`. `peaks`: peaksLine ("" for a result recorded without them).
 function resultRow(p, kind, r, now, labelFn) {
   var short = isShort(r.seconds)
   var passed = r.passed === true
   // A memory run's peaks are the CPU's, which say nothing about the DIMM:
   // its line is the tester's figure alone.
   var pk = kind === "mem" ? null : r.peaks
+  var co = kind === "cpu" && hasCo(p.tune)
+  var untested = co && passed && perCoreUntested(p)
   return {
     // The profile's display name ("Max", "Perf") when the page passes
     // Model.profileLabel; the raw name otherwise.
@@ -522,7 +546,10 @@ function resultRow(p, kind, r, now, labelFn) {
     length: fmtLength(r.seconds),
     ago: fmtAgo(now, r.time),
     short: short,
-    coHint: kind === "cpu" && passed && short && hasCo(p.tune),
+    // (not when the per-core run kept apart failed: "untested" would be wrong)
+    coHint: untested && !(p.cpu_per_core_test && p.cpu_per_core_test.passed === false),
+    coUntested: untested,
+    cell: co ? (isPerCoreRun(r) ? "per-core " : "all-core ") + fmtLength(r.seconds) : fmtLength(r.seconds),
     peaks: peaksLine(pk, kind),
     peakPart: peaksParts(pk, kind).peak,
     clockPart: peaksParts(pk, kind).clock,
@@ -856,7 +883,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
     DEFAULT_SECONDS: DEFAULT_SECONDS, defaultKind: defaultKind, verdictChip: verdictChip, verdictLine: verdictLine,
-    isShort: isShort, hasCo: hasCo, profileResults: profileResults, profileVerdict: profileVerdict,
+    isShort: isShort, hasCo: hasCo, isPerCoreRun: isPerCoreRun, perCoreUntested: perCoreUntested, profileResults: profileResults, profileVerdict: profileVerdict,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,

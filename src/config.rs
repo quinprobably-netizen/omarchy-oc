@@ -21,6 +21,9 @@ pub struct Watchdog {
     pub enabled: bool,
     pub cpu_max_c: f64,
     pub gpu_max_c: f64,
+    /// The GPU's VRAM (GDDR6) temperature trip. A config stored before
+    /// this existed gets the default (serde's struct default), unrewritten.
+    pub vram_max_c: f64,
     pub seconds: u32,
     /// Revert to `fallback` when the kernel reports a machine check or GPU
     /// hang while a risky profile is active.
@@ -37,8 +40,12 @@ impl Default for Watchdog {
     /// mid-load. Above it, the trip fires only when the limit stops
     /// holding (a raised limit, a failing cooler), which is the case the
     /// watchdog exists for. A stored config keeps its own values.
+    ///
+    /// The VRAM trip sits at 95 °C, at the top of the range GDDR6 is rated
+    /// to run in for long: the Arc's memory reads 60-90 °C under load, so
+    /// it fires only for a cooling fault or a memory overclock that cooks.
     fn default() -> Self {
-        Watchdog { enabled: true, cpu_max_c: 98.0, gpu_max_c: 100.0, seconds: 5, on_errors: true, fallback: "stock".into(), last_trip: None }
+        Watchdog { enabled: true, cpu_max_c: 98.0, gpu_max_c: 100.0, vram_max_c: 95.0, seconds: 5, on_errors: true, fallback: "stock".into(), last_trip: None }
     }
 }
 
@@ -47,7 +54,7 @@ impl Default for Watchdog {
 #[serde(default)]
 pub struct Trip {
     pub time: f64,
-    /// "cpu_temp" | "gpu_temp" | "mce" | "gpu_hang".
+    /// "cpu_temp" | "gpu_temp" | "vram_temp" | "mce" | "gpu_hang".
     pub reason: String,
     /// The temperature (°C) for a heat trip; the number of new kernel
     /// errors since the profile was applied for an error trip.
@@ -72,6 +79,10 @@ impl Default for MetricsCfg {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct TestResult {
+    /// "cpu" (all cores), "cpu-per-core" (all cores, then each core
+    /// alone) or "gpu". Absent in results recorded before this existed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
     pub time: f64,
     pub seconds: f64,
     pub passed: bool,
@@ -156,6 +167,11 @@ pub struct Stability {
     /// Memory test (memtest.rs) on this profile.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mem: Option<TestResult>,
+    /// The newest per-core CPU run on these settings. `cpu` holds the
+    /// newest CPU run of either kind; this one stays when an all-core run
+    /// follows, so a profile that sets Curve Optimizer keeps the proof
+    /// that each core held its offset alone.
+    pub cpu_per_core: Option<TestResult>,
     /// Boots that ended in a crash with this profile applied.
     pub crashes: u32,
 }
@@ -387,6 +403,22 @@ mod tests {
     }
 
     #[test]
+    fn stored_watchdog_without_vram_trip_is_not_rewritten() {
+        // Stored before the VRAM trip existed: loading fills in the default
+        // in memory and leaves the file as it was.
+        let dir = std::env::temp_dir().join(format!("oc-cfg-wd-vram-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("config.json");
+        let before = r#"{"version":1,"base":"stock","watchdog":{"enabled":true,"cpu_max_c":98,"gpu_max_c":100,"seconds":5,"on_errors":true,"fallback":"stock"}}"#;
+        std::fs::write(&p, before).unwrap();
+        let c = Config::load(&p);
+        assert_eq!(c.watchdog.vram_max_c, 95.0);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn custom_watchdog_trip_is_left_alone() {
         let (loaded, stored, rewritten) = load_watchdog("custom", "97", 10);
         assert_eq!(loaded, (97.0, 10));
@@ -431,9 +463,11 @@ mod tests {
         assert_eq!(c.watchdog.cpu_max_c, 95.0);
         let r = c.stability["custom"].cpu.as_ref().unwrap();
         assert!(r.passed && r.peaks.is_none());
-        // A result without peaks writes no "peaks" key.
+        assert!(r.kind.is_empty() && c.stability["custom"].cpu_per_core.is_none(), "no kind, no per-core record");
+        assert_eq!(c.watchdog.vram_max_c, 95.0, "a watchdog stored without the VRAM trip gets the default");
+        // A result without peaks (or kind) writes no such key.
         let v = serde_json::to_value(r).unwrap();
-        assert!(v.get("peaks").is_none(), "{v}");
+        assert!(v.get("peaks").is_none() && v.get("kind").is_none(), "{v}");
     }
 
     #[test]
@@ -453,7 +487,7 @@ mod tests {
             ..Default::default()
         };
         c.stability_mut("custom", &Tune::default()).cpu =
-            Some(TestResult { time: 1.0, seconds: 3.0, passed: true, errors: 0, detail: String::new(), peaks: Some(peaks.clone()) });
+            Some(TestResult { kind: "cpu-per-core".into(), time: 1.0, seconds: 3.0, passed: true, errors: 0, detail: String::new(), peaks: Some(peaks.clone()) });
         c.save(&p).unwrap();
         let d = Config::load(&p);
         assert_eq!(d.watchdog.last_trip, Some(trip));

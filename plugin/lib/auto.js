@@ -14,7 +14,7 @@ var CONFIRM_OPTIONS = [
 ]
 
 // Mirrors the clamps in the daemon's "watchdog" request.
-var WATCHDOG_BOUNDS = { cpu_max_c: [60, 105], gpu_max_c: [60, 110], seconds: [1, 120] }
+var WATCHDOG_BOUNDS = { cpu_max_c: [60, 105], gpu_max_c: [60, 110], vram_max_c: [60, 110], seconds: [1, 120] }
 // The hold the one-click watchdog fix sets with a trip at Tjmax: long
 // enough that a stress test running at the throttle point doesn't trip it.
 
@@ -101,14 +101,22 @@ function degrees(v) {
   return isFinite(n) ? Math.round(n) + "°" : "—"
 }
 
-// "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s, or hardware errors". The
+// "→ Stock if CPU ≥ 98° / GPU ≥ 100° / VRAM ≥ 95° for 5 s, or hardware
+// errors" (the VRAM trip only from a daemon that reports one). The
 // fallback label comes in already neutralised by the caller.
 function watchdogLine(wd, fallbackLabel) {
   if (!wd) return ""
   var s = "→ " + String(fallbackLabel || "") + " if CPU ≥ " + degrees(wd.cpu_max_c) + " / GPU ≥ " + degrees(wd.gpu_max_c) +
+    (hasVramTrip(wd) ? " / VRAM ≥ " + degrees(wd.vram_max_c) : "") +
     " for " + (Number(wd.seconds) || 0) + " s"
   if (wd.on_errors) s += ", or hardware errors"
   return s
+}
+
+// Whether the daemon has the VRAM trip (watchdog.vram_max_c, a newer
+// daemon): the Safety page shows its stepper only then.
+function hasVramTrip(wd) {
+  return !!wd && typeof wd === "object" && wd.vram_max_c !== undefined && wd.vram_max_c !== null && isFinite(Number(wd.vram_max_c))
 }
 
 function watchdogClamp(key, v) {
@@ -367,7 +375,7 @@ function fmtAgo(now, then) {
   return Math.floor(d / 86400) + " d ago"
 }
 
-// What tripped: "CPU 96 °C", "GPU 101 °C", "2 MCE", "GPU reset" / "3 GPU
+// What tripped: "CPU 96 °C", "GPU 101 °C", "VRAM 96 °C", "2 MCE", "GPU reset" / "3 GPU
 // resets" (watchdog.last_trip: `value` is °C for a heat trip, the error
 // count for an error trip).
 function tripCause(trip) {
@@ -376,6 +384,7 @@ function tripCause(trip) {
   var n = isFinite(v) ? Math.round(v) : null
   if (reason === "cpu_temp") return n !== null ? "CPU " + n + " °C" : "CPU heat"
   if (reason === "gpu_temp") return n !== null ? "GPU " + n + " °C" : "GPU heat"
+  if (reason === "vram_temp") return n !== null ? "VRAM " + n + " °C" : "VRAM heat"
   if (reason === "mce") return (n !== null && n > 0 ? n : 1) + " MCE"
   if (reason === "gpu_hang") return n !== null && n > 1 ? n + " GPU resets" : "GPU reset"
   return reason.replace(/</g, "‹").replace(/>/g, "›")
@@ -417,7 +426,7 @@ if (typeof module !== "undefined") {
     NAME_MAX: NAME_MAX, CONFIRM_OPTIONS: CONFIRM_OPTIONS, WATCHDOG_BOUNDS: WATCHDOG_BOUNDS, BUILTIN_MATCHERS: BUILTIN_MATCHERS,
     ruleLabel: ruleLabel, ruleRows: ruleRows, matcherOptions: matcherOptions, listChanged: listChanged,
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
-    watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
+    watchdogLine: watchdogLine, hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown,
     watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint,

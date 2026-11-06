@@ -287,7 +287,10 @@ Column {
   // One recorded result in a Results cell: "✓ 40 min" (the glyph in
   // okColor), "✗ 3 errors" (urgent; the length is in the active profile's
   // line below, and three columns leave no room for both), "✗ 2 min" for a
-  // failure without errors (the watchdog stepped in), "—" when none.
+  // failure without errors (the watchdog stepped in), "—" when none. On a
+  // Curve Optimizer profile the CPU run says its kind ("✓ per-core 30 min");
+  // an all-core pass there is not "tested" yet (T.resultRow coUntested): its
+  // ✓ is dim.
   component ResultCell: Row {
     id: cell
     property var result: null
@@ -297,7 +300,7 @@ Column {
       anchors.baseline: lengthText.baseline
       textFormat: Text.PlainText
       text: cell.result === null ? "—" : cell.result.passed ? "✓" : "✗"
-      color: cell.result === null ? page.dim : cell.result.passed ? page.okColor : page.urgent
+      color: cell.result === null || cell.result.coUntested ? page.dim : cell.result.passed ? page.okColor : page.urgent
       font.family: page.sans
       font.pixelSize: page.root.typeBody
     }
@@ -307,7 +310,7 @@ Column {
       root: page.root
       parts: cell.result === null ? []
         : cell.hasErrors ? Tokens.parts(page.strings.tn("test.errors", cell.result.errors).arg(cell.result.errors), "u", "u")
-        : Tokens.parts(cell.result.length)
+        : Tokens.parts(cell.result.cell || cell.result.length)
       wordColor: cell.hasErrors ? page.urgent : page.dim
     }
   }

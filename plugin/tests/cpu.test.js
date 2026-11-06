@@ -43,7 +43,7 @@ const words = {
 }
 
 test("identity: the part and its cores in words", () => {
-  assert.equal(C.identity(status), "Ryzen 5 8500G, 2 Zen 4 and 4 Zen 4c cores")
+  assert.equal(C.identity(status), "Ryzen 5 8500G, 2 Zen 4 + 4 Zen 4c")
   const plainPart = { cpu: { model: "AMD Ryzen 7 7700 8-Core Processor", knobs: {}, cores: [1, 2, 3, 4, 5, 6, 7, 8].map((c) => ({ core: c })) } }
   assert.equal(C.identity(plainPart), "Ryzen 7 7700, 8 cores")
   assert.equal(C.identity({ cpu: { model: "AMD Ryzen 5 8500G" } }), "Ryzen 5 8500G")
@@ -83,6 +83,29 @@ test("editStrip: the target profile and its verdict", () => {
   assert.equal(C.editStrip(kept, "k", words).verdict, "kept, not tested")
   assert.equal(C.editStrip(status, "nope", words), null)
   assert.equal(C.editStrip(null, "co-test", words), null)
+})
+
+test("editStrip: a Curve Optimizer profile is not tested until a per-core run passed", () => {
+  const w = { ...words, allCore: "all-core %1", perCoreUntested: "per-core untested" }
+  const u = M.perCoreUntested
+  // co-test: CO −5, an all-core 2 min pass and a GPU pass, kept.
+  assert.deepEqual(C.editStrip(status, "co-test", w, M.profileLabel, u),
+    { target: "co-test", fork: false, verdict: "all-core 2 min · per-core untested", state: "" })
+  const co = status.profiles.find((p) => p.name === "co-test")
+  const with_ = (p) => ({ ...status, profiles: [{ ...co, ...p }] })
+  // Only the GPU test: no all-core figure to name.
+  assert.equal(C.editStrip(with_({ cpu_test: null }), "co-test", w, M.profileLabel, u).verdict, "per-core untested")
+  // A per-core pass (newest CPU run, or kept apart when an all-core run followed).
+  const pc = { kind: "cpu-per-core", passed: true, seconds: 1800, errors: 0, time: now - 3600 }
+  assert.deepEqual(C.editStrip(with_({ cpu_test: pc }), "co-test", w, M.profileLabel, u),
+    { target: "co-test", fork: false, verdict: "kept and tested 1 h ago", state: "pass" })
+  assert.equal(C.editStrip(with_({ cpu_per_core_test: pc }), "co-test", w, M.profileLabel, u).verdict, "kept and tested 1 h ago")
+  // A per-core run that failed, under a later all-core pass: failed.
+  const pcFail = { ...pc, passed: false, errors: 2 }
+  assert.equal(C.editStrip(with_({ cpu_per_core_test: pcFail }), "co-test", w, M.profileLabel, u).state, "fail")
+  // A profile without CO keeps the plain words; so does a caller without the rule.
+  assert.equal(C.editStrip(with_({ tune: { smu: {} } }), "co-test", w, M.profileLabel, u).verdict, "kept and tested 7 h ago")
+  assert.equal(C.editStrip(status, "co-test", w).verdict, "kept and tested 7 h ago")
 })
 
 test("stateSummary: mode, the policy word, boost; SMT and the C-state cap when off default", () => {
