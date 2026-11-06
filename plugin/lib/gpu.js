@@ -101,18 +101,23 @@ function fmtVramTotal(mib) {
 // `words`: {vram, share: "share", of: "share of %1", ofUsed: "share of %1 in use"}.
 function clientsCaption(st, info, words) {
   var w = words || {}
-  var t = vramTotalInfo(st, info)
-  var share = t.mib === null ? (w.share || "share")
-    : String(t.card ? (w.of || "share of %1") : (w.ofUsed || "share of %1 in use")).replace("%1", fmtVramTotal(t.mib))
-  return (w.vram || "VRAM") + " · " + share
+  return (w.vram || "VRAM") + " · " + shareOf(st, info, w)
 }
 
-// The client rows: name | VRAM | share bar | engine %. The bar is the
+// The share phrase alone ("share of 8 GiB"), for the section's help text.
+function shareOf(st, info, words) {
+  var w = words || {}
+  var t = vramTotalInfo(st, info)
+  return t.mib === null ? (w.share || "share")
+    : String(t.card ? (w.of || "share of %1") : (w.ofUsed || "share of %1 in use")).replace("%1", fmtVramTotal(t.mib))
+}
+
+// The client rows: name | share bar | "VRAM · engine %". The bar is the
 // program's VRAM as a share of the card's (vramTotal; llama-server's
 // 6.7 GiB of 8 GiB is the long bar), so the rows sort by VRAM, then by
 // engine time; the top CLIENTS_MAX by VRAM are kept (a 6.7 GiB model
-// server that is idle still shows). [{name, vram, busy, share}], `share`
-// 0..1.
+// server that is idle still shows). [{name, vram, busy, share, text}],
+// `share` 0..1, `text` the value column ("6.7 GiB · 3 %").
 function clientRows(st, info) {
   var g = gpu(st)
   var procs = g && g.procs ? g.procs : []
@@ -127,7 +132,7 @@ function clientRows(st, info) {
   if (total === null) for (var j = 0; j < list.length; j++) total = (total || 0) + list[j].vram
   list.sort(function(a, b) { return b.vram - a.vram || b.busy - a.busy })
   return list.slice(0, CLIENTS_MAX).map(function(c) {
-    return { name: c.name, vram: c.vram, busy: c.busy, share: total > 0 ? Math.max(0, Math.min(1, c.vram / total)) : 0 }
+    return { name: c.name, vram: c.vram, busy: c.busy, share: total > 0 ? Math.max(0, Math.min(1, c.vram / total)) : 0, text: fmtVram(c.vram) + " · " + fmt(c.busy, 0, " %") }
   })
 }
 
@@ -272,12 +277,11 @@ function pcieNote(link, cpuModelName) {
 
 // The page header: caption "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB"
 // (hardware identity only, so it never wraps), the headline figure
-// "38 °C" and its label "GPU · 42 W · VRAM 46 °C" (the sensor, the live
-// draw and the memory temperature). `captionTip` carries the core voltage
-// ("Core 630 mV") and what the PCIe link means (pcieNote). The caption
-// needs info.json (vendor, link, ReBAR); the status alone gives the name.
-// `vramText` names the memory sensor ("VRAM").
-function gpuHeadline(st, info, vramText) {
+// "38 °C" and one word under it, "GPU". `captionTip` carries the core
+// voltage ("Core 630 mV") and what the PCIe link means (pcieNote). The
+// caption needs info.json (vendor, link, ReBAR); the status alone gives
+// the name.
+function gpuHeadline(st, info) {
   var g = gpu(st)
   var ig = info && info.gpu ? info.gpu : null
   var parts = []
@@ -296,9 +300,9 @@ function gpuHeadline(st, info, vramText) {
   }
   var r = reading(st)
   var value = r && num(r.temp) !== null ? fmt(r.temp, 0, " °C") : "—"
+  // One word under the figure: the draw and the memory temperature are
+  // the chart's Power and Temp bands' own values, not repeated here.
   var label = "GPU"
-  if (r && num(r.power_w) !== null) label += " · " + fmt(r.power_w, 0, " W")
-  if (r && num(r.vram_temp) !== null) label += " · " + (vramText || "VRAM") + " " + fmt(r.vram_temp, 0, " °C")
   var tip = []
   if (r && num(r.voltage_mv) !== null) tip.push("Core " + fmt(r.voltage_mv, 0, " mV"))
   var note = pcieNote(ig ? ig.pcie_link : null, st && st.cpu ? st.cpu.model : info && info.cpu ? info.cpu.model : "")
@@ -371,12 +375,11 @@ function chartSeries(st, colors, labels, hold) {
   // · 628 mV".
   var mv = r ? num(r.voltage_mv) : null
   var mvText = mv !== null && mv > 0 ? " · " + fmt(mv, 0, " mV") : ""
-  // The memory temperature as the Temp band's extra line under the core's:
-  // "56 °C · VRAM 64 °C" (every number carries its unit).
-  var vram = series(st, "gpu_vram_temp")
-  var hasVram = vram.some(function(v) { return isFinite(v) })
+  // The memory temperature in the Temp band's value only, "56 °C · VRAM
+  // 64 °C" (every number carries its unit): one line in the band, the
+  // core's, so the plot stays one thing.
   var vramWord = l.vram || "VRAM"
-  var lastTemp = last(temp), lastVram = last(vram)
+  var lastTemp = last(temp), lastVram = last(series(st, "gpu_vram_temp"))
   return [
     // Like Temp and Power, the ceiling is a tagged line inside the band
     // (rp0, the top clock), not a number in the header.
@@ -390,7 +393,6 @@ function chartSeries(st, colors, labels, hold) {
     { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
       value: lastVram !== null && lastTemp !== null ? fmt(lastTemp, 0, " °C") + " · " + vramWord + " " + fmt(lastVram, 0, " °C") : fmt(lastTemp, 0, " °C"),
       min: 0, max: TEMP_MAX_C, fill: true,
-      extra: hasVram ? { values: vram, color: c.temp || "#e8c26a", label: vramWord } : null,
       limit: (l.hot || "hot") + " " + fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot, unit: " °C", digits: 0 },
     { key: "power", values: w, color: c.power || "#ff6b8b", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
       value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: true,
@@ -569,7 +571,7 @@ function throttleTip(st) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
+    CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, shareOf: shareOf, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, clockSet: clockSet, clockNote: clockNote,
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,
     isHot: isHot, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,

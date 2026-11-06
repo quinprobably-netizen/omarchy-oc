@@ -35,9 +35,8 @@ import "../lib/chart.js" as ChartLib
 //   nowText  the axis row's right end ("now")
 //   weights  a share per band ([2, 1, 1]: the first band twice as tall as
 //            the others); empty for equal bands
-//   tick     seconds per sample: the time ticks (a faint 1 px mark at each
-//            band's floor every 30 s, and one "−1 min" caption mid-axis)
-//            and the hover offset are read from it
+//   tick     seconds per sample: the hover offset ("−47 s") is read from
+//            it; the axis row's two ends are the only time marks
 //
 // Reading a past sample: with the pointer over the plot (or the keyboard
 // cursor on the chart, ←/→ to move), a 1 px rule runs through every band
@@ -178,24 +177,6 @@ Rectangle {
       }
 
       var n = ChartLib.sampleCount(list)
-      // Every 30 s back from now: a faint 1 px tick standing on each
-      // band's floor, under the data.
-      var ticks = ChartLib.timeTicks(n, chart.tick, 30)
-      if (ticks.length > 0) {
-        ctx.strokeStyle = rgba(fg, 0.22)
-        ctx.lineWidth = 1
-        var tickLen = Style.space(4)
-        for (var tb = 0; tb < list.length && tb < bandList.length; tb++) {
-          var fy = bandList[tb].top + bandList[tb].height - chart.padBottom
-          ctx.beginPath()
-          for (var ti = 0; ti < ticks.length; ti++) {
-            var tx = Math.round(ChartLib.xAt(ticks[ti].index, x0, x1, n)) + 0.5
-            ctx.moveTo(tx, fy)
-            ctx.lineTo(tx, fy - tickLen)
-          }
-          ctx.stroke()
-        }
-      }
 
       for (var si = 0; si < list.length && si < bandList.length; si++) {
         var s = list[si]
@@ -387,21 +368,6 @@ Rectangle {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: chart.note
-      color: chart.dim2
-      font.family: chart.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    // "−1 min" under its tick at the middle of the window; it steps aside
-    // when it would touch either end's text.
-    Text {
-      id: midText
-      readonly property var mark: ChartLib.midMark(chart.sampleCount, chart.tick)
-      readonly property real centre: mark ? ChartLib.xAt(mark.index, chart.padX, chart.plotRight, chart.sampleCount) - chart.padX : 0
-      x: Math.round(centre - width / 2)
-      visible: mark !== null && x > noteText.width + Style.space(8) && x + width < parent.width - nowLabel.width - Style.space(8)
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: mark ? mark.text : ""
       color: chart.dim2
       font.family: chart.fontFamily
       font.pixelSize: Style.font.caption

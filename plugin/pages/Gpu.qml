@@ -35,7 +35,7 @@ Column {
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var gpuTune: profile && profile.tune && profile.tune.gpu ? profile.tune.gpu : null
   readonly property var stagedChanges: root.staged ? root.staged.changes : null
-  readonly property var head: Gpu.gpuHeadline(st, info, strings.t("gpu.vram"))
+  readonly property var head: Gpu.gpuHeadline(st, info)
   readonly property var powerRow: Gpu.powerRow(st)
   // The PL1 the profile sets against the one the driver kept.
   readonly property string powerHeld: Gpu.heldNote(gpuTune ? gpuTune.power_w : null, powerRow.value, strings.t("gpu.power.held"))
@@ -174,9 +174,10 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("gpu.limits")
-    // The clocks are live; the PL1 row says itself that raising it
-    // waits for Apply ("raise: Apply"), so the hint keeps to one fact.
+    // Instant, but for a PL1 above stock: the "?" says so, and the PL1
+    // row's own caption ("needs Apply") shows while it is handled.
     hint: page.strings.t("gpu.limits.hint")
+    info: page.strings.t("gpu.limits.info")
   }
 
   LimitSlider {
@@ -202,10 +203,10 @@ Column {
     warnFrom: page.powerRow.stock
     emptyText: page.strings.t("gpu.stock")
     // Power above stock stages: the fill turns accent during a drag once
-    // it passes stock, before the release stages it.
+    // it passes stock, before the release stages it, and "needs Apply"
+    // sits under the label while the row is hovered, focused or dragged.
     stagedFrom: page.powerRow.stock
-    applyText: page.strings.t("gpu.power.via_apply")
-    applyAlways: true
+    applyText: page.strings.t("gpu.power.apply")
     // "150 W" over "stock · 43 W now" (the live draw is the use strip's
     // legend); off stock "150 W stock" and the reset link, or "held at
     // 150 W" when the driver clamped the profile's PL1.
@@ -349,43 +350,17 @@ Column {
   }
 
   // ---- clients ----
-  // The client rows' columns: name, then the VRAM figure right-aligned at
-  // this x, then the share bar, then the engine percent at the right edge.
-  readonly property real clientNameWidth: Style.space(120)
-  readonly property real clientVramWidth: Style.space(64)
-  readonly property real clientVramRight: clientNameWidth + Style.space(8) + clientVramWidth
-  // A column name in the clients heading (its parent), on the heading's
-  // baseline: the bold name sits on the heading's bottom edge, so the
-  // baseline is that edge less the name font's descent.
-  component ColumnName: Text {
-    FontMetrics { id: headingMetrics; font.family: page.fontFamily; font.pixelSize: Style.font.bodySmall }
-    visible: page.clients.length > 0
-    y: parent ? parent.height - headingMetrics.descent - baselineOffset : 0
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-  }
-  // The column names sit in the heading's hint slot on its baseline: one
-  // left-aligned caption over the VRAM figures and their bars ("VRAM ·
-  // share of 8 GiB", the card's real total) and "engine %" right-aligned
-  // over its column.
+  // The heading's hint names the value column ("VRAM · engine %"); what
+  // the bar measures (the card's real total) is in the "?".
   SectionLabel {
     visible: page.shown
     root: page.root
     width: parent.width
     text: page.strings.t("gpu.clients")
-
-    ColumnName {
-      x: page.clientNameWidth + Style.space(8)
-      text: Gpu.clientsCaption(page.st, page.info, {
-        vram: page.strings.t("gpu.clients.col.vram"), share: page.strings.t("gpu.clients.col.share"),
-        of: page.strings.t("gpu.clients.col.share_of"), ofUsed: page.strings.t("gpu.clients.col.share_of_used") })
-    }
-    ColumnName {
-      anchors.right: parent.right
-      text: page.strings.t("gpu.clients.col.busy")
-    }
+    hint: page.clients.length > 0 ? page.strings.t("gpu.clients.hint") : ""
+    info: page.strings.t("gpu.clients.info").arg(Gpu.shareOf(page.st, page.info, {
+      share: page.strings.t("gpu.clients.col.share"),
+      of: page.strings.t("gpu.clients.col.share_of"), ofUsed: page.strings.t("gpu.clients.col.share_of_used") }))
   }
 
   Text {
@@ -401,11 +376,10 @@ Column {
   Repeater {
     model: page.shown ? page.clients : []
 
-    // One row per program: name | VRAM | share bar | engine %. The bar is
-    // the program's VRAM as a share of the card's (Gpu.clientRows), on the
-    // same 6 px track as the Memory page's usage rows, so a share of VRAM
-    // reads the way a share of RAM does; engine time is the dim figure at
-    // the end.
+    // One row per program on the panel's meter grid: the name in the
+    // label column (root.labelWidth), the share bar (the program's VRAM
+    // as a share of the card's, Gpu.clientRows) from there to the value
+    // column, and "6.7 GiB · 3 %" right-aligned in root.meterValueWidth.
     Item {
       id: client
       required property var modelData
@@ -416,7 +390,7 @@ Column {
         id: clientName
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: page.clientNameWidth
+        width: page.root.labelWidth
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: String(client.modelData.name)
@@ -424,25 +398,12 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
-      Text {
-        id: clientVram
-        anchors.left: clientName.right
-        anchors.leftMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        width: page.clientVramWidth
-        horizontalAlignment: Text.AlignRight
-        textFormat: Text.PlainText
-        text: Gpu.fmtVram(client.modelData.vram)
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
       Rectangle {
         id: clientBar
-        anchors.left: clientVram.right
-        anchors.leftMargin: Style.space(10)
-        anchors.right: clientBusy.left
-        anchors.rightMargin: Style.space(10)
+        anchors.left: clientName.right
+        anchors.leftMargin: Style.space(8)
+        anchors.right: clientValue.left
+        anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
         height: Style.space(6)
         radius: height / 2
@@ -458,14 +419,15 @@ Column {
         }
       }
       Text {
-        id: clientBusy
+        id: clientValue
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(40)
+        width: page.root.meterValueWidth
         horizontalAlignment: Text.AlignRight
+        elide: Text.ElideLeft
         textFormat: Text.PlainText
-        text: Model.fmt(client.modelData.busy, 0, " %")
-        color: page.dim
+        text: String(client.modelData.text)
+        color: page.fg
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }

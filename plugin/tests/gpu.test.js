@@ -121,18 +121,17 @@ test("clampClockEdit: the pair the daemon sees stays valid", () => {
   assert.equal(G.clampClockEdit("min", 700.4, null, null, null), 700)
 })
 
-test("gpuHeadline: the caption is hardware identity; the figure's label names sensor, draw and VRAM temperature; voltage and PCIe note in the tooltip", () => {
-  const h = G.gpuHeadline(status, info, "VRAM")
+test("gpuHeadline: the caption is hardware identity; one word under the figure; voltage and PCIe note in the tooltip", () => {
+  const h = G.gpuHeadline(status, info)
   assert.equal(h.caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB", "no live reading in the caption: it never wraps")
   assert.equal(h.value, "38 °C")
-  assert.equal(h.valueLabel, "GPU · 42 W · VRAM 46 °C")
+  assert.equal(h.valueLabel, "GPU", "the draw and the VRAM temperature are the chart bands' values")
   assert.equal(h.captionTip, "Core 630 mV", "an unknown CPU: no lane note")
   const apu = { ...status, cpu: { model: "AMD Ryzen 5 8500G w/ Radeon 740M Graphics" } }
-  assert.equal(G.gpuHeadline(apu, info, "VRAM").captionTip, "Core 630 mV\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault")
+  assert.equal(G.gpuHeadline(apu, info).captionTip, "Core 630 mV\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault")
   assert.equal(G.gpuHeadline({ gpu: status.gpu }, { ...info, cpu: { model: "AMD Ryzen 5 8500G" } }).captionTip,
     "Core 630 mV\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault", "the CPU model from info.json when the status has none")
-  // No voltage or memory sensor: the label stops at the draw.
-  assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 38, power_w: 41.9 } } }, null).valueLabel, "GPU · 42 W")
+  assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 38, power_w: 41.9 } } }, null).valueLabel, "GPU")
   assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 38, power_w: 41.9 } } }, null).captionTip, "")
   assert.equal(G.gpuHeadline(status, null).caption, "Arc A580")
   const noVram = { gpu: { name: "Arc A580", reading: { temp: 38 } } }
@@ -193,14 +192,13 @@ test("throttle: reasons in the panel's words, the last one latched, counts in th
   assert.equal(G.ago(null, 1000), "")
 })
 
-test("chartSeries: the VRAM temperature is the Temp band's extra line; no voltage, no suffix", () => {
+test("chartSeries: the VRAM temperature is in the Temp band's value only, never a second line; no voltage, no suffix", () => {
   const st = { gpu: { reading: { act_mhz: 700 } }, history: { series: { gpu_mhz: [700], gpu_temp: [55, 56], gpu_vram_temp: [64, 66] } } }
   const s = G.chartSeries(st, { temp: "t" }, { vram: "VRAM" })
-  assert.deepEqual(s[1].extra, { values: [64, 66], color: "t", label: "VRAM" })
+  assert.equal(s[1].extra, undefined, "one plotted line per band")
   assert.equal(s[1].value, "56 °C · VRAM 66 °C", "every number carries its unit")
   assert.equal(s[0].value, "700 MHz", "an older daemon without voltage_mv")
   const old = G.chartSeries({ history: { series: { gpu_temp: [55] } } }, {}, {})
-  assert.equal(old[1].extra, null)
   assert.equal(old[1].value, "55 °C")
 })
 
@@ -426,6 +424,7 @@ test("clientRows: the bar is each program's share of the card's VRAM, rows by VR
   assert.deepEqual(rows.map(r => r.name), ["llama-server", "Hyprland", "quickshell", "claude-desktop", "chromium", "‹img src=x›"])
   assert.equal(rows[0].share, 6855 / 8192)
   assert.equal(rows[0].busy, 0)
+  assert.equal(rows[0].text, "6.7 GiB · 0 %", "the value column: VRAM, then engine time")
   assert.ok(rows.every(r => r.share >= 0 && r.share <= 1))
   // Without info.json (no ReBAR size) the shares are of the VRAM in use.
   assert.equal(G.vramTotal(status, null), 7733)
@@ -448,6 +447,8 @@ test("vramTotal / clientsCaption: the card's total names the share; in use or no
   assert.equal(G.clientsCaption(status, info, w), "VRAM · share of 8 GiB")
   assert.equal(G.clientsCaption(status, null, w), "VRAM · share of 7.6 GiB in use")
   assert.equal(G.clientsCaption(null, null, w), "VRAM · share")
+  assert.equal(G.shareOf(status, info, w), "share of 8 GiB")
+  assert.equal(G.shareOf(null, null, w), "share")
   assert.equal(G.fmtVramTotal(8192), "8 GiB")
   assert.equal(G.fmtVramTotal(512), "512 MiB")
   assert.equal(G.fmtVramTotal(null), "")
