@@ -379,7 +379,7 @@ test("limitView: no PM table draws the AMD spec tick and caps Tctl at Tjmax", ()
   const st = noTable()
   const fast = M.limitView(st, "fast", "smu.fast_w", null, null)
   // The track runs ¼× to 2× the spec, and past the spec tints urgent.
-  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 22, max: 176, warnFrom: 88, set: false, staged: false, held: false })
+  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 22, max: 176, warnFrom: 88, set: false, staged: false, held: false, heldOwn: false })
   const tctl = M.limitView(st, "tctl", "smu.tctl_c", null, null)
   assert.equal(tctl.stock, 95)
   assert.equal(tctl.max, 95)
@@ -750,7 +750,7 @@ test("cpuHeadline", () => {
   const plain = { ...status6, cpu: { ...status6.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor", knobs: { has_dense: false },
     cores: [{ core: 0, tier: "fast" }, { core: 1, tier: "fast" }] } }
   assert.equal(M.cpuHeadline(plain).caption, "Ryzen 7 7800X3D · 2 cores")
-  assert.deepEqual(M.cpuHeadline(null), { caption: "", value: "", valueLabel: "", urgent: false })
+  assert.deepEqual(M.cpuHeadline(null), { caption: "", value: "", valueLabel: "", urgent: false, peak: "" })
   assert.equal(M.cpuHeadline({ cpu: { model: "<b>x</b>" } }).caption.indexOf("<"), -1, "model is neutralised")
 })
 
@@ -1393,4 +1393,63 @@ test("session peaks: a tile's sub-line peak and tooltip", () => {
   assert.deepEqual(M.tilePeaks(status, "cpu"), { sub: "", tip: "" }, "an older daemon: nothing")
   assert.deepEqual(M.tilePeaks({ ...st, peaks: { since: 1, cpu_temp: null } }, "cpu"), { sub: "", tip: "" }, "no peak yet: nothing")
   assert.deepEqual(M.tilePeaks(null, "cpu"), { sub: "", tip: "" })
+
+// ---- round 11: CPU page ------------------------------------------------------
+
+test("limitView: the active profile's own value that only a reboot undoes is heldOwn, not held", () => {
+  const smuNo = (smu) => ({ ...status6, caps: { smu: true, pm_table: false }, smu: { limits: null, stock: null, applied: {}, needs_reboot: [], ...smu } })
+  // Max is active and sets PPT fast 120 W; no PM table, so no stock to go back to.
+  const own = M.limitView(smuNo({ applied: { fast_w: 120 } }), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, null)
+  assert.equal(own.held, false, "not left over from another profile")
+  assert.equal(own.heldOwn, true)
+  assert.equal(own.value, 120)
+  // Listed by the daemon while the profile asks for it: still its own.
+  assert.equal(M.limitView(smuNo({ needs_reboot: ["fast"] }), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, null).heldOwn, true)
+  // Left over from another profile: held (the fault), never heldOwn.
+  const left = M.limitView(smuNo({ applied: { fast_w: 120 } }), "fast", "smu.fast_w", { smu: {} }, null)
+  assert.equal(left.held, true)
+  assert.equal(left.heldOwn, false)
+  // A readable stock table: the daemon can put it back, nothing is held.
+  const live = { ...status6, caps: { smu: true, pm_table: true }, smu: { limits: { fast_limit: 120 }, stock: { fast_limit: 88 }, applied: { fast_w: 120 }, needs_reboot: [] } }
+  assert.equal(M.limitView(live, "fast", "smu.fast_w", { smu: { fast_w: 120 } }, null).heldOwn, false)
+  // Not applied yet (nothing in force), or a staged edit over it: not held.
+  assert.equal(M.limitView(smuNo({}), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, null).heldOwn, false)
+  assert.equal(M.limitView(smuNo({ applied: { fast_w: 120 } }), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, { "smu.fast_w": 100 }).heldOwn, false)
+})
+
+test("limitReadout: heldOwn reads as the number over a plain \"until reboot\"", () => {
+  const w = { held: "held until reboot", heldOwn: "until reboot", heldUnknown: "unknown", stock: "stock", spec: "%1 spec", boot: "%1 stock", noSpec: "no spec" }
+  assert.deepEqual(M.limitReadout({ value: 120, held: false, heldOwn: true, set: true, stock: 88, stockSpec: true }, " W", w), { readout: "120 W", note: "until reboot" })
+  // The fault keeps its own words.
+  assert.deepEqual(M.limitReadout({ value: 120, held: true, heldOwn: false, stock: 88, stockSpec: true }, " W", w), { readout: "120 W", note: "held until reboot" })
+  // Without the word (an old caller), the set row's usual provenance.
+  const old = { ...w }
+  delete old.heldOwn
+  assert.deepEqual(M.limitReadout({ value: 120, held: false, heldOwn: true, set: true, stock: 88, stockSpec: true }, " W", old), { readout: "120 W", note: "88 W spec" })
+})
+
+test("cpuHeadline: core power after the package, and the session peak when the daemon has one", () => {
+  const r = { ...status6.cpu.reading, temp: 52.9, package_w: 20.2, core_w: 9.4 }
+  const st = { ...status6, cpu: { ...status6.cpu, reading: r } }
+  assert.equal(M.cpuHeadline(st).valueLabel, "Tctl · pkg 20 W · cores 9 W")
+  assert.equal(M.cpuHeadline(st).peak, "", "an older daemon: no peaks")
+  const pk = { ...st, peaks: { since: 1, cpu_temp: { value: 88.4, time: 5 }, cpu_mhz_max: { value: 5249.0, time: 6 }, gpu_temp: null } }
+  assert.equal(M.cpuHeadline(pk).peak, "peak 88 °C · 5249 MHz")
+  assert.equal(M.cpuPeakLine({ peaks: { cpu_temp: null, cpu_mhz_max: { value: 4800, time: 1 } } }), "peak 4800 MHz")
+  assert.equal(M.cpuPeakLine({ peaks: { cpu_temp: { value: 61, time: 1 }, cpu_mhz_max: null } }), "peak 61 °C")
+  assert.equal(M.cpuPeakLine({ peaks: { since: 1 } }), "")
+  assert.equal(M.cpuPeakLine(null), "")
+})
+
+test("fmtMhz: a core tile's clock in MHz like the rest of the CPU page", () => {
+  assert.equal(M.fmtMhz(2394.235), "2394 MHz")
+  assert.equal(M.fmtMhz(null), "")
+})
+
+test("CPU page copy: the held-own note and the Zen 4c tooltip in MHz", () => {
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["cpu.limit.held_own"], "until reboot")
+  assert.match(strings["cpu.clock.dense_tip"], /^Zen 4c cores top out near 3700–3800 MHz/)
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
+  for (const m of page.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
 })

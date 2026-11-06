@@ -8,6 +8,9 @@ import "../lib/tokens.js" as Tokens
 // unfolds a picker under the row. The caller owns the values: bind `label`,
 // `profile` and `profiles`, act on `picked(name)` and `removed()`.
 // `label` is daemon text (a process name), so every sink is PlainText.
+// `warn` marks a profile the rule cannot apply yet (risky and never kept):
+// the pill carries Chip's urgent ring after the name and, on hover,
+// `warnTooltip`.
 Column {
   id: rule
 
@@ -16,6 +19,8 @@ Column {
   property string profileLabel: profile
   property var profiles: []
   property string removeTooltip: ""
+  property bool warn: false
+  property string warnTooltip: ""
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
@@ -66,7 +71,7 @@ Column {
       Rectangle {
         id: pill
         anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: pillText.implicitWidth + Style.space(18)
+        implicitWidth: pillText.implicitWidth + Style.space(18) + (rule.warn ? warnRing.width + Style.space(4) : 0)
         implicitHeight: pillText.implicitHeight + Style.space(6)
         radius: height / 2
         color: rule.picking ? rule.accent
@@ -78,13 +83,28 @@ Column {
 
         Text {
           id: pillText
-          anchors.centerIn: parent
+          anchors.verticalCenter: parent.verticalCenter
+          x: Style.space(9)
           textFormat: Text.PlainText
           text: rule.profileLabel
           color: rule.picking ? Commons.Color.background : rule.foreground
           font.family: rule.fontFamily
           font.pixelSize: Style.font.caption
           font.bold: true
+        }
+        // Risky and never kept: the urgent ring Chip draws (a mark, not a fill).
+        Rectangle {
+          id: warnRing
+          visible: rule.warn
+          width: Style.space(8)
+          height: width
+          radius: width / 2
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.left: pillText.right
+          anchors.leftMargin: Style.space(4)
+          color: "transparent"
+          border.width: Math.max(1, Style.space(1.5))
+          border.color: rule.picking ? Commons.Color.background : rule.urgent
         }
         MouseArea {
           id: pillArea
@@ -93,6 +113,23 @@ Column {
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           onClicked: rule.toggled()
+        }
+        ToolTip {
+          visible: rule.warn && rule.warnTooltip !== "" && pillArea.containsMouse
+          text: rule.warnTooltip
+          delay: 400
+          contentItem: Text {
+            textFormat: Text.PlainText
+            text: rule.warnTooltip
+            color: Commons.Color.tooltip.text
+            font.family: rule.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+          background: Rectangle {
+            color: Commons.Color.tooltip.background
+            border.width: 1
+            border.color: Commons.Color.tooltip.border
+          }
         }
       }
 

@@ -37,11 +37,20 @@ Column {
   // A CPU trip point above the throttle point can never fire: the CPU
   // holds its own temperature there. A broken safety state, drawn urgent.
   readonly property bool cpuTripAbove: Auto.cpuTripAbove(wdCpuC, cpuThrottleC)
+  // The watchdog's last intervention ({state: "" | "never" | "trip"}) and
+  // the kernel's error counts ({mce, gpu} or null): newer daemons only.
+  readonly property var lastTrip: Auto.lastTrip(wd, st ? st.time : null, Model.profileLabel)
+  readonly property var health: Auto.healthCounts(st)
   // Repeater models. Every status tick is a new object, so these are
   // replaced only when their content changes (Auto.listChanged); otherwise
   // the Repeaters would rebuild their delegates every second.
   property var rules: []
   property var profiles: []
+  // The same options with a " ○" after a never-kept risky profile, for the
+  // pick-one strips (Segmented has no marker of its own); `profiles` keeps
+  // the plain labels for the rule pills, which draw the ring themselves.
+  property var markedProfiles: []
+  readonly property bool anyNeverKept: profiles.some(function(o) { return o.warn === true })
   // The fallback picker leaves out profiles with overclock settings.
   property var fallbackProfiles: []
   property var matchers: []
@@ -76,6 +85,8 @@ Column {
     }
     var nextProfiles = Auto.profileOptions(st, Model.profileLabel, Model.profileIcon)
     if (Auto.listChanged(profiles, nextProfiles)) profiles = nextProfiles
+    var nextMarked = Auto.profileOptions(st, Model.profileLabel, Model.profileIcon, " ○")
+    if (Auto.listChanged(markedProfiles, nextMarked)) markedProfiles = nextMarked
     var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel, Model.profileIcon)
     if (Auto.listChanged(fallbackProfiles, nextFallbacks)) fallbackProfiles = nextFallbacks
     refreshMatchers()
@@ -95,7 +106,7 @@ Column {
   // closes the panel (Panel.qml).
   function cancel() {
     if (pickingIndex >= 0) { pickingIndex = -1; return true }
-    if (adding) { adding = false; return true }
+    if (adding) { closeAdd(); return true }
     return false
   }
 
@@ -116,6 +127,7 @@ Column {
   }
 
   function openAdd() {
+    filterField.text = ""
     adding = true
     addProfile = root.active !== "" ? root.active : "performance"
     procs = null
@@ -126,11 +138,54 @@ Column {
       page.procsFailed = !ok
       page.procs = ok ? r : null
     })
+    // The filter takes the keyboard at once: the page cursor goes to it
+    // (onFocusedChanged gives it the active focus).
+    cursor = focusables.indexOf(filterField)
   }
 
-  function addRule(matcher) {
-    request("rule-add", { matcher: String(matcher), profile: addProfile }, function(ok) { if (ok) page.adding = false })
+  // The keyboard goes back to the panel before the card hides (a hidden
+  // field would take the active focus with it and leave no key handler).
+  function closeAdd() {
+    releaseFilter()
+    adding = false
   }
+
+  property bool ruleBusy: false
+  function addRule(matcher) {
+    if (ruleBusy) return
+    ruleBusy = true
+    request("rule-add", { matcher: String(matcher), profile: addProfile }, function(ok) {
+      page.ruleBusy = false
+      if (ok) page.closeAdd()
+    })
+  }
+
+  // ---- the picker's filter field ----
+  // Typed text stays in the field; Tab, Up/Down, Enter and Esc pass through
+  // it to the panel (Panel.qml's key catcher), so the cursor flow is the
+  // same as everywhere else. The field holds the active focus only while
+  // the page cursor is on it; `focusHome` is what had the focus before
+  // (the panel's key catcher), and gets it back.
+  property string filterText: ""
+  readonly property var pickView: Auto.filterMatchers(matchers, filterText, Auto.PICK_LIMIT)
+  property Item focusHome: null
+  function focusFilter() {
+    var cur = page.Window.activeFocusItem
+    if (cur && cur !== filterField) focusHome = cur
+    filterField.forceActiveFocus()
+  }
+  function releaseFilter() {
+    if (filterField.activeFocus && focusHome) focusHome.forceActiveFocus()
+  }
+  // Enter in the field adds the one program left, if one is.
+  function addSingle() {
+    if (pickView.single !== null) addRule(pickView.single.matcher)
+  }
+  onFocusedChanged: {
+    if (focused === filterField) { if (!filterField.activeFocus) focusFilter() }
+    else releaseFilter()
+  }
+  Component.onDestruction: releaseFilter()
 
   function stepWatchdog(key, v) {
     var e = wdEdits
@@ -159,7 +214,7 @@ Column {
   // Cancel) hands the cursor to the next one.
   property int cursor: -1
   readonly property var focusables: [
-    autoToggle, ruleRepeater, addButton, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
+    autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
     bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, setTripButton, errorsToggle,
     fallbackSeg, confirmSeg
   ]
@@ -358,7 +413,11 @@ Column {
       label: modelData.label
       profile: modelData.profile
       profileLabel: Auto.optionLabel(page.profiles, modelData.profile)
-      profiles: page.profiles
+      profiles: page.markedProfiles
+      // A never-kept risky profile: the daemon skips the rule until the
+      // profile is kept once (daemon.rs apply, Origin::Rule).
+      warn: Auto.optionWarn(page.profiles, modelData.profile)
+      warnTooltip: page.strings.t("auto.rule.neverkept")
       removeTooltip: page.strings.t("auto.rule.remove")
       foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
       picking: page.pickingIndex === modelData.index
@@ -407,12 +466,38 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(8)
 
+      // Type to narrow the programs below; Enter adds the one left.
+      SettingRow {
+        label: page.strings.t("auto.add.filter")
+        TextField {
+          id: filterField
+          width: parent.width - page.root.labelWidth - parent.spacing
+          anchors.verticalCenter: parent.verticalCenter
+          // Tab belongs to the panel's cursor, not Qt's focus chain.
+          activeFocusOnTab: false
+          hasCursor: page.focused === filterField && !filterField.activeFocus
+          placeholderText: page.strings.t("auto.add.filter.placeholder")
+          foreground: page.fg
+          accent: page.accent
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          verticalPadding: Style.space(3)
+          onTextChanged: page.filterText = text
+          // A click into the field puts the page cursor on it.
+          onActiveFocusChanged: if (filterField.activeFocus && page.focused !== filterField) page.cursor = page.focusables.indexOf(filterField)
+          // Return passes through the field to the panel, which activates
+          // the page cursor: this.
+          function keyActivate() { page.addSingle() }
+        }
+      }
+
       WrapRow {
         label: page.strings.t("auto.add.profile")
+        hint: page.anyNeverKept ? page.strings.t("auto.add.neverkept") : ""
         Segmented {
           id: addProfileSeg
           hasCursor: page.focused === addProfileSeg
-          options: page.profiles
+          options: page.markedProfiles
           value: page.addProfile
           foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
           onChanged: function(v) { page.addProfile = v }
@@ -433,9 +518,11 @@ Column {
           function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, pickRepeater.count, dx) }
           function keyActivate() { Focus.activate(pickRepeater.itemAt(keyAt)) }
 
+          // The built-ins and the first Auto.PICK_LIMIT programs that
+          // match the filter; the rest are counted after them.
           Repeater {
             id: pickRepeater
-            model: page.matchers
+            model: page.pickView.shown
             Pick {
               required property var modelData
               required property int index
@@ -443,6 +530,19 @@ Column {
               label: modelData.label
               onClicked: page.addRule(modelData.matcher)
             }
+          }
+          Text {
+            visible: text !== ""
+            // A pill's height, so the count sits level with the pills.
+            height: implicitHeight + Style.space(8)
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: page.pickView.more > 0 ? page.strings.t("auto.add.more").arg(page.pickView.more)
+              : page.filterText.trim() !== "" && pickRepeater.count === 0 ? page.strings.t("auto.add.nomatch")
+              : ""
+            color: page.dim
+            font.family: page.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
       }
@@ -466,7 +566,7 @@ Column {
         foreground: page.fg
         fontFamily: page.fontFamily
         bordered: true
-        onClicked: page.adding = false
+        onClicked: page.closeAdd()
       }
     }
   }
@@ -481,7 +581,7 @@ Column {
     Segmented {
       id: otherwiseSeg
       hasCursor: page.focused === otherwiseSeg
-      options: page.profiles
+      options: page.markedProfiles
       value: page.base
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.root.applyProfile(v) }
@@ -531,6 +631,14 @@ Column {
       checked: page.wdOn
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onToggled: function(on) { page.request("watchdog", { enabled: on }) }
+    }
+    // Its record, beside the switch (nothing from a daemon that does not
+    // keep one): "Last trip: never" / "Last trip: 3 d ago · CPU 96 °C → Stock".
+    Hint {
+      visible: text !== ""
+      text: page.lastTrip.state === "never" ? page.strings.t("auto.watchdog.last.never")
+        : page.lastTrip.state === "trip" ? page.strings.t("auto.watchdog.last").arg(page.lastTrip.text)
+        : ""
     }
   }
 
@@ -636,13 +744,17 @@ Column {
     }
   }
 
-  // One explanation under the trips: what the CPU fix means (while the
-  // CPU trip can't fire) and that the GPU trip, which works, has no
+  // Two one-line captions under the trips: what the CPU fix means (only
+  // while the CPU trip can't fire), and that the GPU trip works but has no
   // throttle point to be checked against (xe reports none).
   Note {
+    visible: page.alive && page.cpuTripAbove
+    text: page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC)
+    opacity: page.wdOn ? 1 : page.root.disabledOpacity
+  }
+  Note {
     visible: page.alive
-    text: (page.cpuTripAbove ? page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC) + " " : "")
-      + page.strings.t("auto.watchdog.gpu.note")
+    text: page.strings.t("auto.watchdog.gpu.note")
     opacity: page.wdOn ? 1 : page.root.disabledOpacity
   }
 
@@ -660,7 +772,26 @@ Column {
     }
     // What the daemon counts as an error (daemon.rs watchdog): a machine
     // check or a GPU hang/reset, and only while a risky profile is active.
-    Hint { text: page.strings.t("auto.watchdog.errors.hint") }
+    // With the kernel's counts (status.health) the counts name the two
+    // kinds: "under an overclock · 0 MCE · 0 GPU resets", a count above 0
+    // in urgent.
+    Row {
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: 0
+      Hint {
+        text: page.strings.t(page.health !== null ? "auto.watchdog.errors.hint.short" : "auto.watchdog.errors.hint")
+      }
+      Hint {
+        visible: page.health !== null
+        text: page.health !== null ? " · " + page.strings.t("auto.health.mce").arg(page.health.mce) : ""
+        color: page.health !== null && page.health.mce > 0 ? page.urgent : page.dim
+      }
+      Hint {
+        visible: page.health !== null
+        text: page.health !== null ? " · " + page.strings.tn("auto.health.gpu", page.health.gpu).arg(page.health.gpu) : ""
+        color: page.health !== null && page.health.gpu > 0 ? page.urgent : page.dim
+      }
+    }
   }
 
   WrapRow {

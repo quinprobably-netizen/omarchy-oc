@@ -199,7 +199,13 @@ function watchdogSettled(edits, wd) {
 // PlainText. With `icon` (Model.profileIcon) a built-in's label gets its
 // glyph in front, as the Overview chips draw it; a user profile has none
 // there either, so the two kinds look the same everywhere.
-function profileOptions(st, label, icon) {
+//
+// `warn` marks a risky profile never kept through its Keep/Revert window
+// (neverKept): the daemon will not apply it from a rule or at boot until
+// it is. With `mark` (" ○", the Overview's never-kept ring) such a
+// profile's label carries it, for a pick-one strip that has no marker of
+// its own.
+function profileOptions(st, label, icon, mark) {
   if (!st || !st.profiles || st.profiles.length === undefined) return []
   var out = []
   for (var i = 0; i < st.profiles.length; i++) {
@@ -208,9 +214,24 @@ function profileOptions(st, label, icon) {
     if (name === "") continue
     var l = String(label ? label(name) : name).replace(/</g, "‹").replace(/>/g, "›")
     if (icon && p.builtin === true) l = String(icon(name)) + " " + l
-    out.push({ value: name, label: l })
+    var warn = neverKept(p)
+    if (warn && mark) l += String(mark)
+    out.push({ value: name, label: l, warn: warn })
   }
   return out
+}
+
+// A risky profile that has never been kept through its Keep/Revert window
+// (as Model.profileChips marks it).
+function neverKept(p) {
+  return !!p && p.risky === true && p.confirmed !== true
+}
+
+// Whether `value` is a never-kept profile in an option list (profileOptions).
+function optionWarn(options, value) {
+  var list = options && options.length !== undefined ? options : []
+  for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].value) === String(value)) return list[i].warn === true
+  return false
 }
 
 // The label an option list gives `value` (a rule's pill shows the same
@@ -228,6 +249,90 @@ function fallbackOptions(st, label, icon) {
   var safe = {}
   for (var i = 0; i < st.profiles.length; i++) if (st.profiles[i].risky !== true) safe[String(st.profiles[i].name || "")] = true
   return profileOptions(st, label, icon).filter(function(o) { return safe[o.value] === true })
+}
+
+// ---- add-rule picker filter ------------------------------------------------
+
+// How many program pills the picker shows before "+N more".
+var PICK_LIMIT = 24
+
+function isBuiltin(option) {
+  var m = option ? String(option.matcher || "") : ""
+  for (var i = 0; i < BUILTIN_MATCHERS.length; i++) if (BUILTIN_MATCHERS[i].matcher === m) return true
+  return false
+}
+
+// What the picker shows for `query` (typed in its filter field): the
+// built-in matchers and the first `limit` programs whose label contains
+// the query, case-insensitive (an empty query matches everything).
+// {shown: [option], more: programs matched but not shown, single: the one
+// option left when exactly one matches (Enter adds it), else null}.
+function filterMatchers(options, query, limit) {
+  var list = options && options.length !== undefined ? options : []
+  var q = String(query === null || query === undefined ? "" : query).trim().toLowerCase()
+  var cap = limit === undefined || limit === null ? PICK_LIMIT : Math.max(0, Math.round(Number(limit) || 0))
+  var builtins = [], progs = []
+  for (var i = 0; i < list.length; i++) {
+    var o = list[i]
+    if (!o) continue
+    if (q !== "" && String(o.label || "").toLowerCase().indexOf(q) < 0) continue
+    if (isBuiltin(o)) builtins.push(o)
+    else progs.push(o)
+  }
+  var total = builtins.length + progs.length
+  var single = total === 1 ? (builtins.length ? builtins[0] : progs[0]) : null
+  return { shown: builtins.concat(progs.slice(0, cap)), more: Math.max(0, progs.length - cap), single: single }
+}
+
+// ---- watchdog record ------------------------------------------------------
+
+// "just now", "5 min ago", "2 h ago", "3 d ago"; "" when either time is
+// unknown (epoch seconds; lib/test.js fmtAgo, which this file cannot import).
+function fmtAgo(now, then) {
+  var a = Number(now), b = Number(then)
+  if (now === null || then === null || !isFinite(a) || !isFinite(b) || b <= 0) return ""
+  var d = Math.max(0, Math.round(a - b))
+  if (d < 60) return "just now"
+  if (d < 3600) return Math.floor(d / 60) + " min ago"
+  if (d < 86400) return Math.floor(d / 3600) + " h ago"
+  return Math.floor(d / 86400) + " d ago"
+}
+
+// What tripped: "CPU 96 °C", "GPU 101 °C", "2 MCE", "GPU reset" / "3 GPU
+// resets" (watchdog.last_trip: `value` is °C for a heat trip, the error
+// count for an error trip).
+function tripCause(trip) {
+  var reason = String(trip && trip.reason ? trip.reason : "")
+  var v = Number(trip ? trip.value : NaN)
+  var n = isFinite(v) ? Math.round(v) : null
+  if (reason === "cpu_temp") return n !== null ? "CPU " + n + " °C" : "CPU heat"
+  if (reason === "gpu_temp") return n !== null ? "GPU " + n + " °C" : "GPU heat"
+  if (reason === "mce") return (n !== null && n > 0 ? n : 1) + " MCE"
+  if (reason === "gpu_hang") return n !== null && n > 1 ? n + " GPU resets" : "GPU reset"
+  return reason.replace(/</g, "‹").replace(/>/g, "›")
+}
+
+// The watchdog's last intervention as the line under its switch:
+// {state: "" (a daemon that does not report it: show nothing) | "never" |
+// "trip", text: "3 d ago · CPU 96 °C → Stock" for "trip"}. `label` is
+// Model.profileLabel for the profile it fell back to.
+function lastTrip(wd, now, label) {
+  if (!wd || typeof wd !== "object" || !Object.prototype.hasOwnProperty.call(wd, "last_trip")) return { state: "", text: "" }
+  var t = wd.last_trip
+  if (t === null || typeof t !== "object") return { state: "never", text: "" }
+  var to = String(t.to || "")
+  var toLabel = to === "" ? "" : String(label ? label(to) : to).replace(/</g, "‹").replace(/>/g, "›")
+  var parts = [fmtAgo(now, t.time), tripCause(t) + (toLabel !== "" ? " → " + toLabel : "")]
+  return { state: "trip", text: parts.filter(function(s) { return s !== "" }).join(" · ") }
+}
+
+// The kernel's error counts since the daemon started (status.health):
+// {mce, gpu} or null when the status has no health block.
+function healthCounts(st) {
+  var h = st && st.health && typeof st.health === "object" ? st.health : null
+  if (!h) return null
+  var n = function(v) { var x = Number(v); return isFinite(x) && x > 0 ? Math.round(x) : 0 }
+  return { mce: n(h.mce), gpu: n(h.gpu_hangs) }
 }
 
 // The Rules section hint: "off" when rules exist but Auto is off (they
@@ -248,6 +353,8 @@ if (typeof module !== "undefined") {
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax, cpuTripAbove: cpuTripAbove,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
-    rulesHint: rulesHint
+    rulesHint: rulesHint, neverKept: neverKept, optionWarn: optionWarn,
+    PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,
+    fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts
   }
 }

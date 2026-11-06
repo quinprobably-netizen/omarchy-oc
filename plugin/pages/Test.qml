@@ -69,7 +69,7 @@ Column {
   // moment: it goes when that test starts or ends.
   onStressStartedChanged: {
     startError = ""
-    if (stressStarted > 0 && view.done !== null) events = []
+    if (stressStarted > 0 && view && view.done !== null) events = []
   }
 
   // When this run's errors arrived (T.logErrors), for the urgent ticks on
@@ -103,6 +103,8 @@ Column {
   // Its recorded results (the "Last result" card) and their verdict (the
   // header figure while no test runs).
   readonly property var lastResults: T.profileResults(st, shownProfile)
+  // Boots that went down with its settings live (profiles[i].crashes).
+  readonly property int lastCrashes: T.profileCrashes(st, shownProfile)
   // "Stock · untested", "Stock · ✓ passed 1 h ago", "Max · ✗ failed".
   readonly property var verdictLine: T.verdictLine(st, shownProfile, shownProfileLabel, {
     pass: strings.t("test.result.pass"), fail: strings.t("test.result.fail"), none: strings.t("test.verdict.none")
@@ -311,6 +313,16 @@ Column {
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.seconds = v }
     }
+    // The strip is dimmed while a test runs: say why, so it reads as locked.
+    Text {
+      visible: page.running
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: page.strings.t("test.length.running")
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+    }
   }
 
   // A per-core run is the all-core phase and then each core alone: the
@@ -433,12 +445,32 @@ Column {
             Tag { id: lastTag; anchors.verticalCenter: parent.verticalCenter; visible: lastRow.modelData.short; text: page.shortTag }
           }
 
+          // What the hardware did during the run (a newer daemon only):
+          // "peak 88 °C · 112 W · avg 4710 MHz (min 4380)".
+          Caption {
+            visible: text !== ""
+            width: parent.width
+            text: lastRow.modelData.peaks
+          }
+
           Caption {
             visible: lastRow.modelData.coHint
             width: parent.width
             text: page.strings.t("test.last.cohint")
           }
         }
+      }
+
+      // Boots that went down with these settings live: a fault, in urgent.
+      Text {
+        visible: page.lastCrashes > 0
+        width: parent.width
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: page.strings.t("test.crashes").arg(page.lastCrashes)
+        color: page.urgent
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.caption
       }
 
       // No core grid until a run reports per-core results (live clocks in
@@ -642,18 +674,19 @@ Column {
           font.family: page.fontFamily
           font.pixelSize: Style.font.caption
         }
-        // "✓ passed" / "✗ failed · 3 errors".
+        // "✓ passed · 0 errors" / "✗ failed · 3 errors": the count on every
+        // row, dim at 0 and urgent above it.
         Row {
           id: historyVerdict
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           spacing: 0
-          Verdict { passed: historyRow.passed }
+          Verdict { anchors.verticalCenter: parent.verticalCenter; passed: historyRow.passed }
           Text {
-            visible: !historyRow.passed && historyRow.modelData.errors > 0
+            anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: " · " + page.strings.tn("test.errors", historyRow.modelData.errors).arg(historyRow.modelData.errors)
-            color: page.urgent
+            color: historyRow.modelData.errors > 0 ? page.urgent : page.dim
             font.family: page.fontFamily
             font.pixelSize: Style.font.bodySmall
           }
@@ -664,6 +697,12 @@ Column {
         visible: !historyRow.detailFits
         width: parent.width
         text: historyRow.modelData.detail
+      }
+      // The run's peaks (a newer daemon only), dim under the row.
+      Caption {
+        visible: text !== ""
+        width: parent.width
+        text: historyRow.modelData.peaks
       }
     }
   }
