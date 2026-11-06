@@ -87,6 +87,21 @@ test("bandY: the scale's low end at the band's bottom pad, the high end at its t
   assert.equal(C.bandY(5, { lo: 5, hi: 5 }, 0, 30, 0, 0), 30)
 })
 
+test("limitY: the limit line at limitAt on the band's scale, at the top for a bare label, nowhere otherwise", () => {
+  const sc = { lo: 0, hi: 100 }
+  // The same frame as bandY: 90 of 0..100 in a 30 px band under a 40 px top.
+  assert.equal(C.limitY({ limitAt: 90, limit: "90 °C" }, sc, 40, 30, 2, 3), C.bandY(90, sc, 40, 30, 2, 3))
+  assert.equal(C.limitY({ limitAt: "90" }, sc, 40, 30, 2, 3), C.bandY(90, sc, 40, 30, 2, 3))
+  // A label with no value marks the scale top (the old "PL1 at the edge").
+  assert.equal(C.limitY({ limit: "PL1" }, sc, 40, 30, 2, 3), 42)
+  assert.equal(C.limitY({ limit: "PL1", limitAt: null }, sc, 40, 30, 2, 3), 42)
+  // Nothing claimed, or no scale to draw on.
+  assert.equal(C.limitY({ limit: "" }, sc, 40, 30, 2, 3), null)
+  assert.equal(C.limitY({}, sc, 40, 30, 2, 3), null)
+  assert.equal(C.limitY({ limitAt: 90 }, null, 40, 30, 2, 3), null)
+  assert.equal(C.limitY(null, sc, 40, 30, 2, 3), null)
+})
+
 test("lastFinite: the latest real sample, skipping trailing gaps", () => {
   assert.equal(C.lastFinite([1, 2, NaN, "7", null]), 7)
   assert.equal(C.lastFinite([0]), 0)

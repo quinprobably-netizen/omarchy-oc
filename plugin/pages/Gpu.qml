@@ -36,6 +36,8 @@ Column {
   readonly property var stagedChanges: root.staged ? root.staged.changes : null
   readonly property var head: Gpu.gpuHeadline(st, info, strings.t("gpu.vram"))
   readonly property var powerRow: Gpu.powerRow(st)
+  // The PL1 the profile sets against the one the driver kept.
+  readonly property string powerHeld: Gpu.heldNote(gpuTune ? gpuTune.power_w : null, powerRow.value, strings.t("gpu.power.held"))
   readonly property var maxRow: Gpu.clockRow(st, "max")
   readonly property var minRow: Gpu.clockRow(st, "min")
   // The clocks as the daemon will validate them: the unflushed live batch,
@@ -56,10 +58,9 @@ Column {
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
       idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit") },
     ChartLib.holdBlips)
-  readonly property string editNote: st ? Model.editNote(st) : ""
   // Three sliders share one readout width so their tracks line up; the
-  // widest readout is "150 W · stock".
-  readonly property real readoutWidth: Style.space(88)
+  // widest line is the PL1 note, "43 W now · 28 s avg".
+  readonly property real readoutWidth: Style.space(108)
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
@@ -121,16 +122,17 @@ Column {
   }
 
   // ---- chart ----
-  // Three strips (clock, temperature, power), the clock given half the
-  // height; the window note comes from the pushed history's sample count
-  // and tick, not a constant.
+  // Three strips (clock, temperature, power), the clock the tallest; the
+  // window note comes from the pushed history's sample count and tick,
+  // not a constant.
   Chart {
     visible: page.shown
     width: parent.width
-    height: Style.space(150)
+    height: Style.space(184)
     series: page.chartSeries
     weights: Gpu.CHART_WEIGHTS
     note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))
+    nowText: page.strings.t("gpu.chart.now")
     foreground: page.fg
     fontFamily: page.fontFamily
   }
@@ -141,10 +143,9 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("gpu.limits")
-    // Above stock the PL1 is staged; with no stock figure every change is.
-    // While the active profile is a built-in, an edit forks it into custom.
-    hint: Gpu.captionWith(page.powerRow.stock !== null ? page.strings.t("gpu.limits.hint") : page.strings.t("gpu.limits.hint.nostock"),
-      page.editNote !== "" ? page.strings.t("gpu.limits.saves") : "")
+    // The clocks are live; the PL1 waits for Apply (the StageBar says
+    // where it lands).
+    hint: page.strings.t("gpu.limits.hint")
   }
 
   LimitSlider {
@@ -162,12 +163,18 @@ Column {
     to: page.powerRow.max
     unit: " W"
     showRange: true
+    // Past stock the track's tail is tinted: the card states no rated
+    // maximum, so stock is the line.
+    warnFrom: page.powerRow.stock
     emptyText: page.strings.t("gpu.stock")
     // "150 W · stock" while the limit in force is the stock one, with the
-    // live draw ("43 W now", the use strip's legend) under it; off stock
-    // the second line is the reset link instead.
+    // live draw and the averaging window ("43 W now · 28 s avg", the use
+    // strip's legend) under it; off stock the second line is the reset
+    // link, with "held at 150 W" before it when the driver clamped the
+    // profile's PL1.
     readout: Gpu.powerReadout(value, stock, staged, page.strings.t("gpu.stock"))
-    note: Gpu.powerNote(use, value, stock, page.strings.t("gpu.power.now"))
+    note: page.powerHeld !== "" ? page.powerHeld
+      : Gpu.powerNote(use, value, stock, page.strings.t("gpu.power.now"), page.powerRow.window, page.strings.t("gpu.power.avg"))
     resetText: Gpu.offStock(value, stock) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -193,7 +200,10 @@ Column {
     step: 50
     unit: " MHz"
     showRange: true
-    resetText: Gpu.offStock(value, stock) ? page.strings.t("gpu.reset") : ""
+    // The firmware moves its own ceiling and floor, so the note states
+    // stock and "reset" is offered only while the profile sets the key.
+    note: Gpu.clockNote(stock, page.strings.t("gpu.stock"))
+    resetText: Gpu.clockSet("max", page.liveChanges, page.gpuTune, page.inflight) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
@@ -215,7 +225,8 @@ Column {
     step: 50
     unit: " MHz"
     showRange: true
-    resetText: Gpu.offStock(value, stock) ? page.strings.t("gpu.reset") : ""
+    note: Gpu.clockNote(stock, page.strings.t("gpu.stock"))
+    resetText: Gpu.clockSet("min", page.liveChanges, page.gpuTune, page.inflight) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
