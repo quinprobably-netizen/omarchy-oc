@@ -330,7 +330,7 @@ Panel {
   // card, a profile picker, an armed calibrate): a page may offer
   // `cancel()`, true when it closed something. Only then does Esc close
   // the panel.
-  function escape() {
+  function escapeKey() {
     var p = pageLoader.item
     if (p && typeof p.cancel === "function" && p.cancel()) return
     close()
@@ -428,7 +428,7 @@ Panel {
         else if (root.pageHasCursor() && typeof pageLoader.item.activate === "function") pageLoader.item.activate()
         else if (root.pending) root.keep()
       }
-      onCloseRequested: root.escape()
+      onCloseRequested: root.escapeKey()
       onTabRequested: function(direction) {
         root.cursorActive = false
         root.tabAll(direction)
