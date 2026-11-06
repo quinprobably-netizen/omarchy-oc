@@ -156,12 +156,12 @@ Item {
         }
       }
 
-      // Stock / spec value: a tick through the track, taller than the knob so
-      // it still shows when the value sits on stock.
+      // Stock / spec value: a short tick through the track (never knob-sized,
+      // so an unset limit does not read as set).
       Rectangle {
         visible: Model.num(slider.stock) !== null
         width: Math.max(2, Style.space(2))
-        height: slider.knobSize + Style.space(8)
+        height: parent.height + Style.space(6)
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width * slider.frac(slider.stock) - width / 2
         radius: 1
