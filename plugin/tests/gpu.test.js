@@ -8,6 +8,7 @@ const M = require("../Model.js")
 // gpu block of info.json for the caption.
 const status = {
   active: "custom",
+  watchdog: { enabled: true, cpu_max_c: 98, gpu_max_c: 100, seconds: 5 },
   gpu: {
     name: "Arc A580",
     stock_power_w: 150,
@@ -215,19 +216,19 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   assert.deepEqual(s[0].values, [600, 600, NaN, 2400])
   assert.equal(s[0].color, "#b57bff")
   assert.equal(s[0].value, "2400 MHz · 630 mV", "the core voltage beside the clock")
-  assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit, s[0].limitAt], [0, 2880, true, "max 2400 MHz", 2400])
+  assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit, s[0].limitAt], [0, 2400, true, "max 2400 MHz", 2400])
   // The temperature scale is 0..100 with the hot threshold as the limit
   // line; at 40 °C and not throttling the line is the neutral colour.
   assert.equal(s[1].value, "40 °C")
   assert.equal(s[1].color, "#e8c26a")
   assert.equal(s[1].hot, false)
-  assert.deepEqual([s[1].min, s[1].max, s[1].fill, s[1].limit, s[1].limitAt], [0, 100, true, "hot 90 °C", 90])
-  // Power: 0..1.2 × the PL1 in force, the limit line at the PL1 and
+  assert.deepEqual([s[1].min, s[1].max, s[1].fill, s[1].limit, s[1].limitAt], [0, 100, true, "trip 100 °C", 100])
+  // Power: 0..the PL1 in force, the limit line at the PL1 and
   // labelled with it, so it sits inside the band, not on its edge.
   assert.equal(s[2].value, "120 W")
   assert.equal(s[2].color, "#ff6b8b")
-  assert.deepEqual([s[2].min, s[2].max, s[2].fill, s[2].limit, s[2].limitAt], [0, 180, true, "PL1 150 W", 150])
-  assert.equal(G.POWER_BAND_RATIO, 1.2)
+  assert.deepEqual([s[2].min, s[2].max, s[2].fill, s[2].limit, s[2].limitAt], [0, 150, true, "PL1 150 W", 150])
+  assert.equal(G.POWER_BAND_RATIO, 1)
   // All three lines share the fill treatment.
   assert.ok(s.every(x => x.fill === true))
   // No value ever carries the scale top ("44 / 250 W" read as a 250 W limit).
@@ -239,7 +240,7 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   const si = G.chartSeries(idle, {}, labels)
   assert.deepEqual(si[0].values, [600, 0, 600, 0])
   assert.equal(si[0].value, "idle")
-  assert.equal(si[0].max, 4800)
+  assert.equal(si[0].max, 4000)
   assert.equal(si[0].label, "Clock")
   assert.equal(si[0].limit, "max 4000 MHz")
   assert.equal(G.chartSeries(idle, {})[0].value, "idle")
@@ -248,7 +249,7 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   // back to the slider's top with no limit line.
   const raised = { gpu: { stock_power_w: 150, knobs: { power_w: 200 } }, history: { series: { gpu_w: [10] } } }
   const rs = G.chartSeries(raised, {})[2]
-  assert.deepEqual([rs.max, rs.limit, rs.limitAt, rs.label], [240, "PL1 200 W", 200, "Power"])
+  assert.deepEqual([rs.max, rs.limit, rs.limitAt, rs.label], [200, "PL1 200 W", 200, "Power"])
   const nopl = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
   const ns = G.chartSeries(nopl, {})[2]
   // No limit line to name the scale: the tag states it.
@@ -467,5 +468,5 @@ test("chartSeries: every band says how to print one of its samples (the hover re
   assert.equal(C.sampleText(s[0], 2), "—")
   assert.equal(C.sampleText(s[2], 1), "42 W")
   // The temperature line is named like "max 2400 MHz" and "PL1 150 W".
-  assert.equal(s[1].limit, "hot 90 °C")
+  assert.equal(s[1].limit, "trip 100 °C")
 })

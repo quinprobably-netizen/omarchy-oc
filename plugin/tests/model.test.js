@@ -1572,7 +1572,7 @@ test("CPU page copy: the held-own note, the History heading, and every key the p
   assert.equal(strings["cpu.limit.held_own"], "until reboot")
   assert.equal(strings["cpu.history"], "History")
   assert.equal(strings["cpu.clock.dense_tip"], undefined, "the Zen 4c track ends at its rating: nothing to explain")
-  assert.equal(strings["gpu.staged"], "needs Apply", "the one word a raised PL1 shows, in an instant section")
+  assert.equal(strings["gpu.staged"], "staged", "a staged row says staged, never needs Apply")
   assert.equal(strings["gpu.power.apply"], undefined)
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
   for (const m of page.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])

@@ -132,7 +132,13 @@ Item {
   // Values above this (a spec or rated limit) tint the track's tail.
   property var warnFrom: null
   property color warnColor: Commons.Color.urgent
-  readonly property real rangeY: Style.space(7) + Style.space(6) + Style.space(5)
+  // One centre line carries the label, the track and the main value; the
+  // note and the range ends hang below it.
+  readonly property real centreY: Style.space(10)
+  readonly property real rangeY: centreY + knobSize / 2 + Style.space(1)
+  // The knob sits on the stock tick (within one step): no tick drawn.
+  readonly property bool onStock: Model.num(stock) !== null && ghostOrShown !== null && Math.abs(Number(ghostOrShown) - Number(stock)) < step
+  readonly property var ghostOrShown: hasValue ? shownValue : Model.num(stock)
   implicitHeight: showRange ? Style.space(34) : Style.space(30)
   opacity: active ? 1 : Tokens.DISABLED_OPACITY
 
@@ -140,7 +146,7 @@ Item {
     id: labelText
     width: slider.labelWidth
     anchors.left: parent.left
-    anchors.verticalCenter: parent.verticalCenter
+    y: slider.centreY - height / 2
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: slider.label
@@ -153,7 +159,7 @@ Item {
     id: area
     anchors.left: labelText.right
     anchors.leftMargin: Style.space(8)
-    anchors.right: readoutText.left
+    anchors.right: valueText.left
     anchors.rightMargin: Style.space(8)
     anchors.top: parent.top
     anchors.bottom: parent.bottom
@@ -168,7 +174,7 @@ Item {
       anchors.right: parent.right
       anchors.leftMargin: slider.knobSize / 2
       anchors.rightMargin: slider.knobSize / 2
-      y: Style.space(7)
+      y: slider.centreY - height / 2
       height: Style.space(6)
       radius: height / 2
       color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, 0.1)
@@ -220,7 +226,7 @@ Item {
       Rectangle {
         id: stockTick
         z: 2
-        visible: Model.num(slider.stock) !== null
+        visible: Model.num(slider.stock) !== null && !slider.onStock
         width: Math.max(2, Style.space(2))
         height: parent.height + Style.space(6)
         anchors.verticalCenter: parent.verticalCenter
@@ -342,32 +348,38 @@ Item {
     }
   }
 
-  Column {
+  // The main value on the centre line; the note (and reset link) or the
+  // staged word hang right-aligned below it.
+  Text {
+    id: valueText
+    width: slider.readoutWidth
+    anchors.right: parent.right
+    y: slider.centreY - implicitHeight / 2
+    horizontalAlignment: Text.AlignRight
+    elide: Text.ElideLeft
+    textFormat: Text.PlainText
+    text: slider.readout !== "" ? slider.readout
+      : slider.hasValue ? Model.fmt(slider.shownValue, 0) + slider.unit
+      : slider.emptyText
+    // The figure in force: foreground, like any reading; only the bare
+    // emptyText is dim. Staged goes accent.
+    color: slider.stagedNow ? slider.accent : slider.hasValue || slider.readout !== "" ? slider.foreground : slider.dim
+    font.family: slider.fontFamily
+    font.pixelSize: Style.font.bodySmall
+    font.bold: slider.stagedNow
+  }
+
+  Item {
     id: readoutText
     width: slider.readoutWidth
     anchors.right: parent.right
-    anchors.verticalCenter: parent.verticalCenter
-    spacing: 0
+    y: valueText.y + valueText.implicitHeight
+    height: Math.max(noteRow.implicitHeight, stagedLabel.implicitHeight)
 
-    Text {
-      width: parent.width
-      horizontalAlignment: Text.AlignRight
-      elide: Text.ElideLeft
-      textFormat: Text.PlainText
-      text: slider.readout !== "" ? slider.readout
-        : slider.hasValue ? Model.fmt(slider.shownValue, 0) + slider.unit
-        : slider.emptyText
-      // Line 1 is always the figure in force (a passed readout prints the
-      // stock figure for an unset limit): foreground, like any reading;
-      // only the bare emptyText is dim.
-      color: slider.stagedNow ? slider.accent : slider.hasValue || slider.readout !== "" ? slider.foreground : slider.dim
-      font.family: slider.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      font.bold: slider.stagedNow
-    }
-    // Second line: a dim note ("88 W spec", "43 W now") and, while a value
-    // is set, a "reset" link after it.
+    // A dim note ("88 W spec", "43 W now") and, while a value is set, a
+    // "reset" link after it.
     Row {
+      id: noteRow
       visible: !slider.stagedNow && (noteText.visible || resetLink.visible)
       anchors.right: parent.right
       spacing: Style.space(6)
@@ -403,9 +415,9 @@ Item {
         }
       }
     }
-    // The staged word ("staged", the GPU's "needs Apply"), from the moment
-    // a drag passes `stagedFrom`.
+    // The staged word ("staged"), from the moment a drag passes `stagedFrom`.
     Text {
+      id: stagedLabel
       visible: slider.stagedNow
       width: parent.width
       horizontalAlignment: Text.AlignRight

@@ -11,9 +11,9 @@ import "../lib/chart.js" as ChartLib
 // its live value on the right in the series colour, both on one baseline,
 // so the three readouts line up. The plot fills the rest of the band. A
 // series with a real ceiling inside its scale (`limitAt`) gets a faint
-// dashed line there; its label ("90 °C", "PL1 150 W") sits in a gap at
-// the line's LEFT end, on the line, so it reads as the line's name and
-// the right-hand column holds only the live value. Thin separators divide the bands. Under
+// dashed line there; its name ("max 2400 MHz", "PL1 150 W") is part of the
+// header tag ("Power · PL1 150 W"), nothing is drawn on the line, so the
+// plot is all trace. Thin separators divide the bands. Under
 // them one thin axis row reads `note` (the time window, "last 2 min") on
 // the left and `nowText` ("now") on the right: the direction of time.
 //
@@ -99,9 +99,6 @@ Rectangle {
   readonly property real padBottom: Style.space(3)
   readonly property real headerHeight: headerMetrics.height + Style.space(2)
   readonly property real plotRight: Math.max(padX, width - padX)
-  // The faint backing behind the limit label, so a line pinned at its
-  // limit does not run through the text.
-  readonly property color tagColor: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 0.7)
 
   implicitHeight: Style.space(184)
   radius: Style.cornerRadius
@@ -188,16 +185,12 @@ Rectangle {
         var yOf = function(v) { return ChartLib.bandY(v, sc, top, h, chart.padTop, chart.padBottom) }
 
         // The limit line: at `limitAt` on the scale, else (a label with
-        // no value) at the top of the scale. The dashes start after the
-        // label at the left end.
+        // no value) at the top of the scale. Its name is in the header row.
         var limitY = ChartLib.limitY(s, sc, top, h, chart.padTop, chart.padBottom)
         if (limitY !== null) {
-          var label = String(s.limit || "")
-          ctx.font = Style.font.caption + "px '" + chart.fontFamily + "'"
-          var gap = label !== "" ? ctx.measureText(label).width + Style.space(8) : 0
           ctx.strokeStyle = rgba(fg, 0.3)
           ctx.lineWidth = 1
-          dashed(ctx, Math.min(x1, x0 + gap), x1, Math.round(limitY) + 0.5)
+          dashed(ctx, x0, x1, Math.round(limitY) + 0.5)
         }
 
         if (sc === null || n < 2) continue
@@ -284,7 +277,6 @@ Rectangle {
       readonly property var scale: ChartLib.scaleOf(modelData, null, null)
       readonly property color tone: modelData.color ? modelData.color : chart.foreground
       readonly property real plotHeight: Math.max(0, geom.height - chart.headerHeight)
-      readonly property var limitY: ChartLib.limitY(modelData, scale, chart.headerHeight, plotHeight, chart.padTop, chart.padBottom)
 
       y: geom.top
       width: chart.width
@@ -313,7 +305,8 @@ Rectangle {
         anchors.baseline: valueText.baseline
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: String(band.modelData.label || "")
+        // The reference joins the tag: "Clock · max 2400 MHz".
+        text: String(band.modelData.label || "") + (String(band.modelData.limit || "") !== "" ? " · " + String(band.modelData.limit) : "")
         color: chart.dim
         font.family: chart.fontFamily
         font.pixelSize: Style.font.caption
@@ -328,26 +321,6 @@ Rectangle {
         width: 1
         height: Math.max(0, band.height - chart.headerHeight)
         color: Qt.rgba(chart.foreground.r, chart.foreground.g, chart.foreground.b, 0.5)
-      }
-
-      Rectangle {
-        visible: limitText.text !== "" && band.limitY !== null
-        anchors.left: parent.left
-        anchors.leftMargin: chart.padX - Style.space(2)
-        y: band.limitY === null ? 0 : Math.max(0, Math.min(band.geom.height - height, Math.round(band.limitY - height / 2)))
-        width: limitText.width + Style.space(4)
-        height: limitText.height
-        radius: Style.cornerRadius
-        color: chart.tagColor
-        Text {
-          id: limitText
-          x: Style.space(2)
-          textFormat: Text.PlainText
-          text: String(band.modelData.limit || "")
-          color: chart.dim2
-          font.family: chart.fontFamily
-          font.pixelSize: Style.font.caption
-        }
       }
     }
   }

@@ -56,8 +56,8 @@ Column {
   // per-reason counts behind it (tooltip); both "" from an older daemon.
   readonly property string throttleLast: Gpu.throttleLastWhen(st)
   readonly property string throttleTip: Gpu.throttleTip(st)
-  readonly property string throttleLine: page.strings.t("gpu.throttle").arg(throttle !== "" ? throttle
-    : page.strings.t("gpu.throttle.none") + (throttleLast !== "" ? " · " + page.strings.t("gpu.throttle.last").arg(throttleLast) : ""))
+  readonly property string throttleLine: throttle !== "" ? page.strings.t("gpu.throttle").arg(throttle)
+    : page.strings.t("gpu.throttle.none") + (throttleLast !== "" ? " · " + page.strings.t("gpu.throttle.last").arg(throttleLast) : "")
   // The chart in the panel's data colour, all three lines; the temperature
   // goes urgent only while the GPU is hot (throttling, or at 90 °C). Runs
   // of up to two 0 MHz rc6 blips are held at the clock before them.
@@ -65,7 +65,7 @@ Column {
     { clock: String(root.dataColor), tempHot: String(root.urgent) },
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
       idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max"),
-      hot: strings.t("gpu.chart.hot"), req: strings.t("gpu.chart.req"), vram: strings.t("gpu.vram") },
+      trip: strings.t("gpu.chart.trip"), req: strings.t("gpu.chart.req"), vram: strings.t("gpu.vram") },
     ChartLib.holdBlips)
   // Three sliders share one readout width so their tracks line up; the
   // widest line is a note with its reset link, "650 MHz stock reset".
@@ -77,6 +77,18 @@ Column {
     floor: strings.t("gpu.clock.floor"), ceiling: strings.t("gpu.clock.ceiling"),
     driverMax: strings.t("cpu.clock.driver_max"), driverDefault: strings.t("cpu.clock.driver_default")
   })
+
+  // One knob rule on every page: at stock with no value of its own the
+  // knob is hollow (value null, the figure still printed as `readout`).
+  function ownValue(set, shown, stock) {
+    var v = Model.num(shown), st0 = Model.num(stock)
+    return set || v === null || st0 === null || Math.abs(v - st0) >= 1 ? v : null
+  }
+  function shownText(v, unit) { return Model.num(v) === null ? "" : Model.fmt(v, 0) + unit }
+  readonly property var powerShown: Model.shownLimit(stagedChanges, "gpu.power_w", gpuTune ? gpuTune.power_w : null, powerRow.value)
+  readonly property bool powerSet: Model.stagedHas(stagedChanges, "gpu.power_w") || !!(gpuTune && Model.num(gpuTune.power_w) !== null)
+  readonly property bool maxSet: Gpu.clockSet("max", liveChanges, gpuTune, inflight)
+  readonly property bool minSet: Gpu.clockSet("min", liveChanges, gpuTune, inflight)
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
@@ -173,9 +185,8 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("gpu.limits")
-    // Instant, but for a PL1 above stock: the "?" says so, and the PL1
-    // row's readout says "needs Apply" only while one is raised or staged.
-    hint: page.strings.t("gpu.limits.hint")
+    // Instant (no hint) but for a PL1 above stock: the "?" says so, and the
+    // PL1 row's readout says "staged" while one is raised or staged.
     info: page.strings.t("gpu.limits.info")
   }
 
@@ -188,7 +199,8 @@ Column {
     wheelHint: page.strings.t("slider.wheel")
     onWheelPassed: page.root.wheelPassed()
     label: page.strings.t("gpu.power")
-    value: Model.shownLimit(page.stagedChanges, "gpu.power_w", page.gpuTune ? page.gpuTune.power_w : null, page.powerRow.value)
+    value: page.ownValue(page.powerSet, page.powerShown, page.powerRow.stock)
+    readout: page.shownText(page.powerShown, " W")
     staged: Model.stagedHas(page.stagedChanges, "gpu.power_w")
     // The section is instant; only a PL1 above stock waits, and the row
     // says so in the readout's second line while one is being raised or
@@ -209,8 +221,8 @@ Column {
     // "150 W" over "stock · 43 W now" (the live draw, in words: the chart's
     // Power band has its history); off stock "150 W stock" and the reset
     // link, or "held at 150 W" when the driver clamped the profile's PL1.
-    note: page.powerHeld !== "" ? page.powerHeld : Gpu.powerNote(page.powerRow.use, value, stock, page.noteTexts)
-    resetText: Gpu.offStock(value, stock) || (page.gpuTune && Model.num(page.gpuTune.power_w) !== null) ? page.strings.t("gpu.reset") : ""
+    note: page.powerHeld !== "" ? page.powerHeld : Gpu.powerNote(page.powerRow.use, page.powerShown, stock, page.noteTexts)
+    resetText: Gpu.offStock(page.powerShown, stock) || (page.gpuTune && Model.num(page.gpuTune.power_w) !== null) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
@@ -229,7 +241,8 @@ Column {
     wheelHint: page.strings.t("slider.wheel")
     onWheelPassed: page.root.wheelPassed()
     label: page.strings.t("gpu.max_clock")
-    value: page.shownMax
+    value: page.ownValue(page.maxSet, page.shownMax, page.maxRow.stock)
+    readout: page.shownText(page.shownMax, " MHz")
     stock: page.maxRow.stock
     from: page.maxRow.min
     to: page.maxRow.max
@@ -239,8 +252,8 @@ Column {
     // The firmware moves its own ceiling and floor: the note says whether
     // the value is stock, the profile's ("2400 MHz stock" after it) or the
     // firmware's, and "reset" is offered only while the profile sets it.
-    note: Gpu.clockNote("max", value, stock, Gpu.clockSet("max", page.liveChanges, page.gpuTune, page.inflight), page.noteTexts)
-    resetText: Gpu.clockSet("max", page.liveChanges, page.gpuTune, page.inflight) ? page.strings.t("gpu.reset") : ""
+    note: Gpu.clockNote("max", page.shownMax, stock, page.maxSet, page.noteTexts)
+    resetText: page.maxSet ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
@@ -258,15 +271,16 @@ Column {
     wheelHint: page.strings.t("slider.wheel")
     onWheelPassed: page.root.wheelPassed()
     label: page.strings.t("gpu.min_clock")
-    value: page.shownMin
+    value: page.ownValue(page.minSet, page.shownMin, page.minRow.stock)
+    readout: page.shownText(page.shownMin, " MHz")
     stock: page.minRow.stock
     from: page.minRow.min
     to: page.minRow.max
     step: 50
     unit: " MHz"
     showRange: true
-    note: Gpu.clockNote("min", value, stock, Gpu.clockSet("min", page.liveChanges, page.gpuTune, page.inflight), page.noteTexts)
-    resetText: Gpu.clockSet("min", page.liveChanges, page.gpuTune, page.inflight) ? page.strings.t("gpu.reset") : ""
+    note: Gpu.clockNote("min", page.shownMin, stock, page.minSet, page.noteTexts)
+    resetText: page.minSet ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
@@ -309,7 +323,7 @@ Column {
       }
     }
 
-    // "Throttle: none · last PL1, 4 min ago" on one line when it fits,
+    // "no throttling · last PL1, 4 min ago" on one line when it fits,
     // else broken before "last" onto a second right-aligned line.
     TextMetrics {
       id: throttleMetrics
@@ -347,8 +361,8 @@ Column {
   }
 
   // ---- clients ----
-  // The heading's hint names the value column ("VRAM · engine %"); what
-  // the bar measures (the card's real total) is in the "?".
+  // The bars are VRAM only (hint "VRAM"); the engine % stays text in the
+  // value. What the bar measures is in the "?".
   SectionLabel {
     visible: page.shown
     root: page.root

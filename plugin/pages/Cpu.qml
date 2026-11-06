@@ -128,12 +128,12 @@ Column {
   property int cursor: -1
   property var limitItems: []
   property var clockItems: []
-  // Controls first, the reading last: the Live toggle and its chart end
-  // the ring.
-  readonly property var focusables: [modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]
+  // The ring follows the page top to bottom: History, Clocks, Power
+  // limits, Curve Optimizer, Power state.
+  readonly property var focusables: [liveToggle, cpuChart]
     .concat(clockItems)
     .concat(limitItems)
-    .concat([coAllStepper, coreBox, coreStepper, liveToggle, cpuChart])
+    .concat([coAllStepper, coreBox, coreStepper, modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg])
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -289,156 +289,6 @@ Column {
     fontFamily: page.fontFamily
   }
 
-  // ---- live knobs ----
-  SectionLabel {
-    visible: page.alive
-    root: page.root
-    width: parent.width
-    text: page.strings.t("cpu.state")
-    hint: page.strings.t("cpu.state.hint")
-    info: page.strings.t("cpu.state.info") + page.customInfo
-  }
-
-  Row {
-    visible: page.alive
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.mode") }
-    Segmented {
-      id: modeSeg
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === modeSeg
-      options: Model.modeOptions(page.knobs)
-      value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
-      enabled: page.knobs !== null
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.edit("cpu.pstate_mode", v) }
-    }
-  }
-
-  // The governor: what passive and guided modes obey, and in active mode
-  // what decides whether EPP is free (performance pins it).
-  Row {
-    visible: page.alive && page.policy.showGovernor
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.governor") }
-    Segmented {
-      id: governorSeg
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === governorSeg
-      options: Model.governorOptions(page.knobs)
-      value: page.knobs ? String(page.knobs.governor || "") : ""
-      enabled: page.knobs !== null
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.edit("cpu.governor", v) }
-    }
-    RowNote {
-      anchors.verticalCenter: parent.verticalCenter
-      text: page.rowError("cpu.governor") !== "" ? page.strings.t("cpu.limit.failed") : ""
-      color: page.urgent
-    }
-  }
-
-  // EPP only acts in amd-pstate's active mode; while the performance
-  // governor pins it the row is not shown at all (the governor row is
-  // the control then). Off, with the reason, only when no governor row
-  // can take its place.
-  Row {
-    visible: page.alive && page.policy.showEpp && page.policy.eppHint !== "fixed"
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.epp") }
-    Segmented {
-      id: eppSeg
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === eppSeg
-      options: Model.EPP_OPTIONS
-      value: page.knobs ? String(page.knobs.epp || "") : ""
-      enabled: page.knobs !== null && page.policy.eppEnabled
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.edit("cpu.epp", v) }
-    }
-    RowNote {
-      anchors.verticalCenter: parent.verticalCenter
-      readonly property bool failed: page.rowError("cpu.epp") !== ""
-      text: failed ? page.strings.t("cpu.limit.failed")
-        : page.policy.eppHint !== "" ? page.strings.t("cpu.epp." + page.policy.eppHint) : ""
-      color: failed ? page.urgent : page.dim
-    }
-  }
-
-  Row {
-    visible: page.alive
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.cores") }
-    Row {
-      anchors.verticalCenter: parent.verticalCenter
-      // 12, not 14: leaves the C-state residency hint room at the end.
-      spacing: Style.space(12)
-      Toggle {
-        id: boostToggle
-        anchors.verticalCenter: parent.verticalCenter
-        hasCursor: page.focused === boostToggle
-        label: page.strings.t("cpu.boost")
-        checked: !!(page.knobs && page.knobs.boost)
-        enabled: page.knobs !== null
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onToggled: function(on) { page.edit("cpu.boost", on) }
-      }
-      Toggle {
-        id: smtToggle
-        anchors.verticalCenter: parent.verticalCenter
-        hasCursor: page.focused === smtToggle
-        label: page.strings.t("cpu.smt")
-        checked: !!(page.knobs && (page.knobs.smt_active === true || page.knobs.smt === "on"))
-        enabled: page.knobs !== null
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onToggled: function(on) { page.edit("cpu.smt", on) }
-      }
-      Row {
-        spacing: Style.space(6)
-        anchors.verticalCenter: parent.verticalCenter
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: page.strings.t("cpu.cstates")
-          color: page.dim
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-        Segmented {
-          id: cstateSeg
-          anchors.verticalCenter: parent.verticalCenter
-          hasCursor: page.focused === cstateSeg
-          options: page.cstateOptions
-          value: Model.idleMax(page.knobs) || "all"
-          enabled: page.knobs !== null
-          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-          onChanged: function(v) { page.edit("cpu.idle_max", v === "all" ? null : v) }
-        }
-        // The deepest state's share of the daemon's last window ("C3
-        // 82 %"); every state's share on hover. Only while it fits.
-        Text {
-          id: idleHint
-          readonly property real room: page.width - (parent.parent.x + parent.x + cstateSeg.x + cstateSeg.width + parent.spacing)
-          visible: text !== "" && implicitWidth <= room
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: page.idleView.text
-          color: page.dim
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.caption
-          HoverHandler { id: idleHover }
-          Controls.ToolTip.visible: idleHover.hovered && page.idleView.tip !== ""
-          Controls.ToolTip.delay: 400
-          Controls.ToolTip.text: page.idleView.tip
-        }
-      }
-    }
-  }
-
   // ---- clock limits (sysfs scaling_min/max_freq) ----
   // Max and Min share the hardware range; Max Zen 4c's track ends at the
   // dense cores' own rated maximum (Model.cpuClockView), and the row only
@@ -449,7 +299,7 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("cpu.clocks")
-    hint: page.strings.t(page.clocksRisky ? "cpu.clocks.apply" : "cpu.clocks.live")
+    hint: page.clocksRisky ? page.strings.t("cpu.clocks.apply") : ""
     info: page.strings.t("cpu.clocks.info") + (page.clocksRisky ? "" : page.customInfo)
   }
 
@@ -741,6 +591,155 @@ Column {
       color: failed || (page.selectedTile && page.selectedTile.test === "fail") ? page.urgent : page.dim
       font.family: page.fontFamily
       font.pixelSize: Style.font.caption
+    }
+  }
+
+  // ---- live knobs ----
+  SectionLabel {
+    visible: page.alive
+    root: page.root
+    width: parent.width
+    text: page.strings.t("cpu.state")
+    info: page.strings.t("cpu.state.info") + page.customInfo
+  }
+
+  Row {
+    visible: page.alive
+    width: parent.width
+    spacing: Style.space(8)
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.mode") }
+    Segmented {
+      id: modeSeg
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === modeSeg
+      options: Model.modeOptions(page.knobs)
+      value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
+      enabled: page.knobs !== null
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onChanged: function(v) { page.edit("cpu.pstate_mode", v) }
+    }
+  }
+
+  // The governor: what passive and guided modes obey, and in active mode
+  // what decides whether EPP is free (performance pins it).
+  Row {
+    visible: page.alive && page.policy.showGovernor
+    width: parent.width
+    spacing: Style.space(8)
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.governor") }
+    Segmented {
+      id: governorSeg
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === governorSeg
+      options: Model.governorOptions(page.knobs)
+      value: page.knobs ? String(page.knobs.governor || "") : ""
+      enabled: page.knobs !== null
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onChanged: function(v) { page.edit("cpu.governor", v) }
+    }
+    RowNote {
+      anchors.verticalCenter: parent.verticalCenter
+      text: page.rowError("cpu.governor") !== "" ? page.strings.t("cpu.limit.failed") : ""
+      color: page.urgent
+    }
+  }
+
+  // EPP only acts in amd-pstate's active mode; while the performance
+  // governor pins it the row is not shown at all (the governor row is
+  // the control then). Off, with the reason, only when no governor row
+  // can take its place.
+  Row {
+    visible: page.alive && page.policy.showEpp && page.policy.eppHint !== "fixed"
+    width: parent.width
+    spacing: Style.space(8)
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.epp") }
+    Segmented {
+      id: eppSeg
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === eppSeg
+      options: Model.EPP_OPTIONS
+      value: page.knobs ? String(page.knobs.epp || "") : ""
+      enabled: page.knobs !== null && page.policy.eppEnabled
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onChanged: function(v) { page.edit("cpu.epp", v) }
+    }
+    RowNote {
+      anchors.verticalCenter: parent.verticalCenter
+      readonly property bool failed: page.rowError("cpu.epp") !== ""
+      text: failed ? page.strings.t("cpu.limit.failed")
+        : page.policy.eppHint !== "" ? page.strings.t("cpu.epp." + page.policy.eppHint) : ""
+      color: failed ? page.urgent : page.dim
+    }
+  }
+
+  Row {
+    visible: page.alive
+    width: parent.width
+    spacing: Style.space(8)
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.cores") }
+    Row {
+      anchors.verticalCenter: parent.verticalCenter
+      // 12, not 14: leaves the C-state residency hint room at the end.
+      spacing: Style.space(12)
+      Toggle {
+        id: boostToggle
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === boostToggle
+        label: page.strings.t("cpu.boost")
+        checked: !!(page.knobs && page.knobs.boost)
+        enabled: page.knobs !== null
+        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+        onToggled: function(on) { page.edit("cpu.boost", on) }
+      }
+      Toggle {
+        id: smtToggle
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === smtToggle
+        label: page.strings.t("cpu.smt")
+        checked: !!(page.knobs && (page.knobs.smt_active === true || page.knobs.smt === "on"))
+        enabled: page.knobs !== null
+        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+        onToggled: function(on) { page.edit("cpu.smt", on) }
+      }
+      Row {
+        spacing: Style.space(6)
+        anchors.verticalCenter: parent.verticalCenter
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: page.strings.t("cpu.cstates")
+          color: page.dim
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Segmented {
+          id: cstateSeg
+          anchors.verticalCenter: parent.verticalCenter
+          hasCursor: page.focused === cstateSeg
+          options: page.cstateOptions
+          value: Model.idleMax(page.knobs) || "all"
+          enabled: page.knobs !== null
+          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+          onChanged: function(v) { page.edit("cpu.idle_max", v === "all" ? null : v) }
+        }
+        // The deepest state's share of the daemon's last window ("C3
+        // 82 %"); every state's share on hover. Only while it fits.
+        Text {
+          id: idleHint
+          readonly property real room: page.width - (parent.parent.x + parent.x + cstateSeg.x + cstateSeg.width + parent.spacing)
+          visible: text !== "" && implicitWidth <= room
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: page.idleView.text
+          color: page.dim
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.caption
+          HoverHandler { id: idleHover }
+          Controls.ToolTip.visible: idleHover.hovered && page.idleView.tip !== ""
+          Controls.ToolTip.delay: 400
+          Controls.ToolTip.text: page.idleView.tip
+        }
+      }
     }
   }
 

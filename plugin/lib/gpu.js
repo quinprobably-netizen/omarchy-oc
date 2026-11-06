@@ -7,13 +7,15 @@ var POWER_MIN_W = 30
 // The slider's top with no stock figure to scale from.
 var POWER_MAX_W = 250
 var POWER_MAX_RATIO = 1.3
-// The chart's power band runs this far past the PL1, so the limit line
-// sits inside the band rather than on its edge.
-var POWER_BAND_RATIO = 1.2
+// The chart's power band runs to the PL1 itself: the limit's name is in
+// the band's header row, so the line needs no room around it.
+var POWER_BAND_RATIO = 1
 var CLOCK_BOUNDS = [100, 4000]  // tune::Bounds for gpu.min_mhz / gpu.max_mhz
 var TEMP_MAX_C = 100
-// xe gives no trip point; above this the temperature line turns urgent.
+// Without a watchdog figure (an older daemon) the temperature line turns
+// urgent above this; with one, within 5 °C of the watchdog's GPU trip.
 var TEMP_HOT_C = 90
+var TRIP_MARGIN_C = 5
 // rc6 blips: a run of at most this many 0 MHz samples between busy ones
 // is held at the clock before it (chart.js holdBlips).
 var BLIP_RUN = 2
@@ -330,7 +332,16 @@ function isHot(st, temp) {
   var r = reading(st)
   if (r && r.throttled) return true
   var t = last(temp || [])
-  return t !== null && t >= TEMP_HOT_C
+  var trip = tripC(st)
+  return t !== null && t >= (trip !== null ? trip - TRIP_MARGIN_C : TEMP_HOT_C)
+}
+
+// The watchdog's GPU trip (status watchdog.gpu_max_c), the one real
+// temperature limit xe offers; null from an older daemon.
+function tripC(st) {
+  var wd = st && st.watchdog && typeof st.watchdog === "object" ? st.watchdog : null
+  var v = wd ? num(wd.gpu_max_c) : null
+  return v !== null && v > 0 ? v : null
 }
 
 // Three stacked strips for components/Chart.qml: clock, temperature and
@@ -373,6 +384,7 @@ function chartSeries(st, colors, labels, hold) {
   var powerTop = hasPl1 ? Math.round(pl1 * POWER_BAND_RATIO) : powerRow(st).max
   var hot = isHot(st, temp)
   var tag = function(name, top) { return name + " · " + top }
+  var trip = tripC(st)
   // The core voltage the clock runs at, live only (no history): "700 MHz
   // · 628 mV".
   var mv = r ? num(r.voltage_mv) : null
@@ -390,12 +402,11 @@ function chartSeries(st, colors, labels, hold) {
       value: (idle ? (l.idle || "idle") : (reqText !== "" ? fmt(lastMhz, 0) : fmt(lastMhz, 0, " MHz")) + reqText) + mvText, min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
       limit: (l.clockMax || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop,
       unit: " MHz", digits: 0, idle: l.idle || "idle" },
-    // The temperature line is named for what it is, like the other two:
-    // "hot 90 °C", where the page starts drawing the GPU as hot.
+    // The reference is the watchdog's real GPU trip, "trip 100 °C".
     { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || c.clock || "#b57bff"), label: l.temp || "Temp",
       value: lastVram !== null && lastTemp !== null ? fmt(lastTemp, 0, " °C") + " · " + vramWord + " " + fmt(lastVram, 0, " °C") : fmt(lastTemp, 0, " °C"),
-      min: 0, max: TEMP_MAX_C, fill: true,
-      limit: (l.hot || "hot") + " " + fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot, unit: " °C", digits: 0 },
+      min: 0, max: trip !== null ? Math.max(trip, TEMP_MAX_C) : TEMP_MAX_C, fill: true,
+      limit: trip !== null ? (l.trip || "trip") + " " + fmt(trip, 0, " °C") : "", limitAt: trip, hot: hot, unit: " °C", digits: 0 },
     { key: "power", values: w, color: c.power || c.clock || "#b57bff", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
       value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: true,
       limit: hasPl1 ? (l.limit || "PL1") + " " + fmt(pl1, 0, " W") : "", limitAt: hasPl1 ? pl1 : null, unit: " W", digits: 0 }
@@ -405,8 +416,8 @@ function chartSeries(st, colors, labels, hold) {
 // The share of the chart each band gets: equal, so no strip claims more
 // importance than the others.
 var CHART_WEIGHTS = [1, 1, 1]
-// Headroom over rp0 so its tagged line sits inside the clock band.
-var CLOCK_BAND_RATIO = 1.2
+// The clock band runs to rp0 itself (its name is in the header row).
+var CLOCK_BAND_RATIO = 1
 
 // The chart's time window from the pushed history itself: n samples at
 // the daemon's tick (from the sample times when there are two or more,
@@ -576,7 +587,7 @@ if (typeof module !== "undefined") {
     CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, shareOf: shareOf, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, clockSet: clockSet, clockNote: clockNote,
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,
-    isHot: isHot, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,
+    isHot: isHot, tripC: tripC, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,
     BLIP_RUN: BLIP_RUN, POWER_BAND_RATIO: POWER_BAND_RATIO,
     windowSeconds: windowSeconds, windowText: windowText,
     offStock: offStock, powerNote: powerNote, heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText,
