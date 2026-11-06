@@ -92,6 +92,7 @@ function fmtDetail(detail) {
   return plain(detail)
     .replace(/\bavx[-_ ]?512\b/gi, "AVX-512")
     .replace(/\bavx[-_ ]?2\b/gi, "AVX2")
+    .replace(/\b(\d+) blocks\b(?!\/| total)/g, "$1 blocks total")
 }
 
 // "just now", "5 min ago", "2 h ago", "3 d ago"; "" when either time is

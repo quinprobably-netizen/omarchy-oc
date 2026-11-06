@@ -270,8 +270,11 @@ function chartSeries(st, colors, labels, hold) {
   var hot = isHot(st, temp)
   var tag = function(name, top) { return name + " · " + top }
   return [
-    { key: "clock", values: mhz, color: c.clock || "#b57bff", label: tag(l.clock || "Clock", fmt(clockTop, 0, " MHz")),
-      value: idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz"), min: 0, max: clockTop, fill: true, limit: "", limitAt: null },
+    // Like Temp and Power, the ceiling is a tagged line inside the band
+    // (rp0, the top clock), not a number in the header.
+    { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
+      value: idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz"), min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
+      limit: (l.clockMax || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop },
     { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
       value: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C, fill: true, limit: fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot },
     { key: "power", values: w, color: c.power || "#ff6b8b", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
@@ -283,6 +286,8 @@ function chartSeries(st, colors, labels, hold) {
 // The share of the chart each band gets: equal, so no strip claims more
 // importance than the others.
 var CHART_WEIGHTS = [1, 1, 1]
+// Headroom over rp0 so its tagged line sits inside the clock band.
+var CLOCK_BAND_RATIO = 1.2
 
 // The chart's time window from the pushed history itself: n samples at
 // the daemon's tick (from the sample times when there are two or more,

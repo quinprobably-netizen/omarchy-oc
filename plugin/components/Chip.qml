@@ -70,7 +70,7 @@ Rectangle {
   Rectangle {
     id: warnDot
     visible: chip.warn
-    width: Style.space(6)
+    width: Style.space(8)
     height: width
     radius: width / 2
     anchors.verticalCenter: parent.verticalCenter

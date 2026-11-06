@@ -207,7 +207,7 @@ function hasMax(f) {
 // says so: its meter is an empty outline, not a different quantity.
 function fanTag(f) {
   if (ignoresPwm(f)) return "ignores PWM"
-  if (f && f.kind === "gpu") return hasMax(f) ? "" : "uncalibrated"
+  if (f && f.kind === "gpu") return hasMax(f) ? "" : "max unknown"
   return f && f.connected && !f.calibrated ? "uncalibrated" : ""
 }
 
@@ -354,17 +354,23 @@ function stopText(st, tab) {
 // omarchy-fand drives a fan at the highest demand of its role's curves
 // (profiles.rs: "A fan's demand is the max over its role's curves") and
 // reports the winning sensor as the fan's `reason`. For a role with more
-// than one curve (the tabs already name them): "Case fans follow the
-// higher of their curves"; "" for a role with one.
+// than one curve: "Case fans and the GPU fan follow whichever of their
+// curves asks for more"; "" when every role has one curve.
 function followsText(st, tab) {
-  if (!st || !tab || !st.curves || !st.curves[tab.role]) return ""
-  var ids = Object.keys(st.curves[tab.role]).filter(function(sid) { return sensor(st, sid) !== null })
-  if (ids.length < 2) return ""
-  var head = roleNoun(tab.role)
+  // Shown under the tabs whatever tab is open: the two "Case ·" tabs read
+  // as competing curves unless the page says how they combine.
+  if (!st || !st.curves) return ""
+  var nouns = []
+  for (var role in st.curves) {
+    var ids = Object.keys(st.curves[role]).filter(function(sid) { return sensor(st, sid) !== null })
+    if (ids.length >= 2) nouns.push({ role: role, noun: roleNoun(role) })
+  }
+  if (nouns.length === 0) return ""
+  nouns.sort(function(a, b) { return (a.role === "case" ? 0 : 1) - (b.role === "case" ? 0 : 1) })
+  var head = nouns.map(function(n) { return n.noun }).join(" and ")
   head = head.charAt(0).toUpperCase() + head.substring(1)
-  var which = ids.length === 2 ? "higher" : "highest"
-  var plural = tab.role === "case"
-  return head + (plural ? " follow" : " follows") + " the " + which + " of " + (plural ? "their" : "its") + " curves"
+  var plural = nouns.length > 1 || nouns[0].role === "case"
+  return head + (plural ? " follow" : " follows") + " whichever of " + (plural ? "their" : "its") + " curves asks for more"
 }
 
 // The listed fans (omarchy-fand's connected ones) with the live reading

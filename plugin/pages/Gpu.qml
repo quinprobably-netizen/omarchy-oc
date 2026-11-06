@@ -56,7 +56,7 @@ Column {
   readonly property var chartSeries: Gpu.chartSeries(st,
     { clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) },
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
-      idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit") },
+      idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max") },
     ChartLib.holdBlips)
   // Three sliders share one readout width so their tracks line up; the
   // widest line is a note with its reset link, "650 MHz stock reset".
@@ -176,6 +176,8 @@ Column {
     // Power above stock stages: the fill turns accent during a drag once
     // it passes stock, before the release stages it.
     stagedFrom: page.powerRow.stock
+    applyText: page.strings.t("gpu.power.via_apply")
+    applyAlways: true
     // "150 W" over "stock · 43 W now" (the live draw is the use strip's
     // legend); off stock "150 W stock" and the reset link, or "held at
     // 150 W" when the driver clamped the profile's PL1.

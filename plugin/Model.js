@@ -905,7 +905,9 @@ function clockReadout(view, words) {
   var readout = fmt(v, 0) + " MHz"
   var untouched = !view.set && !view.staged && stock !== null && v === stock
   if (untouched) {
-    if (specText === "") return { readout: readout, note: words.stock }
+    // Min has no rating: the driver's own default floor, named as such so
+    // the three clock rows share one vocabulary ("driver max", "driver default").
+    if (specText === "") return { readout: readout, note: view.which === "min" && words.driverDefault ? words.driverDefault : words.stock }
     // Both maxima sit at the driver's shared ceiling; say so on both.
     return { readout: readout, note: view.which === "min" ? specText : words.driverMax + " · " + specText }
   }

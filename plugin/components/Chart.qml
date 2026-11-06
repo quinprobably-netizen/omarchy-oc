@@ -218,7 +218,8 @@ Rectangle {
         y: Style.space(1)
         textFormat: Text.PlainText
         text: String(band.modelData.value || "")
-        color: band.tone
+        // Live values in one colour; a hot series keeps its alert tone.
+        color: band.modelData.hot ? band.tone : chart.foreground
         font.family: chart.fontFamily
         font.pixelSize: Style.font.bodySmall
       }

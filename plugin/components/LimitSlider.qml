@@ -111,7 +111,11 @@ Item {
   property var stagedFrom: null
   // The caption under the label of a staging row ("via Apply", or "above
   // stock: Apply" where only part of the range stages). "" hides it.
-  property string applyText: Model.num(stagedFrom) !== null && Number(stagedFrom) <= from ? "via Apply" : Model.num(stagedFrom) !== null ? "above stock: Apply" : ""
+  // The page passes it (i18n). `applyAlways`: shown at rest (a row that is
+  // part live, part staged, like GPU PL1); otherwise only while the row is
+  // hovered, focused or dragged, since its section hint already says it.
+  property string applyText: ""
+  property bool applyAlways: false
   readonly property bool stagingNow: dragging && Model.num(stagedFrom) !== null && Number(liveValue) > Number(stagedFrom) - (Number(stagedFrom) === from ? 1 : 0)
   // Values above this (a spec or rated limit) tint the track's tail.
   property var warnFrom: null
@@ -139,6 +143,7 @@ Item {
   // known to stage before it is touched (the section hint says it too).
   Text {
     visible: slider.applyText !== "" && Model.num(slider.stagedFrom) !== null
+      && (slider.applyAlways || mouse.containsMouse || slider.hasCursor || slider.dragging)
     anchors.left: labelText.left
     anchors.top: labelText.bottom
     width: slider.labelWidth

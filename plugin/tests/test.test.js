@@ -260,10 +260,10 @@ test("tileStates: the results-only grid's word per core, never the hollow ring",
   assert.equal(strings["test.core.testing"], "testing")
 })
 
-test("fmtDetail spells the tester's ISA tag the vendor way, and only that", () => {
-  assert.equal(T.fmtDetail("Avx512, 37878 blocks"), "AVX-512, 37878 blocks")
-  assert.equal(T.fmtDetail("avx512, 4800 blocks"), "AVX-512, 4800 blocks")
-  assert.equal(T.fmtDetail("avx2, 12 blocks"), "AVX2, 12 blocks")
+test("fmtDetail spells the tester's ISA tag the vendor way, and labels a block count as a total", () => {
+  assert.equal(T.fmtDetail("Avx512, 37878 blocks"), "AVX-512, 37878 blocks total")
+  assert.equal(T.fmtDetail("avx512, 4800 blocks"), "AVX-512, 4800 blocks total")
+  assert.equal(T.fmtDetail("avx2, 12 blocks"), "AVX2, 12 blocks total")
   assert.equal(T.fmtDetail("8889 GFLOPS, 417 GB/s"), "8889 GFLOPS, 417 GB/s")
   assert.equal(T.fmtDetail("<b>avx512</b>"), "‹b›AVX-512‹/b›", "neutralised like plain()")
   assert.equal(T.fmtDetail(null), "")
@@ -285,7 +285,7 @@ test("testHistory carries a relative time and the spelled-out detail", () => {
   ] }
   const h = T.testHistory(st)
   assert.equal(h.length, 1)
-  assert.equal(h[0].detail, "AVX-512, 37878 blocks")
+  assert.equal(h[0].detail, "AVX-512, 37878 blocks total")
   assert.equal(h[0].ago, "25 min ago")
   assert.equal(T.testHistory({ profiles: st.profiles })[0].ago, "", "no status time: no relative time")
 })
@@ -328,7 +328,7 @@ test("profileResults: the profile's CPU then GPU result, tagged short, with the 
     ["cpu", true, "2 min", true, true, "46 min ago"],
     ["gpu", true, "1 min", true, false, "45 min ago"],
   ])
-  assert.equal(r[0].detail, "AVX-512, 37878 blocks")
+  assert.equal(r[0].detail, "AVX-512, 37878 blocks total")
   assert.equal(r[1].detail, "8889 GFLOPS, 417 GB/s")
   assert.deepEqual(T.profileResults(resultsStatus, "stock"), [], "untested")
   assert.deepEqual(T.profileResults(resultsStatus, "nope"), [])

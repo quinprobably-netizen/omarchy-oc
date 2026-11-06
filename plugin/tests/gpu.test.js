@@ -149,12 +149,12 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
   // A band with a limit line is tagged with its name only (the line names
   // the scale); the clock band states its ceiling (rp0 is a real one).
-  assert.deepEqual(s.map(x => x.label), ["Clock · 2400 MHz", "Temp", "Power"])
+  assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
   // A null sample is a gap; the clock scale is 0..rp0, no limit line.
   assert.deepEqual(s[0].values, [600, 600, NaN, 2400])
   assert.equal(s[0].color, "#b57bff")
   assert.equal(s[0].value, "2400 MHz")
-  assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit, s[0].limitAt], [0, 2400, true, "", null])
+  assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit, s[0].limitAt], [0, 2880, true, "max 2400 MHz", 2400])
   // The temperature scale is 0..100 with the hot threshold as the limit
   // line; at 40 °C and not throttling the line is the neutral colour.
   assert.equal(s[1].value, "40 °C")
@@ -178,8 +178,9 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   const si = G.chartSeries(idle, {}, labels)
   assert.deepEqual(si[0].values, [600, 0, 600, 0])
   assert.equal(si[0].value, "idle")
-  assert.equal(si[0].max, 4000)
-  assert.equal(si[0].label, "Clock · 4000 MHz")
+  assert.equal(si[0].max, 4800)
+  assert.equal(si[0].label, "Clock")
+  assert.equal(si[0].limit, "max 4000 MHz")
   assert.equal(G.chartSeries(idle, {})[0].value, "idle")
   assert.equal(G.chartSeries({ history: { series: { gpu_mhz: [0, 600] } } }, {})[0].value, "600 MHz")
   // A raised PL1 raises the power scale with it; an unknown PL1 falls
@@ -195,7 +196,7 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   assert.equal(empty.length, 3)
   assert.deepEqual(empty[0].values, [])
   assert.deepEqual(empty.map(x => x.value), ["— MHz", "— °C", "— W"])
-  assert.deepEqual(empty.map(x => x.label), ["Clock · 4000 MHz", "Temp", "Power · 250 W"])
+  assert.deepEqual(empty.map(x => x.label), ["Clock", "Temp", "Power · 250 W"])
 })
 
 test("chartSeries with holdBlips: rc6 blips hold the clock, idle only once the run is longer than two", () => {

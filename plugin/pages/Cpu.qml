@@ -46,7 +46,8 @@ Column {
   readonly property var readoutWords: ({
     held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
     stock: strings.t("cpu.stock"), spec: strings.t("cpu.limit.spec"), boot: strings.t("cpu.limit.stock"),
-    noSpec: strings.t("cpu.limit.no_spec"), driverMax: strings.t("cpu.clock.driver_max")
+    noSpec: strings.t("cpu.limit.no_spec"), driverMax: strings.t("cpu.clock.driver_max"),
+    driverDefault: strings.t("cpu.clock.driver_default")
   })
   // One readout column for every slider on the page, wide enough for the
   // longest second line ("driver max · 5.0 GHz spec"), so the tracks of
@@ -438,6 +439,7 @@ Column {
         to: view.max
         // Every SMU limit stages: a drag fills in accent from the start.
         stagedFrom: from
+        applyText: page.strings.t("cpu.limit.via_apply")
         warnFrom: view.warnFrom
         warnColor: page.urgent
         unit: modelData.unit

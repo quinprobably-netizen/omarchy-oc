@@ -227,12 +227,13 @@ test("a role with several curves follows the highest; one dim line says so witho
     ],
   }
   const tabs = F.curveTabs(st)
-  assert.equal(F.followsText(st, F.findTab(tabs, "gpu:gpu")), "The GPU fan follows the higher of its curves")
-  assert.equal(F.followsText(st, F.findTab(tabs, "gpu:vram")), "The GPU fan follows the higher of its curves")
-  assert.equal(F.followsText(st, F.findTab(tabs, "case:cpu")), "Case fans follow the higher of their curves", "a curve whose sensor is missing (nvme) does not count")
-  assert.equal(F.followsText(st, F.findTab(tabs, "cpu:cpu")), "", "one curve: nothing to say")
-  const three = { ...st, sensors: [...sensors, { id: "nvme", label: "NVMe" }] }
-  assert.equal(F.followsText(three, F.findTab(F.curveTabs(three), "case:cpu")), "Case fans follow the highest of their curves")
+  const both = "Case fans and the GPU fan follow whichever of their curves asks for more"
+  assert.equal(F.followsText(st, F.findTab(tabs, "gpu:gpu")), both, "the same line on every tab")
+  assert.equal(F.followsText(st, F.findTab(tabs, "cpu:cpu")), both)
+  const gpuOnly = { ...st, curves: { cpu: st.curves.cpu, gpu: st.curves.gpu, case: { cpu: [[1, 1]] } } }
+  assert.equal(F.followsText(gpuOnly, tabs[0]), "The GPU fan follows whichever of its curves asks for more", "a curve whose sensor is missing does not count")
+  const none = { ...st, curves: { cpu: st.curves.cpu } }
+  assert.equal(F.followsText(none, tabs[0]), "", "one curve each: nothing to say")
   assert.equal(F.followsText(null, tabs[0]), "")
 })
 
@@ -277,7 +278,7 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
   }
   assert.deepEqual(F.connectedFans(st).map(f => f.id), ["it/pwm1", "xe/gpu"])
   assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU fan", "GPU fan", "GPU · VRAM temp"])
-  assert.equal(F.fanTag(st.fans[1]), "uncalibrated", "no calibrated max: the meter is empty and the command column says why")
+  assert.equal(F.fanTag(st.fans[1]), "max unknown", "no calibrated max: the meter is empty and the command column says why")
   assert.equal(F.fanTag({ ...st.fans[1], max_rpm: 3000 }), "", "with a max the GPU fan reads like any other")
 })
 

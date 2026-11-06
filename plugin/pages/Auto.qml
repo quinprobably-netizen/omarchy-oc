@@ -655,6 +655,7 @@ Column {
     visible: page.alive
     forceWrap: true
     label: page.strings.t("auto.watchdog.fallback")
+    hint: page.strings.t("auto.watchdog.fallback.when")
     Segmented {
       id: fallbackSeg
       hasCursor: page.focused === fallbackSeg
