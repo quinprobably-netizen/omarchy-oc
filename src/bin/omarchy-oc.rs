@@ -47,6 +47,13 @@ stability
   omarchy-oc stress gpu [--seconds N] [--mode compute|vram|mixed] [--json]
   omarchy-oc stress all [--seconds N] [--json]
   omarchy-oc csv [file] [--seconds N]  export the metric history (1 h kept)
+
+curve optimizer search (finds each core's most negative stable offset; hours)
+  omarchy-oc optimize [status] [--json]
+  omarchy-oc optimize start [--floor -30] [--step 5] [--seconds 120]
+                      [--confirm-seconds 300] [--final-seconds 600] [--cores 0,2]
+                                      result in profile auto-co (apply it to keep it)
+  omarchy-oc optimize stop | resume   stop puts the profile from before back
   omarchy-oc probe                    SMU / PM table diagnostics";
 
 fn run_dir() -> PathBuf {
@@ -327,6 +334,14 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
         }
         cores.entry(t.core).or_default().push(t.cpu);
     }
+    // `--cores 2,3`: only those physical cores (the auto-optimizer's step).
+    if let Some(list) = flag(args, "--cores") {
+        let want: Vec<u32> = list.split(',').map(|s| s.trim().parse().unwrap_or_else(|_| die(&format!("--cores: \"{s}\" is not a core number")))).collect();
+        cores.retain(|c, _| want.contains(c));
+        if cores.is_empty() {
+            die("--cores: none of those cores is online");
+        }
+    }
     let plan = stress::Plan {
         cores: cores.into_iter().collect(),
         seconds,
@@ -470,6 +485,81 @@ fn watch() {
         show_status(&st);
         let _ = std::io::stdout().flush();
         std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+fn co(v: &Value) -> String {
+    match v.as_i64() {
+        Some(0) => "0".into(),
+        Some(n) if n < 0 => format!("−{}", -n),
+        Some(n) => format!("+{n}"),
+        None => "—".into(),
+    }
+}
+
+fn span(secs: f64) -> String {
+    let m = (secs / 60.0).round() as i64;
+    if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") }
+}
+
+/// `omarchy-oc optimize ...`: the daemon runs the search (status.optimize).
+fn optimize(rest: &[String], json_out: bool) {
+    let sub = rest.get(1).map(String::as_str).filter(|s| !s.starts_with("--")).unwrap_or("status");
+    let o = match sub {
+        "start" => {
+            let mut req = json!({"cmd": "optimize-start"});
+            for (fl, key) in [("--floor", "floor"), ("--step", "step"), ("--seconds", "seconds"), ("--confirm-seconds", "confirm_seconds"), ("--final-seconds", "final_seconds")] {
+                if let Some(v) = flag(rest, fl) {
+                    req[key] = json!(v.parse::<i64>().unwrap_or_else(|_| die(&format!("{fl}: not a whole number"))));
+                }
+            }
+            if let Some(list) = flag(rest, "--cores") {
+                let cores: Vec<u32> = list.split(',').map(|c| c.trim().parse().unwrap_or_else(|_| die(&format!("--cores: \"{c}\" is not a core number")))).collect();
+                req["cores"] = json!(cores);
+            }
+            call(req)
+        }
+        "stop" => call(json!({"cmd": "optimize-stop"})),
+        "resume" => call(json!({"cmd": "optimize-resume"})),
+        "status" => call(json!({"cmd": "optimize-status"})),
+        _ => die("optimize [status] | start | stop | resume"),
+    };
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&o).unwrap_or_default());
+        return;
+    }
+    let state = o["state"].as_str().unwrap_or("?");
+    if state == "idle" {
+        println!("No Curve Optimizer search yet. With the defaults it takes up to {} (omarchy-oc optimize start).", span(o["estimate"].as_f64().unwrap_or(0.0)));
+        return;
+    }
+    let mut head = format!("Curve Optimizer search: {state} (from \"{}\")", o["from"].as_str().unwrap_or(""));
+    let cur = &o["current"];
+    if !cur.is_null() {
+        let what = if cur["core"].is_null() { "all cores together".to_string() } else { format!("core {} at {}", cur["core"], co(&cur["offset"])) };
+        head.push_str(&format!(" · {what} ({}, {} of {} s)", cur["phase"].as_str().unwrap_or(""), cur["elapsed"], cur["seconds"]));
+    }
+    if o["eta"].as_f64().unwrap_or(0.0) > 0.0 {
+        head.push_str(&format!(" · up to {} left", span(o["eta"].as_f64().unwrap_or(0.0))));
+    }
+    println!("{head}");
+    if let Some(m) = o["message"].as_str().filter(|m| !m.is_empty()) {
+        println!("  {m}");
+    }
+    for c in o["cores"].as_array().cloned().unwrap_or_default() {
+        let tried: Vec<String> = c["trials"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|t| format!("{}{}{}", co(&t["offset"]), if t["passed"] == json!(true) { "✓" } else { "✗" }, if t["crashed"] == json!(true) { "(crash)" } else { "" }))
+            .collect();
+        println!("  core {:>2}  {:<8} {:>4}   {}", c["core"], c["state"].as_str().unwrap_or(""), co(&c["offset"]), tried.join(" "));
+    }
+    if let Some(r) = o["result"].as_object() {
+        let list: Vec<String> = r.iter().map(|(k, v)| format!("{k}:{}", co(v))).collect();
+        let p = o["profile"].as_str().unwrap_or("");
+        println!("Result in \"{p}\": {}. Apply it (omarchy-oc apply {p}) and keep it.", list.join(" "));
     }
 }
 
@@ -654,6 +744,7 @@ fn main() {
                 None => print!("{csv}"),
             }
         }
+        "optimize" => optimize(rest, json_out),
         "probe" => println!("{}", serde_json::to_string_pretty(&call(json!({"cmd": "probe"}))).unwrap_or_default()),
         "stress" => {
             unsafe {

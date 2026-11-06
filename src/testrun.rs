@@ -38,7 +38,7 @@ pub struct TestRun {
 /// The child command for `kind`: `cores` is the number of physical cores,
 /// which sets the per-core phase length of `cpu-per-core`.
 pub fn command(kind: &str, seconds: u32, cores: usize, bin_dir: &Path) -> io::Result<Command> {
-    let mut cmd = match kind {
+    let cmd = match kind {
         "cpu" | "cpu-per-core" => {
             let mut c = Command::new(bin_dir.join("omarchy-oc"));
             c.args(["stress", "cpu", "--json", "--seconds"]).arg(seconds.to_string());
@@ -55,14 +55,34 @@ pub fn command(kind: &str, seconds: u32, cores: usize, bin_dir: &Path) -> io::Re
         }
         other => return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("test kind must be cpu, cpu-per-core or gpu, not \"{other}\""))),
     };
+    Ok(child_env(cmd))
+}
+
+fn child_env(mut cmd: Command) -> Command {
     cmd.env("OMARCHY_OC_CHILD", "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit());
-    Ok(cmd)
+    cmd
+}
+
+/// The auto-optimizer's per-core step (`optimize`): physical core `core`
+/// loaded alone (its first thread) for `seconds`, no all-core phase.
+pub fn core_command(core: u32, seconds: u32, bin_dir: &Path) -> Command {
+    let mut c = Command::new(bin_dir.join("omarchy-oc"));
+    c.args(["stress", "cpu", "--json", "--seconds", "0", "--per-core", "--core-seconds"])
+        .arg(seconds.max(MIN_CORE_SECONDS).to_string())
+        .arg("--cores")
+        .arg(core.to_string());
+    child_env(c)
 }
 
 impl TestRun {
     /// Spawn the tester for `kind` from `bin_dir`.
     pub fn start(kind: &str, seconds: u32, cores: usize, bin_dir: &Path) -> io::Result<TestRun> {
-        let mut child = command(kind, seconds, cores, bin_dir)?.spawn()?;
+        TestRun::spawn(kind, command(kind, seconds, cores, bin_dir)?)
+    }
+
+    /// Spawn `cmd` (from [`command`] or [`core_command`]) as a run of `kind`.
+    pub fn spawn(kind: &str, mut cmd: Command) -> io::Result<TestRun> {
+        let mut child = cmd.spawn()?;
         let out = child.stdout.take().ok_or_else(|| io::Error::other("no stdout pipe"))?;
         let (tx, lines) = mpsc::channel();
         std::thread::spawn(move || {
@@ -253,6 +273,11 @@ mod tests {
         assert!(command("disk", 60, 8, bin).is_err());
         let c = command("cpu", 1, 1, bin).unwrap();
         assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));
+        // The optimizer's step: one core, no all-core phase.
+        let c = core_command(3, 120, bin);
+        assert_eq!(argv(&c), ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "0", "--per-core", "--core-seconds", "120", "--cores", "3"]);
+        assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));
+        assert_eq!(argv(&core_command(0, 1, bin))[8], "10");
     }
 
     #[test]

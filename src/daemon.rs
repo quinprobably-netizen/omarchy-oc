@@ -30,6 +30,10 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
+// The Curve Optimizer auto-optimizer's daemon side (`opt_*` methods).
+#[path = "optimize_glue.rs"]
+mod optimize_glue;
+
 pub static SIGNAL_STOP: AtomicBool = AtomicBool::new(false);
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -60,6 +64,9 @@ pub enum Origin {
     Watchdog,
     Revert,
     Resume,
+    /// The Curve Optimizer search's own steps and restore: no Keep/Revert
+    /// window, never the base profile.
+    Optimize,
 }
 
 struct Pending {
@@ -131,6 +138,8 @@ pub struct Core {
     events: Vec<Value>,
     /// False for `detect`: sample only, never write.
     manage: bool,
+    /// The Curve Optimizer search (optimize_glue.rs), when there is one.
+    opt: Option<crate::optimize::Job>,
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(p: &PathBuf) -> Option<T> {
@@ -238,6 +247,7 @@ impl Core {
             last_report: Value::Null,
             events: Vec::new(),
             manage,
+            opt: None,
         };
         if manage {
             // Not from `detect`: the CLI reads the daemon's info.json.
@@ -245,6 +255,12 @@ impl Core {
             core.startup();
         }
         core
+    }
+
+    /// Tests: a kernel log line, as if read from /dev/kmsg.
+    #[doc(hidden)]
+    pub fn health_note(&self, msg: &str) {
+        self.health.note(msg, now());
     }
 
     /// Tests: put in a fake SMU mailbox (and the stock limits it reports).
@@ -393,6 +409,7 @@ impl Core {
             }
         }
         self.write_running();
+        self.opt_load();
     }
 
     fn write_running(&self) {
@@ -570,6 +587,7 @@ impl Core {
         let prev = self.active.clone();
         // Saved with the config by the apply below.
         self.cfg.watchdog.last_trip = Some(Trip { time: round1(now()), reason: kind.to_string(), value: round1(value), from: prev.clone(), to: fb.clone() });
+        self.opt_watchdog(kind, &reason);
         // Safety beats the test: a run the watchdog had to cut short is a
         // failed verdict for the profile it ran on.
         if let Some(st) = &self.stress {
@@ -623,6 +641,7 @@ impl Core {
             }
         }
         self.watchdog();
+        self.opt_tick();
         if t - self.last_auto >= 2.0 {
             self.last_auto = t;
             self.auto_switch();
@@ -824,6 +843,7 @@ impl Core {
             "watchdog": self.cfg.watchdog,
             "metrics": {"http": self.cfg.metrics.http, "listen": self.cfg.metrics.listen, "serving": self.metrics_serving},
             "confirm_seconds": self.cfg.confirm_seconds,
+            "optimize": self.opt_status(),
             "stress": self.stress.as_ref().map(|s| json!({"kind": s.kind, "started": s.started, "profile": s.profile, "seconds": s.seconds})),
             "health": {"mce": mce, "gpu_hangs": hangs, "recent": self.health.last.lock().map(|v| v.clone()).unwrap_or_default(),
                        "recent_events": self.health.recent_events()},
@@ -994,7 +1014,9 @@ impl Core {
                 format!("{}, {} blocks", fin["isa"].as_str().unwrap_or("?"), fin["blocks"].as_u64().unwrap_or(0))
             }
         });
-        let r = json!({"passed": passed, "errors": errors, "seconds": fin["t"], "detail": detail, "completed": completed});
+        // `exit` and the per-core counts are for the Curve Optimizer search.
+        let r = json!({"passed": passed, "errors": errors, "seconds": fin["t"], "detail": detail, "completed": completed,
+                       "exit": exit, "cores": fin["cores"]});
         self.finish_test(&kind, r, interrupted);
     }
 
@@ -1017,7 +1039,8 @@ impl Core {
     /// `test-done`.
     fn finish_test(&mut self, kind: &str, r: Value, interrupted: bool) {
         let errors = r["errors"].as_u64().unwrap_or(0);
-        let ev = match self.record_test(kind, &r) {
+        let rec = self.record_test(kind, &r);
+        let ev = match &rec {
             Ok(v) => {
                 let recorded = v["recorded"] == json!(true);
                 let res = &v["result"];
@@ -1035,12 +1058,16 @@ impl Core {
             }
             Err(e) => json!({"event": "test-done", "kind": kind, "passed": false, "errors": errors, "interrupted": interrupted, "recorded": false, "detail": e}),
         };
+        self.opt_verdict(&r, rec.as_ref().ok());
         self.push_event(ev);
     }
 
     /// Nothing may change the hardware under a running test: its verdict
     /// belongs to the settings it started on.
     fn no_test_running(&self) -> Result<(), String> {
+        if self.opt_running() {
+            return Err("stop the Curve Optimizer search first".into());
+        }
         match &self.stress {
             Some(st) => Err(format!("stop the test first (a {} stability test is running)", st.kind)),
             None => Ok(()),
@@ -1056,6 +1083,9 @@ impl Core {
             let n = s(k).ok_or_else(|| format!("missing \"{k}\""))?;
             Ok(n.to_string())
         };
+        if let Some(r) = self.opt_command(s("cmd").unwrap_or(""), req) {
+            return r;
+        }
         match s("cmd").unwrap_or("") {
             "status" => Ok(self.status(req.get("history").and_then(Value::as_u64).unwrap_or(180) as usize)),
             "info" => {

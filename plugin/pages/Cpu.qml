@@ -6,6 +6,7 @@ import "../Model.js" as Model
 import "../lib/focus.js" as Focus
 import "../lib/chart.js" as ChartLib
 import "../lib/cpu.js" as CpuLib
+import "../lib/optimize.js" as OptLib
 import "../lib/sections.js" as Sections
 import "../lib/tokens.js" as Tokens
 import "../components"
@@ -16,7 +17,10 @@ import "../components"
 //   Power state      amd-pstate mode, governor, EPP, boost, SMT, C-states (live)
 //   Clocks           the clock limits (live, or staged per the risk rule)
 //   Power limits     SMU limits with the stock tick (staged)
-//   Curve Optimizer  the core grid (staged, a reset too)
+//   Curve Optimizer  the core grid (staged, a reset too), and at its foot
+//                    the Curve Optimizer search's line ("Find the best
+//                    offsets automatically · ~2 h", Optimize… opens the
+//                    Test page on it)
 //   Live charts      the live chart (Section "History" in the code)
 // then a line that opens the per-core stability test. Every section starts
 // closed; what the user opens stays open for the session (lib/sections.js;
@@ -167,7 +171,7 @@ Column {
     stateSection.keys([modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]),
     clockSection.keys(clockItems),
     limitSection.keys(limitItems),
-    coSection.keys([coAllStepper, coreBox, coreStepper]),
+    coSection.keys([coAllStepper, coreBox, coreStepper, optButton]),
     historySection.keys([cpuChart]),
     [testButton])
   readonly property var focused: Focus.current(focusables, cursor)
@@ -710,6 +714,45 @@ Column {
           ? page.strings.t(page.selectedTile.test === "pass" ? "core.pass" : "core.fail")
           : ""
         color: failed || (page.selectedTile && page.selectedTile.test === "fail") ? page.urgent : page.dim
+      }
+    }
+
+    // The Curve Optimizer search (lib/optimize.js cpuLine), when the daemon
+    // has one: what it would do and how long ("Find the best offsets
+    // automatically · ~2 h"), or where a search stands; the outlined
+    // "Optimize…" opens the Test page on it ("‹ CPU" comes back).
+    Item {
+      id: optLine
+      readonly property var line: OptLib.cpuLine(page.st, {
+        find: page.strings.t("cpu.opt.find"), searching: page.strings.t("cpu.opt.searching"),
+        searchingAt: page.strings.t("cpu.opt.searching_at"), paused: page.strings.t("cpu.opt.paused"),
+        done: page.strings.t("cpu.opt.done") })
+      visible: line !== null && page.smuOk
+      width: parent.width
+      implicitHeight: Math.max(optText.implicitHeight, optButton.implicitHeight) + Style.space(4)
+      Segments {
+        id: optText
+        root: page.root
+        anchors.left: parent.left
+        anchors.verticalCenter: optButton.verticalCenter
+        size: page.noteSize
+        maxWidth: parent.width - optButton.width - Style.space(16)
+        parts: Tokens.parts(optLine.line ? optLine.line.text : "")
+        wordColor: optLine.line && optLine.line.active ? page.fg : page.dim
+        numberColor: optLine.line && optLine.line.active ? page.fg : page.dim
+      }
+      ActionButton {
+        id: optButton
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        primary: false
+        hasCursor: page.focused === optButton
+        text: page.strings.t("cpu.opt.open")
+        foreground: page.fg
+        accent: page.accent
+        fontFamily: page.sans
+        fontSize: page.small
+        onClicked: page.root.openPage("test", { kind: "optimize" })
       }
     }
   }
