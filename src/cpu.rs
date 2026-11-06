@@ -325,6 +325,14 @@ impl Cpu {
         })
     }
 
+    /// The Power state knobs and clock limits at stock, for the panel's
+    /// "changed from stock" mark: `stock(path)` is what a knob file held
+    /// before the daemon first wrote it (Applier::stock).
+    pub fn stock_knobs(&self, stock: &dyn Fn(&str) -> Option<String>) -> Value {
+        let p0 = self.first_online("fast").map(|c| self.policy_of(c)).unwrap_or_else(|| self.policy_of(0));
+        stock_json(&p0, stock)
+    }
+
     /// Sysfs writes for a CPU tune. `None` values mean "back to stock".
     pub fn plan(&self, t: &CpuTune) -> Vec<Write> {
         let mut w = Vec::new();
@@ -376,6 +384,21 @@ impl Cpu {
         }
         m
     }
+}
+
+/// `knobs`' Power state and clock fields, read through `stock` from the
+/// policy directory `p0` (the paths `plan` writes).
+fn stock_json(p0: &str, stock: &dyn Fn(&str) -> Option<String>) -> Value {
+    let mhz = |p: String| stock(&p).and_then(|s| s.parse::<u64>().ok()).map(|k| (k as f64 / 1000.0).round());
+    json!({
+        "pstate_mode": stock(&format!("{CPU}/amd_pstate/status")),
+        "boost": stock(&format!("{CPU}/cpufreq/boost")).map(|b| b == "1"),
+        "governor": stock(&format!("{p0}/scaling_governor")),
+        "epp": stock(&format!("{p0}/energy_performance_preference")),
+        "smt": stock(&format!("{CPU}/smt/control")),
+        "min_mhz": mhz(format!("{p0}/scaling_min_freq")),
+        "max_mhz": mhz(format!("{p0}/scaling_max_freq")),
+    })
 }
 
 fn ident(sys: &Sys) -> CpuIdent {
@@ -472,6 +495,28 @@ fn proc_stat(sys: &Sys) -> BTreeMap<u32, (u64, u64)> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn stock_knobs_read_the_written_paths() {
+        let p0 = format!("{CPU}/cpu0/cpufreq");
+        let map: BTreeMap<String, String> = [
+            (format!("{CPU}/amd_pstate/status"), "active"),
+            (format!("{CPU}/cpufreq/boost"), "1"),
+            (format!("{p0}/scaling_governor"), "performance"),
+            (format!("{p0}/energy_performance_preference"), "performance"),
+            (format!("{p0}/scaling_min_freq"), "2394235"),
+            (format!("{p0}/scaling_max_freq"), "5272697"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k, v.to_string()))
+        .collect();
+        let v = stock_json(&p0, &|p| map.get(p).cloned());
+        assert_eq!(
+            v,
+            json!({"pstate_mode": "active", "boost": true, "governor": "performance", "epp": "performance",
+                   "smt": null, "min_mhz": 2394.0, "max_mhz": 5273.0})
+        );
+    }
 
     #[test]
     fn tier_clock_is_each_tiers_fastest_thread() {

@@ -894,7 +894,9 @@ function homeMemory(st) {
 //             when it is AMD's spec figure, not one the SMU reported
 function cpuChartRefs(st, tune) {
   var k = st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
-  var ceiling = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
+  // The ceiling now: the max clock in force (scaling_max), else the
+  // driver's maximum.
+  var ceiling = k ? (num(k.max_mhz) || num(k.hw_max_mhz)) : null
   var spec = cpuSpec(st)
   var t = limitView(st, "tctl", "smu.tctl_c", tune, null)
   var tctl = t.value !== null ? t.value : t.stock !== null ? t.stock : spec && num(spec.tjmax) !== null ? num(spec.tjmax) : null
@@ -903,6 +905,8 @@ function cpuChartRefs(st, tune) {
   return { ceiling: ceiling, tctl: tctl, ppt: ppt, pptSpec: f.value === null && f.stockSpec }
 }
 
+// Every band's scale top over its limit: lib/chart.js LIMIT_RATIO (no
+// imports here; tests/chart.test.js keeps the two equal).
 var CPU_CHART_RATIO = 1.2
 var CPU_TEMP_MAX_C = 100
 
@@ -956,7 +960,7 @@ function cpuChartSeries(st, tune, colors, labels) {
       extra: hasPeak ? { values: peakMhz, color: c.clock || "#b57bff", label: peakWord } : null,
       limit: (l.max || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop, unit: " MHz", digits: 0 },
     { key: "temp", values: temp, color: hot ? (c.tempHot || "#ff6b8b") : (c.temp || c.clock || "#b57bff"), label: l.temp || "Temp",
-      value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.ceil(refs.tctl * CPU_CHART_RATIO / 10) * 10 : CPU_TEMP_MAX_C, fill: true,
+      value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.round(refs.tctl * CPU_CHART_RATIO) : CPU_TEMP_MAX_C, fill: true,
       limit: refs.tctl !== null ? (l.tctl || "Tctl limit") + " " + fmt(refs.tctl, 0, " °C") : "",
       limitAt: refs.tctl, hot: hot, unit: " °C", digits: 0 },
     { key: "power", values: w, color: c.power || c.clock || "#b57bff",

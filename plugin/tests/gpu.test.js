@@ -209,26 +209,27 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   const s = G.chartSeries(status, colors, labels)
   assert.equal(s.length, 3)
   assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
-  // A band with a limit line is tagged with its name only (the line names
-  // the scale); the clock band states its ceiling (rp0 is a real one).
+  // Each tag names its band and states the limit in force now (Chart.qml
+  // joins label and limit: "Clock · max 2400 MHz").
   assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
-  // A null sample is a gap; the clock scale is 0..rp0, no limit line.
+  // A null sample is a gap; every scale runs to 1.2 × its limit (the CPU
+  // chart's ratio), the dashed line at the limit.
   assert.deepEqual(s[0].values, [600, 600, NaN, 2400])
   assert.equal(s[0].color, "#b57bff")
   assert.equal(s[0].value, "2400 MHz · 0.63 V", "the core voltage beside the clock")
-  assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit, s[0].limitAt], [0, 2400, true, "max 2400 MHz", 2400])
-  // The temperature scale is 0..100 with the hot threshold as the limit
-  // line; at 40 °C and not throttling the line is the neutral colour.
+  assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit, s[0].limitAt], [0, 2880, true, "max 2400 MHz", 2400])
+  // The temperature scale runs past the watchdog's trip, its limit line;
+  // at 40 °C and not throttling the line is the neutral colour.
   assert.equal(s[1].value, "40 °C")
   assert.equal(s[1].color, "#e8c26a")
   assert.equal(s[1].hot, false)
-  assert.deepEqual([s[1].min, s[1].max, s[1].fill, s[1].limit, s[1].limitAt], [0, 100, true, "trip 100 °C", 100])
+  assert.deepEqual([s[1].min, s[1].max, s[1].fill, s[1].limit, s[1].limitAt], [0, 120, true, "trip 100 °C", 100])
   // Power: 0..the PL1 in force, the limit line at the PL1 and
   // labelled with it, so it sits inside the band, not on its edge.
   assert.equal(s[2].value, "120 W")
   assert.equal(s[2].color, "#ff6b8b")
-  assert.deepEqual([s[2].min, s[2].max, s[2].fill, s[2].limit, s[2].limitAt], [0, 150, true, "PL1 150 W", 150])
-  assert.equal(G.POWER_BAND_RATIO, 1)
+  assert.deepEqual([s[2].min, s[2].max, s[2].fill, s[2].limit, s[2].limitAt], [0, 180, true, "PL1 150 W", 150])
+  assert.equal(G.CHART_RATIO, C.LIMIT_RATIO, "one scale ratio on the CPU and GPU charts")
   // All three lines share the fill treatment.
   assert.ok(s.every(x => x.fill === true))
   // No value ever carries the scale top ("44 / 250 W" read as a 250 W limit).
@@ -240,16 +241,20 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   const si = G.chartSeries(idle, {}, labels)
   assert.deepEqual(si[0].values, [600, 0, 600, 0])
   assert.equal(si[0].value, "idle")
-  assert.equal(si[0].max, 4000)
+  assert.equal(si[0].max, 4800)
   assert.equal(si[0].label, "Clock")
   assert.equal(si[0].limit, "max 4000 MHz")
   assert.equal(G.chartSeries(idle, {})[0].value, "idle")
   assert.equal(G.chartSeries({ history: { series: { gpu_mhz: [0, 600] } } }, {})[0].value, "600 MHz")
+  // A capped max clock is the clock band's limit now.
+  const capped = { gpu: { knobs: { rp0_mhz: 2400, max_mhz: 1800 } }, history: { series: { gpu_mhz: [1800] } } }
+  const cs = G.chartSeries(capped, {})[0]
+  assert.deepEqual([cs.max, cs.limit, cs.limitAt], [2160, "max 1800 MHz", 1800])
   // A raised PL1 raises the power scale with it; an unknown PL1 falls
   // back to the slider's top with no limit line.
   const raised = { gpu: { stock_power_w: 150, knobs: { power_w: 200 } }, history: { series: { gpu_w: [10] } } }
   const rs = G.chartSeries(raised, {})[2]
-  assert.deepEqual([rs.max, rs.limit, rs.limitAt, rs.label], [200, "PL1 200 W", 200, "Power"])
+  assert.deepEqual([rs.max, rs.limit, rs.limitAt, rs.label], [240, "PL1 200 W", 200, "Power"])
   const nopl = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
   const ns = G.chartSeries(nopl, {})[2]
   // No limit line to name the scale: the tag states it.
@@ -479,19 +484,43 @@ test("figure: temperature then board power", () => {
   assert.deepEqual(G.figure(null), [])
 })
 
-test("limitsSummary: PL1 and the clock range, plain figures; stock while nothing is set", () => {
+test("limitsSummary: PL1 and the clock range; values off stock in accent, stock while none is", () => {
   const w = { stock: "stock" }
   assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 600 }, w),
     [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["600–2400", "n"], ["MHz,", "w"], ["stock", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 1000, minSet: true }, w),
-    [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["1000–2400", "n"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 120, powerSet: true, max: 2000, maxSet: true, min: 1000, minSet: true }, w),
-    [["PL1", "w"], ["120", "n"], ["W ·", "w"], ["1000–2000", "n"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 190, powerStaged: true, max: 2400 }, w),
-    [["PL1", "w"], ["190", "n"], ["W ·", "w"], ["2400", "n"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 1000, minOff: true }, w),
+    [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["1000–2400", "a"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 120, powerOff: true, max: 2000, maxOff: true, min: 1000, minOff: true }, w),
+    [["PL1", "w"], ["120", "a"], ["W ·", "w"], ["1000–2000", "a"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 190, powerOff: true, max: 2400 }, w),
+    [["PL1", "w"], ["190", "a"], ["W ·", "w"], ["2400", "n"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({ power: 150 }, w), [["PL1", "w"], ["150", "n"], ["W,", "w"], ["stock", "w"]])
-  assert.deepEqual(G.limitsSummary({ max: 2400, maxSet: true }, w), [["2400", "n"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ max: 2400, maxOff: true }, w), [["2400", "a"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({}, w), [])
+  // Off stock: set by the profile and not at the stock figure. Perf's min
+  // 1000 against a 700 stock is; a min left to the firmware is not.
+  assert.equal(G.limitOff(true, 1000, 700), true)
+  assert.equal(G.limitOff(true, 700, 700), false)
+  assert.equal(G.limitOff(false, 1000, 700), false)
+  assert.equal(G.limitOff(true, 150, null), true, "no stock figure: a set value counts")
+  assert.equal(G.limitsChanged({ powerOff: false, maxOff: false, minOff: true }), true)
+  assert.equal(G.limitsChanged({}), false)
+  assert.equal(G.limitsStockText(150, 2400, 700), "PL1 150 W · 700–2400 MHz")
+  assert.equal(G.limitsStockText(null, null, null), "")
+})
+
+test("stock knobs: the clocks and profile the card booted with (gpu.stock), else rp0 / rpe / base", () => {
+  const booted = { ...status, gpu: { ...status.gpu, stock: { min_mhz: 700, max_mhz: 2400, power_profile: "base" } } }
+  assert.equal(G.clockRow(booted, "min").stock, 700)
+  assert.equal(G.clockRow(booted, "max").stock, 2400)
+  assert.equal(G.clockRow(status, "min").stock, 600, "an older daemon: rpe")
+  assert.equal(G.stockProfile(booted), "base")
+  assert.equal(G.stockProfile({ gpu: { stock: { power_profile: "power_saving" } } }), "power_saving")
+  assert.equal(G.stockProfile(null), "base", "xe's default")
+  // "Default" is stock on this card: the Perf profile setting it marks nothing.
+  assert.equal(G.profileChanged("base", G.stockProfile(booted)), false)
+  assert.equal(G.profileChanged("power_saving", "base"), true)
+  assert.equal(G.profileChanged("", "base"), false)
 })
 
 test("historySummary: the clock and core voltage (in volts) now; idle at 0 MHz", () => {
@@ -518,6 +547,8 @@ test("profileSummary: the profile and the throttle state", () => {
   const opts = G.profileOptions(status.gpu.knobs, { base: "Default" })
   const w = { none: "no throttling", on: "throttling: %1" }
   assert.deepEqual(G.profileSummary(opts, "base", "", w), [["Default,", "w"], ["no throttling", "w"]])
+  assert.deepEqual(G.profileSummary(opts, "power_saving", "", w, true), [["Power saving,", "a"], ["no throttling", "w"]])
+  assert.equal(G.profileLabel(opts, "base"), "Default")
   assert.deepEqual(G.profileSummary(opts, "power_saving", "PL1", w), [["Power saving,", "w"], ["throttling: PL1", "u"]])
   assert.deepEqual(G.profileSummary([], "", "", w), [["no throttling", "w"]])
 })

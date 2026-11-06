@@ -1459,12 +1459,17 @@ test("cpuChartSeries: the GPU chart's three bands for the CPU, each against its 
     { clock: "Clock", temp: "Temp", power: "Power", max: "max", tctl: "Tctl limit", ppt: "PPT", spec: "%1 spec" })
   assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
   assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
-  // Clock: the driver ceiling as the line, the scale 1.2 × it.
+  // Clock: the max clock in force now as the line, the scale 1.2 × it
+  // (every band, as on the GPU chart: lib/chart.js LIMIT_RATIO).
+  assert.equal(M.CPU_CHART_RATIO, require("../lib/chart.js").LIMIT_RATIO)
   assert.deepEqual([s[0].limit, s[0].limitAt, s[0].min, s[0].max], ["max 5273 MHz", 5273, 0, 6328])
+  const capped = JSON.parse(JSON.stringify(cpuChartStatus))
+  capped.cpu.knobs.max_mhz = 4500
+  assert.deepEqual(M.cpuChartSeries(capped, null, {}, {})[0].limit, "max 4500 MHz", "the limit as it is now")
   assert.equal(s[0].value, "2954 MHz")
   assert.deepEqual(s[0].values.slice(0, 3).map(String), ["3244", "3248", "NaN"])
   // Temp: the Tctl limit (the 8500G's 95 °C spec), inside its band.
-  assert.deepEqual([s[1].limit, s[1].limitAt, s[1].max], ["Tctl limit 95 °C", 95, 120])
+  assert.deepEqual([s[1].limit, s[1].limitAt, s[1].max], ["Tctl limit 95 °C", 95, 114])
   assert.equal(s[1].hot, false)
   assert.equal(s[1].color, "t")
   // Power: the PPT spec when the PM table is unreadable.
