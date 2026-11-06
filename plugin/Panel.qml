@@ -348,6 +348,20 @@ Panel {
   // Ctrl+wheel still steps it).
   readonly property bool scrollable: scroller.interactive
 
+  // The first plain notch that a slider passes on to the page (in a
+  // session) says, in the open, that Shift+wheel adjusts a slider: a dim
+  // line in the result-line slot for 4 s (pinned over the viewport's top
+  // while that slot is scrolled away). The slider's tooltip still says it.
+  property bool wheelHintShown: false
+  property bool wheelHintOn: false
+  Timer { id: wheelHintTimer; interval: 4000; onTriggered: root.wheelHintOn = false }
+  function wheelPassed() {
+    if (wheelHintShown) return
+    wheelHintShown = true
+    wheelHintOn = true
+    wheelHintTimer.restart()
+  }
+
   // A Keep/Revert window or an alert is urgent: bring the top into view
   // when one appears (not for the stage bar, which appears mid-drag; the
   // slider's own readout says "staged").
@@ -527,7 +541,7 @@ Panel {
             cursor: root.cursorActive ? root.railCursor : -1
             // Level with the page title's caps; with a card or the result
             // line above the page, level with that instead.
-            topPadding: offlineCard.visible || alertBar.shown || pendingBar.shown || stageBar.shown || root.footerText !== ""
+            topPadding: offlineCard.visible || alertBar.shown || pendingBar.shown || stageBar.shown || resultLine.visible
               ? 0 : Style.space(8)
             foreground: root.fg
             accent: root.accent
@@ -589,12 +603,14 @@ Panel {
 
             // What the last request did, next to the bars that sent it: an
             // apply error in urgent, the daemon's message dim.
+            // Else, once per session, how the wheel works over a slider.
             Text {
-              visible: root.footerText !== ""
+              id: resultLine
+              visible: text !== ""
               width: parent.width
               wrapMode: Text.Wrap
               textFormat: Text.PlainText
-              text: root.footerText
+              text: root.footerText !== "" ? root.footerText : root.wheelHintOn ? root.strings.t("slider.wheel.once") : ""
               color: root.error !== "" ? root.urgent : root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
@@ -611,12 +627,14 @@ Panel {
 
             // While a keyboard cursor is in use, say which keys do what; a
             // page with nothing to Tab to (Memory) gets the short form.
+            // While a text field has the keys (the Auto page's Find field),
+            // the field's own keys.
             Text {
-              visible: root.legendIntro || root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
+              visible: root.textEditing || root.legendIntro || root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
               width: parent.width
               elide: Text.ElideRight
               textFormat: Text.PlainText
-              text: root.strings.t(root.hasFocusables() ? "keys.legend" : "keys.legend.short")
+              text: root.strings.t(root.textEditing ? "keys.legend.edit" : root.hasFocusables() ? "keys.legend" : "keys.legend.short")
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
@@ -651,6 +669,7 @@ Panel {
             root: root
             onKeep: root.keep()
             onRevert: root.revert()
+            onReveal: scroller.contentY = 0
           }
           StageBar {
             width: parent.width
@@ -660,6 +679,19 @@ Panel {
             root: root
             onApply: root.applyStaged()
             onDiscard: root.discardStaged()
+          }
+          // The once-a-session wheel line while its slot is scrolled away.
+          Text {
+            visible: root.wheelHintOn && root.footerText === ""
+              && scroller.contentY > pageColumn.y + resultLine.y + resultLine.height
+            width: parent.width
+            topPadding: Style.space(2)
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: root.strings.t("slider.wheel.once")
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
       }

@@ -111,9 +111,7 @@ Rectangle {
         foreground: card.fg
         accent: card.root.accent
         fontFamily: card.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(10)
-        verticalPadding: Style.space(3)
+        compact: true
         onClicked: card.copy()
       }
     }

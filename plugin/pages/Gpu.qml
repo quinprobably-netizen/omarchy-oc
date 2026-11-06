@@ -174,8 +174,8 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("gpu.limits")
-    // The clocks are live; the PL1 waits for Apply (the StageBar says
-    // where it lands).
+    // The clocks are live; the PL1 row says itself that raising it
+    // waits for Apply ("raise: Apply"), so the hint keeps to one fact.
     hint: page.strings.t("gpu.limits.hint")
   }
 
@@ -186,6 +186,7 @@ Column {
     hasCursor: page.focused === powerSlider
     wheelScrolls: page.root.scrollable
     wheelHint: page.strings.t("slider.wheel")
+    onWheelPassed: page.root.wheelPassed()
     label: page.strings.t("gpu.power")
     value: Model.shownLimit(page.stagedChanges, "gpu.power_w", page.gpuTune ? page.gpuTune.power_w : null, page.powerRow.value)
     staged: Model.stagedHas(page.stagedChanges, "gpu.power_w")
@@ -228,6 +229,7 @@ Column {
     hasCursor: page.focused === maxSlider
     wheelScrolls: page.root.scrollable
     wheelHint: page.strings.t("slider.wheel")
+    onWheelPassed: page.root.wheelPassed()
     label: page.strings.t("gpu.max_clock")
     value: page.shownMax
     stock: page.maxRow.stock
@@ -256,6 +258,7 @@ Column {
     hasCursor: page.focused === minSlider
     wheelScrolls: page.root.scrollable
     wheelHint: page.strings.t("slider.wheel")
+    onWheelPassed: page.root.wheelPassed()
     label: page.strings.t("gpu.min_clock")
     value: page.shownMin
     stock: page.minRow.stock
@@ -363,9 +366,10 @@ Column {
     font.family: page.fontFamily
     font.pixelSize: Style.font.caption
   }
-  // The column names sit in the heading's hint slot, each over its own
-  // column ("VRAM" over the figures, "share" over the bars, "engine %"
-  // over the dim percent), on the heading's baseline.
+  // The column names sit in the heading's hint slot on its baseline: one
+  // left-aligned caption over the VRAM figures and their bars ("VRAM ·
+  // share of 8 GiB", the card's real total) and "engine %" right-aligned
+  // over its column.
   SectionLabel {
     visible: page.shown
     root: page.root
@@ -373,12 +377,10 @@ Column {
     text: page.strings.t("gpu.clients")
 
     ColumnName {
-      x: page.clientVramRight - width
-      text: page.strings.t("gpu.clients.col.vram")
-    }
-    ColumnName {
-      x: page.clientVramRight + Style.space(10)
-      text: page.strings.t("gpu.clients.col.share")
+      x: page.clientNameWidth + Style.space(8)
+      text: Gpu.clientsCaption(page.st, page.info, {
+        vram: page.strings.t("gpu.clients.col.vram"), share: page.strings.t("gpu.clients.col.share"),
+        of: page.strings.t("gpu.clients.col.share_of"), ofUsed: page.strings.t("gpu.clients.col.share_of_used") })
     }
     ColumnName {
       anchors.right: parent.right

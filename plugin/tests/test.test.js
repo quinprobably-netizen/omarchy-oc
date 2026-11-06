@@ -513,6 +513,69 @@ test("peaksLine: what the hardware did during a run, clock stretching visible", 
   assert.equal(T.peaksLine(undefined, "gpu"), "")
 })
 
+test("peaksLine: a per-core run names its clock the busiest core's; tiers each get their own", () => {
+  assert.equal(T.peaksLine({ cpu_temp: 88, cpu_mhz_avg: 5150, cpu_mhz_min: 4980, cpu_mhz_series: "cpu_mhz_max" }, "cpu"),
+    "peak 88 °C · busiest core avg 5150 MHz (min 4980)")
+  assert.equal(T.peaksLine({ cpu_mhz_avg: 4700, cpu_mhz_series: "cpu_mhz" }, "cpu"), "avg 4700 MHz", "the all-core mean says plain avg")
+  const tiers = { fast: { mhz_avg: 5040.2, mhz_min: 4980 }, dense: { mhz_avg: 3720, mhz_min: 3690.4 } }
+  assert.equal(T.peaksLine({ cpu_temp: 90, cpu_w: 88, cpu_mhz_avg: 4100, tiers }, "cpu"),
+    "peak 90 °C · 88 W · Zen 4 avg 5040 (min 4980) · Zen 4c avg 3720 (min 3690) MHz")
+  assert.equal(T.tierClocks({ dense: { mhz_avg: 3720 }, fast: { mhz_avg: 5040 } }), "Zen 4 avg 5040 · Zen 4c avg 3720 MHz", "Zen 4 first")
+  // One tier, or junk: the plain average stands.
+  assert.equal(T.peaksLine({ cpu_mhz_avg: 4700, tiers: { fast: { mhz_avg: 4700 } } }, "cpu"), "avg 4700 MHz")
+  assert.equal(T.peaksLine({ cpu_mhz_avg: 4700, tiers: "x" }, "cpu"), "avg 4700 MHz")
+  assert.equal(T.peaksLine({ cpu_mhz_avg: 4700, tiers: { fast: null, dense: { mhz_avg: 0 } } }, "cpu"), "avg 4700 MHz")
+  // A GPU run ignores both.
+  assert.equal(T.peaksLine({ gpu_mhz_avg: 2200, tiers, cpu_mhz_series: "cpu_mhz_max" }, "gpu"), "avg 2200 MHz")
+})
+
+test("peaksParts / resultLines: a long tier line breaks between figures, never inside one", () => {
+  const tiers = { fast: { mhz_avg: 5040, mhz_min: 4980 }, dense: { mhz_avg: 3720, mhz_min: 3690 } }
+  const p = T.peaksParts({ cpu_temp: 92, cpu_w: 88, tiers }, "cpu")
+  assert.deepEqual(p, { peak: "peak 92 °C · 88 W", clock: "Zen 4 avg 5040 (min 4980) · Zen 4c avg 3720 (min 3690) MHz" })
+  assert.deepEqual(T.peaksParts(null, "cpu"), { peak: "", clock: "" })
+  const chars = s => s.length
+  const detail = "AVX-512, 98000 blocks total"
+  // Room for everything: one line.
+  assert.deepEqual(T.resultLines(detail, p.peak, p.clock, chars, 200), [detail + " · " + p.peak + " · " + p.clock])
+  // ~76 characters (the history's width at caption size): detail and peaks, then the tiers.
+  assert.deepEqual(T.resultLines(detail, p.peak, p.clock, chars, 76), [detail + " · " + p.peak, p.clock])
+  // Narrower: each on its own line.
+  assert.deepEqual(T.resultLines(detail, p.peak, p.clock, chars, 30), [detail, p.peak, p.clock])
+  // Missing parts drop out.
+  assert.deepEqual(T.resultLines("", p.peak, "", chars, 76), [p.peak])
+  assert.deepEqual(T.resultLines(detail, "", "", chars, 76), [detail])
+  assert.deepEqual(T.resultLines("", "", "", chars, 76), [])
+})
+
+test("listOf: arrays and the sequence objects a Repeater's modelData hands back", () => {
+  assert.deepEqual(T.listOf([1, 2]), [1, 2])
+  assert.deepEqual(T.listOf({ length: 2, 0: "a", 1: "b" }), ["a", "b"])
+  assert.deepEqual(T.listOf("ab"), [])
+  assert.deepEqual(T.listOf(null), [])
+  const seq = { length: 1, 0: { core: 0, mhz_avg: 5100 } }
+  assert.equal(T.resultCoreTiles([{ core: 0 }], { passed: true, peaks: { cores: seq } })[0].verdictText, "5100 MHz")
+})
+
+test("resultCoreTiles: a recorded per-core run puts each core's clock and error count on its tile", () => {
+  const tiles = [{ core: 0, tier: "fast", co: -10 }, { core: 1, tier: "dense", co: 0 }, { core: 2, tier: "dense", co: 0 }]
+  const peaks = { cpu_mhz_series: "cpu_mhz_max", cores: [{ core: 0, mhz_avg: 5120.4, mhz_min: 5000 }, { core: 1, mhz_avg: 3710 }] }
+  // A clean pass: 0 err on every tested core; an untested one says so.
+  const clean = T.resultCoreTiles(tiles, { passed: true, errors: 0, peaks })
+  assert.deepEqual(clean.map(t => [t.verdictText, t.verdictSub, t.test]),
+    [["5120 MHz", "0 err", "pass"], ["3710 MHz", "0 err", "pass"], ["—", "", null]])
+  assert.equal(clean[0].co, -10, "the tile keeps its offset and tier")
+  // A failure with per-core counts (a daemon that keeps them): the core that failed.
+  const counted = T.resultCoreTiles(tiles, { passed: false, errors: 3, peaks, cores: [{ core: 0, errors: 3 }, { core: 1, errors: 0 }] })
+  assert.deepEqual(counted.map(t => [t.verdictSub, t.test, t.errors]), [["3 err", "fail", 3], ["0 err", "pass", 0], ["", null, 0]])
+  // A failure without them: clocks only, no verdict per core.
+  const unknown = T.resultCoreTiles(tiles, { passed: false, errors: 3, peaks })
+  assert.deepEqual(unknown.map(t => [t.verdictText, t.verdictSub, t.test]), [["5120 MHz", "", null], ["3710 MHz", "", null], ["—", "", null]])
+  // An all-core run or an older daemon: no grid.
+  assert.deepEqual(T.resultCoreTiles(tiles, { passed: true, peaks: { cpu_mhz_avg: 4700 } }), [])
+  assert.deepEqual(T.resultCoreTiles(tiles, null), [])
+})
+
 test("results carry their peaks line; a result recorded without peaks has none", () => {
   const st = { time: 1000, profiles: [{ name: "p", tune: null,
     cpu_test: { passed: true, seconds: 1800, time: 900, errors: 0, peaks: { cpu_temp: 88, cpu_w: 112, cpu_mhz_avg: 4710, cpu_mhz_min: 4380 } },

@@ -73,9 +73,7 @@ Item {
         foreground: bar.fg
         accent: bar.root.accent
         fontFamily: bar.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(10)
-        verticalPadding: Style.space(3)
+        compact: true
         onClicked: bar.clear()
       }
     }

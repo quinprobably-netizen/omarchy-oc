@@ -592,7 +592,7 @@ test("cpuClockView: the hardware range, the stock floor, and the value's sources
 })
 
 test("cpuClockView/clockReadout: amd-pstate's 5273 MHz against the 8500G's rated clocks", () => {
-  const w = { stock: "stock", spec: "%1 spec", boot: "%1 stock", driverMax: "driver max" }
+  const w = { stock: "stock", spec: "%1 spec", boot: "%1 stock", driverMaxTip: "%1 MHz is the driver's maximum; AMD rates %2" }
   const view = (which, tune, staged) => M.cpuClockView(clockSt, which, tune || null, {}, {}, staged || null)
   // The spec rides on the max rows and moves the tick there.
   assert.equal(M.cpuSpec(clockSt).fmax, 5000)
@@ -601,19 +601,22 @@ test("cpuClockView/clockReadout: amd-pstate's 5273 MHz against the 8500G's rated
   assert.deepEqual([view("max_dense").spec, view("max_dense").tick], [3700, 3700])
   assert.deepEqual([view("min").spec, view("min").tick], [null, 2394])
   // Untouched: the clock, then what it is.
-  assert.deepEqual(M.clockReadout(view("max"), w), { readout: "5273 MHz", note: "driver max · 5000 MHz spec" })
-  assert.deepEqual(M.clockReadout(view("max_dense"), w), { readout: "5273 MHz", note: "driver max · 3700 MHz spec" })
-  assert.deepEqual(M.clockReadout(view("min"), w), { readout: "2394 MHz", note: "stock" })
+  // The note keeps to the rating; "driver max" moves to its tooltip.
+  assert.deepEqual(M.clockReadout(view("max"), w), { readout: "5273 MHz", note: "5000 MHz spec", tip: "5273 MHz is the driver's maximum; AMD rates 5000" })
+  assert.deepEqual(M.clockReadout(view("max_dense"), w), { readout: "5273 MHz", note: "3700 MHz spec", tip: "5273 MHz is the driver's maximum; AMD rates 3700" })
+  assert.deepEqual(M.clockReadout(view("min"), w), { readout: "2394 MHz", note: "stock", tip: "" })
+  assert.equal(M.clockReadout(view("min"), { ...w, driverDefault: "driver default" }).note, "driver default")
+  assert.equal(M.clockReadout(view("max"), { ...w, driverMaxTip: undefined }).tip, "", "no tip text: no tooltip")
   // Set: the clock, then the rating (or the stock clock) for reference.
   const tune = { cpu: { max_mhz: 4500, min_mhz: 1000 } }
-  assert.deepEqual(M.clockReadout(view("max", tune), w), { readout: "4500 MHz", note: "5000 MHz spec" })
-  assert.deepEqual(M.clockReadout(view("max_dense", tune), w), { readout: "4500 MHz", note: "3700 MHz spec" }, "following Max")
-  assert.deepEqual(M.clockReadout(view("min", tune), w), { readout: "1000 MHz", note: "2394 MHz stock" })
+  assert.deepEqual(M.clockReadout(view("max", tune), w), { readout: "4500 MHz", note: "5000 MHz spec", tip: "" })
+  assert.deepEqual(M.clockReadout(view("max_dense", tune), w), { readout: "4500 MHz", note: "3700 MHz spec", tip: "" }, "following Max")
+  assert.deepEqual(M.clockReadout(view("min", tune), w), { readout: "1000 MHz", note: "2394 MHz stock", tip: "" })
   // A part not in CPU_SPECS: no rating, the tick stays on the stock clock.
   const other = { ...clockSt, cpu: { ...clockSt.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" } }
   const o = M.cpuClockView(other, "max", null, {}, {}, null)
   assert.deepEqual([o.spec, o.tick], [null, 5273])
-  assert.deepEqual(M.clockReadout(o, w), { readout: "5273 MHz", note: "stock" })
+  assert.deepEqual(M.clockReadout(o, w), { readout: "5273 MHz", note: "stock", tip: "" })
   assert.deepEqual(M.clockReadout(M.cpuClockView(null, "max", null, {}, {}, null), w), { readout: "stock", note: "" })
 })
 
@@ -794,13 +797,14 @@ test("coBeyondBios: past −30 is outside what PBO's BIOS page offers", () => {
   assert.equal(M.coBeyondBios(undefined), false)
 })
 
-test("tierTag: only the Zen 4 cores of a hybrid part carry a tag", () => {
-  assert.equal(M.tierTag("fast", true), "Z4")
-  assert.equal(M.tierTag("dense", true), "")
-  assert.equal(M.tierTag("fast", false), "")
-  assert.equal(M.tierTag("weird", true), "")
-  const tags = M.coreTiles(status6, null).map(t => M.tierTag(t.tier, true))
-  assert.deepEqual(tags, ["Z4", "", "", "", "Z4", ""])
+test("coreTier: Zen 4 ids bold, Zen 4c plain, each named in a tooltip; no tiers on a uniform part", () => {
+  assert.deepEqual(M.coreTier("fast", true), { strong: true, tip: "Zen 4 core" })
+  assert.deepEqual(M.coreTier("dense", true), { strong: false, tip: "Zen 4c core" })
+  assert.deepEqual(M.coreTier("fast", false), { strong: false, tip: "" })
+  assert.deepEqual(M.coreTier("weird", true), { strong: false, tip: "weird core" })
+  assert.deepEqual(M.coreTier(undefined, true), { strong: false, tip: "" })
+  const strong = M.coreTiles(status6, null).map(t => M.coreTier(t.tier, true).strong)
+  assert.deepEqual(strong, [true, false, false, false, true, false])
 })
 
 test("isRisky: every SMU power limit is staged, STAPM included; a clear goes live", () => {
@@ -1286,7 +1290,7 @@ test("cpuChartSeries: the fastest core's clock is the Clock band's extra line", 
   assert.deepEqual(s[0].extra.values.map(String), ["5100", "5147", "NaN", "5147"])
   assert.equal(s[0].extra.label, "peak core")
   assert.equal(s[0].extra.color, "c")
-  assert.equal(s[0].value, "2954 · peak core 5147 MHz")
+  assert.equal(s[0].value, "2954 MHz · peak core 5147 MHz", "every number carries its unit")
   // An older history without the series: no extra, the plain value.
   assert.equal(M.cpuChartSeries(cpuChartStatus, null, {}, {})[0].extra, null)
 })
@@ -1305,6 +1309,31 @@ test("cpuVcore / cpuHeaderLine: Vcore from the it8689's in0 only, beside the ses
   assert.equal(M.cpuHeaderLine(st), "Vcore 1.06 V")
   assert.equal(M.cpuHeaderLine({ ...st, peaks: { cpu_temp: { value: 88, time: 1 } } }), "Vcore 1.06 V · peak 88 °C")
   assert.equal(M.cpuHeaderLine({}), "")
+})
+
+test("cpuLiveHeading: the collapsed Live row reads clock, session peak, temperature, power and Vcore", () => {
+  const volts = [{ id: "it8689_90030506/in0", volts: 0.8634 }]
+  const st = {
+    history: { t: [1, 2], series: { cpu_mhz: [2600, 2675.2], cpu_temp: [53, 54.3], cpu_w: [12, 13.4] } },
+    peaks: { cpu_mhz_max: { value: 5147, time: 1 } },
+    platform: { reading: { volts } },
+  }
+  const h = M.cpuLiveHeading(st)
+  assert.equal(h.text, "2675 MHz avg · peak 5147 · 54 °C · 13 W · 0.86 V")
+  assert.ok(h.tip.includes("board sensor"))
+  // An older daemon: no peaks, no board sensor.
+  assert.deepEqual(M.cpuLiveHeading({ history: st.history }), { text: "2675 MHz avg · 54 °C · 13 W", tip: "" })
+  assert.equal(M.cpuLiveHeading({ ...st, peaks: { cpu_mhz_max: 5000 } }).text.includes("peak 5000"), true, "a bare number")
+  assert.deepEqual(M.cpuLiveHeading(null), { text: "", tip: "" })
+})
+
+test("cpuLiveAuto: the Live chart opens itself during a CPU test or a Keep/Revert window", () => {
+  assert.equal(M.cpuLiveAuto(null), false)
+  assert.equal(M.cpuLiveAuto({ stress: null, pending: null }), false)
+  assert.equal(M.cpuLiveAuto({ stress: { kind: "cpu" } }), true)
+  assert.equal(M.cpuLiveAuto({ stress: { kind: "cpu-per-core" } }), true)
+  assert.equal(M.cpuLiveAuto({ stress: { kind: "gpu" } }), false, "a GPU test is watched on the GPU page")
+  assert.equal(M.cpuLiveAuto({ pending: { profile: "max" } }), true)
 })
 
 test("cpuIdleView: the deepest enabled C-state's share, every state in the tooltip", () => {
@@ -1366,6 +1395,17 @@ test("tileSampleText: a tile's hovered sample in its own unit", () => {
   assert.equal(M.tileSampleText({ seriesName: "fan_cpu" }, 641), "641 rpm")
   assert.equal(M.tileSampleText({ seriesName: "fan_cpu" }, 0), "off")
   assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, NaN), "—")
+  // With the fastest core's sample: both, one unit at the end.
+  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, 2900, "idle", 5147), "2.9 · peak 5.1 GHz")
+  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, 2900, "idle", NaN), "2.9 GHz")
+})
+
+test("tileExtraSeries: the CPU tile's dimmer fastest-core line, none elsewhere or without the series", () => {
+  const st = { history: { series: { cpu_mhz: [2900, 3000], cpu_mhz_max: [5100, null] } } }
+  assert.deepEqual(M.tileExtraSeries(st, M.cpuTile(st)).map(String), ["5100", "NaN"])
+  assert.deepEqual(M.tileExtraSeries({ history: { series: { cpu_mhz: [1] } } }, M.cpuTile(st)), [])
+  assert.deepEqual(M.tileExtraSeries(st, M.memTile(st)), [])
+  assert.deepEqual(M.tileExtraSeries(st, null), [])
 })
 
 test("profile chips: a crashed profile is ringed, the active chip does nothing", () => {

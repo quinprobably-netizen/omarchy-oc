@@ -106,6 +106,11 @@ Column {
   // Its recorded results (the "Last result" card) and their verdict (the
   // header figure while no test runs).
   readonly property var lastResults: T.profileResults(st, shownProfile)
+  // A recorded per-core run with each core's clock: its grid is in the
+  // card, so the "results appear here" line goes.
+  readonly property bool lastHasCoreGrid: lastResults.some(function(r) {
+    return r.kind === "cpu" && T.resultCoreTiles([{ core: -1 }], r.result).length > 0
+  })
   // Boots that went down with its settings live (profiles[i].crashes).
   readonly property int lastCrashes: T.profileCrashes(st, shownProfile)
   // "Stock · untested", "Stock · ✓ passed 1 h ago", "Max · ✗ failed".
@@ -222,6 +227,9 @@ Column {
   }
   function stepFocused(dx) { Focus.step(focused, dx) }
   function activate() { Focus.activate(focused) }
+
+  // Line widths at caption size (T.resultLines breaks a result's lines).
+  FontMetrics { id: captionMetrics; font.family: page.fontFamily; font.pixelSize: Style.font.caption }
 
   component Caption: Text {
     wrapMode: Text.Wrap
@@ -458,17 +466,36 @@ Column {
           }
 
           // What the hardware did during the run (a newer daemon only):
-          // "peak 88 °C · 112 W · avg 4710 MHz (min 4380)".
+          // "peak 88 °C · 112 W · avg 4710 MHz (min 4380)"; a long tier line
+          // goes under the peaks instead of wrapping mid-figure.
           Caption {
             visible: text !== ""
             width: parent.width
-            text: lastRow.modelData.peaks
+            text: T.resultLines("", lastRow.modelData.peakPart, lastRow.modelData.clockPart,
+              function(s) { return captionMetrics.advanceWidth(s) }, width).join("\n")
           }
 
           Caption {
             visible: lastRow.modelData.coHint
             width: parent.width
             text: page.strings.t("test.last.cohint")
+          }
+
+          // A per-core run: each core's own clock while it ran alone, over
+          // its error count ("5120 MHz" / "0 err"), on the CPU page's tiles
+          // (T.resultCoreTiles; none for an all-core run).
+          CoreGrid {
+            readonly property var resultTiles: lastRow.modelData.kind === "cpu"
+              ? T.resultCoreTiles(Model.coreTiles(page.st, page.tune, null, null), lastRow.modelData.result) : []
+            visible: resultTiles.length > 0
+            width: parent.width
+            tiles: resultTiles
+            hasDense: page.hasDense
+            showClock: false
+            interactive: false
+            verdictLines: 2
+            okColor: page.okColor
+            foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
           }
         }
       }
@@ -489,7 +516,7 @@ Column {
       // the CPU page's tiles would look editable and mean nothing here):
       // the card's last line says where the results will go.
       Caption {
-        visible: page.coreList.length > 0
+        visible: page.coreList.length > 0 && !page.lastHasCoreGrid
         width: parent.width
         text: page.strings.t("test.grid.preview")
       }
@@ -550,6 +577,8 @@ Column {
             spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core") }), page.traceIsGpu)
     weights: []
     tick: ChartLib.historyTick(page.st ? page.st.history : null)
+    // The window, stated at the axis row's left end ("last 2 min").
+    note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))
     nowText: page.strings.t("gpu.chart.now")
     foreground: page.fg
     accent: page.accent
@@ -633,9 +662,7 @@ Column {
         primary: false
         anchors.verticalCenter: parent.verticalCenter
         text: page.suggestionStaged ? page.strings.t("test.staged") : page.strings.t("test.set").arg(page.suggestion ? T.fmtCo(page.suggestion.co) : "")
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(10)
-        verticalPadding: Style.space(3)
+        compact: true
         foreground: page.fg
         accent: page.accent
         fontFamily: page.fontFamily
@@ -664,27 +691,19 @@ Column {
     model: page.alive ? page.history : []
 
     // Line 1: "co-test · CPU 2 min ........ 1 h ago  ✓ passed · 0 errors",
-    // the same on every row, so the verdicts form one column. Line 2, dim:
-    // the tester's figure ("AVX-512, 37878 blocks total") and, when they
-    // fit after it, the run's peaks; else the peaks take a third line. The
-    // label carries the length, so no "short" tag here (the Last-result
-    // card keeps it).
+    // the same on every row, so the verdicts form one column. Then, dim,
+    // the tester's figure ("AVX-512, 37878 blocks total"), the run's peaks
+    // and its clock on as few lines as hold them, broken between figures
+    // (T.resultLines). The label carries the length, so no "short" tag
+    // here (the Last-result card keeps it).
     Column {
       id: historyRow
       required property var modelData
       width: parent.width
       spacing: Style.space(2)
       readonly property bool passed: modelData.passed === true
-      readonly property string detail: String(modelData.detail || "")
-      readonly property string peaks: String(modelData.peaks || "")
-      readonly property string joined: detail !== "" && peaks !== "" ? detail + " · " + peaks : detail + peaks
-      TextMetrics {
-        id: joinedMetrics
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-        text: historyRow.joined
-      }
-      readonly property bool peaksFit: detail === "" || peaks === "" || joinedMetrics.advanceWidth <= width
+      readonly property var lines: T.resultLines(String(modelData.detail || ""), String(modelData.peakPart || ""),
+        String(modelData.clockPart || ""), function(s) { return captionMetrics.advanceWidth(s) }, width)
 
       Item {
         width: parent.width
@@ -730,17 +749,13 @@ Column {
         }
       }
 
-      // The metric, with the peaks (a newer daemon only) after it when
-      // the line holds both.
-      Caption {
-        visible: text !== ""
-        width: parent.width
-        text: historyRow.peaksFit ? historyRow.joined : historyRow.detail
-      }
-      Caption {
-        visible: text !== ""
-        width: parent.width
-        text: historyRow.peaksFit ? "" : historyRow.peaks
+      Repeater {
+        model: historyRow.lines
+        Caption {
+          required property var modelData
+          width: historyRow.width
+          text: modelData
+        }
       }
     }
   }

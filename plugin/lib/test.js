@@ -365,8 +365,24 @@ function defaultKind(tune) {
 // for a CPU run, "peak 82 °C · 150 W · avg 2200 MHz" for a GPU one. The
 // average against the lowest clock is the tell of clock stretching. Any
 // missing figure is left out; "" when there are none.
+//
+// The clock says which clock it is when the daemon says (peaks.
+// cpu_mhz_series): a per-core run's "cpu_mhz_max" is the busiest core,
+// "busiest core avg 5150 MHz (min 4980)". With peaks.tiers ({fast:
+// {mhz_avg, mhz_min}, dense: {…}}, a newer daemon on a hybrid part) each
+// tier gets its own: "Zen 4 avg 5040 (min 4980) · Zen 4c avg 3720 (min
+// 3690) MHz".
+var TIER_NAMES = { fast: "Zen 4", dense: "Zen 4c" }
 function peaksLine(peaks, kind) {
-  if (!peaks || typeof peaks !== "object") return ""
+  var p = peaksParts(peaks, kind)
+  return [p.peak, p.clock].filter(function(s) { return s !== "" }).join(" · ")
+}
+
+// peaksLine in its two halves, so a row can break between them: `peak`
+// "peak 88 °C · 112 W", `clock` "avg 4710 MHz (min 4380)" (or the busiest
+// core's, or the tiers'). Either may be "".
+function peaksParts(peaks, kind) {
+  if (!peaks || typeof peaks !== "object") return { peak: "", clock: "" }
   var gpu = kind === "gpu"
   var temp = num(gpu ? peaks.gpu_temp : peaks.cpu_temp)
   var watts = num(gpu ? peaks.gpu_w : peaks.cpu_w)
@@ -375,10 +391,91 @@ function peaksLine(peaks, kind) {
   var peak = []
   if (temp !== null) peak.push(Math.round(temp) + " °C")
   if (watts !== null) peak.push(Math.round(watts) + " W")
-  var parts = peak.length ? ["peak " + peak.join(" · ")] : []
-  if (avg !== null && avg > 0) parts.push("avg " + Math.round(avg) + " MHz" + (min !== null && min > 0 ? " (min " + Math.round(min) + ")" : ""))
-  else if (min !== null && min > 0) parts.push("min " + Math.round(min) + " MHz")
-  return parts.join(" · ")
+  var tiers = gpu ? "" : tierClocks(peaks.tiers)
+  var who = !gpu && peaks.cpu_mhz_series === "cpu_mhz_max" ? "busiest core " : ""
+  var clock = tiers !== "" ? tiers
+    : avg !== null && avg > 0 ? who + "avg " + Math.round(avg) + " MHz" + (min !== null && min > 0 ? " (min " + Math.round(min) + ")" : "")
+    : min !== null && min > 0 ? who + "min " + Math.round(min) + " MHz"
+    : ""
+  return { peak: peak.length ? "peak " + peak.join(" · ") : "", clock: clock }
+}
+
+// A result's dim lines under its verdict, as few as fit `width`
+// (`measure(text)` gives a line's width): the tester's figure, the peaks
+// and the clock on one line when they fit, else broken before the clock,
+// else before the peaks, so a long tier line never wraps mid-figure.
+function resultLines(detail, peak, clock, measure, width) {
+  var join = function(list) { return list.filter(function(s) { return s !== "" }).join(" · ") }
+  var fits = function(s) { return s === "" || measure(s) <= width }
+  var lines
+  if (fits(join([detail, peak, clock]))) lines = [join([detail, peak, clock])]
+  else if (fits(join([detail, peak]))) lines = [join([detail, peak]), clock]
+  else if (fits(join([peak, clock]))) lines = [detail, join([peak, clock])]
+  else lines = [detail, peak, clock]
+  return lines.filter(function(s) { return s !== "" })
+}
+
+// Each tier's clock over the run, Zen 4 first, the unit once at the end:
+// "Zen 4 avg 5040 (min 4980) · Zen 4c avg 3720 (min 3690) MHz". "" unless
+// at least two tiers carry an average (one tier says no more than the
+// plain average).
+function tierClocks(tiers) {
+  if (!tiers || typeof tiers !== "object") return ""
+  var order = ["fast", "dense"].concat(Object.keys(tiers).filter(function(k) { return k !== "fast" && k !== "dense" }).sort())
+  var out = []
+  for (var i = 0; i < order.length; i++) {
+    var t = tiers[order[i]]
+    var a = t && typeof t === "object" ? num(t.mhz_avg) : null
+    if (a === null || a <= 0) continue
+    var m = num(t.mhz_min)
+    var name = TIER_NAMES[order[i]] || plain(order[i])
+    out.push(name + " avg " + Math.round(a) + (m !== null && m > 0 ? " (min " + Math.round(m) + ")" : ""))
+  }
+  return out.length >= 2 ? out.join(" · ") + " MHz" : ""
+}
+
+// A recorded per-core run's results on the Last-result card's core grid
+// (CoreGrid, showClock false): `tiles` from Model.coreTiles, `cpuTest` the
+// profile's cpu_test. Each tested core's own clock while it ran alone
+// (peaks.cores[].mhz_avg, "5120 MHz") over its error count ("0 err"):
+// from cpu_test.cores[] ({core, errors}) when the daemon keeps them, else
+// 0 for every core of a clean pass; a failed run with no per-core counts
+// shows the clock only. `test` "pass" | "fail" | null draws the tile's
+// verdict strip. [] for a run without per-core clocks (an all-core run,
+// an older daemon).
+// A list from the status, also once a Repeater's modelData has turned it
+// into a sequence object (Array.isArray is false for those); [] otherwise.
+function listOf(x) {
+  if (Array.isArray(x)) return x
+  if (x && typeof x === "object" && typeof x.length === "number") return Array.prototype.slice.call(x)
+  return []
+}
+
+function resultCoreTiles(tiles, cpuTest) {
+  var peaks = cpuTest && cpuTest.peaks && typeof cpuTest.peaks === "object" ? cpuTest.peaks : null
+  var list = peaks ? listOf(peaks.cores) : []
+  if (list.length === 0) return []
+  var clocks = {}
+  for (var i = 0; i < list.length; i++) if (list[i] && list[i].core !== undefined) clocks[String(list[i].core)] = num(list[i].mhz_avg)
+  var errs = {}
+  var counted = listOf(cpuTest.cores)
+  for (var j = 0; j < counted.length; j++) {
+    var c = counted[j]
+    if (c && c.core !== undefined) errs[String(c.core)] = num(c.errors) || 0
+  }
+  var clean = cpuTest.passed === true && !(num(cpuTest.errors) > 0)
+  return (tiles || []).map(function(t) {
+    var out = {}
+    for (var k in t) out[k] = t[k]
+    var key = String(t.core)
+    var mhz = Object.prototype.hasOwnProperty.call(clocks, key) ? clocks[key] : null
+    var e = Object.prototype.hasOwnProperty.call(errs, key) ? errs[key] : clean && mhz !== null ? 0 : null
+    out.verdictText = mhz !== null && mhz > 0 ? Math.round(mhz) + " MHz" : "—"
+    out.verdictSub = e !== null ? e + " err" : ""
+    out.test = e === null ? null : e > 0 ? "fail" : "pass"
+    out.errors = e || 0
+    return out
+  })
 }
 
 // How many times the profile's settings were live when the machine went
@@ -411,7 +508,11 @@ function resultRow(p, kind, r, now) {
     ago: fmtAgo(now, r.time),
     short: short,
     coHint: kind === "cpu" && passed && short && hasCo(p.tune),
-    peaks: peaksLine(r.peaks, kind)
+    peaks: peaksLine(r.peaks, kind),
+    peakPart: peaksParts(r.peaks, kind).peak,
+    clockPart: peaksParts(r.peaks, kind).clock,
+    // The recorded result itself (resultCoreTiles reads its per-core clocks).
+    result: r
   }
 }
 
@@ -608,6 +709,6 @@ if (typeof module !== "undefined") {
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
-    peaksLine: peaksLine, profileCrashes: profileCrashes
+    peaksLine: peaksLine, profileCrashes: profileCrashes, tierClocks: tierClocks, resultCoreTiles: resultCoreTiles, peaksParts: peaksParts, resultLines: resultLines, listOf: listOf
   }
 }

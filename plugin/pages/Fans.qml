@@ -210,10 +210,8 @@ Column {
   }
 
   // ---- the other sensors (the CPU is the header figure) ----
-  // A labelled row like every other: the readings start at the panel's
-  // control column. omarchy-fand's sensors first, then the board's
-  // (chipset, VRM) as one group, so a wrap moves the board pair together
-  // onto a second line.
+  // Two labelled rows like every other, the readings starting at the
+  // panel's control column: omarchy-fand's sensors, then the board's.
   component SensorReading: Row {
     property string label: ""
     property string value: ""
@@ -236,45 +234,50 @@ Column {
     }
   }
 
-  Item {
-    visible: page.fansAlive && page.otherSensors.length + page.boardSensors.length > 0
+  // A labelled row of readings, starting at the control column.
+  component SensorLine: Item {
+    id: sensorLine
+    property string label: ""
+    property var readings: []
+    visible: page.fansAlive && readings.length > 0
     width: parent.width
-    implicitHeight: Math.max(sensorsLabel.implicitHeight, sensorFlow.implicitHeight)
+    implicitHeight: Math.max(lineLabel.implicitHeight, lineFlow.implicitHeight)
 
-    RowLabel { id: sensorsLabel; root: page.root; anchors.left: parent.left; anchors.top: parent.top; text: page.strings.t("fans.sensors") }
+    RowLabel { id: lineLabel; root: page.root; anchors.left: parent.left; anchors.top: parent.top; text: sensorLine.label }
     Flow {
-      id: sensorFlow
-      anchors.left: sensorsLabel.right
+      id: lineFlow
+      anchors.left: lineLabel.right
       anchors.leftMargin: Style.space(8)
       anchors.right: parent.right
       anchors.top: parent.top
       spacing: Style.space(14)
       Repeater {
-        model: page.otherSensors
+        model: sensorLine.readings
         SensorReading {
           required property var modelData
           label: modelData.label
           value: modelData.text
-          urgent: modelData.urgent
-        }
-      }
-      // Board and module sensors flow on with the rest, each reading
-      // free to wrap on its own, so the lines fill.
-      Repeater {
-        model: page.boardSensors
-        SensorReading {
-          required property var modelData
-          label: modelData.label
-          value: modelData.text
-          // Where the reading comes from: a board sensor by its usual
+          urgent: !!modelData.urgent
+          // Where a board reading comes from: a board sensor by its usual
           // wiring, or a DIMM's own sensor; not a curve input.
-          HoverHandler { id: boardHover }
-          Controls.ToolTip.visible: boardHover.hovered
+          HoverHandler { id: readingHover }
+          Controls.ToolTip.visible: readingHover.hovered && !!modelData.tip
           Controls.ToolTip.delay: 400
-          Controls.ToolTip.text: modelData.tip
+          Controls.ToolTip.text: modelData.tip || ""
         }
       }
     }
+  }
+
+  // The fan daemon's sensors (GPU, VRAM, NVMe), then the board's own
+  // (chipset, VRM, DIMM) on a row of their own.
+  SensorLine {
+    label: page.strings.t("fans.sensors")
+    readings: page.otherSensors
+  }
+  SensorLine {
+    label: page.strings.t("fans.sensors.board")
+    readings: page.boardSensors
   }
 
   // ---- profile ----
@@ -471,12 +474,10 @@ Column {
             iconSpinning: fanRow.retesting
             text: fanRow.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
             tooltipText: page.strings.t("fans.retest.tip")
-            fontSize: Style.font.caption
+            compact: true
             foreground: page.fg
             accent: page.accent
             fontFamily: page.fontFamily
-            horizontalPadding: Style.space(6)
-            verticalPadding: Style.space(2)
             enabled: !page.calibrating
             hasCursor: page.focused === fanRepeater && fanRepeater.deafIds[fanRepeater.keyAt] === String(fanRow.modelData.id)
             onClicked: page.retest(fanRow.modelData.id)
@@ -580,12 +581,9 @@ Column {
         ? Fans.calibrationText(page.fst)
         : page.strings.t(page.confirmCalibrate ? "fans.calibrate.confirm" : "fans.calibrate")
       tooltipText: page.strings.t("fans.calibrate.tip")
-      fontSize: Style.font.caption
       foreground: page.confirmCalibrate ? page.urgent : page.fg
       accent: page.accent
       fontFamily: page.fontFamily
-      horizontalPadding: Style.space(8)
-      verticalPadding: Style.space(3)
       enabled: !page.calibrating
       onClicked: page.calibrate()
     }
