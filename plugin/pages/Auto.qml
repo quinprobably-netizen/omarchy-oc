@@ -91,6 +91,14 @@ Column {
     pickingIndex = pickingIndex === index ? -1 : index
   }
 
+  // Esc closes an open profile picker, then the add-rule card, before it
+  // closes the panel (Panel.qml).
+  function cancel() {
+    if (pickingIndex >= 0) { pickingIndex = -1; return true }
+    if (adding) { adding = false; return true }
+    return false
+  }
+
   // Scripting hook (and how the live check drives the pickers):
   //   omarchy-shell qqq.oc.auto pick 0      open rule 0's profile picker
   //   omarchy-shell qqq.oc.auto add         open the add-rule picker
@@ -253,8 +261,10 @@ Column {
     implicitWidth: pickText.implicitWidth + Style.space(18)
     implicitHeight: pickText.implicitHeight + Style.space(8)
     radius: height / 2
-    color: pickArea.containsMouse ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.14) : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06)
+    color: pickArea.containsMouse ? page.root.hoverFill : page.root.restFill
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    scale: pickArea.pressed ? page.root.pressScale : 1
+    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     CursorRing { visible: pick.hasCursor; baseRadius: pick.radius; foreground: page.fg; accent: page.accent }
     Text {
       id: pickText
@@ -293,17 +303,6 @@ Column {
     }
   }
 
-  // ---- offline ----
-  Text {
-    visible: !page.alive
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: Model.offlineHint(page.root.socketPath)
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
 
   // ---- rules ----
   // With Auto off and rules on the list, the hint says they are not
@@ -604,7 +603,7 @@ Column {
     x: page.controlX
     width: parent.width - x
     spacing: Style.space(8)
-    opacity: page.wdOn ? 1 : 0.45
+    opacity: page.wdOn ? 1 : page.root.disabledOpacity
 
     Text {
       anchors.verticalCenter: parent.verticalCenter
@@ -644,7 +643,7 @@ Column {
     visible: page.alive
     text: (page.cpuTripAbove ? page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC) + " " : "")
       + page.strings.t("auto.watchdog.gpu.note")
-    opacity: page.wdOn ? 1 : 0.45
+    opacity: page.wdOn ? 1 : page.root.disabledOpacity
   }
 
   SettingRow {
@@ -687,7 +686,7 @@ Column {
   Note {
     visible: page.alive && Auto.limitsStickOnFallback(page.st)
     text: page.strings.t("auto.watchdog.fallback.hint")
-    opacity: page.wdOn ? 1 : 0.45
+    opacity: page.wdOn ? 1 : page.root.disabledOpacity
   }
 
   SettingRow {

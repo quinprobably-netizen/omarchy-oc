@@ -3,6 +3,7 @@ import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
+import "../lib/tokens.js" as Tokens
 
 // One limit: label, a track with the stock value as a tick and the live
 // draw as a strip underneath, and the value readout. With no value (left
@@ -63,6 +64,8 @@ Item {
 
   readonly property bool active: disabledReason === "" && enabled
   readonly property color dim: Qt.darker(foreground, 1.4)
+  // The fainter print (range ends, "via Apply"): root.dim2 in Panel.qml.
+  property color dim2: Qt.rgba(dim.r, dim.g, dim.b, 0.78)
   property bool dragging: false
   property real liveValue: 0
   // The last value a key sent: held key repeats step from it, not from a
@@ -123,9 +126,7 @@ Item {
   // Range ends sit under the live-use strip when there is one.
   readonly property real rangeY: Style.space(7) + Style.space(6) + (hasUse ? Style.space(11) : Style.space(5))
   implicitHeight: showRange ? (hasUse ? Style.space(40) : Style.space(34)) : Style.space(30)
-  opacity: active ? 1 : 0.45
-
-  CursorRing { visible: slider.hasCursor; foreground: slider.foreground; accent: slider.accent }
+  opacity: active ? 1 : Tokens.DISABLED_OPACITY
 
   Text {
     id: labelText
@@ -150,10 +151,9 @@ Item {
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: slider.applyText
-    color: slider.dim
-    opacity: 0.75
+    color: slider.dim2
     font.family: slider.fontFamily
-    font.pixelSize: Style.font.caption - 1
+    font.pixelSize: Style.font.caption
   }
 
   Item {
@@ -164,6 +164,10 @@ Item {
     anchors.rightMargin: Style.space(8)
     anchors.top: parent.top
     anchors.bottom: parent.bottom
+
+    // The keyboard cursor rings the part ←/→ move: the track, not the
+    // label and readout.
+    CursorRing { visible: slider.hasCursor; foreground: slider.foreground; accent: slider.accent }
 
     Rectangle {
       id: track
@@ -195,6 +199,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         height: parent.height
         radius: parent.radius
+        z: 0
         width: slider.hasValue ? parent.width * slider.frac(slider.shownValue) : 0
         color: slider.staged || slider.stagingNow ? slider.accent
           : Model.num(slider.warnFrom) !== null && slider.hasValue && Number(slider.shownValue) > Number(slider.warnFrom) ? slider.warnColor
@@ -206,8 +211,21 @@ Item {
       }
 
       // Stock / spec value: a short tick through the track (never knob-sized,
-      // so an unset limit does not read as set).
+      // so an unset limit does not read as set). Z-order: track, fill,
+      // tick, knob. Where the fill runs under it, a 1 px cut in the
+      // surface colour either side keeps the tick reading above the fill.
       Rectangle {
+        z: 1
+        visible: stockTick.visible && slider.hasValue && slider.frac(slider.shownValue) > slider.frac(slider.stock)
+        width: stockTick.width + 2
+        height: parent.height
+        anchors.verticalCenter: parent.verticalCenter
+        x: stockTick.x - 1
+        color: Commons.Color.popups.background
+      }
+      Rectangle {
+        id: stockTick
+        z: 2
         visible: Model.num(slider.stock) !== null
         width: Math.max(2, Style.space(2))
         height: parent.height + Style.space(6)
@@ -281,10 +299,9 @@ Item {
       y: slider.rangeY
       textFormat: Text.PlainText
       text: Model.fmt(slider.from, 0) + slider.unit
-      color: slider.dim
-      opacity: 0.8
+      color: slider.dim2
       font.family: slider.fontFamily
-      font.pixelSize: Style.font.caption - 1
+      font.pixelSize: Style.font.caption
     }
     Text {
       visible: slider.showRange
@@ -292,10 +309,9 @@ Item {
       y: slider.rangeY
       textFormat: Text.PlainText
       text: Model.fmt(slider.to, 0) + slider.unit
-      color: slider.dim
-      opacity: 0.8
+      color: slider.dim2
       font.family: slider.fontFamily
-      font.pixelSize: Style.font.caption - 1
+      font.pixelSize: Style.font.caption
     }
 
     MouseArea {

@@ -231,51 +231,6 @@ Column {
     }
   }
 
-  // The one primary action on the page: an accent-filled button (the Ui
-  // Button's `selected` is a translucent foreground fill, not the accent),
-  // or a bordered one for Stop.
-  component ActionButton: Rectangle {
-    id: action
-    property string text: ""
-    property bool primary: true
-    property bool hasCursor: false
-    signal clicked()
-    implicitWidth: actionLabel.implicitWidth + Style.space(24)
-    implicitHeight: actionLabel.implicitHeight + Style.space(12)
-    radius: Style.cornerRadius
-    color: !action.primary ? (actionArea.containsMouse ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.12) : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06))
-      : actionArea.pressed ? Qt.darker(page.accent, 1.2)
-      : actionArea.containsMouse ? Qt.lighter(page.accent, 1.12)
-      : page.accent
-    border.width: action.primary ? 0 : 1
-    border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.35)
-    opacity: enabled ? 1 : 0.45
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-    scale: actionArea.pressed ? 0.97 : 1
-    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-
-    CursorRing { visible: action.hasCursor; baseRadius: action.radius; foreground: page.fg; accent: page.accent }
-
-    Text {
-      id: actionLabel
-      anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: action.text
-      color: action.primary ? Commons.Color.background : page.fg
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      font.bold: true
-    }
-    MouseArea {
-      id: actionArea
-      anchors.fill: parent
-      enabled: action.enabled
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: action.clicked()
-    }
-  }
-
   // ---- header ----
   // The corner figure is the elapsed clock while a test runs (the display
   // slot holds numbers only). Otherwise plain text carries the profile's
@@ -303,18 +258,6 @@ Column {
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
     }
-  }
-
-  // ---- offline ----
-  Text {
-    visible: !page.alive
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: Model.offlineHint(page.root.socketPath)
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
   }
 
   // ---- what to run: kind, length, the one start/stop button ----
@@ -375,6 +318,7 @@ Column {
       : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
     primary: !page.running
     enabled: page.alive
+    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     onClicked: page.running ? page.stop() : page.start(page.kind)
   }
 

@@ -148,11 +148,19 @@ Column {
 
   Timer { id: confirmTimer; interval: 4000; onTriggered: page.confirmCalibrate = false }
 
+  // Esc disarms Calibrate before it closes the panel (Panel.qml).
+  function cancel() {
+    if (!confirmCalibrate) return false
+    confirmCalibrate = false
+    confirmTimer.stop()
+    return true
+  }
+
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   // Tab walks the controls; the curve tabs are the strip above the editor,
   // so ←/→ on it switch curves.
   property int cursor: -1
-  readonly property var focusables: [profileSeg, fanRepeater, curveTabSeg, calibrateButton, biosToggle]
+  readonly property var focusables: [fandCard, profileSeg, fanRepeater, curveTabSeg, calibrateButton, biosToggle]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -181,27 +189,18 @@ Column {
     valueUrgent: page.critical || page.stalled
   }
 
-  // ---- offline ----
-  Text {
-    visible: !page.alive
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: Model.offlineHint(page.root.socketPath)
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
-
-  Text {
+  // omarchy-fand away: the offline card's anatomy (the status poll is the
+  // retry, every 2 s while the panel is open).
+  OfflineCard {
+    id: fandCard
     visible: page.alive && page.polled && !page.fansAlive
+    copyCursor: page.focused === fandCard
     width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: page.strings.t("fans.offline") + (page.statusError !== "" ? "\n" + page.statusError : "")
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    root: page.root
+    reason: page.strings.t("offline.fand")
+    command: Model.FAND_START
+    retryText: (page.statusError !== "" ? page.statusError + " · " : "")
+      + page.strings.t("offline.retry.plain").arg(2)
   }
 
   // ---- the other sensors (the CPU is the header figure) ----

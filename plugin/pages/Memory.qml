@@ -111,12 +111,6 @@ Column {
     valueUrgent: page.head.urgent
   }
 
-  // ---- offline ----
-  Body {
-    visible: !page.alive
-    text: Model.offlineHint(page.root.socketPath)
-  }
-
   // ---- usage ----
   SectionLabel {
     visible: page.alive

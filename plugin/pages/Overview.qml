@@ -9,7 +9,7 @@ import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
 import "../components"
 
-// Overview page: header with the CPU temperature, the alert banner, the
+// Overview page: header with the CPU temperature, the
 // limits-held-until-reboot line, the automation line, live tiles with
 // pinned sparklines and the profile chips. The held line, the automation
 // line and every tile open a page, and each ends with a "›" to say so.
@@ -73,12 +73,20 @@ Column {
 
   Timer { id: armTimer; interval: 6000; onTriggered: page.armed = "" }
 
+  // Esc disarms an armed chip before it closes the panel (Panel.qml).
+  function cancel() {
+    if (armed === "") return false
+    armed = ""
+    armTimer.stop()
+    return true
+  }
+
   onAliveChanged: if (!alive) { fanMax = null; armed = "" }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   // The tiles and the chips are one stop each; ←/→ move inside them.
   property int cursor: -1
-  readonly property var focusables: [clearButton, heldLine, autoLine, grid, chipFlow]
+  readonly property var focusables: [heldLine, autoLine, grid, chipFlow]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -125,61 +133,8 @@ Column {
     valueUrgent: page.cpuMax !== null && Model.num(page.cpuTemp) !== null && page.cpuTemp >= page.cpuMax
   }
 
-  // ---- offline ----
-  Text {
-    visible: !page.alive
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: Model.offlineHint(page.root.socketPath)
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
-
-  // The Keep/Revert window is the PendingBar under every page (Panel.qml).
-
-  // ---- alert ----
-  Rectangle {
-    visible: page.root.alert !== ""
-    width: parent.width
-    implicitHeight: alertRow.implicitHeight + Style.space(16)
-    radius: Style.cornerRadius
-    color: Qt.rgba(page.urgent.r, page.urgent.g, page.urgent.b, 0.14)
-    border.width: 1
-    border.color: Qt.rgba(page.urgent.r, page.urgent.g, page.urgent.b, 0.5)
-
-    Row {
-      id: alertRow
-      anchors.verticalCenter: parent.verticalCenter
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.margins: Style.space(8)
-      spacing: Style.space(8)
-
-      Text {
-        width: parent.width - clearButton.width - parent.spacing
-        anchors.verticalCenter: parent.verticalCenter
-        wrapMode: Text.Wrap
-        textFormat: Text.PlainText
-        text: page.root.alert
-        color: page.urgent
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
-      Button {
-        id: clearButton
-        anchors.verticalCenter: parent.verticalCenter
-        text: page.strings.t("alert.clear")
-        fontSize: Style.font.caption
-        foreground: page.fg
-        fontFamily: page.fontFamily
-        bordered: true
-        hasCursor: page.focused === clearButton
-        onClicked: page.root.clearAlert()
-      }
-    }
-  }
+  // The Keep/Revert window and the alert are cards above every page
+  // (Panel.qml).
 
   // ---- limits held until reboot (a door to the CPU page) ----
   // The SMU keeps an earlier profile's limits when their stock values
@@ -189,8 +144,20 @@ Column {
     visible: page.alive && page.held !== ""
     width: parent.width
     implicitHeight: heldText.implicitHeight
+    scale: heldMouse.pressed ? page.root.pressScale : 1
+    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
     function keyActivate() { page.root.showPage("cpu") }
+
+    // A line, not a pill: no fill at rest, the hover fill just outside it
+    // (where the cursor ring sits) under the pointer.
+    Rectangle {
+      anchors.fill: parent
+      anchors.margins: -Style.space(3)
+      radius: Style.cornerRadius
+      color: heldMouse.containsMouse ? page.root.hoverFill : "transparent"
+      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    }
 
     CursorRing { visible: page.focused === heldLine; foreground: page.fg; accent: page.accent }
 
@@ -233,7 +200,9 @@ Column {
     width: parent.width
     implicitHeight: autoText.implicitHeight + Style.space(14)
     radius: Style.cornerRadius
-    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, autoMouse.containsMouse ? 0.11 : 0.06)
+    color: autoMouse.containsMouse ? page.root.hoverFill : page.root.restFill
+    scale: autoMouse.pressed ? page.root.pressScale : 1
+    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
 
     function keyActivate() { page.root.showPage("auto") }

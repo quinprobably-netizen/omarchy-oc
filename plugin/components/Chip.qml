@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
+import "../lib/tokens.js" as Tokens
 
 // A profile pill. `on` is the active profile; `warn` marks a risky profile
 // that has never been kept through its Keep/Revert window, drawn as a small
@@ -40,15 +41,15 @@ Rectangle {
   implicitHeight: label.implicitHeight + Style.space(6)
   radius: Style.cornerRadius > 0 ? height / 2 : 0
   color: on ? accent
-    : user ? (hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.08) : "transparent")
-    : hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
-    : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
+    : user ? (hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.HOVER_FILL) : "transparent")
+    : hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.HOVER_FILL)
+    : Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.REST_FILL)
   border.width: (user || armed) && !on ? 1 : 0
   border.color: armed ? Qt.rgba(urgent.r, urgent.g, urgent.b, 0.8)
     : Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.45 : 0.3)
 
   Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-  scale: mouseArea.pressed ? 0.97 : 1
+  scale: mouseArea.pressed ? Tokens.PRESS_SCALE : 1
   Behavior on scale {
     NumberAnimation { duration: Style.duration(160); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
   }

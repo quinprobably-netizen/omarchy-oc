@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "../lib/focus.js" as Focus
+import "../lib/tokens.js" as Tokens
 
 // A pick-one strip: a dim pill with the chosen segment filled.
 //
@@ -50,8 +51,8 @@ Rectangle {
   implicitWidth: row.implicitWidth + pad * 2
   implicitHeight: row.implicitHeight + pad * 2
   radius: Style.cornerRadius
-  color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
-  opacity: enabled ? 1 : 0.45
+  color: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.REST_FILL)
+  opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
   CursorRing { visible: seg.hasCursor; baseRadius: seg.radius; foreground: seg.foreground; accent: seg.accent }
 
@@ -74,10 +75,13 @@ Rectangle {
         implicitHeight: label.implicitHeight + Style.space(6)
         radius: seg.radius > 0 ? Math.max(2, seg.radius - seg.pad) : 0
         color: on ? Style.selectedFillFor(seg.foreground, seg.accent)
-          : mouse.containsMouse ? Qt.rgba(seg.foreground.r, seg.foreground.g, seg.foreground.b, 0.08)
+          // On the strip's rest fill: the sum reads as the hover fill.
+          : mouse.containsMouse ? Qt.rgba(seg.foreground.r, seg.foreground.g, seg.foreground.b, Tokens.HOVER_FILL - Tokens.REST_FILL)
           : "transparent"
 
         Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+        scale: mouse.pressed ? Tokens.PRESS_SCALE : 1
+        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
         Text {
           id: label

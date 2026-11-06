@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../lib/tokens.js" as Tokens
 
 // A compact labelled switch for a settings row ("Boost [on]"). The caller
 // owns the value: bind `checked` and act on `toggled(checked)`, which
@@ -37,7 +38,7 @@ Item {
 
   implicitWidth: row.implicitWidth
   implicitHeight: row.implicitHeight
-  opacity: enabled ? 1 : 0.45
+  opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
   function keyActivate() { request(!shownChecked) }
   function keyStep(dx) { if ((dx > 0) !== shownChecked) request(dx > 0) }
@@ -66,10 +67,16 @@ Item {
       width: Style.space(30)
       height: Style.space(16)
       radius: Style.cornerRadius > 0 ? height / 2 : 0
-      color: toggle.shownChecked ? toggle.accent : "transparent"
+      // Hover: the on track lightens like a primary button; the off
+      // track takes the hover fill inside its outline.
+      color: toggle.shownChecked ? (mouse.containsMouse ? Qt.lighter(toggle.accent, 1.12) : toggle.accent)
+        : mouse.containsMouse ? Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, Tokens.HOVER_FILL)
+        : "transparent"
       border.width: toggle.shownChecked ? 0 : 1
       border.color: Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, mouse.containsMouse ? 0.6 : 0.35)
       Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      scale: mouse.pressed ? Tokens.PRESS_SCALE : 1
+      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
       Rectangle {
         width: parent.height - Style.space(6)

@@ -17,6 +17,17 @@
   "pending.revert": "Revert",
   "alert.clear": "Clear",
   "keys.legend": "Tab controls · ←→ adjust · Enter activates · ↑↓ pages · Esc closes",
+  "keys.legend.short": "↑↓ pages · Esc closes",
+  "offline.reason": "omarchy-ocd is not running (no daemon at %1).",
+  "offline.retry": {
+    "one": "retrying every %1 s · %2 attempt",
+    "other": "retrying every %1 s · %2 attempts"
+  },
+  "offline.retry.plain": "retrying every %1 s",
+  "offline.copy": "Copy",
+  "offline.copied": "Copied",
+  "offline.copy.tip": "Copy the command to the clipboard",
+  "offline.fand": "omarchy-fand is not running.",
   "profiles.neverkept": "Risky and never kept through a Keep/Revert window",
   "profiles.armed.tip": "Sets CPU power limits whose stock values cannot be read back: they stay until reboot, Keep/Revert cannot undo them.",
   "stage.changes": {

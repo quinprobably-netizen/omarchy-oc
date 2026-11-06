@@ -77,6 +77,7 @@ Grid {
       color: tile.on ? Style.selectedFillFor(grid.foreground, grid.accent)
         : area.containsMouse && grid.interactive ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
         : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.06)
+      scale: area.pressed ? 0.97 : 1 // root.pressScale (fills are root.hoverFill / restFill)
       // Every tile has a faint outline. The accent is state: the selected
       // core in full, a staged or overridden one fainter, so the change
       // shows at the core before Apply.
