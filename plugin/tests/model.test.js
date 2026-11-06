@@ -364,12 +364,22 @@ test("cpuSpec matches the exact model name", () => {
 test("limitView: no PM table draws the AMD spec tick and caps Tctl at Tjmax", () => {
   const st = noTable()
   const fast = M.limitView(st, "fast", "smu.fast_w", null, null)
-  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 10, max: 200, staged: false, held: false })
+  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 10, max: 200, set: false, staged: false, held: false })
   const tctl = M.limitView(st, "tctl", "smu.tctl_c", null, null)
   assert.equal(tctl.stock, 95)
   assert.equal(tctl.max, 95)
-  // No spec value for TDC: no tick.
-  assert.equal(M.limitView(st, "tdc", "smu.tdc_a", null, null).stock, null)
+  // TDC and EDC: the AM5 65 W socket limits, each on its own row and
+  // within the daemon's bounds.
+  const tdc = M.limitView(st, "tdc", "smu.tdc_a", null, null)
+  assert.equal(tdc.stock, 75)
+  assert.equal(tdc.stockSpec, true)
+  const edc = M.limitView(st, "edc", "smu.edc_a", null, null)
+  assert.equal(edc.stock, 150)
+  assert.ok(edc.stock >= edc.min && edc.stock <= edc.max, "the spec tick sits on the track")
+  // No spec value for STAPM: no tick, the daemon's bounds.
+  const stapm = M.limitView(st, "stapm", "smu.stapm_w", null, null)
+  assert.equal(stapm.stock, null)
+  assert.deepEqual([stapm.min, stapm.max], [10, 200])
   // An unknown part: no tick, the daemon's bound.
   const other = noTable({}, { cpu: { ...status6.cpu, model: "AMD Ryzen 9 7950X 16-Core Processor" } })
   const o = M.limitView(other, "tctl", "smu.tctl_c", null, null)
@@ -394,10 +404,18 @@ test("limitView: staged, profile and applied values", () => {
   const set = M.limitView(st, "fast", "smu.fast_w", tune, null)
   assert.equal(set.value, 120)
   assert.equal(set.held, false, "the profile asks for it")
+  assert.equal(set.set, true, "the reset link shows")
   assert.equal(set.staged, false)
   const staged = M.limitView(st, "fast", "smu.fast_w", tune, { "smu.fast_w": 100 })
   assert.equal(staged.value, 100)
   assert.equal(staged.staged, true)
+  // The built-in Max profile sets STAPM: the row shows it as set.
+  const stapm = M.limitView(noTable({ applied: { stapm_w: 110 } }), "stapm", "smu.stapm_w", { smu: { stapm_w: 110 } }, null)
+  assert.equal(stapm.value, 110)
+  assert.equal(stapm.set, true)
+  assert.equal(stapm.held, false)
+  // A staged value on an unset limit is not "set" (nothing to reset yet).
+  assert.equal(M.limitView(st, "slow", "smu.slow_w", null, { "smu.slow_w": 100 }).set, false)
 })
 
 test("limitView: a value the SMU keeps until reboot is held", () => {
@@ -414,29 +432,40 @@ test("limitView: a value the SMU keeps until reboot is held", () => {
   assert.equal(M.limitView(noTable({ needs_reboot: ["fast"] }), "fast", "smu.fast_w", null, { "smu.fast_w": 90 }).held, false)
 })
 
-test("limitReadout: value, TDC with EDC, held and auto with the tick's value", () => {
-  const w = { held: "%1 held", heldUnknown: "held", auto: "auto", spec: "%1 spec", stock: "%1 stock" }
-  assert.equal(M.limitReadout({ value: 88, held: false }, " W", null, w), "88 W")
-  assert.equal(M.limitReadout({ value: 60, held: false }, " A", 90, w), "60 / 90 A")
-  assert.equal(M.limitReadout({ value: 60, held: false }, " A", null, w), "60 A")
-  assert.equal(M.limitReadout({ value: 120, held: true }, " W", null, w), "120 W held")
-  assert.equal(M.limitReadout({ value: null, held: true }, " W", null, w), "held")
-  // Unset: the firmware decides. The tick's value says what that is when known.
-  assert.equal(M.limitReadout({ value: null, held: false }, " W", null, w), "auto")
-  assert.equal(M.limitReadout({ value: null, held: false, stock: 88, stockSpec: true }, " W", null, w), "auto · 88 W spec")
-  assert.equal(M.limitReadout({ value: null, held: false, stock: 75, stockSpec: false }, " W", null, w), "auto · 75 W stock")
-  assert.equal(M.limitReadout(null, " W", null, w), "auto")
+test("limitReadout: a set value, held, and stock with the tick's provenance", () => {
+  const w = { held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec", boot: "%1 at boot" }
+  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: true }, " W", w), { readout: "88 W", note: "" })
+  assert.deepEqual(M.limitReadout({ value: 60, held: false, set: true, stock: 75 }, " A", w), { readout: "60 A", note: "" })
+  assert.deepEqual(M.limitReadout({ value: 120, held: true }, " W", w), { readout: "120 W held", note: "" })
+  assert.deepEqual(M.limitReadout({ value: null, held: true }, " W", w), { readout: "held", note: "" })
+  // Unset: it reads "stock", never "auto". The tick's value and where it
+  // comes from go on the note line when known.
+  assert.deepEqual(M.limitReadout({ value: null, held: false }, " W", w), { readout: "stock", note: "" })
+  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 88, stockSpec: true }, " W", w), { readout: "stock", note: "88 W spec" })
+  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 75, stockSpec: false }, " W", w), { readout: "stock", note: "75 W at boot" })
+  assert.deepEqual(M.limitReadout(null, " W", w), { readout: "stock", note: "" })
+  // With a PM table the stock value is in force: the number, then "stock".
+  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: false, stock: 88 }, " W", w), { readout: "88 W", note: "stock" })
+  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: true, stock: 88 }, " W", w), { readout: "88 W", note: "" }, "staged back to stock: the staged line takes the slot")
+  assert.deepEqual(M.limitReadout({ value: 80, held: false, set: false, staged: false, stock: 88 }, " W", w), { readout: "80 W", note: "" }, "a value nobody asked for is not stock")
   // The real thing: the 8500G without a PM table.
-  assert.equal(M.limitReadout(M.limitView(noTable(), "fast", "smu.fast_w", null, null), " W", null, w), "auto · 88 W spec")
-  assert.equal(M.limitReadout(M.limitView(noTable(), "tdc", "smu.tdc_a", null, null), " A", null, w), "auto")
+  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "fast", "smu.fast_w", null, null), " W", w), { readout: "stock", note: "88 W spec" })
+  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "tdc", "smu.tdc_a", null, null), " A", w), { readout: "stock", note: "75 A spec" })
+  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "edc", "smu.edc_a", null, null), " A", w), { readout: "stock", note: "150 A spec" })
+  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "stapm", "smu.stapm_w", null, null), " W", w), { readout: "stock", note: "" })
+  // With the PM table, an untouched limit: its number over "stock".
+  const live = { ...status6, caps: { smu: true, pm_table: true }, smu: { ...smuLive, needs_reboot: [] } }
+  assert.deepEqual(M.limitReadout(M.limitView(live, "slow", "smu.slow_w", null, null), " W", w), { readout: "75 W", note: "stock" })
+  assert.deepEqual(M.limitReadout(M.limitView(live, "slow", "smu.slow_w", { smu: { slow_w: 75 } }, null), " W", w), { readout: "75 W", note: "" }, "set to the stock number is still set")
 })
 
-test("edcAssumed: only while a TDC value shows and the stock ratio is unknown", () => {
-  assert.equal(M.edcAssumed({ value: 60 }, null, null), true)
-  assert.equal(M.edcAssumed({ value: 60 }, 60, null), true)
-  assert.equal(M.edcAssumed({ value: 60 }, 60, 90), false)
-  assert.equal(M.edcAssumed({ value: null }, null, null), false)
-  assert.equal(M.edcAssumed(null, null, null), false)
+test("CPU_SPECS: the 8500G's TDC/EDC are the AM5 65 W socket limits, inside the slider bounds", () => {
+  const spec = M.cpuSpec(status6)
+  assert.equal(spec.limits.tdc, 75)
+  assert.equal(spec.limits.edc, 150)
+  assert.ok(spec.limits.edc <= M.LIMIT_BOUNDS.edc[1] && spec.limits.edc >= M.LIMIT_BOUNDS.edc[0])
+  assert.ok(spec.limits.tdc <= M.LIMIT_BOUNDS.tdc[1] && spec.limits.tdc >= M.LIMIT_BOUNDS.tdc[0])
+  assert.deepEqual(M.limitRow(smuLive, "stapm"), { value: 65, stock: 65, use: 30, min: 10, max: 200 })
 })
 
 test("stagedSmu: any staged smu.* key", () => {
@@ -488,7 +517,7 @@ test("cpuHeadline", () => {
   const h = M.cpuHeadline(status6)
   assert.equal(h.caption, "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c")
   assert.equal(h.value, "71 °C")
-  assert.equal(h.valueLabel, "Tctl · 38 W")
+  assert.equal(h.valueLabel, "Tctl · pkg 38 W")
   assert.equal(h.urgent, false)
   const noPower = { ...status6, cpu: { ...status6.cpu, reading: { temp: 40.2, package_w: null } } }
   assert.equal(M.cpuHeadline(noPower).value, "40 °C")
@@ -497,7 +526,7 @@ test("cpuHeadline", () => {
   assert.equal(M.cpuHeadline(hot).urgent, true, "within 5 °C of the 8500G's Tjmax")
   const noTemp = { ...status6, cpu: { ...status6.cpu, reading: { temp: null, package_w: 20 } } }
   assert.equal(M.cpuHeadline(noTemp).value, "")
-  assert.equal(M.cpuHeadline(noTemp).valueLabel, "20 W")
+  assert.equal(M.cpuHeadline(noTemp).valueLabel, "pkg 20 W")
   const plain = { ...status6, cpu: { ...status6.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor", knobs: { has_dense: false },
     cores: [{ core: 0, tier: "fast" }, { core: 1, tier: "fast" }] } }
   assert.equal(M.cpuHeadline(plain).caption, "Ryzen 7 7800X3D · 2 cores")
@@ -527,12 +556,33 @@ test("fmtCo writes a real minus and a plus", () => {
   assert.equal(M.fmtCo(null), "—")
 })
 
-test("edcFor keeps EDC at the stock ratio to TDC, 1.5 when unknown", () => {
-  assert.equal(M.edcFor(60, 60, 90), 90)
-  assert.equal(M.edcFor(80, 60, 90), 120)
-  assert.equal(M.edcFor(100, null, null), 150)
-  assert.equal(M.edcFor(200, 60, 90), 250, "clamped to the daemon's bound")
-  assert.equal(M.edcFor(5, 60, 90), 10)
+test("coBeyondBios: past −30 is outside what PBO's BIOS page offers", () => {
+  assert.equal(M.CO_BIOS_MIN, -30)
+  assert.equal(M.coBeyondBios(-31), true)
+  assert.equal(M.coBeyondBios(-50), true)
+  assert.equal(M.coBeyondBios("-35"), true)
+  assert.equal(M.coBeyondBios(-30), false)
+  assert.equal(M.coBeyondBios(0), false)
+  assert.equal(M.coBeyondBios(30), false)
+  assert.equal(M.coBeyondBios(null), false)
+  assert.equal(M.coBeyondBios(undefined), false)
+})
+
+test("tierTag: only the Zen 4 cores of a hybrid part carry a tag", () => {
+  assert.equal(M.tierTag("fast", true), "Zen 4")
+  assert.equal(M.tierTag("dense", true), "")
+  assert.equal(M.tierTag("fast", false), "")
+  assert.equal(M.tierTag("weird", true), "")
+  const tags = M.coreTiles(status6, null).map(t => M.tierTag(t.tier, true))
+  assert.deepEqual(tags, ["Zen 4", "", "", "", "Zen 4", ""])
+})
+
+test("isRisky: every SMU power limit is staged, STAPM included; a clear goes live", () => {
+  assert.equal(M.isRisky("smu.stapm_w", 110, 150), true)
+  assert.equal(M.isRisky("smu.tdc_a", 75, 150), true)
+  assert.equal(M.isRisky("smu.edc_a", 150, 150), true)
+  assert.equal(M.isRisky("smu.stapm_w", null, 150), false)
+  assert.equal(M.isRisky("smu.edc_a", null, 150), false)
 })
 
 test("EPP options are the four the daemon accepts", () => {

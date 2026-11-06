@@ -5,9 +5,11 @@ import "../Model.js" as Model
 
 // One tile per physical core:
 //
-//   C2      Zen 4c      core number, tier tag (hybrid parts only)
-//        −20            Curve Optimizer count (accent: per-core override
-//                       or staged; "±0" dimmed at stock)
+//   C0      Zen 4       core number, and a tier tag on the Zen 4 cores of
+//                       a hybrid part (the Zen 4c cores carry none)
+//        −20            Curve Optimizer offset (accent: per-core override
+//                       or staged; "±0" dimmed at stock; urgent past −30,
+//                       outside the BIOS range)
 //     4.96 GHz ✓        the core's clock now, and a verdict when there is one
 //
 // `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
@@ -16,7 +18,8 @@ import "../Model.js" as Model
 // (okColor passed, urgent failed). A live test (the Test page) sets `test`
 // "run" for a core under load (accent strip, "…") and `errors` for the
 // count on a failed one ("3✗"). Tapping a tile emits `tapped(core)`;
-// `selected` outlines that core.
+// `selected` outlines that core in the accent, as a staged or overridden
+// core is; every other tile has a faint foreground outline.
 Grid {
   id: grid
 
@@ -49,8 +52,9 @@ Grid {
       required property var modelData
       readonly property bool on: modelData.core === grid.selected
       readonly property bool marked: !!modelData.override || !!modelData.staged
+      readonly property bool beyond: Model.coBeyondBios(modelData.co)
       readonly property color verdict: modelData.test === "pass" ? grid.okColor : modelData.test === "run" ? grid.accent : grid.urgent
-      readonly property string tier: Model.tierLabel(modelData.tier, grid.hasDense)
+      readonly property string tier: Model.tierTag(modelData.tier, grid.hasDense)
 
       width: grid.cell
       implicitHeight: col.implicitHeight + Style.space(10)
@@ -58,10 +62,13 @@ Grid {
       color: tile.on ? Style.selectedFillFor(grid.foreground, grid.accent)
         : area.containsMouse ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
         : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.06)
-      // Selected: a full outline. A staged value: a faint one, so the
-      // change shows at the core before Apply.
-      border.width: tile.on || tile.modelData.staged ? 1 : 0
-      border.color: tile.on ? grid.accent : Qt.rgba(grid.accent.r, grid.accent.g, grid.accent.b, 0.5)
+      // Every tile has a faint outline. The accent is state: the selected
+      // core in full, a staged or overridden one fainter, so the change
+      // shows at the core before Apply.
+      border.width: 1
+      border.color: tile.on ? grid.accent
+        : tile.marked ? Qt.rgba(grid.accent.r, grid.accent.g, grid.accent.b, 0.5)
+        : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
       clip: true
 
       Behavior on color { ColorAnimation { duration: Style.duration(120) } }
@@ -121,8 +128,9 @@ Grid {
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
           text: Model.fmtCo(tile.modelData.co)
-          // Stock ("±0") sits back; a set value stands out, a marked one in accent.
-          color: tile.marked ? grid.accent : Model.num(tile.modelData.co) === 0 ? grid.dim : grid.foreground
+          // Stock ("±0") sits back; a set value stands out, a marked one in
+          // accent; past the BIOS range is urgent whatever else it is.
+          color: tile.beyond ? grid.urgent : tile.marked ? grid.accent : Model.num(tile.modelData.co) === 0 ? grid.dim : grid.foreground
           font.family: grid.fontFamily
           font.pixelSize: Style.font.subtitle
           font.bold: true

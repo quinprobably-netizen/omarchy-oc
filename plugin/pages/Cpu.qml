@@ -26,7 +26,6 @@ Column {
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var tune: profile && profile.tune ? profile.tune : null
   readonly property var stagedChanges: root.staged ? root.staged.changes : null
-  readonly property var smu: st ? st.smu : null
   readonly property string smuReason: Model.smuDisabledReason(st)
   readonly property bool smuOk: smuReason === ""
   readonly property string limitsHint: Model.limitsHint(st)
@@ -44,16 +43,14 @@ Column {
   readonly property var tiles: Model.coreTiles(st, tune, null, stagedChanges)
   readonly property var testLine: Model.cpuTestSummary(profile ? profile.cpu_test : null)
   readonly property bool hasDense: !!(knobs && knobs.has_dense)
-  readonly property var tdcRow: Model.limitRow(smu, "tdc")
-  readonly property var edcRow: Model.limitRow(smu, "edc")
-  readonly property var edcView: Model.limitView(st, "edc", "smu.edc_a", tune, stagedChanges)
-  readonly property var tdcView: Model.limitView(st, "tdc", "smu.tdc_a", tune, stagedChanges)
   readonly property var readoutWords: ({
     held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
-    auto: strings.t("cpu.limit.auto"), spec: strings.t("cpu.limit.spec"), stock: strings.t("cpu.limit.stock")
+    stock: strings.t("cpu.stock"), spec: strings.t("cpu.limit.spec"), boot: strings.t("cpu.limit.stock")
   })
-  // A built-in profile forks into "custom" on the first edit: say so up front.
+  // A built-in profile forks into "custom" on the first live edit: the
+  // live section's hint says so.
   readonly property string editNote: Model.editNote(st)
+  readonly property int coAllValue: Model.coAll(tune, stagedChanges)
 
   property int selectedCore: -1
   readonly property var selectedTile: {
@@ -64,11 +61,15 @@ Column {
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
 
+  // Each limit on its own row, set on its own: the three power limits by
+  // time constant (fast, slow, STAPM), then the thermal and current ones.
   readonly property var limitRows: [
     { stem: "fast", key: "smu.fast_w", label: strings.t("cpu.ppt_fast"), unit: " W" },
     { stem: "slow", key: "smu.slow_w", label: strings.t("cpu.ppt_slow"), unit: " W" },
+    { stem: "stapm", key: "smu.stapm_w", label: strings.t("cpu.stapm"), unit: " W" },
     { stem: "tctl", key: "smu.tctl_c", label: strings.t("cpu.tctl"), unit: " °C" },
-    { stem: "tdc", key: "smu.tdc_a", label: strings.t("cpu.tdc_edc"), unit: " A", pair: true }
+    { stem: "tdc", key: "smu.tdc_a", label: strings.t("cpu.tdc"), unit: " A" },
+    { stem: "edc", key: "smu.edc_a", label: strings.t("cpu.edc"), unit: " A" }
   ]
 
   readonly property var cstateOptions: [
@@ -110,7 +111,7 @@ Column {
     root: page.root
     width: parent.width
     title: page.strings.t("page.cpu")
-    caption: page.st ? page.head.caption + (page.editNote !== "" ? " · " + page.editNote : "") : page.strings.t("overview.offline")
+    caption: page.st ? page.head.caption : page.strings.t("overview.offline")
     value: page.head.value
     valueLabel: page.head.valueLabel
     valueUrgent: page.head.urgent
@@ -129,7 +130,7 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("cpu.state")
-    hint: page.strings.t("cpu.state.hint")
+    hint: page.strings.t(page.editNote !== "" ? "cpu.state.hint.custom" : "cpu.state.hint")
   }
 
   Row {
@@ -277,14 +278,12 @@ Column {
       required property var modelData
       hasCursor: page.focused === limit
       readonly property var view: Model.limitView(page.st, modelData.stem, modelData.key, page.tune, page.stagedChanges)
-      readonly property bool isStaged: view.staged || (modelData.pair === true && page.edcView.staged)
+      // "stock" over a dim "150 A spec" line; room for "120 W held".
+      readonly property var lines: Model.limitReadout(view, modelData.unit, page.readoutWords)
 
       width: parent.width
       labelWidth: page.root.labelWidth
-      // "auto" over a dim "88 W spec" line; room for "60 / 90 A held".
       readoutWidth: Style.space(92)
-      readonly property string fullReadout: Model.limitReadout(view, modelData.unit, modelData.pair ? page.edcView.value : null, page.readoutWords)
-      readonly property int splitAt: view.value === null && !view.held ? fullReadout.indexOf(" · ") : -1
       label: modelData.label
       value: view.value
       stock: view.stock
@@ -293,31 +292,24 @@ Column {
       to: view.max
       unit: modelData.unit
       showRange: true
-      readout: splitAt >= 0 ? fullReadout.substring(0, splitAt) : fullReadout
-      note: splitAt >= 0 ? fullReadout.substring(splitAt + 3) : ""
+      readout: lines.readout
+      note: lines.note
+      // A set limit has a way back to the firmware default: the link
+      // clears the key, which is never risky, so it goes live at once.
+      resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
+      onReset: page.edit(modelData.key, null)
       // Held until reboot: the readout and fill go urgent, with the reason
       // on the line under it (the slot a staged value uses).
-      staged: isStaged || view.held
-      stagedText: view.held && !isStaged ? page.strings.t("cpu.limit.until_reboot") : page.strings.t("cpu.limit.staged")
-      accent: view.held && !isStaged ? page.urgent : page.accent
+      staged: view.staged || view.held
+      stagedText: view.held && !view.staged ? page.strings.t("cpu.limit.until_reboot") : page.strings.t("cpu.limit.staged")
+      accent: view.held && !view.staged ? page.urgent : page.accent
+      fillColor: page.root.dataColor
       stockColor: page.root.stockColor
       useColor: page.root.powerColor
       disabledReason: page.smuReason
       foreground: page.fg; fontFamily: page.fontFamily
-      onMoved: function(v) {
-        var n = Math.round(v)
-        page.edit(modelData.key, n)
-        if (modelData.pair) page.edit("smu.edc_a", Model.edcFor(n, page.tdcRow.stock, page.edcRow.stock))
-      }
+      onMoved: function(v) { page.edit(modelData.key, Math.round(v)) }
     }
-  }
-
-  // The TDC row moves EDC too. Without a stock table the ratio is a guess:
-  // say so, under the row, only while a TDC value is set.
-  Caption {
-    visible: page.alive && Model.edcAssumed(page.tdcView, page.tdcRow.stock, page.edcRow.stock)
-    leftPadding: page.root.labelWidth + Style.space(8)
-    text: page.strings.t("cpu.limits.edc_assumed")
   }
 
   // ---- Curve Optimizer ----
@@ -326,7 +318,8 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("cpu.co")
-    hint: page.smuOk ? page.strings.t("cpu.co.hint") : page.strings.t("cpu.limits.unavailable")
+    hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable")
+      : page.hasDense ? page.strings.t("cpu.co.hint.tagged") : page.strings.t("cpu.co.hint")
   }
 
   Row {
@@ -338,13 +331,15 @@ Column {
       id: coAllStepper
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === coAllStepper
-      value: Model.coAll(page.tune, page.stagedChanges)
+      value: page.coAllValue
       from: -50
       to: 30
       clearText: page.strings.t("cpu.stock")
       highlight: Model.stagedHas(page.stagedChanges, "smu.co_all")
+      warn: Model.coBeyondBios(page.coAllValue)
+      hint: coAllStepper.warn ? page.strings.t("cpu.co.beyond") : ""
       enabled: page.smuOk
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
       onChanged: function(v) { page.edit("smu.co_all", v) }
       onCleared: page.edit("smu.co_all", null)
     }
@@ -384,19 +379,18 @@ Column {
     }
   }
 
-  // What a tile shows, once, under the grid. The test result (one all-core
-  // run per profile) shares the line. The daemon drops a result when the
+  // The profile's test result (one all-core run per profile) under the
+  // grid, only when there is one. The daemon drops a result when the
   // profile's tune changes, so a shown result is current; only staged
   // edits can run ahead of it.
   Caption {
     id: gridLine
-    visible: page.alive && page.tiles.length > 0
-    readonly property string test: page.testLine.state === ""
+    visible: page.alive && page.tiles.length > 0 && page.testLine.state !== ""
+    text: page.testLine.state === ""
       ? ""
       : page.strings.t(page.testLine.state === "pass" ? "cpu.test.pass" : "cpu.test.fail")
           .arg(page.testLine.duration).replace(/ · $/, "")
         + (Model.stagedSmu(page.stagedChanges) ? " · " + page.strings.t("cpu.test.staged") : "")
-    text: [page.strings.t("cpu.co.legend"), gridLine.test].filter(function(s) { return s !== "" }).join(" · ")
     color: page.testLine.state === "fail" ? page.urgent : page.dim
   }
 
@@ -418,8 +412,10 @@ Column {
       to: 30
       clearText: page.strings.t("cpu.stock")
       highlight: !!(page.selectedTile && (page.selectedTile.override || page.selectedTile.staged))
+      warn: !!page.selectedTile && Model.coBeyondBios(page.selectedTile.co)
+      hint: coreStepper.warn ? page.strings.t("cpu.co.beyond") : ""
       enabled: page.smuOk
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
       onChanged: function(v) { page.edit("smu.co_cores." + page.selectedCore, v) }
       onCleared: page.edit("smu.co_cores." + page.selectedCore, null)
     }

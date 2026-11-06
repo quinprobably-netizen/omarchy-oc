@@ -10,6 +10,10 @@ import "../Model.js" as Model
 // (an override, or a staged value) draws it bold in the accent, and 0
 // ("±0", stock) is dimmed.
 //
+// `warn` draws the value in the urgent colour (over `highlight`) and
+// `hint` is a dim caption after the buttons: together they flag a value
+// outside what the firmware offers ("beyond −30: outside the BIOS range").
+//
 // `hasCursor` rings it as the page's keyboard cursor; Left/Right then
 // step −/+ (`keyStep`) and Enter presses the clear button (`keyActivate`).
 Item {
@@ -22,6 +26,9 @@ Item {
   property string clearText: ""
   property string valueText: Model.fmtCo(value)
   property bool highlight: false
+  property bool warn: false
+  property string hint: ""
+  property color urgent: Commons.Color.urgent
   // `compact`: smaller buttons, tighter spacing and a narrower value at
   // bodySmall, for several steppers on one row. `valueWidth` sets the
   // value column (the default fits "100 °C" compact, "−30" otherwise).
@@ -109,11 +116,12 @@ Item {
       horizontalAlignment: Text.AlignHCenter
       textFormat: Text.PlainText
       text: stepper.valueText
-      // Stock ("±0") sits back like the core tiles do.
-      color: stepper.highlight ? stepper.accent : stepper.value === 0 ? stepper.dim : stepper.foreground
+      // Stock ("±0") sits back like the core tiles do; a value past the
+      // firmware's range is urgent whatever else it is.
+      color: stepper.warn ? stepper.urgent : stepper.highlight ? stepper.accent : stepper.value === 0 ? stepper.dim : stepper.foreground
       font.family: stepper.fontFamily
       font.pixelSize: stepper.compact ? Style.font.bodySmall : Style.font.body
-      font.bold: stepper.highlight
+      font.bold: stepper.highlight || stepper.warn
     }
 
     StepButton { glyph: "+"; delta: 1; anchors.verticalCenter: parent.verticalCenter }
@@ -146,6 +154,16 @@ Item {
         cursorShape: Qt.PointingHandCursor
         onClicked: stepper.cleared()
       }
+    }
+
+    Text {
+      visible: stepper.hint !== ""
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: stepper.hint
+      color: stepper.dim
+      font.family: stepper.fontFamily
+      font.pixelSize: Style.font.caption
     }
   }
 }

@@ -674,7 +674,7 @@ function cpuModel(st) {
 
 // The page header: caption "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c", the
 // temperature as the corner figure ("51 °C") and what it is: the sensor
-// and the package power ("Tctl · 21 W"). `urgent` within 5 °C of Tjmax
+// and the RAPL package power ("Tctl · pkg 21 W"). `urgent` within 5 °C of Tjmax
 // (95 °C when the part is not in CPU_SPECS).
 function cpuHeadline(st) {
   var c = st ? st.cpu : null
@@ -694,7 +694,7 @@ function cpuHeadline(st) {
   var temp = r ? num(r.temp) : null
   var parts = []
   if (temp !== null) parts.push("Tctl")
-  if (r && num(r.package_w) !== null) parts.push(fmt(r.package_w, 0, " W"))
+  if (r && num(r.package_w) !== null) parts.push("pkg " + fmt(r.package_w, 0, " W"))
   var spec = cpuSpec(st)
   var tjmax = spec && spec.tjmax ? spec.tjmax : 95
   return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: parts.join(" · "), urgent: temp !== null && temp >= tjmax - 5 }
@@ -703,9 +703,10 @@ function cpuHeadline(st) {
 // AMD's published limits for parts whose stock table can't be read, so a
 // slider still has a stock tick. Matched on the exact model name
 // (cpuModel). Only values AMD states for the part; a missing one draws no
-// tick.
+// tick. The 8500G's PPT/TDC/EDC are the AM5 65 W socket limits (88 W /
+// 75 A / 150 A).
 var CPU_SPECS = [
-  { model: "Ryzen 5 8500G", limits: { fast: 88, slow: 88, tctl: 95 }, tjmax: 95 }
+  { model: "Ryzen 5 8500G", limits: { fast: 88, slow: 88, tctl: 95, tdc: 75, edc: 150 }, tjmax: 95 }
 ]
 
 function cpuSpec(st) {
@@ -720,6 +721,7 @@ function cpuSpec(st) {
 //              PM table or what the daemon applied; null when nothing is set
 //   stock      the stock tick: the PM table's, else AMD spec (stockSpec)
 //   max        the bound, Tctl capped at the part's Tjmax
+//   set        the active profile asks for a value (the reset link shows)
 //   staged     the shown value waits for Apply
 //   held       the SMU keeps a value no profile asks for (stock unknown or
 //              refused); only a reboot restores it
@@ -749,37 +751,28 @@ function limitView(st, stem, key, tune, stagedChanges) {
     use: row.use,
     min: row.min,
     max: max,
+    set: tuneV !== null,
     staged: staged,
     held: held
   }
 }
 
-// The readout right of a limit slider. `edc` is the EDC that follows TDC
-// on the paired row (null elsewhere). `words`: {held: "%1 held",
-// heldUnknown: "held", auto: "auto", spec: "%1 spec", stock: "%1 stock"}.
-// With nothing set the firmware decides ("auto"), and the tick's value
-// follows so the mark on the track has a number: "auto · 88 W spec".
-function limitReadout(view, unit, edc, words) {
+// The two readout lines right of a limit slider: {readout, note}. `words`:
+// {held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec",
+// boot: "%1 at boot"}. An untouched limit reads "stock": with no value in
+// force the note gives the tick's value and where it comes from ("stock"
+// over "88 W spec"); with the PM table's own stock value in force the
+// number is the readout and "stock" the note ("88 W" over "stock").
+function limitReadout(view, unit, words) {
   var v = view ? num(view.value) : null
-  var text = ""
-  if (v !== null) {
-    var e = num(edc)
-    text = e !== null ? fmt(v, 0) + " / " + fmt(e, 0) + unit : fmt(v, 0) + unit
-  }
-  if (view && view.held) return text !== "" ? words.held.replace("%1", text) : words.heldUnknown
-  if (text !== "") return text
   var stock = view ? num(view.stock) : null
-  if (stock === null) return words.auto
-  return words.auto + " · " + (view.stockSpec ? words.spec : words.stock).replace("%1", fmt(stock, 0) + unit)
-}
-
-// True while the EDC the TDC row sets is a guess: a TDC value is shown and
-// the stock table gives no ratio, so edcFor fell back to 1.5 × TDC.
-function edcAssumed(tdcView, stockTdc, stockEdc) {
-  var v = tdcView ? num(tdcView.value) : null
-  if (v === null) return false
-  var t = num(stockTdc), e = num(stockEdc)
-  return t === null || e === null || t <= 0
+  if (view && view.held) return { readout: v !== null ? words.held.replace("%1", fmt(v, 0) + unit) : words.heldUnknown, note: "" }
+  if (v !== null) {
+    var untouched = !view.set && !view.staged && stock !== null && v === stock
+    return { readout: fmt(v, 0) + unit, note: untouched ? words.stock : "" }
+  }
+  if (stock === null) return { readout: words.stock, note: "" }
+  return { readout: words.stock, note: (view.stockSpec ? words.spec : words.boot).replace("%1", fmt(stock, 0) + unit) }
 }
 
 // Any staged SMU change: the profile's test result predates what the
@@ -808,13 +801,20 @@ function fmtCo(v) {
   return n > 0 ? "+" + n : "±0"
 }
 
-// The TDC/EDC row moves both limits: EDC follows TDC at the stock ratio
-// (1.5 when the stock table is unknown), within the daemon's bounds.
-function edcFor(tdc, stockTdc, stockEdc) {
-  var t = num(stockTdc), e = num(stockEdc)
-  var ratio = t !== null && e !== null && t > 0 ? e / t : 1.5
-  var b = LIMIT_BOUNDS.edc
-  return Math.max(b[0], Math.min(b[1], Math.round((num(tdc) || 0) * ratio)))
+// PBO on this platform exposes ±30 in the BIOS; the daemon takes down to
+// −50. A value past −30 is outside what the firmware's own UI offers, so
+// the tiles and steppers draw it urgent and say so.
+var CO_BIOS_MIN = -30
+function coBeyondBios(v) {
+  var n = num(v)
+  return n !== null && n < CO_BIOS_MIN
+}
+
+// The tier tag on a core tile: only the Zen 4 cores of a hybrid part are
+// tagged; the Zen 4c majority carries no tag (the header caption counts
+// both).
+function tierTag(tier, hasDense) {
+  return hasDense && tier === "fast" ? tierLabel("fast", true) : ""
 }
 
 // A value typed on the omarchy-shell command line: numbers and booleans as
@@ -1026,10 +1026,10 @@ if (typeof module !== "undefined") {
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
     unstage: unstage, retarget: retarget, applyRequest: applyRequest, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline,
-    smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, edcFor: edcFor, EPP_OPTIONS: EPP_OPTIONS,
+    smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, tierTag: tierTag, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
     fmtGhz: fmtGhz, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
-    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, edcAssumed: edcAssumed, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
+    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote
   }
