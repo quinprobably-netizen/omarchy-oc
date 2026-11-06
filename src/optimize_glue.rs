@@ -144,6 +144,7 @@ impl Core {
             started: now(),
             profile: PROFILE.into(),
             seconds: Some(step.seconds),
+            core_seconds: None,
             pid: None,
             load: LoadWindow::default(),
             clocks: Vec::new(),
@@ -227,6 +228,10 @@ impl Core {
             crashed: false,
             peak,
         };
+        let phase = self.opt.as_ref().and_then(|j| j.current.as_ref()).map(|s| s.phase);
+        if phase != Some(Phase::Final) {
+            self.opt_drop_step_record();
+        }
         let Some(job) = self.opt.as_mut() else { return };
         job.record(&v, now());
         let (state, safe) = (job.state, job.tune_for(None));
@@ -245,9 +250,24 @@ impl Core {
         self.opt_save();
     }
 
+    /// A search or confirmation step loads one core alone for a few
+    /// minutes: `record_test` filed it on [`PROFILE`] as a per-core run,
+    /// but it says nothing about the profile as a whole (the other cores
+    /// were not loaded), so it must not read as the profile's CPU test, and
+    /// never as its per-core pass. Dropped right after it is recorded.
+    fn opt_drop_step_record(&mut self) {
+        if let Some(rec) = self.cfg.stability.get_mut(PROFILE) {
+            rec.cpu = None;
+            rec.cpu_per_core = None;
+        }
+    }
+
     /// The final run passed: its record on [`PROFILE`] becomes the whole
     /// job's (every core's own clock from its confirmation run, the load
-    /// time of every step), so the profile reads as tested per core.
+    /// time of every step). It stays an all-core result (kind "cpu"): the
+    /// search's short single-core steps at offsets one step deeper are not
+    /// the per-core test, so the profile reads "per-core untested" until a
+    /// normal per-core test passes on it.
     fn opt_record_result(&mut self) {
         let Some(job) = &self.opt else { return };
         let t = job.tune_for(None);
@@ -258,12 +278,9 @@ impl Core {
             res.seconds = loaded;
             res.detail = format!("Curve Optimizer search: {n} core{} one at a time, then all together", if n == 1 { "" } else { "s" });
             res.peaks.get_or_insert_with(Default::default).cores = peaks;
-            // Each core passed alone at its offset: the per-core proof the
-            // panel's Curve Optimizer verdict asks for (feature A), kept
-            // apart so a later all-core run doesn't erase it.
-            res.kind = "cpu-per-core".into();
-            rec.cpu_per_core = Some(res.clone());
+            res.kind = "cpu".into();
         }
+        rec.cpu_per_core = None;
     }
 
     /// From `fallback`, before it fails the running test: a machine check
@@ -324,6 +341,7 @@ impl Core {
             confirm_seconds: uint("confirm_seconds", d.confirm_seconds),
             final_seconds: uint("final_seconds", d.final_seconds),
             cores,
+            margin: uint("margin", d.margin),
         };
         let from = self.active.clone();
         let base = self.cfg.profile(&from).unwrap_or_default();

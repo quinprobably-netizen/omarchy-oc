@@ -19,7 +19,9 @@ import "../components"
 //   prove      the run card, the page's dominant element: what to prove as
 //              tabs (CPU all cores · CPU per core · GPU · Memory) over a well that
 //              says in one sentence what that test does, then "Run for
-//              [length]" and Start on one row. While a test runs the same
+//              [length]" and Start on one row (the per-core test: "Each
+//              core for [5 | 10 | 20 min]", its whole length under it,
+//              "≈ 1 h for 6 cores"). While a test runs the same
 //              card is the live run: headline (with the power draw), the
 //              loaded part's temperature and clock trace, progress with
 //              error ticks, the per-core verdicts and Stop. A failing
@@ -29,8 +31,9 @@ import "../components"
 //              card's place (components/OptimizeCard.qml); it takes the
 //              tab over while it runs or waits.
 //   read       Results: one line per profile with its CPU, GPU and memory verdict
-//              ("✓ 40 min", "✗ 3 errors"), the active profile
-//              first ("Perf active") with what its last run measured. Each
+//              ("✓ 40 min", "✗ 3 errors"; a profile with none reads only
+//              "untested"), the active profile first (in the semibold; the
+//              header names it) with what its last run measured. Each
 //              profile keeps one result per part, so this is the whole
 //              record (no separate history).
 //
@@ -38,6 +41,7 @@ import "../components"
 // closed panel loses nothing.
 //
 //   omarchy-shell qqq.oc.test start cpu 2     a 2-minute all-core CPU test
+//   omarchy-shell qqq.oc.test start cpu-per-core 10   10 minutes per core
 //   omarchy-shell qqq.oc.test stop
 //   omarchy-shell qqq.oc.test set             stage the suggested CO value
 Column {
@@ -75,6 +79,9 @@ Column {
     return {
       kind: String(stress.kind || ""),
       seconds: stress.seconds === null || stress.seconds === undefined ? null : Number(stress.seconds),
+      // A per-core run's phase per core (an older daemon: unknown, the
+      // page splits `seconds` as it did).
+      coreSeconds: stress.core_seconds === null || stress.core_seconds === undefined ? null : Number(stress.core_seconds),
       profile: String(stress.profile || ""),
       tune: p && p.tune ? p.tune : null
     }
@@ -116,6 +123,7 @@ Column {
   readonly property var view: T.testView(events, {
     kind: run ? run.kind : "",
     seconds: run ? run.seconds : null,
+    coreSeconds: run ? run.coreSeconds : null,
     cores: coreList,
     tune: run ? run.tune : tune,
     running: running,
@@ -140,6 +148,8 @@ Column {
   readonly property bool suggestionStaged: suggestion !== null && Model.stagedHas(stagedChanges, suggestionKey) && Model.num(stagedChanges[suggestionKey]) === suggestion.co
 
   property string seconds: String(T.DEFAULT_SECONDS)
+  // The per-core test's length per core (T.CORE_LENGTHS).
+  property string coreSeconds: String(T.DEFAULT_CORE_SECONDS)
   // The user's pick (or the opener's, root.pageArgs.kind); until there is
   // one, the kind the profile calls for.
   property string pickedKind: T.kindArg(root.pageArgs) || Opt.viewArg(root.pageArgs)
@@ -157,8 +167,10 @@ Column {
   // test's kind and length, else the choice for the next one.
   readonly property string shownKind: optActive ? Opt.VIEW : running && run !== null ? run.kind : kind
   readonly property bool isOpt: shownKind === Opt.VIEW && optJob !== null
-  readonly property real shownSeconds: running && run !== null && run.seconds !== null ? run.seconds : (Number(seconds) || T.DEFAULT_SECONDS)
   readonly property bool perCore: shownKind === "cpu-per-core"
+  // The per-core test's whole length for the picked per-core length:
+  // the warm-up plus every core ("≈ 1 h for 6 cores").
+  readonly property real perCoreTotal: T.perCoreTotal(Number(coreSeconds) || T.DEFAULT_CORE_SECONDS, coreList.length)
   // The live trace: the GPU's series for a GPU run, else the CPU's, in the
   // panel's data roles; the per-core run's phases on the progress bar.
   readonly property bool traceIsGpu: shownKind === "gpu"
@@ -176,12 +188,17 @@ Column {
           spec: strings.t("cpu.chart.spec"), peakCore: strings.t("cpu.chart.peak_core") })
   readonly property string tracePower: T.tracePower(traceSeries)
   readonly property var phases: T.phaseMarks(run ? run.kind : "", run ? run.seconds : null, coreList.map(function(c) { return c.core }),
-    view.elapsed, view.running ? view.phase : "")
+    view.elapsed, view.running ? view.phase : "", run ? run.coreSeconds : null)
 
+  // The per-core test goes by its length per core (`core_seconds`); the
+  // others by their whole length.
   function start(kind) {
     startError = ""
     page.pickedKind = String(kind)
-    root.client.request("test-start", { kind: String(kind), seconds: Math.round(Number(seconds)) || T.DEFAULT_SECONDS }, function(ok, r) {
+    var req = String(kind) === "cpu-per-core"
+      ? { kind: "cpu-per-core", core_seconds: Math.round(Number(coreSeconds)) || T.DEFAULT_CORE_SECONDS }
+      : { kind: String(kind), seconds: Math.round(Number(seconds)) || T.DEFAULT_SECONDS }
+    root.client.request("test-start", req, function(ok, r) {
       if (!ok) { page.startError = Model.requestError(ok, r); return }
       page.events = []
     })
@@ -206,7 +223,7 @@ Column {
   }
 
   // The ended run in the Results' verdict form (T.doneHeadline).
-  readonly property var done: T.doneHeadline(view.done, run ? run.seconds : null, view.elapsed, {
+  readonly property var done: T.doneHeadline(view.done, view.total, view.elapsed, {
     errors: function(n) { return strings.tn("test.errors", n) },
     unrecorded: strings.t("test.unrecorded"),
     stopped: strings.t("test.done.stopped")
@@ -267,8 +284,10 @@ Column {
 
   IpcHandler {
     target: "qqq.oc.test"
+    // `minutes`: the whole run, or for cpu-per-core each core's phase.
     function start(kind: string, minutes: string): void {
-      page.seconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_SECONDS)
+      if (kind === "cpu-per-core") page.coreSeconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_CORE_SECONDS)
+      else page.seconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_SECONDS)
       page.start(kind)
     }
     function stop(): void { page.stop() }
@@ -499,8 +518,9 @@ Column {
         // series, or the GPU page's for a GPU run), two bands
         // (T.traceBands): its temperature from 30 °C against the limit it
         // throttles at, and its clock from half the ceiling against that
-        // ceiling, so a throttle reads as a drop, not a flat line. The
-        // power is in the headline.
+        // ceiling, so a throttle reads as a drop, not a flat line. Lines
+        // only, no fill; each band's tag says its floor ("Temp from
+        // 30 °C"). The power is in the headline.
         Chart {
           id: traceChart
           hasCursor: page.focused === traceChart
@@ -509,7 +529,7 @@ Column {
           width: parent.width
           height: Style.space(130)
           color: "transparent"
-          series: T.traceBands(page.traceSeries, page.traceIsGpu, { temp: page.traceColors.temp, clock: page.traceColors.clock })
+          series: T.traceBands(page.traceSeries, page.traceIsGpu, { temp: page.traceColors.temp, clock: page.traceColors.clock }, page.strings.t("test.trace.from"))
           weights: []
           tick: ChartLib.historyTick(page.st ? page.st.history : null)
           // The window, stated at the axis row's left end ("last 2 min").
@@ -612,7 +632,8 @@ Column {
           lineHeight: 1.08
         }
 
-        // "Run for [2 min | 10 min | 30 min | 1 h]" and, at the row's
+        // "Run for [2 min | 10 min | 30 min | 1 h]" (the per-core test:
+        // "Each core for [5 min | 10 min | 20 min]") and, at the row's
         // right end, the page's one primary action: Start (the tab and the
         // strip beside it say which test, how long).
         Item {
@@ -623,7 +644,7 @@ Column {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: page.strings.t("test.runfor")
+            text: page.strings.t(page.perCore ? "test.runfor.percore" : "test.runfor")
             color: page.fg
             font.family: page.sans
             font.pixelSize: page.root.typeBody
@@ -634,11 +655,11 @@ Column {
             anchors.leftMargin: Style.space(12)
             anchors.verticalCenter: parent.verticalCenter
             hasCursor: page.focused === lengthSeg
-            options: T.LENGTHS
-            value: page.seconds
+            options: page.perCore ? T.CORE_LENGTHS : T.LENGTHS
+            value: page.perCore ? page.coreSeconds : page.seconds
             enabled: page.alive && !page.running
             foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.root.typeSmall
-            onChanged: function(v) { page.seconds = v }
+            onChanged: function(v) { if (page.perCore) page.coreSeconds = v; else page.seconds = v }
           }
           ActionButton {
             id: actionButton
@@ -657,17 +678,16 @@ Column {
           }
         }
 
-        // Under the row: the per-core run's real total (the length is
-        // each phase's, so the run takes longer), or a refusal from the
-        // daemon (pending settings, a test already running) in urgent.
+        // Under the row: the per-core run's whole length (the warm-up and
+        // every core, "≈ 1 h for 6 cores"), or a refusal from the daemon
+        // (pending settings, a test already running) in urgent.
         Segments {
           visible: page.perCore
           root: page.root
           size: page.root.typeSmall
           maxWidth: parent.width
           parts: Tokens.parts(page.strings.t("test.length.percore")
-            .arg(T.fmtSpan(T.totalSeconds("cpu-per-core", page.shownSeconds, page.coreList.length)))
-            .arg(T.fmtSpan(T.perCoreSeconds(page.shownSeconds, page.coreList.length))))
+            .arg(T.fmtApprox(page.perCoreTotal)).arg(Math.max(1, page.coreList.length)))
         }
         Note {
           visible: page.startError !== ""
@@ -741,6 +761,8 @@ Column {
     readonly property real cpuX: Math.round(width * 0.3)
     readonly property real gpuX: Math.round(width * 0.5)
     readonly property real memX: Math.round(width * 0.7)
+    // A result cell's width: to the next column, less a gap.
+    readonly property real colWidth: gpuX - cpuX - Style.space(6)
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -799,49 +821,45 @@ Column {
       readonly property var cpu: modelData.cpu
       readonly property var gpu: modelData.gpu
       readonly property var mem: modelData.mem
+      readonly property bool untested: cpu === null && gpu === null && mem === null
 
       Item {
         width: parent.width
         implicitHeight: Style.space(40)
         Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
-        // The active profile: its name in the semibold and a dim
-        // "active" after it (the accent left bar means "changed from
-        // stock" elsewhere, so it is not used here).
-        Row {
-          id: nameRow
-          anchors.verticalCenter: parent.verticalCenter
-          width: resultsHead.cpuX - Style.space(10)
-          spacing: Style.space(6)
-          Text {
-            anchors.baseline: activeWord.baseline
-            width: Math.min(implicitWidth, nameRow.width - (activeWord.visible ? activeWord.implicitWidth + nameRow.spacing : 0))
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: resultRow.modelData.label
-            color: page.fg
-            font.family: page.sans
-            font.pixelSize: page.root.typeBody
-            font.weight: resultRow.modelData.active ? Font.DemiBold : Font.Normal
-          }
-          Text {
-            id: activeWord
-            visible: resultRow.modelData.active
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: page.strings.t("test.results.active")
-            color: page.dim
-            font.family: page.sans
-            font.pixelSize: page.root.typeSmall
-          }
-        }
-        ResultCell { x: resultsHead.cpuX; width: resultsHead.gpuX - resultsHead.cpuX - Style.space(6); clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
-        ResultCell { x: resultsHead.gpuX; width: resultsHead.gpuX - resultsHead.cpuX - Style.space(6); clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
-        ResultCell { x: resultsHead.memX; width: resultsHead.gpuX - resultsHead.cpuX - Style.space(6); clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.mem }
+        // The active profile: its name in the semibold (the header says
+        // "On Perf", so no word follows it). Every cell is clipped to its
+        // column: the name to the CPU column, each result to the next
+        // column, the memory one to the "ago" at the right end.
         Text {
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.min(implicitWidth, resultsHead.cpuX - Style.space(10))
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: resultRow.modelData.label
+          color: page.fg
+          font.family: page.sans
+          font.pixelSize: page.root.typeBody
+          font.weight: resultRow.modelData.active ? Font.DemiBold : Font.Normal
+        }
+        // A profile with no result at all: only "untested" at the right
+        // end, no row of dashes.
+        ResultCell { visible: !resultRow.untested; x: resultsHead.cpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
+        ResultCell { visible: !resultRow.untested; x: resultsHead.gpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
+        ResultCell {
+          visible: !resultRow.untested
+          x: resultsHead.memX
+          width: Math.max(0, Math.min(resultsHead.colWidth, agoText.x - resultsHead.memX - Style.space(6)))
+          clip: true
+          anchors.verticalCenter: parent.verticalCenter
+          result: resultRow.mem
+        }
+        Text {
+          id: agoText
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
-          text: resultRow.cpu === null && resultRow.gpu === null && resultRow.mem === null ? page.strings.t("test.results.untested") : resultRow.modelData.ago
+          text: resultRow.untested ? page.strings.t("test.results.untested") : resultRow.modelData.ago
           color: page.dim
           font.family: page.sans
           font.pixelSize: page.root.typeSmall
@@ -854,7 +872,7 @@ Column {
       // core on the CPU page's tiles, and boots that went down with these
       // settings live (urgent).
       Column {
-        visible: resultRow.modelData.active && (children.length > 0)
+        visible: resultRow.modelData.active && (!resultRow.untested || resultRow.modelData.crashes > 0)
         width: parent.width
         spacing: Style.space(6)
         bottomPadding: Style.space(10)

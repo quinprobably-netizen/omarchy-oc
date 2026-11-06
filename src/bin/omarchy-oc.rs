@@ -50,11 +50,13 @@ stability
   omarchy-oc stress all [--seconds N] [--json]
   omarchy-oc csv [file] [--seconds N]  export the metric history (1 h kept)
 
-curve optimizer search (finds each core's most negative stable offset; hours)
+curve optimizer search (candidate per-core offsets; hours)
   omarchy-oc optimize [status] [--json]
   omarchy-oc optimize start [--floor -30] [--step 5] [--seconds 120]
                       [--confirm-seconds 300] [--final-seconds 600] [--cores 0,2]
-                                      result in profile auto-co (apply it to keep it)
+                      [--margin 1]    steps back from the deepest pass (0-3)
+                                      result in profile auto-co: a candidate,
+                                      per-core untested (apply it, then test it)
   omarchy-oc optimize stop | resume   stop puts the profile from before back
   omarchy-oc probe                    SMU / PM table diagnostics";
 
@@ -408,10 +410,11 @@ fn stress_mem(args: &[String], json_out: bool) -> (bool, u64) {
     let seconds: f64 = flag(args, "--seconds").and_then(|s| s.parse().ok()).unwrap_or(120.0);
     let requested: Option<u64> = flag(args, "--mib").and_then(|s| s.parse().ok());
     let tracked = begin_tracking("mem", json_out);
-    let end = |passed: bool, errors: u64, secs: Option<f64>, detail: &str, completed: bool, load: Value| {
+    // `mib`: the buffer tested, for the verdict's coverage ("5.1 of 15.2 GiB").
+    let end = |passed: bool, errors: u64, secs: Option<f64>, detail: &str, completed: bool, load: Value, mib: Option<u64>| {
         if tracked.is_ok() {
             let _ = try_call(json!({"cmd": "stress-end", "kind": "mem", "passed": passed, "errors": errors, "seconds": secs,
-                                    "detail": detail, "completed": completed, "load": load}));
+                                    "detail": detail, "completed": completed, "load": load, "mib": mib}));
         }
     };
     let (total, avail) = memtest::meminfo().unwrap_or((0, 0));
@@ -419,7 +422,7 @@ fn stress_mem(args: &[String], json_out: bool) -> (bool, u64) {
         Ok(m) => m,
         Err(e) => {
             // Not a verdict on the memory: nothing was tested.
-            end(false, 0, None, &e, false, Value::Null);
+            end(false, 0, None, &e, false, Value::Null, None);
             if json_out {
                 println!("{}", json!({"kind": "mem", "phase": "done", "done": true, "passed": false, "interrupted": true,
                                       "errors": 0, "message": e, "summary": e}));
@@ -467,7 +470,7 @@ fn stress_mem(args: &[String], json_out: bool) -> (bool, u64) {
         }
     });
     let passed = res.passed == Some(true);
-    end(passed, res.errors, Some(res.t), &memtest::detail(&res), !res.interrupted, serde_json::to_value(&load).unwrap_or_default());
+    end(passed, res.errors, Some(res.t), &memtest::detail(&res), !res.interrupted, serde_json::to_value(&load).unwrap_or_default(), Some(res.mib));
     if res.interrupted && res.errors == 0 && !STOP.load(Ordering::Relaxed) {
         // Free memory ran low: no verdict, and not a failure of the DIMM.
         std::process::exit(3);
@@ -588,7 +591,7 @@ fn optimize(rest: &[String], json_out: bool) {
     let o = match sub {
         "start" => {
             let mut req = json!({"cmd": "optimize-start"});
-            for (fl, key) in [("--floor", "floor"), ("--step", "step"), ("--seconds", "seconds"), ("--confirm-seconds", "confirm_seconds"), ("--final-seconds", "final_seconds")] {
+            for (fl, key) in [("--floor", "floor"), ("--step", "step"), ("--seconds", "seconds"), ("--confirm-seconds", "confirm_seconds"), ("--final-seconds", "final_seconds"), ("--margin", "margin")] {
                 if let Some(v) = flag(rest, fl) {
                     req[key] = json!(v.parse::<i64>().unwrap_or_else(|_| die(&format!("{fl}: not a whole number"))));
                 }
@@ -639,7 +642,7 @@ fn optimize(rest: &[String], json_out: bool) {
     if let Some(r) = o["result"].as_object() {
         let list: Vec<String> = r.iter().map(|(k, v)| format!("{k}:{}", co(v))).collect();
         let p = o["profile"].as_str().unwrap_or("");
-        println!("Result in \"{p}\": {}. Apply it (omarchy-oc apply {p}) and keep it.", list.join(" "));
+        println!("Candidate offsets in \"{p}\": {}. Per-core untested: apply it (omarchy-oc apply {p}), keep it, then run the per-core test.", list.join(" "));
     }
 }
 

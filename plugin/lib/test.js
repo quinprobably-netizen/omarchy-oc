@@ -25,6 +25,17 @@ var LENGTHS = [
 // Shortest per-core phase, as testrun::MIN_CORE_SECONDS.
 var MIN_CORE_SECONDS = 10
 
+// The per-core test is picked by its length PER CORE (the request's
+// `core_seconds`); its whole length is the short all-core warm-up
+// (testrun::PER_CORE_ALL_SECONDS) plus that for every core.
+var CORE_LENGTHS = [
+  { value: "300", label: "5 min" },
+  { value: "600", label: "10 min" },
+  { value: "1200", label: "20 min" }
+]
+var DEFAULT_CORE_SECONDS = 600
+var PER_CORE_ALL_SECONDS = 120
+
 // A run under this is tagged "short": it catches a gross fault, not the
 // rare error a long run would.
 var SHORT_SECONDS = 1800
@@ -110,16 +121,39 @@ function fmtAgo(now, then) {
   return Math.floor(d / 86400) + " d ago"
 }
 
-// The whole run in seconds, as testrun::command plans it: `cpu-per-core`
-// is one all-core phase of `seconds` and then each of `cores` alone for
-// seconds / cores, never under MIN_CORE_SECONDS. Null when the length is
-// unknown (a CLI run that reported in with stress-begin).
-function totalSeconds(kind, seconds, cores) {
+// The whole run in seconds, as the daemon plans it: `cpu-per-core` is one
+// all-core phase of `seconds` and then each of `cores` alone for
+// `coreSeconds` (status.stress.core_seconds), or, when that is unknown (an
+// older daemon), seconds / cores, never under MIN_CORE_SECONDS. Null when
+// the length is unknown (a CLI run that reported in with stress-begin).
+function totalSeconds(kind, seconds, cores, coreSeconds) {
   var s = num(seconds)
   if (s === null) return null
   if (kind !== "cpu-per-core") return s
   var n = Math.max(1, num(cores) || 0)
-  return s + n * perCoreSeconds(s, n)
+  return s + n * phaseSeconds(s, n, coreSeconds)
+}
+
+// One core's phase of a per-core run: `coreSeconds` when known, else the
+// old split of `seconds` (perCoreSeconds).
+function phaseSeconds(seconds, cores, coreSeconds) {
+  var c = num(coreSeconds)
+  return c !== null && c > 0 ? Math.max(MIN_CORE_SECONDS, c) : perCoreSeconds(seconds, cores)
+}
+
+// A per-core run asked for by its per-core length: the warm-up plus every
+// core, seconds.
+function perCoreTotal(coreSeconds, cores) {
+  return totalSeconds("cpu-per-core", PER_CORE_ALL_SECONDS, cores, coreSeconds)
+}
+
+// A long length, rounded as an estimate: "≈" is the caller's. "30 min"
+// (to 5 min under an hour), "1 h", "1.5 h", "2 h" (to the half hour).
+function fmtApprox(seconds) {
+  var s = num(seconds)
+  if (s === null || s <= 0) return ""
+  if (s < 3300) return Math.max(5, Math.round(s / 300) * 5) + " min"
+  return Math.round(s / 1800) / 2 + " h"
 }
 
 // The core a "core N" phase runs, or null.
@@ -252,7 +286,7 @@ function testView(events, ctx) {
   // a line or an elapsed time means one does, until its done event.
   var running = done === null && (c.running !== undefined ? c.running === true : last !== null || c.elapsed !== undefined)
   var coreList = c.cores || []
-  var total = totalSeconds(kind, c.seconds, coreList.length)
+  var total = totalSeconds(kind, c.seconds, coreList.length, c.coreSeconds)
   var t = last !== null ? num(last.t) : (c.elapsed !== undefined ? num(c.elapsed) : null)
   var pct = 0, left = null
   if (done !== null && !done.interrupted && done.passed) { pct = 100; left = 0 }
@@ -709,12 +743,17 @@ function kindArg(args) {
 }
 
 // The Memory page's one line on the memory's own last verdict
-// (status.mem.test, any profile, with the DIMM speed it ran at; the speed
-// now is status.mem.mts): {state: "pass" | "fail" | "", text}. A result at
-// another speed says nothing about this one: untested. When either speed
-// is unknown the result stands. `words`: {pass: "Memory test passed %1,
-// %2", fail: "Memory test failed %1, %2", none: "Memory untested at %1
-// MT/s", noneBare: "Memory untested"}: %1 the length, %2 how long ago.
+// (status.mem.test, any profile, with the DIMM speed and the modules' part
+// numbers it ran on; now: status.mem.mts and status.mem.parts): {state:
+// "pass" | "fail" | "", text}. The verdict is keyed on both: a result at
+// another speed, or on other modules, says nothing about these: untested.
+// When either side of a key is unknown (no SMBIOS, a record made before
+// it was kept) that key does not count. Timings are not tracked (the page
+// says so). The verdict says how much it covered when the daemon kept it:
+// "Memory test passed · 5.1 of 15.2 GiB · 30 min, 2 h ago". `words`: {pass:
+// "Memory test passed", fail: "Memory test failed", coverage: "%1 of %2
+// GiB", when: "%1, %2" (the length, how long ago), none: "Memory untested
+// at %1 MT/s", noneBare: "Memory untested"}.
 function memTestLine(st, words) {
   var w = words || {}
   var m = st && st.mem && typeof st.mem === "object" ? st.mem : null
@@ -723,27 +762,43 @@ function memTestLine(st, words) {
   var then = r ? num(r.mts) : null
   var untested = { state: "", text: now !== null ? String(w.none || "Memory untested at %1 MT/s").replace("%1", String(now)) : String(w.noneBare || "Memory untested") }
   if (r === null || (now !== null && then !== null && now !== then)) return untested
+  var partsNow = listOf(m.parts).map(String), partsThen = listOf(r.parts).map(String)
+  if (partsNow.length > 0 && partsThen.length > 0 && partsNow.join("\n") !== partsThen.join("\n")) return untested
   var passed = r.passed === true
-  var text = String(passed ? w.pass || "Memory test passed %1, %2" : w.fail || "Memory test failed %1, %2")
-    .replace("%1", fmtLength(r.seconds)).replace("%2", fmtAgo(st.time, r.time))
-  return { state: passed ? "pass" : "fail", text: text.replace(/,\s*$/, "") }
+  var out = [String(passed ? w.pass || "Memory test passed" : w.fail || "Memory test failed")]
+  var cov = coverage(r.mib, r.total_mib, w.coverage)
+  if (cov !== "") out.push(cov)
+  var when = String(w.when || "%1, %2").replace("%1", fmtLength(r.seconds)).replace("%2", fmtAgo(st.time, r.time))
+    .replace(/^\s*,\s*|,\s*$/g, "").trim()
+  if (when !== "") out.push(when)
+  return { state: passed ? "pass" : "fail", text: out.join(" · ") }
+}
+
+// "5.1 of 15.2 GiB": the share of the memory a test covered, one decimal;
+// "" unless both figures are known. `tpl` "%1 of %2 GiB".
+function coverage(mib, totalMib, tpl) {
+  var a = num(mib), b = num(totalMib)
+  if (a === null || b === null || a <= 0 || b <= 0) return ""
+  var gib = function(x) { return (Math.round(x / 1024 * 10) / 10).toFixed(1) }
+  return String(tpl || "%1 of %2 GiB").replace("%1", gib(a)).replace("%2", gib(b))
 }
 
 // ---- the live trace (components/RunBar.qml and the chart over it) ----------
 
 // The phases of a `cpu-per-core` run on its progress bar, as shares of
 // the whole run: one all-core phase of `seconds`, then each core for
-// perCoreSeconds. {ticks: [share at each phase boundary], current: {from,
-// to}|null}: the phase holding `t` (seconds into the run), or the one
-// `phase` names ("all cores", "core 3"; `coreIds` gives the core order)
-// when the page knows it. Other kinds have one phase: no ticks.
-function phaseMarks(kind, seconds, coreIds, t, phase) {
+// `coreSeconds` (phaseSeconds). {ticks: [share at each phase boundary],
+// current: {from, to}|null}: the phase holding `t` (seconds into the
+// run), or the one `phase` names ("all cores", "core 3"; `coreIds` gives
+// the core order) when the page knows it. Other kinds have one phase: no
+// ticks.
+function phaseMarks(kind, seconds, coreIds, t, phase, coreSeconds) {
   var none = { ticks: [], current: null }
   var s = num(seconds)
   if (kind !== "cpu-per-core" || s === null || s <= 0) return none
   var ids = coreIds || []
   var n = Math.max(1, ids.length)
-  var per = perCoreSeconds(s, n)
+  var per = phaseSeconds(s, n, coreSeconds)
   var total = s + n * per
   var bounds = [0, s]
   for (var k = 1; k <= n; k++) bounds.push(s + k * per)
@@ -832,14 +887,23 @@ function errorShares(times, total) {
 // Power is the headline's text (tracePower), not a band. Each band is a
 // copy with its floor raised so the throttling shows instead of a flat
 // line near the top: the temperature from TRACE_TEMP_FLOOR_C, the clock
-// from half its ceiling (`limitAt`, else half the scale top). `colors`
-// {temp, clock} (optional) recolours them: the page draws the temperature
-// neutral (also when hot; the limit line says where hot is) and the clock
-// in the data tint.
+// from half its ceiling (`limitAt`, else half the scale top). A raised
+// floor is said in the band's tag ("Temp from 30 °C", "Clock · avg from
+// 2600 MHz"; `from` "from %1"), so the plot is never read as starting at
+// 0, and no band is filled (a fill would read as an amount from 0).
+// `colors` {temp, clock} (optional) recolours them: the page draws the
+// temperature neutral (also when hot; the limit line says where hot is)
+// and the clock in the data tint.
 var TRACE_TEMP_FLOOR_C = 30
-function traceBands(series, gpu, colors) {
+function traceBands(series, gpu, colors, from) {
   var list = series || []
   var c = colors || {}
+  var fromTpl = from !== undefined && from !== null ? String(from) : "from %1"
+  var tag = function(band, floor, unit) {
+    if (floor === null || floor === undefined) return
+    var said = fromTpl.replace("%1", Math.round(floor) + " " + unit)
+    band.label = band.label ? String(band.label) + " " + said : said
+  }
   var pick = function(key) { for (var i = 0; i < list.length; i++) if (list[i] && list[i].key === key) return list[i]; return null }
   var out = []
   var temp = pick("temp"), clock = pick("clock")
@@ -847,7 +911,10 @@ function traceBands(series, gpu, colors) {
   if (temp !== null) {
     var t = copy(temp)
     var tTop = num(t.max)
-    t.min = tTop !== null && tTop <= TRACE_TEMP_FLOOR_C ? num(temp.min) : TRACE_TEMP_FLOOR_C
+    var raised = !(tTop !== null && tTop <= TRACE_TEMP_FLOOR_C)
+    t.min = raised ? TRACE_TEMP_FLOOR_C : num(temp.min)
+    t.fill = false
+    if (raised) tag(t, TRACE_TEMP_FLOOR_C, "°C")
     if (c.temp) t.color = c.temp
     out.push(t)
   }
@@ -855,7 +922,11 @@ function traceBands(series, gpu, colors) {
     var k = copy(clock)
     var ceiling = num(k.limitAt), cTop = num(k.max)
     var floor = ceiling !== null && ceiling > 0 ? ceiling / 2 : cTop !== null && cTop > 0 ? cTop / 2 : null
-    if (floor !== null) k.min = Math.round(floor / 100) * 100
+    if (floor !== null) {
+      k.min = Math.round(floor / 100) * 100
+      tag(k, k.min, "MHz")
+    }
+    k.fill = false
     if (c.clock) {
       k.color = c.clock
       if (k.extra) { k.extra = copy(k.extra); k.extra.color = c.clock }
@@ -883,7 +954,8 @@ function tracePower(series) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
+    KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, CORE_LENGTHS: CORE_LENGTHS, DEFAULT_CORE_SECONDS: DEFAULT_CORE_SECONDS,
+    PER_CORE_ALL_SECONDS: PER_CORE_ALL_SECONDS, perCoreTotal: perCoreTotal, phaseSeconds: phaseSeconds, fmtApprox: fmtApprox, coverage: coverage, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
     DEFAULT_SECONDS: DEFAULT_SECONDS, defaultKind: defaultKind, verdictChip: verdictChip, verdictLine: verdictLine,
     isShort: isShort, hasCo: hasCo, isPerCoreRun: isPerCoreRun, perCoreUntested: perCoreUntested, profileResults: profileResults, profileVerdict: profileVerdict,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,

@@ -176,9 +176,11 @@ pub struct Stability {
     pub crashes: u32,
 }
 
-/// The last memory test on any profile, with the speed the DIMMs ran at:
-/// the memory's own verdict (BIOS-set speed and timings, not a profile's),
-/// valid while the speed is unchanged.
+/// The last memory test on any profile, with the speed the DIMMs ran at
+/// and the modules it ran on: the memory's own verdict (BIOS-set speed and
+/// timings, not a profile's), valid while the speed and the modules are
+/// unchanged (the panel compares them with `status.mem`). Timings are not
+/// tracked: a timing change alone keeps the verdict.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct MemTestRecord {
@@ -187,6 +189,16 @@ pub struct MemTestRecord {
     pub profile: String,
     /// Configured DIMM speed at the time (SMBIOS), MT/s; None when unread.
     pub mts: Option<u32>,
+    /// The fitted modules' part numbers then ([`crate::mem::Mem::part_numbers`]);
+    /// empty when unread (and in records made before they were kept).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+    /// The buffer the test covered, MiB, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mib: Option<u64>,
+    /// The memory the OS saw then (MemTotal), MiB, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_mib: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -443,15 +455,31 @@ mod tests {
         let mut c = Config::default();
         assert!(serde_json::to_value(&c).unwrap().get("mem_test").is_none());
         let r = TestResult { time: 5.0, seconds: 1800.0, passed: true, errors: 0, detail: "5131 MiB".into(), peaks: None, kind: "mem".into() };
-        c.mem_test = Some(MemTestRecord { result: r.clone(), profile: "custom".into(), mts: Some(6400) });
+        c.mem_test = Some(MemTestRecord {
+            result: r.clone(),
+            profile: "custom".into(),
+            mts: Some(6400),
+            parts: vec!["KF560C36-32".into(), "KF560C36-32".into()],
+            mib: Some(5131),
+            total_mib: Some(15591),
+        });
         c.stability_mut("custom", &Tune::default()).mem = Some(r);
         let v = serde_json::to_value(&c).unwrap();
-        // Flat: the result's fields beside the profile and speed.
+        // Flat: the result's fields beside the profile, speed, modules and coverage.
         assert_eq!(v["mem_test"]["passed"], true);
         assert_eq!(v["mem_test"]["mts"], 6400);
+        assert_eq!(v["mem_test"]["parts"][1], "KF560C36-32");
+        assert_eq!(v["mem_test"]["mib"], 5131);
+        assert_eq!(v["mem_test"]["total_mib"], 15591);
         let d: Config = serde_json::from_value(v).unwrap();
-        assert_eq!(d.mem_test.unwrap().result.seconds, 1800.0);
+        let m = d.mem_test.unwrap();
+        assert_eq!(m.result.seconds, 1800.0);
+        assert_eq!(m.parts.len(), 2);
         assert!(d.stability["custom"].mem.as_ref().unwrap().passed);
+        // A record from before the modules and coverage were kept still loads.
+        let old: MemTestRecord = serde_json::from_value(serde_json::json!({"passed": true, "seconds": 60.0, "time": 1.0, "errors": 0, "detail": "", "profile": "x", "mts": 6000})).unwrap();
+        assert!(old.parts.is_empty());
+        assert_eq!((old.mib, old.total_mib), (None, None));
     }
 
     #[test]

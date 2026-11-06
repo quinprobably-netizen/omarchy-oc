@@ -40,6 +40,24 @@ test("totalSeconds mirrors the daemon's per-core plan", () => {
   assert.equal(T.totalSeconds("cpu-per-core", 30, 6), 30 + 6 * 10, "never under 10 s per core")
   assert.equal(T.totalSeconds("cpu-per-core", 120, 0), 120 + 120, "no core list yet: one 120 s phase")
   assert.equal(T.totalSeconds("cpu", null, 6), null, "a CLI run has no known length")
+  // The daemon's own per-core length (status.stress.core_seconds) wins.
+  assert.equal(T.totalSeconds("cpu-per-core", 120, 6, 600), 120 + 6 * 600)
+  assert.equal(T.totalSeconds("cpu", 120, 6, 600), 120, "an all-core run has no per-core phases")
+})
+
+test("per-core length: chosen per core, the whole run shown rounded", () => {
+  assert.deepEqual(T.CORE_LENGTHS.map(l => l.label), ["5 min", "10 min", "20 min"])
+  assert.equal(T.DEFAULT_CORE_SECONDS, 600)
+  assert.equal(T.PER_CORE_ALL_SECONDS, 120, "testrun::PER_CORE_ALL_SECONDS")
+  assert.equal(T.perCoreTotal(600, 6), 120 + 3600)
+  assert.equal(T.fmtApprox(T.perCoreTotal(600, 6)), "1 h", "≈ 1 h for 6 cores")
+  assert.equal(T.fmtApprox(T.perCoreTotal(300, 6)), "30 min")
+  assert.equal(T.fmtApprox(T.perCoreTotal(1200, 6)), "2 h")
+  assert.equal(T.fmtApprox(T.perCoreTotal(1200, 8)), "2.5 h")
+  assert.equal(T.fmtApprox(60), "5 min")
+  assert.equal(T.fmtApprox(null), "")
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["test.length.percore"].replace("%1", "1 h").replace("%2", 6), "≈ 1 h for 6 cores")
 })
 
 test("testView over the recorded sequence: 46 %, core 2 bad with 3 errors, suggestion −15", () => {
@@ -443,13 +461,21 @@ test("the Test page: the run card proves, Results reads a verdict per profile (n
   assert.ok(!/historySection|test\.history/.test(page), "no History section")
   assert.equal(strings["test.history"], undefined)
   // "Run for" and Start share one row; Start is the page's one primary button.
-  const runFor = page.indexOf('t("test.runfor")'), seg = page.indexOf("id: lengthSeg"), start = page.indexOf("id: actionButton")
+  const runFor = page.indexOf('"test.runfor")'), seg = page.indexOf("id: lengthSeg"), start = page.indexOf("id: actionButton")
   assert.ok(runFor > 0 && runFor < seg && seg < start && page.slice(runFor, start).indexOf("Column {") < 0, "one row")
   assert.equal((page.match(/primary: true/g) || []).length, 1, "one primary button")
   assert.equal(strings["test.start"], "Start test")
-  // The active Results row: no accent bar (that bar means "changed from stock"); a dim "active".
+  // The active Results row: no accent bar and no "active" word (the
+  // header says "On Perf"); a row with no result reads only "untested".
   assert.ok(!/accent bar a changed Section/.test(page))
-  assert.match(page, /t\("test\.results\.active"\)/)
+  assert.ok(!/test\.results\.active/.test(page))
+  assert.equal(strings["test.results.active"], undefined)
+  assert.match(page, /visible: !resultRow\.untested/)
+  // Every result cell clips to its column.
+  assert.equal((page.match(/ResultCell \{[^}]*clip: true/g) || []).length, 3)
+  // The per-core test goes by its length per core.
+  assert.match(page, /core_seconds: Math\.round\(Number\(coreSeconds\)\)/)
+  assert.match(page, /page\.perCore \? T\.CORE_LENGTHS : T\.LENGTHS/)
   // An opener may pick the test: root.pageArgs.kind through T.kindArg.
   assert.match(page, /property string pickedKind: T\.kindArg\(root\.pageArgs\)/)
 })
@@ -535,6 +561,10 @@ test("phaseMarks: per-core runs cut the bar at each phase and tint the current o
   assert.equal(T.phaseMarks("cpu-per-core", 120, [0, 1], 999, "").current, null)
   assert.deepEqual(T.phaseMarks("cpu", 120, [0, 1], 10, ""), { ticks: [], current: null })
   assert.deepEqual(T.phaseMarks("cpu-per-core", null, [0, 1], 10, ""), { ticks: [], current: null })
+  // With the daemon's per-core length: 120 s warm-up, then 2 × 600 s.
+  const k = T.phaseMarks("cpu-per-core", 120, [0, 1], 800, "", 600)
+  assert.deepEqual(k.ticks, [120 / 1320, 720 / 1320])
+  assert.deepEqual(k.current, { from: 720 / 1320, to: 1 })
 })
 
 test("logErrors / errorShares: an error's time is the line whose count rose", () => {
@@ -580,6 +610,14 @@ test("traceBands: two bands, temperature and clock, floored so throttling shows;
   assert.equal(T.TRACE_TEMP_FLOOR_C, 30)
   assert.equal(b[0].max, 100)
   assert.equal(b[0].color, "#neutral", "the temperature is neutral, also when hot")
+  // Lines only, and each tag states its floor.
+  assert.deepEqual(b.map(x => x.fill), [false, false], "no fill on the bands")
+  assert.equal(b[0].label, "from 30 °C", "no label of its own: the floor alone")
+  assert.equal(b[1].label, "from 2600 MHz")
+  const named = T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 100, fill: true }, { key: "clock", label: "Clock · avg", min: 0, max: 5800, limitAt: 5273, fill: true }], false, null, "from %1")
+  assert.deepEqual(named.map(x => x.label), ["Temp from 30 °C", "Clock · avg from 2600 MHz"])
+  assert.deepEqual(named.map(x => x.fill), [false, false])
+  assert.equal(T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 20 }])[0].label, "Temp", "a floor not raised is not said")
   assert.equal(b[1].min, 2600, "the clock from half its ceiling, to the 100 MHz")
   assert.equal(b[1].color, "#data")
   assert.equal(b[1].extra.color, "#data")

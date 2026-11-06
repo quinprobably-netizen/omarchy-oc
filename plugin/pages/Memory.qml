@@ -49,10 +49,12 @@ Column {
   // Each populated module's sensor reading ("43 °C"), "" without one.
   readonly property var dimmTemps: Mem.dimmTemps(st, populated.length)
 
-  // The memory test's verdict (status.mem.test at the speed it runs now):
-  // "Memory test passed 30 min, 2 h ago", "Memory untested at 6400 MT/s".
+  // The memory test's verdict (status.mem.test at the speed and on the
+  // modules of now), with what it covered: "Memory test passed · 5.1 of
+  // 15.2 GiB · 30 min, 2 h ago", "Memory untested at 6400 MT/s".
   readonly property var memTest: T.memTestLine(st, {
     pass: strings.t("memory.test.pass"), fail: strings.t("memory.test.fail"),
+    coverage: strings.t("memory.test.coverage"), when: strings.t("memory.test.when"),
     none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare")
   })
 
@@ -377,10 +379,11 @@ Column {
       }
     }
 
-    // Where the data comes from, why there are no timings and what a
-    // single channel costs.
+    // Where the data comes from, why there are no timings (so the test
+    // verdict cannot track them) and what a single channel costs.
     Note {
-      text: page.strings.t("memory.timings") + (page.singleChannel ? " " + page.strings.t("memory.single") + "." : "")
+      text: page.strings.t("memory.timings") + " " + page.strings.t("memory.test.timings")
+        + (page.singleChannel ? " " + page.strings.t("memory.single") + "." : "")
     }
   }
 

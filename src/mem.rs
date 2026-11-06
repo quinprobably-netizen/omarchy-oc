@@ -135,6 +135,19 @@ impl Mem {
         self.dimms.iter().filter(|d| d.populated).find_map(|d| d.configured_speed_mts)
     }
 
+    /// The fitted modules' part numbers, one per module in slot order
+    /// (SMBIOS, else the SPD EEPROMs), trimmed; empty when neither can be
+    /// read. The memory test's verdict is keyed on them with the speed: a
+    /// different module makes it "untested".
+    pub fn part_numbers(&self) -> Vec<String> {
+        let clean = |s: &str| s.trim().to_string();
+        let smbios: Vec<String> = self.dimms.iter().filter(|d| d.populated).map(|d| clean(&d.part_number)).filter(|s| !s.is_empty()).collect();
+        if !smbios.is_empty() {
+            return smbios;
+        }
+        self.spd.iter().map(|m| clean(&m.part_number)).filter(|s| !s.is_empty()).collect()
+    }
+
     /// Live readings.
     pub fn reading(&self) -> Value {
         let l = &self.live;
@@ -1416,6 +1429,11 @@ mod tests {
         assert_eq!(i["spd"][0]["slot"], 1);
         assert_eq!(i["spd"][0]["expo"]["profiles"][0]["speed_mts"], 6000);
         assert_eq!(i["summary"], "1 x 32 GiB DDR5, rated 6000 MT/s, running 4800 MT/s, 1/2 slots populated");
+        // The memory test's key: the populated modules' SMBIOS part numbers
+        // (the SPD's are only the fallback).
+        assert_eq!(mem.part_numbers(), ["KF560C36-32"]);
+        mem.dimms.clear();
+        assert_eq!(mem.part_numbers(), ["KF560C36BBEK2-32"], "no SMBIOS: the SPD EEPROM's");
 
         // Sensor disappearing at runtime: reading degrades to null, no panic.
         fs::remove_file(hw.join("temp1_input")).expect("rm");
@@ -1438,5 +1456,6 @@ mod tests {
         assert_eq!(i["slots_populated"], Value::Null);
         assert_eq!(i["smbios_available"], false);
         assert_eq!(i["total_installed_mib"], Value::Null);
+        assert!(mem.part_numbers().is_empty());
     }
 }

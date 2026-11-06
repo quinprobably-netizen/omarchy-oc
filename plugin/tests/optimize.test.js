@@ -50,20 +50,34 @@ test("spans read rough for the estimate, exact enough for what is left", () => {
 test("tiles show the offset under test or found, and the trial that bounds it", () => {
   const t = O.tiles(coreTiles, running, { testing: "testing", waiting: "waiting", skipped: "—" })
   assert.equal(t.length, 6)
-  assert.deepEqual([t[0].co, t[0].test, t[0].verdictText, t[0].verdictSub], [-20, "pass", "✓", "−25 ✗"])
+  // Done at its deepest pass (an older daemon, or margin 0): the failure
+  // that bounds it, as a word (a ✗ on this page is always urgent, and the
+  // tile's sub line is dim).
+  assert.deepEqual([t[0].co, t[0].test, t[0].verdictText, t[0].verdictSub], [-20, "pass", "✓", "failed −25"])
   assert.deepEqual([t[1].co, t[1].test, t[1].verdictText, t[1].verdictSub], [-10, "run", "testing", "−5 ✓"])
   assert.deepEqual([t[2].co, t[2].test, t[2].verdictText, t[2].verdictSub], [0, null, "waiting", ""])
   assert.deepEqual([t[5].co, t[5].test, t[5].verdictText], [0, null, "—"], "outside the search")
   assert.ok(t.every(x => !x.override && !x.staged), "no accent: the strip carries the state")
   assert.equal(coreTiles[0].co, 0, "the input is not changed")
+  assert.ok(t.every(x => String(x.verdictSub).indexOf("✗") < 0), "no dim ✗")
+})
+
+test("a done core backed off from its deepest pass says that pass under the candidate", () => {
+  const j = { state: "done", cores: [
+    { core: 0, state: "done", offset: -20, deepest: -25, trials: [trial(-25, true), trial(-30, false), trial(-25, true, { phase: "confirm" })] },
+    { core: 1, state: "done", offset: 0, deepest: 0, trials: [trial(0, true), trial(-5, false), trial(0, true, { phase: "confirm" })] }
+  ] }
+  const t = O.tiles(coreTiles.slice(0, 2), j, { deepest: "passed %1", failedAt: "failed %1" })
+  assert.deepEqual([t[0].co, t[0].verdictText, t[0].verdictSub], [-20, "✓", "passed −25"], "the candidate big, the deepest pass under it")
+  assert.deepEqual([t[1].co, t[1].verdictSub], [0, "failed −5"], "nothing to back off at 0: the failure bounds it")
 })
 
 test("a crashed trial reads as a failure on a paused core", () => {
   const j = { state: "paused", current: null, cores: [{ core: 0, state: "confirm", offset: -5, best: null, trials: [trial(0, true), trial(-5, true), trial(-10, false, { crashed: true })] }] }
   const t = O.tiles(coreTiles.slice(0, 1), j, {})
-  assert.deepEqual([t[0].co, t[0].test, t[0].verdictText, t[0].verdictSub], [-5, null, "waiting", "−10 ✗"])
+  assert.deepEqual([t[0].co, t[0].test, t[0].verdictText, t[0].verdictSub], [-5, null, "waiting", "failed −10"])
   const f = O.tiles(coreTiles.slice(0, 1), { cores: [{ core: 0, state: "failed", offset: 0, trials: [trial(0, false)] }] }, {})
-  assert.deepEqual([f[0].test, f[0].verdictText, f[0].verdictSub], ["fail", "✗", "0 ✗"])
+  assert.deepEqual([f[0].test, f[0].verdictText, f[0].verdictSub], ["fail", "✗", "failed 0"], "the ✗ is the verdict word (urgent on a fail tile)")
   // A search that failed or stopped will not reach the rest: no "waiting".
   const over = O.tiles(coreTiles.slice(0, 2), { state: "failed", cores: [{ core: 0, state: "failed", offset: 0, trials: [trial(0, false)] }, { core: 1, state: "waiting", offset: 0, trials: [] }] }, { skipped: "—" })
   assert.equal(over[1].verdictText, "—")
@@ -90,14 +104,23 @@ test("progress and the step's time left", () => {
   assert.equal(O.stepLeft({ current: null }), null)
 })
 
-test("the CPU page's entry line", () => {
-  const words = { find: "Find the best offsets automatically", searching: "Searching", searchingAt: "Searching · core %1 at %2", paused: "Search paused", done: "Offsets found" }
+test("the CPU page's entry line: an honest claim", () => {
+  const strings = require("../i18n/en.json")
+  const words = { find: strings["cpu.opt.find"], searching: "Searching", searchingAt: "Searching · core %1 at %2", paused: "Search paused", done: strings["cpu.opt.done"] }
   assert.equal(O.cpuLine({}, words), null, "no line from an older daemon")
-  assert.deepEqual(O.cpuLine({ optimize: { state: "idle", estimate: 7685 } }, words), { text: "Find the best offsets automatically · ~2 h", active: false })
+  assert.deepEqual(O.cpuLine({ optimize: { state: "idle", estimate: 7685 } }, words), { text: "Search for candidate offsets · ~2 h", active: false })
   assert.deepEqual(O.cpuLine({ optimize: running }, words), { text: "Searching · core 1 at −10", active: true })
   assert.deepEqual(O.cpuLine({ optimize: { state: "paused" } }, words), { text: "Search paused", active: true })
-  assert.deepEqual(O.cpuLine({ optimize: { state: "done", estimate: 7685 } }, words), { text: "Offsets found", active: false })
-  assert.deepEqual(O.cpuLine({ optimize: { state: "stopped", estimate: 7685 } }, words).text, "Find the best offsets automatically · ~2 h")
+  assert.deepEqual(O.cpuLine({ optimize: { state: "done", estimate: 7685 } }, words), { text: "Candidate offsets in auto-co", active: false })
+  assert.deepEqual(O.cpuLine({ optimize: { state: "stopped", estimate: 7685 } }, words).text, "Search for candidate offsets · ~2 h")
+  assert.equal(O.cpuLine({ optimize: { state: "idle" } }, {}).text, "Search for candidate offsets", "the defaults say the same")
+  // No string claims the search finds the best or a stable offset; the
+  // result is called a candidate.
+  for (const k of ["cpu.opt.find", "cpu.opt.done", "opt.about", "opt.done", "opt.saves", "opt.saved"])
+    assert.ok(!/\bbest\b|automatically|stable offset/i.test(strings[k]), k + ": " + strings[k])
+  assert.match(strings["opt.done"], /^Candidate offsets/)
+  assert.match(strings["opt.about"], /one step/)
+  assert.match(strings["opt.saved"], /per-core untested/)
 })
 
 test("every string the search's QML asks for is in en.json", () => {
