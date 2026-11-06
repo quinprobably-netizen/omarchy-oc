@@ -8,6 +8,11 @@ var POWER_MAX_W = 250
 var POWER_MAX_RATIO = 1.3
 var CLOCK_BOUNDS = [100, 4000]  // tune::Bounds for gpu.min_mhz / gpu.max_mhz
 var TEMP_MAX_C = 100
+// xe gives no trip point; above this the temperature line turns urgent.
+var TEMP_HOT_C = 90
+// rc6 blips: a run of at most this many 0 MHz samples between busy ones
+// is held at the clock before it (chart.js holdBlips).
+var BLIP_RUN = 2
 
 function num(value) {
   if (typeof value === "number") return isFinite(value) ? value : null
@@ -142,11 +147,13 @@ function pcieGen(speed) {
   return gens[gts] || (m[1] + " GT/s")
 }
 
-// The page header: caption "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB",
-// the headline figure "38 °C" and its label "GPU · 42 W" (the sensor and
-// the live draw). The caption needs info.json (vendor, link, ReBAR); the
-// status alone gives the name.
-function gpuHeadline(st, info) {
+// The page header: caption "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB ·
+// VRAM 46 °C" (hardware identity, plus the memory temperature when the
+// status has one), the headline figure "38 °C" and its label "GPU · 42 W"
+// (the sensor and the live draw). The caption needs info.json (vendor,
+// link, ReBAR); the status alone gives the name. `vramText` names the
+// memory sensor ("VRAM").
+function gpuHeadline(st, info, vramText) {
   var g = gpu(st)
   var ig = info && info.gpu ? info.gpu : null
   var parts = []
@@ -164,6 +171,7 @@ function gpuHeadline(st, info) {
     parts.push("ReBAR" + (bar !== null ? " " + (bar % 1 === 0 ? bar : bar.toFixed(1)) + " GiB" : ""))
   }
   var r = reading(st)
+  if (r && num(r.vram_temp) !== null) parts.push((vramText || "VRAM") + " " + fmt(r.vram_temp, 0, " °C"))
   var value = r && num(r.temp) !== null ? fmt(r.temp, 0, " °C") : "—"
   var label = "GPU"
   if (r && num(r.power_w) !== null) label += " · " + fmt(r.power_w, 0, " W")
@@ -183,34 +191,54 @@ function last(vals) {
   return null
 }
 
+// Whether the GPU is hot: the driver says it is throttling, or the latest
+// temperature is at TEMP_HOT_C or above. The temperature line and its
+// value turn urgent only then.
+function isHot(st, temp) {
+  var r = reading(st)
+  if (r && r.throttled) return true
+  var t = last(temp || [])
+  return t !== null && t >= TEMP_HOT_C
+}
+
 // Three stacked strips for components/Chart.qml: clock, temperature and
 // power, each on its own pinned scale, with its live value only (never
 // the scale top, which read as a limit). Clock: 0..rp0, filled. Temp:
 // 0..100 °C (xe gives no throttle temperature, so no limit is claimed).
 // Power: 0..the PL1 in force, with the limit line and its label where
 // the PL1 is known, else 0..the slider's top with no limit. xe reports
-// act_mhz 0 while the GT sleeps in rc6: plotted as 0 (the floor), and the
-// value reads `labels.idle` while the latest sample is one. `colors` are
-// the panel's roles; `labels` the band names and the limit's name.
-function chartSeries(st, colors, labels) {
+// act_mhz 0 while the GT sleeps in rc6, for a sample or two even under
+// load: `hold` (chart.js holdBlips, passed in so this file stays free of
+// imports) carries the previous clock over runs of at most BLIP_RUN
+// zeros, and the value reads `labels.idle` only once the current run is
+// longer than that. `colors` are the panel's roles (clock, temp, tempHot,
+// power); `labels` the band names and the limit's name.
+function chartSeries(st, colors, labels, hold) {
   var k = knobs(st)
   var c = colors || {}
   var l = labels || {}
-  var mhz = series(st, "gpu_mhz"), temp = series(st, "gpu_temp"), w = series(st, "gpu_w")
-  var idle = mhz.length > 0 && mhz[mhz.length - 1] === 0
+  var raw = series(st, "gpu_mhz"), temp = series(st, "gpu_temp"), w = series(st, "gpu_w")
+  var mhz = typeof hold === "function" ? hold(raw, BLIP_RUN) : raw
+  var lastMhz = last(mhz)
+  var idle = lastMhz === 0
   var rp0 = k ? num(k.rp0_mhz) : null
   var clockTop = rp0 !== null ? rp0 : CLOCK_BOUNDS[1]
   var pl1 = k ? num(k.power_w) : null
   var powerTop = pl1 !== null && pl1 > 0 ? pl1 : powerRow(st).max
+  var hot = isHot(st, temp)
   return [
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
-      value: idle ? (l.idle || "idle") : fmt(last(mhz), 0, " MHz"), min: 0, max: clockTop, fill: true, limit: "" },
-    { key: "temp", values: temp, color: c.temp || "#e8c26a", label: l.temp || "Temp",
-      value: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C, fill: false, limit: "" },
+      value: idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz"), min: 0, max: clockTop, fill: true, limit: "" },
+    { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
+      value: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C, fill: false, limit: "", hot: hot },
     { key: "power", values: w, color: c.power || "#ff6b8b", label: l.power || "Power",
       value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: false, limit: pl1 !== null && pl1 > 0 ? (l.limit || "PL1") : "" }
   ]
 }
+
+// The share of the chart each band gets: the clock, the line that moves,
+// takes half; temperature and power a quarter each.
+var CHART_WEIGHTS = [2, 1, 1]
 
 // The chart's time window from the pushed history itself: n samples at
 // the daemon's tick (from the sample times when there are two or more,
@@ -238,10 +266,10 @@ function windowText(st, lastText) {
   return word + " " + Math.round(s / 60) + " min"
 }
 
-// ---- header ---------------------------------------------------------------
+// ---- limits ---------------------------------------------------------------
 
-// The header caption with the edit note after it: "ASRock Arc A580 · PCIe
-// 4.0 ×4 · edits save to custom". Either side may be empty.
+// The Limits hint with the edit note after it: "clocks live · power above
+// stock set with Apply · saves to custom". Either side may be empty.
 function captionWith(caption, note) {
   var a = String(caption || ""), b = String(note || "")
   if (a === "") return b
@@ -256,6 +284,23 @@ function powerReadout(value, stock, staged, stockText) {
   var v = num(value), s = num(stock)
   if (staged || v === null || s === null || v !== s) return ""
   return fmt(v, 0, " W") + " · " + (stockText || "stock")
+}
+
+// A limit is off stock when it has a value and that value is not the
+// stock one (or stock is unknown): the slider then offers "reset".
+function offStock(value, stock) {
+  var v = num(value), s = num(stock)
+  return v !== null && (s === null || v !== s)
+}
+
+// The PL1 readout's second line: the live draw against the limit, "43 W
+// now" (`nowText` is a %1 template), while the limit is on stock. Off
+// stock the line holds the reset link instead (LimitSlider shows one or
+// the other), and the live draw stays in the chart's power band.
+function powerNote(use, value, stock, nowText) {
+  var u = num(use)
+  if (u === null || offStock(value, stock)) return ""
+  return String(nowText || "%1 now").replace("%1", fmt(u, 0, " W"))
 }
 
 // ---- profile and throttling ----------------------------------------------
@@ -285,8 +330,9 @@ function throttleText(st) {
 if (typeof module !== "undefined") {
   module.exports = {
     CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
-    clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, pcieGen: pcieGen, gpuHeadline: gpuHeadline, chartSeries: chartSeries,
+    clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, pcieGen: pcieGen, gpuHeadline: gpuHeadline,
+    isHot: isHot, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, BLIP_RUN: BLIP_RUN,
     windowSeconds: windowSeconds, windowText: windowText, captionWith: captionWith, powerReadout: powerReadout,
-    profileOptions: profileOptions, throttleText: throttleText
+    offStock: offStock, powerNote: powerNote, profileOptions: profileOptions, throttleText: throttleText
   }
 }

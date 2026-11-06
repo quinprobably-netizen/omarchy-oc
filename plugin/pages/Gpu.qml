@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/gpu.js" as Gpu
+import "../lib/chart.js" as ChartLib
 import "../lib/focus.js" as Focus
 import "../components"
 
@@ -33,7 +34,7 @@ Column {
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var gpuTune: profile && profile.tune && profile.tune.gpu ? profile.tune.gpu : null
   readonly property var stagedChanges: root.staged ? root.staged.changes : null
-  readonly property var head: Gpu.gpuHeadline(st, info)
+  readonly property var head: Gpu.gpuHeadline(st, info, strings.t("gpu.vram"))
   readonly property var powerRow: Gpu.powerRow(st)
   readonly property var maxRow: Gpu.clockRow(st, "max")
   readonly property var minRow: Gpu.clockRow(st, "min")
@@ -46,14 +47,16 @@ Column {
   readonly property var shownMin: Gpu.shownClock("min", liveChanges, gpuTune, knobs, inflight)
   readonly property var clients: Gpu.gpuClients(st)
   readonly property string throttle: Gpu.throttleText(st)
-  // The power line: the foreground at 0.7, apart from the accent clock
-  // line (root.powerColor is an accent tint and reads as the same colour
-  // in a 1.5 px line). The PL1 slider's use strip matches it.
-  readonly property color powerLine: Qt.rgba(fg.r, fg.g, fg.b, 0.7)
+  // The chart in the panel's data roles: the clock in the data tint, the
+  // temperature neutral until the GPU is hot (throttling, or at 90 °C),
+  // the power in the live-draw colour the PL1 slider's use strip shares.
+  // Runs of up to two 0 MHz rc6 blips are held at the clock before them.
   readonly property var chartSeries: Gpu.chartSeries(st,
-    { clock: String(root.clockColor), temp: String(root.tempColor), power: String(powerLine) },
+    { clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) },
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
-      idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit") })
+      idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit") },
+    ChartLib.holdBlips)
+  readonly property string editNote: st ? Model.editNote(st) : ""
   // Three sliders share one readout width so their tracks line up; the
   // widest readout is "150 W · stock".
   readonly property real readoutWidth: Style.space(88)
@@ -88,7 +91,7 @@ Column {
     root: page.root
     width: parent.width
     title: page.strings.t("page.gpu")
-    caption: page.st ? Gpu.captionWith(page.head.caption, Model.editNote(page.st)) : page.strings.t("overview.offline")
+    caption: page.st ? page.head.caption : page.strings.t("overview.offline")
     value: page.shown ? page.head.value : ""
     valueLabel: page.head.valueLabel
     valueUrgent: page.throttle !== ""
@@ -118,13 +121,15 @@ Column {
   }
 
   // ---- chart ----
-  // Three strips (clock, temperature, power); the window note comes from
-  // the pushed history's sample count and tick, not a constant.
+  // Three strips (clock, temperature, power), the clock given half the
+  // height; the window note comes from the pushed history's sample count
+  // and tick, not a constant.
   Chart {
     visible: page.shown
     width: parent.width
-    height: Style.space(114)
+    height: Style.space(150)
     series: page.chartSeries
+    weights: Gpu.CHART_WEIGHTS
     note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))
     foreground: page.fg
     fontFamily: page.fontFamily
@@ -137,7 +142,9 @@ Column {
     width: parent.width
     text: page.strings.t("gpu.limits")
     // Above stock the PL1 is staged; with no stock figure every change is.
-    hint: page.powerRow.stock !== null ? page.strings.t("gpu.limits.hint") : page.strings.t("gpu.limits.hint.nostock")
+    // While the active profile is a built-in, an edit forks it into custom.
+    hint: Gpu.captionWith(page.powerRow.stock !== null ? page.strings.t("gpu.limits.hint") : page.strings.t("gpu.limits.hint.nostock"),
+      page.editNote !== "" ? page.strings.t("gpu.limits.saves") : "")
   }
 
   LimitSlider {
@@ -156,15 +163,21 @@ Column {
     unit: " W"
     showRange: true
     emptyText: page.strings.t("gpu.stock")
-    // "150 W · stock" while the limit in force is the stock one.
+    // "150 W · stock" while the limit in force is the stock one, with the
+    // live draw ("43 W now", the use strip's legend) under it; off stock
+    // the second line is the reset link instead.
     readout: Gpu.powerReadout(value, stock, staged, page.strings.t("gpu.stock"))
+    note: Gpu.powerNote(use, value, stock, page.strings.t("gpu.power.now"))
+    resetText: Gpu.offStock(value, stock) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
     // The use strip is the same colour as the chart's power line.
-    useColor: page.powerLine
+    useColor: page.root.powerColor
     stockColor: page.root.stockColor
     onMoved: function(v) { page.edit("gpu.power_w", Math.round(v)) }
+    // A cleared key: the daemon writes the stock value back.
+    onReset: page.edit("gpu.power_w", null)
   }
 
   LimitSlider {
@@ -180,11 +193,13 @@ Column {
     step: 50
     unit: " MHz"
     showRange: true
+    resetText: Gpu.offStock(value, stock) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
     stockColor: page.root.stockColor
     onMoved: function(v) { page.edit("gpu.max_mhz", Gpu.clampClockEdit("max", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
+    onReset: page.edit("gpu.max_mhz", null)
   }
 
   LimitSlider {
@@ -200,11 +215,13 @@ Column {
     step: 50
     unit: " MHz"
     showRange: true
+    resetText: Gpu.offStock(value, stock) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
     stockColor: page.root.stockColor
     onMoved: function(v) { page.edit("gpu.min_mhz", Gpu.clampClockEdit("min", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
+    onReset: page.edit("gpu.min_mhz", null)
   }
 
   // ---- power profile + throttle state ----
@@ -308,7 +325,7 @@ Column {
           height: parent.height
           radius: parent.radius
           width: parent.width * Math.max(0, Math.min(1, Number(client.modelData.busy) / 100))
-          color: page.accent
+          color: page.root.dataColor
           Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         }
       }
