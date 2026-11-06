@@ -130,41 +130,26 @@ test("the watchdog's strings: the broken CPU trip line, its fix, and what an err
   assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C")
   assert.match(strings["auto.watchdog.cpu.at"], /^At %1 °C it trips on sustained full load/)
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
-  assert.equal(strings["auto.watchdog.errors.hint"], "MCE or GPU reset while risky")
+  assert.equal(strings["auto.watchdog.errors.hint"], "MCE or GPU reset under an overclock")
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
 })
 
 test("hints are one short fact each (≤ 30 characters)", () => {
   const strings = require("../i18n/en.json")
-  for (const k of ["auto.rules.hint", "auto.rules.hint.off", "auto.add.hint", "auto.boot.hint", "auto.safety.hint", "auto.confirm.hint", "auto.watchdog.errors.hint"]) {
+  for (const k of ["auto.rules.hint", "auto.rules.hint.off", "auto.add.hint", "auto.boot.hint", "auto.safety.hint", "auto.confirm.hint", "auto.otherwise.hint"]) {
     assert.ok(strings[k].length <= 30, k + " is " + strings[k].length + " characters: " + strings[k])
   }
+  // "Otherwise use" applies the profile at once (root.applyProfile).
+  assert.equal(strings["auto.otherwise.hint"], "applies now")
 })
 
-test("chipRows: the Otherwise/Fall back chips as the Overview draws them", () => {
-  const st = { profiles: [
-    { name: "stock", builtin: true, risky: false }, { name: "max", builtin: true, risky: true, confirmed: false },
-    { name: "co-test", builtin: false, risky: true, confirmed: true }, { name: "custom", builtin: false, risky: false }, { name: "" },
-  ] }
-  const rows = A.chipRows(st, M.profileLabel, M.profileIcon)
-  assert.deepEqual(rows.map(r => r.name), ["stock", "max", "co-test", "custom"], "a nameless entry is dropped")
-  assert.deepEqual(rows.map(r => r.label), ["Stock", "Max", "co-test", "custom"], "the label carries no glyph: Chip draws the icon itself")
-  assert.deepEqual(rows.map(r => r.icon), [M.profileIcon("stock"), M.profileIcon("max"), "", ""], "only a built-in has an icon")
-  assert.deepEqual(rows.map(r => r.builtin), [true, true, false, false])
-  assert.deepEqual(rows.map(r => r.warn), [false, true, false, false], "never-kept risky profiles get the ring; a kept one does not")
-  assert.ok(!("on" in rows[0]), "which chip is on is the page's: the list must not change with the base profile")
-  assert.deepEqual(A.chipRows(null, M.profileLabel, M.profileIcon), [])
-  assert.deepEqual(A.chipRows({ profiles: [{ name: "<b>" }] }, M.profileLabel).map(r => r.label), ["‹b›"], "a user profile name is neutralised")
-  assert.equal(A.listChanged(rows, A.chipRows(st, M.profileLabel, M.profileIcon)), false, "a fresh status with the same profiles keeps the delegates")
-})
-
-test("fallbackChipRows: only profiles without overclock settings", () => {
-  const st = { profiles: [
-    { name: "stock", builtin: true, risky: false }, { name: "eco", builtin: true, risky: false }, { name: "max", builtin: true, risky: true },
-    { name: "custom", risky: true }, { name: "quiet", risky: false },
-  ] }
-  assert.deepEqual(A.fallbackChipRows(st, M.profileLabel, M.profileIcon).map(r => r.name), ["stock", "eco", "quiet"])
-  assert.deepEqual(A.fallbackChipRows(null, M.profileLabel), [])
+test("the profile pickers are pick-one strips, not the Overview's apply chips", () => {
+  assert.equal(A.chipRows, undefined)
+  assert.equal(A.fallbackChipRows, undefined)
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
+  assert.ok(!/ProfileChips|profiles\.unconfirmed/.test(page), "no chip row and no missing i18n key left on the page")
+  const strings = require("../i18n/en.json")
+  for (const m of page.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
 })
 
 test("rulesHint: 'off' only when rules exist but Auto is off", () => {

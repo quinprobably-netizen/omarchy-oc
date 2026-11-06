@@ -363,6 +363,17 @@ test("verdictChip: the header chip's verdict and when the newest result was reco
   assert.equal(strings["test.result.fail"], "✗ failed")
 })
 
+test("verdictLine: the header verdict names its profile, like the other pages' figures", () => {
+  const strings = require("../i18n/en.json")
+  const w = { pass: strings["test.result.pass"], fail: strings["test.result.fail"], none: strings["test.verdict.none"] }
+  assert.deepEqual(T.verdictLine(resultsStatus, "stock", "Stock", w), { text: "Stock · untested", state: "" })
+  assert.deepEqual(T.verdictLine(resultsStatus, "co-test", "co-test", w), { text: "co-test · ✓ passed 45 min ago", state: "pass" })
+  assert.deepEqual(T.verdictLine(resultsStatus, "max", "Max", w), { text: "Max · ✗ failed", state: "fail" })
+  assert.deepEqual(T.verdictLine({ profiles: resultsStatus.profiles }, "co-test", "co-test", w), { text: "co-test · ✓ passed", state: "pass" }, "no status time: no relative time")
+  assert.deepEqual(T.verdictLine(null, "x", "", w), { text: "untested", state: "" })
+  assert.equal(T.verdictLine(null, "x", "<b>", w).text, "‹b› · untested", "a user profile name is neutralised")
+})
+
 test("the default run: 30 min (not short), per core when the profile sets Curve Optimizer", () => {
   assert.equal(T.DEFAULT_SECONDS, 1800)
   assert.equal(T.isShort(T.DEFAULT_SECONDS), false, "the default run is not tagged short")
@@ -379,7 +390,7 @@ test("the default run: 30 min (not short), per core when the profile sets Curve 
   assert.equal(strings["test.grid.preview"], "Per-core results appear here after a per-core run")
 })
 
-test("testHistory carries the short tag, and the tag says what short is", () => {
+test("testHistory carries the short flag (the Last-result card tags it; history rows say the length in the label)", () => {
   const h = T.testHistory(resultsStatus)
   assert.deepEqual(h.map(r => [r.profile, r.kind, r.short]), [["co-test", "gpu", true], ["co-test", "cpu", true], ["max", "cpu", false]])
   assert.equal(h[1].label, "co-test · CPU 2 min")

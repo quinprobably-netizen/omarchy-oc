@@ -311,6 +311,35 @@ function ramSeries(st) {
   return out
 }
 
+// The label at the right end of the RAM line: the newest sample the line
+// ends on, {value: 59.3 (0..100, where the label sits), text: "59 %"};
+// null when the series has no sample to end on.
+function ramEnd(series) {
+  var list = series && series.length !== undefined ? series : []
+  for (var i = list.length - 1; i >= 0; i--) {
+    var v = Number(list[i])
+    if (isFinite(v)) return { value: v, text: pct(v / 100) }
+  }
+  return null
+}
+
+// The highest sample over a stretch of the series given as fractions of
+// its length (0 = oldest, 1 = newest): whether the line climbs into a
+// label in that stretch. -Infinity when there is none.
+function peakIn(series, from, to) {
+  var list = series && series.length !== undefined ? series : []
+  var n = list.length
+  if (n === 0) return -Infinity
+  var a = Math.max(0, Math.floor(Math.min(from, to) * (n - 1)))
+  var b = Math.min(n - 1, Math.ceil(Math.max(from, to) * (n - 1)))
+  var peak = -Infinity
+  for (var i = a; i <= b; i++) {
+    var v = Number(list[i])
+    if (isFinite(v) && v > peak) peak = v
+  }
+  return peak
+}
+
 // The History section's hint, "last 2 min": the window is the sample count
 // at the daemon's one sample per second (server.rs PUSH_HISTORY, 120), so
 // `span` is Model.historySpan(st); a young daemon has fewer samples and
@@ -336,7 +365,7 @@ if (typeof module !== "undefined") {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
     usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
-    speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramHistoryHint: ramHistoryHint,
+    speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramEnd: ramEnd, peakIn: peakIn, ramHistoryHint: ramHistoryHint,
     hasExtraSeries: hasExtraSeries, URGENT_FRAC: URGENT_FRAC
   }
 }

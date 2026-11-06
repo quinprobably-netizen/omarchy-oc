@@ -769,9 +769,11 @@ function cpuHeadline(st) {
 // slider still has a stock tick. Matched on the exact model name
 // (cpuModel). Only values AMD states for the part; a missing one draws no
 // tick. The 8500G's PPT/TDC/EDC are the AM5 65 W socket limits (88 W /
-// 75 A / 150 A).
+// 75 A / 150 A). `fmax` / `fmax_dense`: AMD's rated boost clock of the
+// Zen 4 and Zen 4c cores in MHz (amd-pstate reports 5273 MHz as
+// cpuinfo_max_freq on every core of an 8500G, Zen 4c included).
 var CPU_SPECS = [
-  { model: "Ryzen 5 8500G", limits: { fast: 88, slow: 88, tctl: 95, tdc: 75, edc: 150 }, tjmax: 95 }
+  { model: "Ryzen 5 8500G", limits: { fast: 88, slow: 88, tctl: 95, tdc: 75, edc: 150 }, tjmax: 95, fmax: 5000, fmax_dense: 3700 }
 ]
 
 function cpuSpec(st) {
@@ -842,22 +844,49 @@ function limitView(st, stem, key, tune, stagedChanges) {
   }
 }
 
-// The two readout lines right of a limit slider: {readout, note}. `words`:
-// {held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec",
-// boot: "%1 at boot", noSpec: "no spec"}. An untouched limit reads "stock": with no value in
-// force the note gives the tick's value and where it comes from ("stock"
-// over "88 W spec"); with the PM table's own stock value in force the
-// number is the readout and "stock" the note ("88 W" over "stock").
+// The two readout lines right of a limit slider: {readout, note}. Line 1
+// is the number in force with its unit, or the word "stock" when nothing
+// is set and the value is unknown; line 2 is state or provenance (state
+// never goes on line 1). `words`: {held: "held until reboot",
+// heldUnknown: "unknown", stock: "stock", spec: "%1 spec",
+// boot: "%1 stock", noSpec: "no spec"}.
+//   unset, unknown      "stock" / "88 W spec" ("75 W stock", "no spec")
+//   untouched at stock  "88 W"  / "stock"
+//   set, or moved       "120 W" / "88 W spec" (the reset link follows)
+//   held                "120 W" / "held until reboot" (the page draws it
+//                       urgent in the staged slot)
 function limitReadout(view, unit, words) {
   var v = view ? num(view.value) : null
   var stock = view ? num(view.stock) : null
-  if (view && view.held) return { readout: v !== null ? words.held.replace("%1", fmt(v, 0) + unit) : words.heldUnknown, note: "" }
-  if (v !== null) {
-    var untouched = !view.set && !view.staged && stock !== null && v === stock
-    return { readout: fmt(v, 0) + unit, note: untouched ? words.stock : "" }
+  var origin = stock === null ? "" : (view.stockSpec ? words.spec : words.boot).replace("%1", fmt(stock, 0) + unit)
+  if (view && view.held) return { readout: v !== null ? fmt(v, 0) + unit : words.heldUnknown, note: words.held }
+  if (v === null) return { readout: words.stock, note: stock === null ? (words.noSpec || "") : origin }
+  var untouched = !view.set && !view.staged && stock !== null && v === stock
+  return { readout: fmt(v, 0) + unit, note: untouched ? words.stock : origin }
+}
+
+// A CPU clock slider's two readout lines, in limitReadout's shape. Line 1
+// is the clock in force ("5273 MHz"). Line 2, at the driver's ceiling:
+// the Max row says so next to AMD's rated clock ("driver max · 5.0 GHz
+// spec": amd-pstate offers 5273 MHz, above the 5.0 GHz rating), Max Zen 4c
+// gives its own rating ("3.7 GHz spec"), a part without a spec "stock". A
+// set or moved clock keeps the rating ("5.0 GHz spec"), else the stock
+// clock ("2394 MHz stock"), for reference. `view` from cpuClockView;
+// `words`: {stock, spec: "%1 spec", boot: "%1 stock", driverMax}.
+function clockReadout(view, words) {
+  var v = view ? num(view.value) : null
+  var stock = view ? num(view.stock) : null
+  var spec = view ? num(view.spec) : null
+  var specText = spec !== null ? words.spec.replace("%1", (spec / 1000).toFixed(1) + " GHz") : ""
+  if (v === null) return { readout: words.stock, note: specText }
+  var readout = fmt(v, 0) + " MHz"
+  var untouched = !view.set && !view.staged && stock !== null && v === stock
+  if (untouched) {
+    if (specText === "") return { readout: readout, note: words.stock }
+    return { readout: readout, note: view.which === "max" ? words.driverMax + " · " + specText : specText }
   }
-  if (stock === null) return { readout: words.stock, note: words.noSpec || "" }
-  return { readout: words.stock, note: (view.stockSpec ? words.spec : words.boot).replace("%1", fmt(stock, 0) + unit) }
+  if (specText !== "") return { readout: readout, note: specText }
+  return { readout: readout, note: stock !== null ? words.boot.replace("%1", fmt(stock, 0) + " MHz") : "" }
 }
 
 // Any staged SMU change: the profile's test result predates what the
@@ -1044,10 +1073,17 @@ function cpuClockView(st, which, tune, liveChanges, inflight, stagedChanges) {
   else value = num(k[c.field])
   var lo = hwMin !== null ? hwMin : 400
   var hi = hwMax !== null ? hwMax : CPU_MHZ_FALLBACK
+  var cs = cpuSpec(st)
+  var spec = !cs || which === "min" ? null : num(which === "max_dense" ? cs.fmax_dense : cs.fmax)
   return {
     key: c.key,
+    which: CPU_CLOCKS[which] ? which : "max",
     value: value,
     stock: stock,
+    // AMD's rated clock for the row (null for Min or an unknown part).
+    spec: spec,
+    // The slider's tick: the rated clock where AMD states one, else stock.
+    tick: spec !== null ? spec : stock,
     min: Math.min(lo, hi),
     max: hi,
     set: tuneV !== null,
@@ -1284,7 +1320,7 @@ if (typeof module !== "undefined") {
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, tierTag: tierTag, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
     fmtGhz: fmtGhz, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
-    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
+    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, clockReadout: clockReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote,
     limitRange: limitRange, modeOptions: modeOptions, governorOptions: governorOptions, cpuPolicyView: cpuPolicyView,

@@ -200,10 +200,11 @@ Column {
   // RAM used over the window the pushed status carries (Model.historySpan:
   // 120 samples at one a second, "last 2 min"), pinned 0 to 100 % like
   // the Overview tile, so a creeping leak shows as a slope and a flat
-  // hour as a flat line. The band is tall enough to read a slope, with a
-  // rule at 50 % and the 100 % ceiling named, so the height means
-  // magnitude. The daemon keeps no swap or VRAM series (history.rs), so
-  // RAM is the one band until it does (Mem.hasExtraSeries).
+  // hour as a flat line. The line ends on its current value ("59 %",
+  // level with the line's end) and the 100 % ceiling is named in the
+  // corner above it, so the height means magnitude. The daemon keeps no
+  // swap or VRAM series (history.rs), so RAM is the one band until it
+  // does (Mem.hasExtraSeries).
   SectionLabel {
     visible: page.alive && page.ramSeries.length > 1
     root: page.root
@@ -215,7 +216,7 @@ Column {
   Item {
     visible: page.alive && page.ramSeries.length > 1
     width: parent.width
-    implicitHeight: Style.space(70)
+    implicitHeight: Style.space(44)
 
     RowLabel {
       id: historyLabel
@@ -235,34 +236,57 @@ Column {
       radius: Style.cornerRadius
       color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.04)
 
-      // The 50 % rule, behind the line.
-      Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        height: 1
-        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.14)
-      }
+      // The current value level with the line's end, in a column the line
+      // stops short of; "100 %" in the top-left corner, clear of it.
+      readonly property var end: Mem.ramEnd(page.ramSeries)
+      readonly property real scaleWidth: endText.implicitWidth + Style.space(6)
 
       Sparkline {
-        anchors.fill: parent
+        id: ramLine
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
         anchors.margins: Style.space(2)
+        anchors.rightMargin: historyBand.scaleWidth + Style.space(4)
         values: page.ramSeries
         min: 0
         max: 100
         color: page.root.dataColor
       }
 
-      // The scale: the ceiling at the top, the rule's value beside it.
+      // Hidden while the line's start runs up into the corner (RAM near
+      // full): the end label then carries the scale.
       Text {
-        anchors.right: parent.right
+        id: ceilingText
+        anchors.left: parent.left
         anchors.top: parent.top
-        anchors.margins: Style.space(3)
+        anchors.leftMargin: Style.space(4)
+        anchors.topMargin: Style.space(2)
+        readonly property real clearBelow: 100 * (ramLine.y + ramLine.height - 1.5 - (y + height)) / (ramLine.height - 3)
+        visible: Mem.peakIn(page.ramSeries, 0, (x + width) / Math.max(1, ramLine.width)) < clearBelow
         textFormat: Text.PlainText
         text: page.strings.t("memory.history.ceiling")
         color: page.dim
         font.family: page.fontFamily
         font.pixelSize: Style.font.caption - 1
+      }
+
+      // "59 %" at the line's end, centred on its height (Sparkline draws
+      // 0..100 between 1.5 px pads), kept inside the band.
+      Text {
+        id: endText
+        visible: historyBand.end !== null
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(3)
+        readonly property real lineY: historyBand.end === null ? 0
+          : ramLine.y + ramLine.height - 1.5 - historyBand.end.value / 100 * (ramLine.height - 3)
+        y: Math.round(Math.max(0, Math.min(parent.height - height, lineY - height / 2)))
+        textFormat: Text.PlainText
+        text: historyBand.end !== null ? historyBand.end.text : ""
+        color: page.fg
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.caption
       }
     }
   }
@@ -329,11 +353,13 @@ Column {
             width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.fixedColumns)
             implicitHeight: cellText.implicitHeight
 
+            // One weight and size across the row. The right-aligned Part
+            // sits on a whole pixel: at a fractional x its glyphs blur
+            // lighter than the cells beside it.
             Text {
               id: cellText
-              anchors.left: parent.left
-              width: Math.min(implicitWidth, parent.width - (tagText.visible ? tagText.implicitWidth + Style.space(4) : 0))
-              anchors.right: cellItem.modelData.right ? parent.right : undefined
+              width: Math.ceil(Math.min(implicitWidth, parent.width - (tagText.visible ? tagText.implicitWidth + Style.space(4) : 0)))
+              x: cellItem.modelData.right ? Math.floor(parent.width - width) : 0
               horizontalAlignment: cellItem.modelData.right ? Text.AlignRight : Text.AlignLeft
               elide: Text.ElideRight
               textFormat: Text.PlainText
@@ -341,6 +367,7 @@ Column {
               color: cellItem.modelData.key === "slot" ? page.dim : page.fg
               font.family: page.fontFamily
               font.pixelSize: Style.font.bodySmall
+              font.bold: false
             }
             Text {
               id: tagText

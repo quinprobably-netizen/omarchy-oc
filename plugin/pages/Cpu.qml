@@ -46,8 +46,12 @@ Column {
   readonly property var readoutWords: ({
     held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
     stock: strings.t("cpu.stock"), spec: strings.t("cpu.limit.spec"), boot: strings.t("cpu.limit.stock"),
-    noSpec: strings.t("cpu.limit.no_spec")
+    noSpec: strings.t("cpu.limit.no_spec"), driverMax: strings.t("cpu.clock.driver_max")
   })
+  // One readout column for every slider on the page, wide enough for the
+  // longest second line ("driver max · 5.0 GHz spec"), so the tracks of
+  // both sections end at the same x.
+  readonly property real readoutWidth: Style.space(136)
   // A built-in profile forks into "custom" on the first live edit: the
   // live section's hint says so.
   readonly property string editNote: Model.editNote(st)
@@ -295,8 +299,8 @@ Column {
   }
 
   // ---- clock limits (sysfs scaling_min/max_freq) ----
-  // The three tracks share the hardware range, so it is printed once,
-  // under the last one, like an axis.
+  // The three tracks share the hardware range; every row prints it, so the
+  // rows are the same height. The max rows' tick is AMD's rated clock.
   SectionLabel {
     visible: page.alive
     root: page.root
@@ -316,7 +320,8 @@ Column {
       id: clock
       required property var modelData
       readonly property var view: page.clockViews[modelData.which]
-      readonly property var lines: Model.limitReadout(view, " MHz", page.readoutWords)
+      // "5273 MHz" over "driver max · 5.0 GHz spec" / "3.7 GHz spec" / "stock".
+      readonly property var lines: Model.clockReadout(view, page.readoutWords)
       readonly property bool failed: page.rowError(view.key) !== ""
       // Max Zen 4c only on a hybrid part.
       visible: modelData.which !== "max_dense" || page.hasDense
@@ -324,14 +329,15 @@ Column {
       hasCursor: page.focused === clock
       label: modelData.label
       labelWidth: page.root.labelWidth
-      readoutWidth: Style.space(92)
+      readoutWidth: page.readoutWidth
       value: view.value
-      stock: view.stock
+      // The rated clock where AMD states one (5.0 / 3.7 GHz), else stock.
+      stock: view.tick
       from: view.min
       to: view.max
       step: 100
       unit: " MHz"
-      showRange: modelData.which === "min"
+      showRange: true
       readout: lines.readout
       note: lines.note
       resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
@@ -414,14 +420,14 @@ Column {
         readonly property var modelData: limitRow.modelData
         readonly property var view: limitRow.view
         hasCursor: page.focused === limit
-        // "stock" over a dim "150 A spec" line; room for "120 W held".
+        // "stock" over a dim "150 A spec"; "120 W" over "held until reboot".
         readonly property var lines: Model.limitReadout(view, modelData.unit, page.readoutWords)
         // The last apply failed for this limit: "not applied" in urgent.
         readonly property bool failed: page.rowError(modelData.key) !== ""
 
         width: parent.width
         labelWidth: page.root.labelWidth
-        readoutWidth: Style.space(92)
+        readoutWidth: page.readoutWidth
         label: modelData.label
         value: view.value
         stock: view.stock
@@ -430,6 +436,8 @@ Column {
         // A value outside the track pins the knob, the readout says the number.
         from: view.min
         to: view.max
+        // Every SMU limit stages: a drag fills in accent from the start.
+        stagedFrom: from
         warnFrom: view.warnFrom
         warnColor: page.urgent
         unit: modelData.unit
@@ -446,7 +454,7 @@ Column {
         staged: view.staged || view.held || failed
         stagedText: view.staged ? page.strings.t("cpu.limit.staged")
           : failed ? page.strings.t("cpu.limit.failed")
-          : page.strings.t("cpu.limit.until_reboot")
+          : lines.note
         accent: view.staged ? page.accent : page.urgent
         fillColor: page.root.dataColor
         stockColor: page.root.stockColor
@@ -551,7 +559,7 @@ Column {
   // (only when the status carries preferred-core rankings).
   Caption {
     visible: page.alive && page.tiles.length > 0
-    text: page.strings.t("cpu.co.tap") + (page.bestCores.length > 0 ? " " + page.strings.t("cpu.co.best") : "")
+    text: page.strings.t("cpu.co.tap") + (page.bestCores.length > 0 ? " · " + page.strings.t("cpu.co.best") : "")
   }
 
   // The profile's test result (one all-core run per profile) under the
