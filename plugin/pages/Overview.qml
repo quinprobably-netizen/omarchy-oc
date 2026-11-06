@@ -2,29 +2,27 @@ import QtQuick
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
 import "../Model.js" as Model
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
-import "../lib/chart.js" as ChartLib
+import "../lib/test.js" as T
+import "../lib/auto.js" as Auto
 import "../components"
 
-// Overview page: is the machine healthy, and which profile is it on? The
-// header (no figure: the CPU tile has it), the limits-held-until-reboot line, the
-// status strip ("Stock · Auto off", the health counts when there are
-// any), live tiles with pinned sparklines and the profile chips. The held
-// line, the strip and every tile open a page, and each ends with a "›"
-// to say so.
+// Home (the A+B design): the owner's daily task is switching profile, so
+// the profile grid dominates. Built-ins on one row (icon, name, a verdict
+// word), the user's own under them, larger, with what they change; a
+// click applies, the active one is outlined in accent with a ✓. Under the
+// grid the active profile's test record and a Test action (the Test
+// page); then four compact readouts (CPU, GPU, Fans, Memory), each a door
+// to its page, and the Automation and Watchdog lines, doors to Safety.
 //
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
 // until reboot and Keep/Revert cannot undo them. The first click arms the
-// chip (an outline; a full-width caption under the chip row says why and
-// asks for the second click, in a line kept for it so the chips never
-// move and their labels never change) for 6 s or until another chip is
-// clicked; the second applies.
-// Same pattern as Calibrate fans on the Fans page, so Enter needs two
-// presses too.
+// tile (an urgent outline; the test line under the grid says why and asks
+// for the second click, so nothing moves) for 6 s or until another tile
+// is clicked; the second applies. Enter needs two presses too.
 Column {
   id: page
 
@@ -38,15 +36,10 @@ Column {
   readonly property color dim: root.dim
   readonly property color accent: root.accent
   readonly property color urgent: root.urgent
-  readonly property string fontFamily: root.fontFamily
 
-  // The largest calibrated fan maximum, with the fastest rpm seen the one
-  // rpm scale of the fans sparkline (as on the Fans page). Only
-  // omarchy-fand knows it (the pushed status carries rpm, not max_rpm), so
-  // it is asked once per panel open, and again now and then while open.
-  property var fanMax: null
-  // omarchy-fand's profiles ({id, label}), asked with the maximum: the
-  // fans tile names the curve in force as the Fans page chip does.
+  // omarchy-fand's profiles ({id, label}), asked once per panel open and
+  // again now and then: the Fans readout names the curve in force as the
+  // Fans page does.
   property var fanProfiles: null
   readonly property string fanCurve: {
     if (!st || !st.fans || !fanProfiles) return ""
@@ -55,37 +48,37 @@ Column {
     return ""
   }
 
-  readonly property var cpu: Model.cpuTile(st)
-  readonly property var gpu: Model.gpuTile(st, strings.t("gpu.idle"))
-  readonly property var mem: Model.memTile(st)
-  readonly property var fans: Model.fansTile(st, fanMax, fanCurve)
-  // Session peaks per tile (status.peaks; absent from older daemons), the
-  // tiles' tooltips.
-  readonly property var cpuPeaks: Model.tilePeaks(st, "cpu")
-  readonly property var gpuPeaks: Model.tilePeaks(st, "gpu")
-  readonly property var fansPeaks: Model.tilePeaks(st, "fans")
-  // Seconds per history sample: the tiles' hover captions ("−32 s · 3.1 GHz").
-  readonly property real tick: ChartLib.historyTick(st ? st.history : null)
+  readonly property var tiles: Model.profileTiles(st)
+  readonly property var allTiles: tiles.builtins.concat(tiles.mine)
+  readonly property var activeEntry: st ? Model.profileEntry(st, st.active) : null
+  readonly property var testLine: Model.activeTestLine(st)
+  // The test the active profile calls for: per core when it sets Curve
+  // Optimizer (the Test page picks the same by default).
+  readonly property string testKind: T.defaultKind(activeEntry ? activeEntry.tune : null)
+
+  readonly property var cpu: Model.homeCpu(st)
+  readonly property var gpu: Model.homeGpu(st, strings.t("gpu.idle"))
+  readonly property var fans: Model.homeFans(st, fanCurve)
+  readonly property var mem: Model.homeMemory(st)
   readonly property string held: Model.heldUntilReboot(st)
-  readonly property string span: Model.historySpan(st)
-  // The status strip: the base profile and the auto switch. A watchdog
-  // that cannot fire is the Auto page's to say.
-  readonly property string autoLineText: Model.automationLine(st)
-  // Its health segment ("1 MCE · 0 GPU resets"), the only urgent thing on
-  // the strip, and only once either count is above 0; the tooltip has the
-  // counts at 0 and the kernel reports behind them.
-  readonly property var health: Model.healthParts(st)
-  readonly property string healthTip: Model.healthTip(st)
+  readonly property var automation: Model.homeAutomation(st)
+  readonly property var watchdog: Model.homeWatchdog(st)
+  // The watchdog line's tooltip: its last trip in full ("2 h ago · CPU
+  // 99 °C → Stock") and the kernel's error reports.
+  readonly property string watchdogTip: {
+    var trip = Auto.lastTrip(st ? st.watchdog : null, st ? st.time : null, Model.profileLabel)
+    return [trip.state === "trip" ? trip.text : "", Model.healthTip(st)].filter(function(s) { return s !== "" }).join("\n")
+  }
 
   // The profile waiting for its second click ("" for none).
   property string armed: ""
 
-  spacing: Style.space(10)
+  spacing: 0
 
-  // The active chip does nothing: applying it again changes nothing, and
+  // The active tile does nothing: applying it again changes nothing, and
   // for a risky profile it would reopen Keep/Revert.
-  function applyChip(name) {
-    var action = Model.chipAction(st, name, armed)
+  function applyTile(name) {
+    var action = Model.tileAction(st, name, armed)
     if (action === "arm") {
       armed = name
       armTimer.restart()
@@ -98,7 +91,7 @@ Column {
 
   Timer { id: armTimer; interval: 6000; onTriggered: page.armed = "" }
 
-  // Esc disarms an armed chip before it closes the panel (Panel.qml).
+  // Esc disarms an armed tile before it closes the panel (Panel.qml).
   function cancel() {
     if (armed === "") return false
     armed = ""
@@ -106,12 +99,21 @@ Column {
     return true
   }
 
-  onAliveChanged: if (!alive) { fanMax = null; fanProfiles = null; armed = "" }
+  // A readout's page: the rail pages directly, Memory as a sub-page
+  // (its header offers "‹ Home").
+  function openRow(door) {
+    if (door === "memory") root.openPage("memory")
+    else root.showPage(door)
+  }
+  function openTest() { root.openPage("test", { kind: page.testKind }) }
+
+  onAliveChanged: if (!alive) { fanProfiles = null; armed = "" }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // The tiles and the chips are one stop each; ←/→ move inside them.
+  // The grid is one stop (←/→ walk the tiles in reading order, starting on
+  // the active one); every other door is a stop of its own.
   property int cursor: -1
-  readonly property var focusables: [heldLine, autoLine, grid, chipFlow]
+  readonly property var focusables: [heldLine, grid, testButton, cpuRow, gpuRow, fansRow, memRow, autoRow, watchdogRow]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -120,70 +122,245 @@ Column {
   function stepFocused(dx) { Focus.step(focused, dx) }
   function activate() { Focus.activate(focused) }
 
-  // The trailing "›" every clickable line ends with (tiles draw their own).
-  component Chevron: Text {
-    property bool hot: false
-    textFormat: Text.PlainText
-    text: "›"
-    color: hot ? page.fg : page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
-
   Timer {
     interval: 30000
     repeat: true
     triggeredOnStart: true
     running: page.alive && page.root.opened
-    onTriggered: page.fetchFanMax()
+    onTriggered: page.fetchFanProfiles()
   }
 
-  function fetchFanMax() {
+  function fetchFanProfiles() {
     root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
       if (!page) return
-      var good = ok && r && typeof r === "object"
-      page.fanMax = good ? Fans.maxRpm(r) : null
-      page.fanProfiles = good && Array.isArray(r.profiles) ? r.profiles : null
+      page.fanProfiles = ok && r && typeof r === "object" && Array.isArray(r.profiles) ? r.profiles : null
     })
   }
 
+  // ---- shared pieces ----
+
+  // 󰅂, the trailing mark of every door.
+  component Chevron: Text {
+    property bool hot: false
+    textFormat: Text.PlainText
+    text: String.fromCodePoint(0xF0142)
+    color: hot ? page.fg : page.dim
+    font.family: page.root.fontFamily
+    font.pixelSize: page.root.typeSmall
+  }
+
+  // A hover fill that reaches `wellBleed` past the column on each side, as
+  // a Section header's does.
+  component HoverFill: Rectangle {
+    property bool shown: false
+    x: -page.root.wellBleed
+    width: parent.width + 2 * page.root.wellBleed
+    height: parent.height
+    radius: Style.cornerRadius
+    color: shown ? page.root.restFill : "transparent"
+    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+  }
+
+  // A compact readout: its name and a chevron on top, the content under.
+  component Readout: Item {
+    id: ro
+    property string label: ""
+    property string door: ""
+    property string tip: ""
+    property bool hasCursor: false
+    default property alias content: body.data
+    readonly property bool hot: roMouse.containsMouse || hasCursor
+    function keyActivate() { page.openRow(door) }
+
+    implicitHeight: Style.space(58)
+
+    // Inside the column's bleed, so the right column's ring is not clipped.
+    Item {
+      x: -Style.space(5)
+      y: -Style.space(6)
+      width: parent.width + Style.space(10)
+      height: parent.height + Style.space(10)
+      Rectangle {
+        anchors.fill: parent
+        radius: Style.cornerRadius
+        color: roMouse.containsMouse ? page.root.restFill : "transparent"
+        Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      }
+      CursorRing { visible: ro.hasCursor; baseRadius: Style.cornerRadius; foreground: page.fg; accent: page.accent }
+    }
+    Text {
+      id: roLabel
+      width: parent.width - roChevron.width - Style.space(6)
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: ro.label
+      color: ro.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.8)
+      font.family: page.root.sansFamily
+      font.pixelSize: page.root.typeSmall
+    }
+    Chevron { id: roChevron; anchors.right: parent.right; anchors.verticalCenter: roLabel.verticalCenter; hot: ro.hot }
+    Item {
+      id: body
+      y: roLabel.height + Style.space(6)
+      width: parent.width
+      height: parent.height - y
+    }
+    MouseArea {
+      id: roMouse
+      anchors.fill: parent
+      anchors.margins: -Style.space(6)
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: page.openRow(ro.door)
+      Controls.ToolTip.visible: containsMouse && ro.tip !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: ro.tip
+    }
+  }
+
+  // The big figure and its small detail on one baseline: "52 °C  19 W  5273 MHz".
+  component Figure: Item {
+    property var reading: null
+    implicitHeight: big.height
+    Text {
+      id: big
+      textFormat: Text.PlainText
+      text: parent.reading ? parent.reading.figure : "—"
+      color: page.fg
+      font.family: page.root.fontFamily
+      font.pixelSize: page.root.typeTitle
+      font.weight: Font.DemiBold
+    }
+    Segments {
+      x: big.width + Style.space(5)
+      y: big.baselineOffset - baselineOffset
+      root: page.root
+      size: page.root.typeSmall
+      maxWidth: Math.max(0, parent.width - x)
+      parts: parent.reading ? [[parent.reading.unit, "w"]].concat(parent.reading.detail) : []
+    }
+  }
+
+  // A door to another page, one line between hairlines: name left, what
+  // it is set to and on/off right, a chevron.
+  component DoorLine: Item {
+    id: dl
+    property string name: ""
+    property string summary: ""
+    property bool summaryUrgent: false
+    property bool on: false
+    property string door: ""
+    property string tip: ""
+    property bool hasCursor: false
+    readonly property bool hot: dlMouse.containsMouse || hasCursor
+    function keyActivate() { page.root.showPage(door) }
+
+    implicitHeight: Style.space(44)
+
+    HoverFill { y: 1; height: parent.height - 1; shown: dlMouse.containsMouse }
+    Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
+    Item {
+      x: -page.root.wellBleed + Style.space(3)
+      y: Style.space(4)
+      width: parent.width + 2 * page.root.wellBleed - 2 * Style.space(3)
+      height: parent.height - Style.space(8)
+      CursorRing { visible: dl.hasCursor; baseRadius: Style.cornerRadius; foreground: page.fg; accent: page.accent }
+    }
+    Text {
+      id: dlName
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: dl.name
+      color: page.fg
+      font.family: page.root.sansFamily
+      font.pixelSize: page.root.typeBody
+    }
+    Row {
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(10)
+      Text {
+        anchors.baseline: dlValue.baseline
+        width: Math.min(implicitWidth, dl.width - dlName.width - dlValue.width - dlChevron.width - Style.space(40))
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: dl.summary
+        color: dl.summaryUrgent ? page.urgent : dl.hot ? page.fg : page.dim
+        font.family: page.root.sansFamily
+        font.pixelSize: page.root.typeSmall
+      }
+      Text {
+        id: dlValue
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: page.strings.t(dl.on ? "home.on" : "home.off")
+        color: dl.on ? page.accent : page.dim
+        font.family: page.root.fontFamily
+        font.pixelSize: page.root.typeSmall
+        font.weight: Font.Medium
+      }
+      Chevron { id: dlChevron; anchors.verticalCenter: parent.verticalCenter; hot: dl.hot }
+    }
+    MouseArea {
+      id: dlMouse
+      x: -page.root.wellBleed
+      width: parent.width + 2 * page.root.wellBleed
+      height: parent.height
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: page.root.showPage(dl.door)
+      Controls.ToolTip.visible: containsMouse && dl.tip !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: dl.tip
+    }
+  }
+
+  // One tile of the grid; `offset` is where its list starts in the
+  // grid's keyboard order.
+  component GridTile: ProfileTile {
+    required property var modelData
+    required property int index
+    property int offset: 0
+    root: page.root
+    icon: modelData.icon
+    label: modelData.label
+    verdictKind: modelData.verdict.kind
+    verdictText: modelData.verdict.text
+    changeItems: modelData.changeItems
+    active: modelData.on
+    armed: page.armed !== "" && page.armed === modelData.name
+    hasCursor: page.focused === grid && grid.keyAt === offset + index
+    tooltipText: Model.profileTileTip(modelData, Model.armBeforeApply(page.st, modelData.name), grid.tipWords)
+    onClicked: page.applyTile(modelData.name)
+  }
+
   // ---- header ----
-  // No caption while online: the strip under it names the profile.
+  // No figure on the right: Home's headline is the grid itself.
   PageHeader {
     root: page.root
     width: parent.width
-    title: page.strings.t("page.overview")
+    title: page.strings.t("home.title")
     caption: page.st ? "" : page.strings.t("overview.offline")
   }
 
-  // The Keep/Revert window and the alert are cards above every page
-  // (Panel.qml).
+  Item { width: 1; height: Style.space(14) }
 
   // ---- limits held until reboot (a door to the CPU page) ----
   // The SMU keeps an earlier profile's limits when their stock values
-  // could not be read back (no PM table): "Stock" above would be a lie.
+  // could not be read back (no PM table): the grid's "Stock" would lie.
   Item {
     id: heldLine
     visible: page.alive && page.held !== ""
     width: parent.width
-    implicitHeight: heldText.implicitHeight
-    scale: heldMouse.pressed ? page.root.pressScale : 1
-    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-
+    implicitHeight: heldText.implicitHeight + Style.space(12)
     function keyActivate() { page.root.showPage("cpu") }
 
-    // A line, not a pill: no fill at rest, the hover fill just outside it
-    // (where the cursor ring sits) under the pointer.
-    Rectangle {
-      anchors.fill: parent
-      anchors.margins: -Style.space(3)
-      radius: Style.cornerRadius
-      color: heldMouse.containsMouse ? page.root.hoverFill : "transparent"
-      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    HoverFill { y: -Style.space(4); height: parent.height - Style.space(4); shown: heldMouse.containsMouse }
+    Item {
+      x: -Style.space(4); y: -Style.space(4)
+      width: parent.width + Style.space(8); height: parent.height - Style.space(4)
+      CursorRing { visible: page.focused === heldLine; foreground: page.fg; accent: page.accent }
     }
-
-    CursorRing { visible: page.focused === heldLine; foreground: page.fg; accent: page.accent }
-
     Text {
       id: heldText
       anchors.left: parent.left
@@ -193,15 +370,10 @@ Column {
       textFormat: Text.PlainText
       text: Model.HELD_MARK + " " + page.strings.t("overview.reboot").arg(page.held)
       color: page.urgent
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      font.family: page.root.sansFamily
+      font.pixelSize: page.root.typeSmall
     }
-    Chevron {
-      id: heldChevron
-      anchors.right: parent.right
-      anchors.top: heldText.top
-      hot: heldMouse.containsMouse
-    }
+    Chevron { id: heldChevron; anchors.right: parent.right; anchors.top: heldText.top; hot: heldMouse.containsMouse }
     MouseArea {
       id: heldMouse
       anchors.fill: parent
@@ -214,244 +386,271 @@ Column {
     }
   }
 
-  // ---- status strip (a door to the Auto page) ----
-  // Two Texts: the line, then the health counts in urgent (only while one
-  // is above 0; at 0 they stay in the tooltip); the counts keep their
-  // width while the line elides.
-  Rectangle {
-    id: autoLine
-    visible: page.alive
-    width: parent.width
-    implicitHeight: autoText.implicitHeight + Style.space(14)
-    radius: Style.cornerRadius
-    color: autoMouse.containsMouse ? page.root.hoverFill : page.root.restFill
-    scale: autoMouse.pressed ? page.root.pressScale : 1
-    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-
-    function keyActivate() { page.root.showPage("auto") }
-
-    CursorRing { visible: page.focused === autoLine; baseRadius: autoLine.radius; foreground: page.fg; accent: page.accent }
-
-    Rectangle {
-      id: autoDot
-      width: Style.space(8)
-      height: width
-      radius: width / 2
-      anchors.left: parent.left
-      anchors.leftMargin: Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      color: page.st && page.st.auto_switch ? page.accent : page.dim
-    }
-    // One run of text that elides the neutral part first.
-    Row {
-      id: autoRow
-      anchors.left: autoDot.right
-      anchors.leftMargin: Style.space(8)
-      anchors.right: autoChevron.left
-      anchors.rightMargin: Style.space(6)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: 0
-      Text {
-        id: autoText
-        width: Math.min(implicitWidth, autoRow.width - (autoHealth.visible ? autoHealth.implicitWidth : 0))
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: page.autoLineText
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
-      Text {
-        id: autoHealth
-        visible: page.health.text !== ""
-        textFormat: Text.PlainText
-        text: " · " + page.health.text
-        color: page.health.urgent ? page.urgent : page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
-    }
-    Chevron {
-      id: autoChevron
-      anchors.right: parent.right
-      anchors.rightMargin: Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      hot: autoMouse.containsMouse
-    }
-    MouseArea {
-      id: autoMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: page.root.showPage("auto")
-      Controls.ToolTip.visible: containsMouse && page.healthTip !== ""
-      Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: page.healthTip
-    }
-  }
-
-  // ---- tiles ----
-  // One label for all four: the window (the samples the pushed status
-  // carries, one per second). Each sparkline is one plain line on a
-  // pinned scale (Model: 0 to the part's ceiling); the scale is not
-  // printed.
-  SectionLabel {
-    visible: page.alive
-    root: page.root
-    width: parent.width
-    text: page.strings.t("overview.live")
-    hint: page.span !== "" ? page.strings.t("overview.live.hint").arg(page.span) : ""
-  }
-
-  Grid {
+  // ---- the profile grid ----
+  Column {
     id: grid
     visible: page.alive
     width: parent.width
-    columns: 2
-    columnSpacing: Style.space(8)
-    rowSpacing: Style.space(8)
-    readonly property real cell: (width - columnSpacing) / 2
-
-    // One keyboard stop: ←/→ walk the tiles in reading order, Enter opens
-    // the focused tile's page.
-    readonly property var doors: ["cpu", "gpu", "memory", "fans"]
-    property int keyIndex: 0
-    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, doors.length, dx) }
-    function keyActivate() { page.root.showPage(doors[keyIndex]) }
-
-    Tile {
-      width: grid.cell
-      sparkHeight: Style.space(40)
-      title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
-      tooltip: page.cpuPeaks.tip
-      values: Model.tileSeries(page.st, page.cpu)
-      min: page.cpu.min; max: page.cpu.max
-      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.cpu, v, page.strings.t("gpu.idle")) }
-      foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
-      hasCursor: page.focused === grid && grid.keyIndex === 0
-      onClicked: page.root.showPage("cpu")
-    }
-    Tile {
-      width: grid.cell
-      sparkHeight: Style.space(40)
-      title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
-      tooltip: page.gpuPeaks.tip
-      values: Model.tileSeries(page.st, page.gpu)
-      min: page.gpu.min; max: page.gpu.max
-      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.gpu, v, page.strings.t("gpu.idle")) }
-      foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
-      hasCursor: page.focused === grid && grid.keyIndex === 1
-      onClicked: page.root.showPage("gpu")
-    }
-    Tile {
-      width: grid.cell
-      sparkHeight: Style.space(40)
-      title: page.mem.title; value: page.mem.value; sub: page.mem.sub
-      values: Model.tileSeries(page.st, page.mem)
-      min: page.mem.min; max: page.mem.max
-      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.mem, v, page.strings.t("gpu.idle")) }
-      foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
-      hasCursor: page.focused === grid && grid.keyIndex === 2
-      onClicked: page.root.showPage("memory")
-    }
-    Tile {
-      width: grid.cell
-      sparkHeight: Style.space(40)
-      title: page.fans.title; value: page.fans.value; sub: page.fans.sub
-      tooltip: page.fansPeaks.tip
-      values: Model.tileSeries(page.st, page.fans)
-      min: page.fans.min; max: page.fans.max
-      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.fans, v, page.strings.t("gpu.idle")) }
-      foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
-      hasCursor: page.focused === grid && grid.keyIndex === 3
-      onClicked: page.root.showPage("fans")
-    }
-  }
-
-  // ---- profiles ----
-  SectionLabel {
-    visible: page.alive
-    root: page.root
-    width: parent.width
-    text: page.strings.t("overview.profiles")
-    info: page.strings.t("overview.profiles.info")
-  }
-
-  Flow {
-    id: chipFlow
-    visible: page.alive
-    width: parent.width
-    spacing: Style.space(5)
+    spacing: Style.space(8)
 
     // One keyboard stop: it starts on the active profile, ←/→ walk the
-    // chips, Enter applies the focused one. The chips are rebuilt with
-    // every status, so they are looked up when a key arrives.
+    // tiles (built-ins, then the user's), Enter applies the focused one.
     property int keyIndex: 0
-    readonly property int keyCount: chipRepeater.count
+    readonly property int keyCount: page.allTiles.length
     readonly property bool keyEnabled: keyCount > 0
     readonly property int keyAt: Focus.clamp(keyIndex, keyCount)
     function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, keyCount, dx) }
-    function keyActivate() { Focus.activate(chipRepeater.itemAt(keyAt)) }
+    function keyActivate() { if (keyAt >= 0) page.applyTile(page.allTiles[keyAt].name) }
     function keyEnter() {
-      var chips = Model.profileChips(page.st)
-      for (var i = 0; i < chips.length; i++) if (chips[i].on) keyIndex = i
+      for (var i = 0; i < page.allTiles.length; i++) if (page.allTiles[i].on) keyIndex = i
     }
 
-    Repeater {
-      id: chipRepeater
-      model: Model.profileChips(page.st)
-      Chip {
-        required property var modelData
-        required property int index
-        readonly property bool isArmed: page.armed !== "" && page.armed === modelData.name
-        readonly property bool arms: Model.armBeforeApply(page.st, modelData.name)
-        hasCursor: page.focused === chipFlow && chipFlow.keyAt === index
-        icon: modelData.icon
-        text: modelData.label
-        on: modelData.on
-        warn: modelData.warn
-        armed: isArmed
-        foreground: page.fg
-        accent: page.accent
-        urgent: page.urgent
-        fontFamily: page.fontFamily
-        tooltipText: Model.profileChipTip(modelData, arms, {
-          active: page.strings.t("profiles.active"),
-          crashed: page.strings.t("profiles.crashed"),
-          neverkept: page.strings.t("profiles.neverkept"),
-          armed: page.strings.t("profiles.armed.tip")
-        })
-        onClicked: page.applyChip(modelData.name)
+    readonly property var tipWords: ({
+      active: page.strings.t("profiles.active"),
+      crashed: page.strings.t("profiles.crashed"),
+      neverkept: page.strings.t("profiles.neverkept").arg(page.st && page.st.confirm_seconds ? page.st.confirm_seconds : 20),
+      armed: page.strings.t("profiles.armed.tip")
+    })
+
+    Row {
+      id: builtinRow
+      spacing: Style.space(8)
+      readonly property int n: Math.max(1, page.tiles.builtins.length)
+      readonly property real cell: (grid.width - (n - 1) * spacing) / n
+      Repeater {
+        model: page.tiles.builtins
+        GridTile { width: builtinRow.cell }
+      }
+    }
+
+    Grid {
+      id: mineGrid
+      visible: page.tiles.mine.length > 0
+      columns: 2
+      spacing: Style.space(8)
+      readonly property real cell: (grid.width - spacing) / 2
+      Repeater {
+        model: page.tiles.mine
+        GridTile { width: mineGrid.cell; offset: page.tiles.builtins.length }
       }
     }
   }
 
-  // The armed chip's warning: a full-width urgent caption directly under
-  // the chips. Its line is always kept, so it appears and disappears
-  // without moving anything.
+  Item { visible: page.alive; width: 1; height: Style.space(14) }
+
+  // ---- the active profile's test record, and the Test action ----
+  // While a tile is armed this line says what its second click does.
   Item {
+    id: proof
     visible: page.alive
     width: parent.width
-    // Pulled up into the page spacing so it sits close under the chips.
-    implicitHeight: Math.max(0, armedMetrics.height - Style.space(4))
+    implicitHeight: Math.max(proofText.implicitHeight, testButton.height)
 
-    TextMetrics {
-      id: armedMetrics
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-      text: "0"
+    Column {
+      id: proofText
+      anchors.left: parent.left
+      anchors.right: testButton.left
+      anchors.rightMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
+      Text {
+        width: parent.width
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: page.armed !== ""
+          ? page.strings.t("home.armed").arg(Model.plain(Model.profileLabel(page.armed)))
+          : page.testLine.text
+        color: page.armed !== "" || page.testLine.state === "fail" ? page.urgent : page.fg
+        font.family: page.root.sansFamily
+        font.pixelSize: page.root.typeSmall
+      }
+      Text {
+        visible: page.armed === "" && text !== ""
+        width: parent.width
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: page.testLine.hint
+        color: page.dim
+        font.family: page.root.sansFamily
+        font.pixelSize: page.root.typeSmall
+      }
     }
-    Text {
-      y: -Style.space(4)
-      width: parent.width
-      visible: page.armed !== ""
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: page.armed !== "" ? page.strings.t("overview.profiles.armed").arg(Model.plain(Model.profileLabel(page.armed))) : ""
-      color: page.urgent
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
+
+    // An accent outline, not a fill: the grid holds the page's one
+    // primary action (switching), this one opens a page.
+    Rectangle {
+      id: testButton
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      width: testLabel.implicitWidth + Style.space(24)
+      height: testLabel.implicitHeight + Style.space(12)
+      radius: Style.cornerRadius
+      color: testMouse.containsMouse ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.12) : "transparent"
+      border.width: 1
+      border.color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, testMouse.containsMouse ? 0.9 : 0.6)
+      scale: testMouse.pressed ? page.root.pressScale : 1
+      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      function keyActivate() { page.openTest() }
+
+      CursorRing { visible: page.focused === testButton; baseRadius: testButton.radius; foreground: page.fg; accent: page.accent }
+      Row {
+        id: testLabel
+        anchors.centerIn: parent
+        spacing: Style.space(6)
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: String.fromCodePoint(0xF0093)  // 󰂓 flask
+          color: page.accent
+          font.family: page.root.fontFamily
+          font.pixelSize: page.root.typeSmall
+        }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: page.strings.t(page.testKind === "cpu-per-core" ? "home.test.percore" : "home.test")
+          color: page.accent
+          font.family: page.root.sansFamily
+          font.pixelSize: page.root.typeSmall
+        }
+      }
+      MouseArea {
+        id: testMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: page.openTest()
+        Controls.ToolTip.visible: containsMouse
+        Controls.ToolTip.delay: 400
+        Controls.ToolTip.text: page.strings.t("home.test.tip")
+      }
     }
+  }
+
+  Item { visible: page.alive; width: 1; height: Style.space(16) }
+  Rectangle { visible: page.alive; width: parent.width; height: 1; color: page.root.lineColor }
+  Item { visible: page.alive; width: 1; height: Style.space(16) }
+
+  // ---- live readouts ----
+  Grid {
+    id: readouts
+    visible: page.alive
+    width: parent.width
+    columns: 2
+    columnSpacing: Style.space(24)
+    rowSpacing: Style.space(16)
+    readonly property real cell: (width - columnSpacing) / 2
+
+    Readout {
+      id: cpuRow
+      width: readouts.cell
+      label: page.strings.t("home.cpu")
+      door: "cpu"
+      tip: Model.tilePeaks(page.st, "cpu").tip
+      hasCursor: page.focused === cpuRow
+      Figure { width: parent.width; reading: page.cpu }
+    }
+    Readout {
+      id: gpuRow
+      width: readouts.cell
+      label: page.gpu.label
+      door: "gpu"
+      tip: Model.tilePeaks(page.st, "gpu").tip
+      hasCursor: page.focused === gpuRow
+      Figure { width: parent.width; reading: page.gpu }
+    }
+    Readout {
+      id: fansRow
+      width: readouts.cell
+      label: page.strings.t("home.fans")
+      door: "fans"
+      tip: [page.fans.tip, Model.tilePeaks(page.st, "fans").tip].filter(function(s) { return s !== "" }).join("\n")
+      hasCursor: page.focused === fansRow
+      Figure { width: parent.width; reading: page.fans }
+    }
+    Readout {
+      id: memRow
+      width: readouts.cell
+      label: page.strings.t("home.memory")
+      door: "memory"
+      hasCursor: page.focused === memRow
+      Column {
+        width: parent.width
+        y: Style.space(2)
+        spacing: Style.space(7)
+        Repeater {
+          model: page.mem
+          Item {
+            id: memLine
+            required property var modelData
+            required property int index
+            width: parent.width
+            height: memLabel.implicitHeight
+            Text {
+              id: memLabel
+              textFormat: Text.PlainText
+              text: memLine.modelData.label
+              color: page.dim
+              font.family: page.root.sansFamily
+              font.pixelSize: page.root.typeSmall
+            }
+            Rectangle {
+              visible: memLine.modelData.frac !== null
+              x: Style.space(46)
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.max(0, memFig.x - x - Style.space(10))
+              height: Math.max(3, Style.space(4))
+              radius: height / 2
+              color: page.root.restFill
+              Rectangle {
+                width: parent.width * (memLine.modelData.frac || 0)
+                height: parent.height
+                radius: parent.radius
+                color: page.root.dataColor
+              }
+            }
+            Segments {
+              id: memFig
+              anchors.right: parent.right
+              y: memLabel.baselineOffset - baselineOffset
+              root: page.root
+              size: page.root.typeSmall
+              // From the page's array, not modelData: a Repeater hands nested
+              // arrays over as sequences, which Segments does not read.
+              parts: page.mem[memLine.index] ? page.mem[memLine.index].parts : []
+            }
+          }
+        }
+      }
+    }
+  }
+
+  Item { visible: page.alive; width: 1; height: Style.space(20) }
+
+  // ---- automation and watchdog (doors to Safety) ----
+  DoorLine {
+    id: autoRow
+    visible: page.alive
+    width: parent.width
+    name: page.strings.t("home.automation")
+    summary: page.automation.summary
+    on: page.automation.on
+    door: "safety"
+    tip: page.strings.t("home.automation.tip")
+    hasCursor: page.focused === autoRow
+  }
+  DoorLine {
+    id: watchdogRow
+    visible: page.alive
+    width: parent.width
+    name: page.strings.t("home.watchdog")
+    summary: page.watchdog.summary
+    summaryUrgent: page.watchdog.urgent
+    on: page.watchdog.on
+    door: "safety"
+    tip: page.watchdogTip
+    hasCursor: page.focused === watchdogRow
   }
 }

@@ -183,29 +183,44 @@ test("nextFavourite cycles and wraps", () => {
   assert.equal(M.nextFavourite("", "custom"), "")
 })
 
-test("profile labels and chips", () => {
+test("profile labels and tiles", () => {
   assert.equal(M.profileLabel("performance"), "Perf")
   assert.equal(M.profileLabel("stock"), "Stock")
   assert.equal(M.profileLabel("custom"), "custom")
   assert.equal(M.profileLabel("my-oc"), "my-oc")
-  const chips = M.profileChips(status)
-  assert.deepEqual(chips.map(c => c.name), ["stock", "balanced", "performance", "max", "custom"])
-  assert.equal(chips[2].on, true)
-  assert.equal(chips[3].warn, true, "risky and never kept: the hollow ring")
-  assert.equal(chips[4].warn, false, "risky but kept through a Keep/Revert window")
-  assert.deepEqual(M.profileChips(null), [])
+  const tiles = M.profileTiles(status)
+  assert.deepEqual(tiles.builtins.map(c => c.name), ["stock", "balanced", "performance", "max"])
+  assert.deepEqual(tiles.mine.map(c => c.name), ["custom"], "the user's own below the built-ins")
+  assert.equal(tiles.builtins[2].on, true)
+  assert.equal(tiles.builtins[3].neverKept, true, "risky and never kept")
+  assert.equal(tiles.mine[0].neverKept, false, "risky but kept through a Keep/Revert window")
+  assert.deepEqual(M.profileTiles(null), { builtins: [], mine: [] })
 })
 
-test("automation line: the base profile and the auto switch, nothing of the rules or the watchdog", () => {
-  assert.equal(M.automationLine(status), "Balanced · Auto off")
+test("Home's automation line: the rules and what boot applies; the switch as on/off", () => {
+  assert.deepEqual(M.homeAutomation(status), { summary: "1 rule, Balanced at boot", on: false })
   const on = { ...status, auto_switch: true, auto_profile: "max", rules: [{}, {}, {}] }
-  assert.equal(M.automationLine(on), "Auto → Max", "switched: the profile automation chose")
-  const idle = { ...status, auto_switch: true, auto_profile: null, rules: [], watchdog: { enabled: false } }
-  assert.equal(M.automationLine(idle), "Balanced · Auto on")
-  // A CPU trip point above the throttle point is the Auto page's to say.
-  const wd = { ...status, watchdog: { enabled: true, cpu_max_c: 98, gpu_max_c: 100 } }
-  assert.equal(M.automationLine(wd, 95), "Balanced · Auto off", "no fault clause on the strip")
-  assert.equal(M.automationLine(null), "")
+  assert.deepEqual(M.homeAutomation(on), { summary: "Rule chose Max, Balanced at boot", on: true }, "switched: the profile a rule chose")
+  const idle = { ...status, auto_switch: true, auto_profile: null, rules: [] }
+  assert.deepEqual(M.homeAutomation(idle), { summary: "No rules, Balanced at boot", on: true })
+  assert.equal(M.homeAutomation({ ...status, rules: [{}, {}] }).summary, "2 rules, Balanced at boot")
+  assert.equal(M.homeAutomation({ ...status, boot_apply: false }).summary, "1 rule, Stock at boot", "apply-at-boot off: the machine boots to stock")
+  assert.equal(M.homeAutomation({ ...status, base: "stock" }).summary, "1 rule, Stock at boot")
+  assert.equal(M.homeAutomation({ ...status, base: "<b>" }).summary, "1 rule, ‹b› at boot", "neutralised")
+  assert.deepEqual(M.homeAutomation(null), { summary: "", on: false })
+})
+
+test("Home's watchdog line: error counts first (urgent), then the last trip", () => {
+  const wd = { enabled: true, cpu_max_c: 98, gpu_max_c: 100, last_trip: null }
+  assert.deepEqual(M.homeWatchdog({ ...status, watchdog: wd }), { summary: "Never tripped", urgent: false, on: true })
+  const trip = { ...status, watchdog: { ...wd, last_trip: { time: 1000 - 7200, reason: "cpu_temp", value: 99, to: "stock" } } }
+  assert.deepEqual(M.homeWatchdog(trip), { summary: "Tripped 2 h ago", urgent: false, on: true })
+  const old = { ...status, watchdog: { enabled: false } }
+  assert.deepEqual(M.homeWatchdog(old), { summary: "", urgent: false, on: false }, "a daemon without trip records: no summary")
+  const mce = { ...trip, health: { mce: 1, gpu_hangs: 0 } }
+  assert.deepEqual(M.homeWatchdog(mce), { summary: "1 MCE · 0 GPU resets", urgent: true, on: true }, "a real fault outranks the trip")
+  assert.deepEqual(M.homeWatchdog({ ...status, watchdog: null }), { summary: "", urgent: false, on: false })
+  assert.deepEqual(M.homeWatchdog(null), { summary: "", urgent: false, on: false })
 })
 
 test("historySpan: the sparkline window from the samples carried (one per second)", () => {
@@ -842,31 +857,34 @@ test("the CPU page is wired into the rail", () => {
   assert.equal(M.pageSource("cpu"), "pages/Cpu.qml")
 })
 
-test("tile summaries", () => {
-  const cpu = M.cpuTile(status)
-  assert.equal(cpu.title, "CPU · busiest core", "the value is the busiest core's clock, the CPU page's figure")
-  assert.equal(cpu.value, "5100 MHz", "the reading's mhz_max without a cpu_mhz_max series")
-  assert.equal(cpu.seriesName, "cpu_mhz", "no busiest-core series: the sparkline draws the mean")
-  assert.equal(cpu.sub, "71 °C · 38 W of 120 W")
-  // A newer daemon pushes cpu_mhz_max: the headline is its newest sample
-  // and the sparkline draws the same series.
+test("Home readouts: a large figure, then mono figures and dim units", () => {
+  const cpu = M.homeCpu(status)
+  assert.deepEqual(cpu, { figure: "71", unit: "°C", detail: [["  38", "n"], ["W", "w"], ["  5100", "n"], ["MHz", "w"]] },
+    "the busiest core from the reading without a cpu_mhz_max series")
   const withMax = { ...status, history: { t: [1, 2, 3], series: { cpu_mhz: [4000, 4100, 4200], cpu_mhz_max: [5000, 5147, null] } } }
-  assert.equal(M.cpuTile(withMax).value, "5147 MHz", "the newest finite sample")
-  assert.equal(M.cpuTile(withMax).seriesName, "cpu_mhz_max")
-  assert.equal(M.cpuTile({ ...status, cpu: { ...status.cpu, reading: null } }).value, "—")
-  const gpu = M.gpuTile(status)
-  assert.equal(gpu.title, "GPU · Arc A580")
-  assert.equal(gpu.value, "2400 MHz")
-  assert.equal(gpu.sub, "52 °C · 141 of 190 W", "no busy: the daemon's figure is awake time, not load")
-  const mem = M.memTile(status)
-  assert.equal(mem.value, "57 %")
-  assert.equal(mem.sub, "8.8 / 15.2 GiB · VRAM 6.8 GiB")
-  const fans = M.fansTile(status)
-  assert.equal(fans.title, "Fans · CPU · Cool curve", "the fan named in the title, the curve as the Fans page chip names it")
-  assert.equal(fans.value, "1662 rpm", "the headline is the reading alone")
-  assert.equal(fans.sub, "Case 1 1599 · GPU 3059", "the same short names as the Fans page; the unit is the headline's")
-  assert.equal(M.gpuTile({ ...status, gpu: null }).value, "—")
-  assert.equal(M.fansTile({ ...status, fans: { available: false, fans: [] } }).value, "—")
+  assert.equal(M.homeCpu(withMax).detail[2][0], "  5147", "the newest finite busiest-core sample")
+  assert.deepEqual(M.homeCpu({ ...status, cpu: { ...status.cpu, reading: null } }), { figure: "—", unit: "", detail: [] })
+  const gpu = M.homeGpu(status, "idle")
+  assert.equal(gpu.label, "GPU · Arc A580")
+  assert.deepEqual([gpu.figure, gpu.unit, gpu.detail], ["52", "°C", [["  141", "n"], ["W", "w"], ["  2400", "n"], ["MHz", "w"]]])
+  const rc6 = { ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, act_mhz: 0 } } }
+  assert.deepEqual(M.homeGpu(rc6, "idle").detail, [["  141", "n"], ["W", "w"], ["  idle", "w"]], "rc6: idle, not 0 MHz")
+  assert.equal(M.homeGpu(rc6).detail[2][0], "  idle", "the default word")
+  assert.deepEqual(M.homeGpu({ ...status, gpu: null }), { figure: "—", unit: "", detail: [], label: "GPU" })
+  assert.equal(M.homeGpu({ ...status, gpu: { ...status.gpu, name: "<b>" } }).label, "GPU · ‹b›", "neutralised")
+  const mem = M.homeMemory(status)
+  assert.deepEqual(mem.map(r => r.label), ["RAM", "VRAM"])
+  assert.deepEqual(mem[0].parts, [["8.8", "n"], ["/", "w"], ["15.2", "n"], ["GiB", "w"]])
+  assert.ok(Math.abs(mem[0].frac - 9011 / 15591) < 1e-9)
+  assert.deepEqual(mem[1], { label: "VRAM", frac: null, parts: [["6.8", "n"], ["GiB", "w"]] }, "no VRAM total: no bar, the used figure alone")
+  const vram = { ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, vram_total_mib: 8192 } } }
+  assert.deepEqual(M.homeMemory(vram)[1].parts, [["6.8", "n"], ["/", "w"], ["8.0", "n"], ["GiB", "w"]])
+  assert.deepEqual(M.homeMemory({ ...status, gpu: null }).map(r => r.label), ["RAM"])
+  assert.deepEqual(M.homeMemory(null), [])
+  const fans = M.homeFans(status)
+  assert.deepEqual([fans.figure, fans.unit, fans.detail], ["1662", "rpm", [["  Cool curve", "w"]]], "the curve as the Fans page names it")
+  assert.equal(fans.tip, "Case 1 1599 · GPU 3059", "the other fans, in the tooltip")
+  assert.equal(M.homeFans({ ...status, fans: { available: false, fans: [] } }).figure, "—")
 })
 
 test("fan names: the daemon label without 'fan', no two fans called 'case'", () => {
@@ -879,55 +897,25 @@ test("fan names: the daemon label without 'fan', no two fans called 'case'", () 
   assert.equal(M.fanName({ label: "<b>x</b> fan" }), "‹b›x‹/b›", "neutralised")
 })
 
-test("fans tile: a resting fan reads off, the sparkline runs 0 to the calibrated max", () => {
+test("Home fans readout: a resting fan reads off, the curve by its display name", () => {
   const st = { ...status, fans: { available: true, profile: "silent", fans: [
     { id: "p1", label: "CPU fan", role: "cpu", rpm: 507, percent: 6.8 },
     { id: "p2", label: "System fan 1", role: "case", rpm: 864, percent: 2.6 },
     { id: "p3", label: "System fan 2", role: "case", rpm: 224, percent: 2.6 },
     { id: "g", label: "GPU fan", role: "gpu", rpm: 0, percent: 0 },
   ] } }
-  const t = M.fansTile(st, 1650)
-  assert.equal(t.value, "507 rpm")
-  assert.equal(t.sub, "Case 1 864 · Case 2 224 · GPU fan off", "no unit (the headline has it); a resting fan reads 'fan off'")
-  assert.equal(t.title, "Fans · CPU · Quiet curve", "the token's display name without the chip's label")
-  assert.equal(M.fansTile(st, 1650, "Normal").title, "Fans · CPU · Normal curve", "the chip's label when known")
-  assert.equal(M.fansTile(st, 1650, "<b>").title, "Fans · CPU · ‹b› curve", "neutralised")
-  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, profile: "performance" } }, 1650).title, "Fans · CPU · Cool curve", "the display name before omarchy-fand's profiles arrive")
+  const t = M.homeFans(st)
+  assert.deepEqual([t.figure, t.unit], ["507", "rpm"])
+  assert.equal(t.tip, "Case 1 864 · Case 2 224 · GPU fan off", "no unit; a resting fan reads 'fan off'")
+  assert.deepEqual(t.detail, [["  Quiet curve", "w"]], "the token's display name without omarchy-fand's label")
+  assert.deepEqual(M.homeFans(st, "Normal").detail, [["  Normal curve", "w"]], "the label when known")
+  assert.deepEqual(M.homeFans(st, "<b>").detail, [["  ‹b› curve", "w"]], "neutralised")
   assert.equal(M.fanList([st.fans.fans[1]]), "Case 1 864")
   assert.equal(M.fanList([st.fans.fans[3]]), "GPU fan off", "no reading, no unit; 'fan' in full so it is not the GPU that is off")
   assert.equal(M.fanList([]), "")
-  assert.deepEqual([t.min, t.max], [0, 2000], "1650 rounded up to the 500 grid")
-  assert.equal(t.ceiling, undefined, "no ceiling tag: the scale is pinned, not printed")
-  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 0 }] } }).value, "off")
-  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [st.fans.fans[1]] } }).title, "Fans · Quiet curve", "no CPU fan: no name")
-  // No calibrated maximum: the floor is still 0, the ceiling the series' peak rounded up.
-  const peak = { ...st, history: { series: { fan_cpu: [500, 1234, 900] } } }
-  assert.deepEqual([M.fansTile(peak).min, M.fansTile(peak).max], [0, 1500])
-  assert.deepEqual([M.fansTile(status).min, M.fansTile(status).max], [0, 3500], "no series: the fastest fan's rpm (GPU 3059) rounded up, one scale for all")
-  assert.equal(M.fansTile(st, 2100).max, 2500, "the largest calibrated maximum among the fans, rounded up to 500")
-  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 100 }] } }).max, 1000, "a sane floor")
-})
-
-test("tiles print no ceiling tag and carry no second series", () => {
-  for (const t of [M.cpuTile(status), M.gpuTile(status), M.memTile(status), M.fansTile(status)]) {
-    assert.equal(t.ceiling, undefined)
-    assert.equal(t.extraSeries, undefined)
-  }
-})
-
-test("tiles pin their sparkline scale", () => {
-  assert.deepEqual([M.memTile(status).min, M.memTile(status).max], [0, 100])
-  // A part CPU_SPECS does not know (no rated Fmax): the hardware max.
-  const unknownPart = { ...status.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" }
-  const knobs = { ...status, cpu: { ...unknownPart, knobs: { hw_max_mhz: 5273, max_mhz: 4800 } } }
-  assert.deepEqual([M.cpuTile(knobs).min, M.cpuTile(knobs).max], [0, 5273], "the boost ceiling from cpuinfo_max_freq")
-  assert.equal(M.cpuTile({ ...status, cpu: { ...unknownPart, knobs: { max_mhz: 4800 } } }).max, 4800, "scaling max when no hw max")
-  assert.equal(M.cpuTile(status).max, 5000, "no knobs: 5000 MHz")
-  assert.equal(M.cpuTile(null).max, 5000)
-  const gpu = { ...status, gpu: { ...status.gpu, knobs: { ...status.gpu.knobs, rp0_mhz: 2400, max_mhz: 1800 } } }
-  assert.deepEqual([M.gpuTile(gpu).min, M.gpuTile(gpu).max], [0, 2400], "rp0, not the profile's max clock")
-  assert.equal(M.gpuTile(status).max, 2400, "max_mhz when rp0 is unknown")
-  assert.equal(M.gpuTile({ ...status, gpu: null }).max, null)
+  const rest = M.homeFans({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 0 }] } })
+  assert.deepEqual([rest.figure, rest.unit], ["off", ""])
+  assert.equal(M.homeFans({ ...st, fans: { ...st.fans, fans: [st.fans.fans[1]] } }).figure, "—", "no CPU fan: no figure")
 })
 
 test("profile summary from the tune", () => {
@@ -937,32 +925,90 @@ test("profile summary from the tune", () => {
     platform: { aspm: "performance" }, smu: { co_all: -10, co_cores: {}, fast_w: 120, slow_w: 110, stapm_w: 110, tctl_c: 95 },
   } }
   assert.equal(M.profileSummary(max),
-    "PPT 120/110 W · STAPM 110 W · Tctl 95 °C · CO −10 · governor performance · ≤C1 · GPU 190 W · GPU ≥ 1500 MHz · fans performance · ASPM performance")
+    "PPT 120/110 W · STAPM 110 W · Tctl 95 °C · CO all −10 · governor performance · ≤C1 · GPU 190 W · GPU ≥ 1500 MHz · fans Cool · ASPM performance")
   const eco = { name: "eco", builtin: true, tune: { cpu: { boost: false, epp: "power", governor: "powersave" }, fans: { profile: "silent" },
     gpu: { max_mhz: 1800, power_profile: "power_saving", power_w: 100 }, platform: { aspm: "powersupersave" }, smu: {} } }
-  assert.equal(M.profileSummary(eco), "no boost · EPP power · GPU 100 W · GPU ≤ 1800 MHz · GPU power saving · fans silent · ASPM powersupersave")
+  assert.equal(M.profileSummary(eco), "no boost · EPP power · GPU 100 W · GPU ≤ 1800 MHz · GPU power saving · fans Quiet · ASPM powersupersave")
   assert.equal(M.profileSummary({ name: "stock", builtin: true, tune: { cpu: {}, smu: {} } }), "Everything at stock")
   assert.equal(M.profileSummary({ name: "custom", builtin: false, tune: { cpu: {}, smu: {} } }), "Sets nothing yet: stock")
-  assert.equal(M.profileSummary({ name: "co", tune: { smu: { co_all: -5, co_cores: { 2: -8 } } } }), "CO −5 (1 per core)")
+  assert.equal(M.profileSummary({ name: "co", tune: { smu: { co_all: -5, co_cores: { 2: -8 } } } }), "CO all −5 (1 per core)")
   assert.equal(M.profileSummary({ name: "co", tune: { smu: { co_cores: { 2: -8, 3: -4 } } } }), "CO on 2 cores")
   assert.equal(M.profileSummary({ name: "x", tune: { smu: { fast_w: 120 } } }), "PPT fast 120 W")
   assert.equal(M.profileSummary({ name: "x" }), "", "no tune in the status")
   assert.equal(M.profileSummary({ name: "x", builtin: true, tune: { gpu: { power_profile: "base" } } }), "Everything at stock", "the base GPU profile says nothing")
   assert.equal(M.profileSummary({ name: "x", tune: { fans: { profile: "<b>" } } }), "fans ‹b›", "neutralised")
+  assert.deepEqual(M.profileSummaryParts({ name: "x", tune: { smu: { co_all: -5 }, cpu: { smt: false } } }), ["CO all −5", "SMT off"])
+  assert.deepEqual(M.profileSummaryParts({ name: "x", builtin: true, tune: { smu: {} } }), [])
 })
 
-test("profile chips carry a summary, and only built-ins an icon", () => {
+test("profile tiles carry an icon, a verdict, and for the user's own what they change", () => {
   const st = { ...status, profiles: [
     { name: "stock", builtin: true, risky: false, confirmed: false, tune: { smu: {} } },
     { name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } } },
+    { name: "custom", builtin: false, risky: false, confirmed: false, tune: { smu: {}, cpu: {} } },
   ] }
-  const chips = M.profileChips(st)
-  assert.equal(chips[0].icon, M.profileIcon("stock"))
-  assert.equal(chips[0].summary, "Everything at stock")
-  assert.equal(chips[1].icon, "", "a user profile has no icon")
-  assert.equal(chips[1].builtin, false)
-  assert.equal(chips[1].summary, "CO −5")
-  assert.equal(chips[1].label, "co-test")
+  const t = M.profileTiles(st)
+  assert.equal(t.builtins[0].icon, M.profileIcon("stock"))
+  assert.equal(t.builtins[0].summary, "Everything at stock")
+  assert.equal(t.builtins[0].change, "", "a built-in's icon and name say what it is")
+  assert.deepEqual(t.builtins[0].verdict, { kind: "baseline", text: "baseline" })
+  assert.equal(t.mine[0].icon, M.profileIcon("co-test"), "the user's own get the generic icon")
+  assert.equal(t.mine[0].change, "CO all −5")
+  assert.equal(t.mine[0].label, "co-test")
+  assert.deepEqual(t.mine[0].verdict, { kind: "kept", text: "kept" })
+  assert.equal(t.mine[1].change, "no changes yet")
+  assert.deepEqual(t.mine[1].verdict, { kind: "untested", text: "untested" })
+  assert.equal(M.profileChange({ name: "x", builtin: false }), "", "no tune in the status: nothing to say")
+  assert.deepEqual(t.mine[1].changeItems, ["no changes yet"])
+  assert.deepEqual(M.profileChangeItems({ name: "x", builtin: false, tune: { smu: { fast_w: 88, slow_w: 80, co_all: -15 }, gpu: { power_w: 170 } } }),
+    ["PPT 88/80 W", "CO all −15", "GPU 170 W"])
+})
+
+test("fitItems: as many of a tile's changes as fit, then an ellipsis", () => {
+  const items = ["PPT 88/80 W", "CO all −15", "GPU 170 W"]
+  const len = s => s.length
+  assert.equal(M.fitItems(items, 100, len), "PPT 88/80 W · CO all −15 · GPU 170 W", "all fit")
+  assert.equal(M.fitItems(items, 30, len), "PPT 88/80 W · CO all −15 · …")
+  assert.equal(M.fitItems(items, 10, len), "PPT 88/80 W · …", "the first always shows")
+  assert.equal(M.fitItems(["one"], 1, len), "one")
+  assert.equal(M.fitItems([], 10, len), "")
+  assert.equal(M.fitItems(null, 10, len), "")
+})
+
+test("tile verdicts: crashed, failed, unproven outrank tested, kept and the quiet words", () => {
+  const pass = { passed: true, errors: 0, seconds: 120, time: 900 }
+  const fail = { passed: false, errors: 3, seconds: 120, time: 900 }
+  const v = p => M.tileVerdict(p).text
+  assert.equal(v({ builtin: true, risky: true, confirmed: false, crashes: 2 }), "crashed")
+  assert.equal(v({ builtin: false, risky: true, confirmed: true, cpu_test: fail }), "failed test")
+  assert.equal(v({ builtin: true, risky: true, confirmed: false }), "unproven", "risky and never kept")
+  assert.equal(v({ builtin: false, risky: true, confirmed: true, cpu_test: pass, gpu_test: pass }), "kept and tested")
+  assert.equal(v({ builtin: true, risky: false, gpu_test: pass, tune: { gpu: { power_w: 100 } } }), "tested")
+  assert.equal(v({ builtin: false, risky: true, confirmed: true }), "kept")
+  assert.equal(v({ builtin: true, risky: false, tune: { cpu: { boost: false } } }), "safe")
+  assert.equal(v({ builtin: true, risky: false, tune: { cpu: {} } }), "baseline")
+  assert.equal(v({ builtin: false, risky: false, tune: { cpu: { boost: false } } }), "untested")
+  assert.deepEqual(M.tileVerdict(null), { kind: "", text: "" })
+  assert.deepEqual(M.profileTests({ cpu_test: fail, gpu_test: null }), [{ kind: "cpu", passed: false, errors: 3, seconds: 120, time: 900 }])
+})
+
+test("the active profile's test line: what ran, how long, when; a short CO run gets a hint", () => {
+  const co = { name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } },
+    cpu_test: { passed: true, errors: 0, seconds: 120.3, time: 1000 - 7 * 3600 - 60 },
+    gpu_test: { passed: true, errors: 0, seconds: 60.06, time: 1000 - 7 * 3600 } }
+  const st = { ...status, active: "co-test", profiles: [...status.profiles, co] }
+  assert.deepEqual(M.activeTestLine(st), {
+    text: "co-test passed CPU 2 min and GPU 1 min, 7 h ago", hint: "Short runs say little about CO margins", state: "pass" })
+  const long = { ...co, cpu_test: { ...co.cpu_test, seconds: 1800 } }
+  assert.equal(M.activeTestLine({ ...st, profiles: [long] }).hint, "", "30 min or more: no hint")
+  const failed = { ...co, cpu_test: { ...co.cpu_test, passed: false, errors: 3 } }
+  assert.deepEqual(M.activeTestLine({ ...st, profiles: [failed] }), {
+    text: "co-test failed CPU 2 min (3 errors) and passed GPU 1 min, 7 h ago", hint: "", state: "fail" })
+  const one = { ...co, cpu_test: { ...co.cpu_test, passed: false, errors: 1 }, gpu_test: null }
+  assert.equal(M.activeTestLine({ ...st, profiles: [one] }).text, "co-test failed CPU 2 min (1 error), 7 h ago")
+  assert.deepEqual(M.activeTestLine(status), { text: "Perf has no stability test yet", hint: "", state: "none" })
+  assert.deepEqual(M.activeTestLine({ ...status, active: "gone" }), { text: "", hint: "", state: "none" })
+  assert.deepEqual(M.activeTestLine(null), { text: "", hint: "", state: "none" })
 })
 
 test("a profile that sets SMU limits needs a second click while the stock table is unreadable", () => {
@@ -1251,34 +1297,6 @@ test("smuStockNotice names reboot fields with the page's labels", () => {
 
 // ---- Overview GPU tile at idle ---------------------------------------------
 
-test("gpuTile keeps the last clock while xe reports act_mhz 0 (rc6), idle on the sub-line", () => {
-  const rc6 = { ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, act_mhz: 0 } },
-    history: { t: [1, 2, 3, 4], series: { gpu_mhz: [2400, 700, 0, 0] } } }
-  const t = M.gpuTile(rc6, "idle")
-  assert.equal(t.value, "700 MHz", "the last non-zero clock in the window")
-  assert.equal(t.idle, true)
-  assert.equal(t.sub, "idle · 52 °C · 141 of 190 W", "idle opens the detail line")
-  assert.equal(M.gpuTile(rc6).sub, "idle · 52 °C · 141 of 190 W", "default text without i18n")
-  // No clock in the window at all: the headline says idle, once.
-  const asleep = { ...rc6, history: { t: [1, 2], series: { gpu_mhz: [0, null] } } }
-  assert.equal(M.gpuTile(asleep, "idle").value, "idle")
-  assert.equal(M.gpuTile(asleep, "idle").sub, "52 °C · 141 of 190 W", "the detail line is unchanged")
-  assert.equal(M.gpuTile({ ...rc6, history: null }).value, "idle", "no history: idle")
-  assert.equal(M.gpuTile({ ...rc6, gpu: { ...rc6.gpu, reading: null } }, "idle").value, "—", "no reading: no clock, not idle")
-  const busy = M.gpuTile(status, "idle")
-  assert.equal(busy.value, "2400 MHz")
-  assert.equal(busy.idle, false)
-  assert.equal(M.gpuTile({ ...status, gpu: null }, "idle").idle, false)
-})
-
-test("tileSeries: 0 MHz (rc6) stays a flat floor on the GPU sparkline; only missing samples are gaps", () => {
-  const st = { ...status, history: { series: { gpu_mhz: [700, 0, 700, null, 0], cpu_mhz: [4000, 0, 4500], fan_cpu: [0, 0, 900] } } }
-  assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [700, 700, 700, NaN, 0])
-  assert.deepEqual(M.tileSeries(st, M.cpuTile(st)), [4000, 0, 4500])
-  assert.deepEqual(M.tileSeries(st, M.fansTile(st)), [0, 0, 900])
-  assert.deepEqual(M.tileSeries(null, M.gpuTile(null)), [])
-})
-
 test("stagedLabel names every risky key with its unit", () => {
   assert.equal(M.stagedLabel("smu.fast_w", 65), "PPT fast 65 W")
   assert.equal(M.stagedLabel("smu.slow_w", "60"), "PPT slow 60 W")
@@ -1316,39 +1334,6 @@ test("editNote: built-ins fork into custom, user profiles take edits", () => {
   assert.equal(M.editNote(st), "edits save to custom")
   assert.equal(M.editNote({ ...st, active: "mine" }), "")
   assert.equal(M.editNote(null), "")
-})
-
-test("tileSeries: GPU rc6 blips of 1-2 samples hold the clock; longer idle stays 0", () => {
-  const st = { gpu: {}, history: { t: [1,2,3,4,5,6,7,8,9], series: { gpu_mhz: [800, 0, 0, 900, 0, 0, 0, 0, 700] } } }
-  assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [800, 800, 800, 900, 0, 0, 0, 0, 700])
-  // A blip at the start of the window takes the first clock after it (no
-  // ramp up from 0); a longer leading run is real idle.
-  const lead = mhz => M.tileSeries({ gpu: {}, history: { series: { gpu_mhz: mhz } } }, M.gpuTile({ gpu: {} }))
-  assert.deepEqual(lead([0, 700, 0, 700]), [700, 700, 700, 700])
-  assert.deepEqual(lead([0, 0, 700]), [700, 700, 700])
-  assert.deepEqual(lead([0, 0, 0, 700]), [0, 0, 0, 700])
-  assert.deepEqual(lead([0, 0]), [0, 0])
-  // A lone idle sample at the window's end, or beside a gap, holds the floor
-  // too: no notch below the firmware floor while the GPU is awake.
-  assert.deepEqual(lead([700, 700, 0]), [700, 700, 700])
-  assert.deepEqual(lead([700, 0, 0]), [700, 700, 700])
-  assert.deepEqual(lead([700, 0, null, 700]), [700, 700, NaN, 700])
-  assert.deepEqual(lead([700, 0, 0, 0]), [700, 0, 0, 0], "three is idle")
-})
-
-test("cpuTile: the sparkline ceiling is the higher of the rated Fmax and the driver max", () => {
-  const part = { model: "Test Part 1", limits: {}, tjmax: 95, fmax: 4700 }
-  M.CPU_SPECS.push(part)
-  try {
-    const st = { ...status, cpu: { ...status.cpu, model: "AMD Test Part 1", knobs: { hw_max_mhz: 5273 } } }
-    assert.equal(M.cpuTile(st).max, 5273, "a boost override above spec must not clip")
-    const low = { ...st, cpu: { ...st.cpu, knobs: { hw_max_mhz: 4200 } } }
-    assert.equal(M.cpuTile(low).max, 4700, "the rated Fmax when the driver reports less")
-    part.fmax = null
-    assert.equal(M.cpuTile(st).max, 5273, "a spec without Fmax: the hardware max")
-  } finally {
-    M.CPU_SPECS.pop()
-  }
 })
 
 test("requestError: a successful apply with failed writes is reported", () => {
@@ -1512,41 +1497,29 @@ test("coreClockShare / coBar: the core tile's clock bar and its centred Curve Op
   assert.deepEqual(M.coBar(-45), { from: 0, to: 0.5 })
 })
 
-test("tileSampleText: a tile's hovered sample in its own unit", () => {
-  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, 3120), "3.1 GHz")
-  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz_max" }, 5147), "5.1 GHz", "the busiest-core series in the same unit")
-  assert.equal(M.tileSampleText({ seriesName: "gpu_mhz" }, 700), "700 MHz")
-  assert.equal(M.tileSampleText({ seriesName: "gpu_mhz" }, 0, "idle"), "idle")
-  assert.equal(M.tileSampleText({ seriesName: "mem_used_pct" }, 57.2), "57 %")
-  assert.equal(M.tileSampleText({ seriesName: "fan_cpu" }, 641), "641 rpm")
-  assert.equal(M.tileSampleText({ seriesName: "fan_cpu" }, 0), "off")
-  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, NaN), "—")
-  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, 2900, "idle"), "2.9 GHz", "the main series only: no busiest-core figure")
-})
-
-test("profile chips: a crashed profile is ringed, the active chip does nothing", () => {
-  const chips = M.profileChips(status)
-  assert.equal(chips[3].crashes, 1)
-  assert.equal(chips[3].warn, true)
+test("profile tiles: a crashed profile says so, the active tile does nothing", () => {
+  const b = M.profileTiles(status).builtins
+  assert.equal(b[3].crashes, 1)
+  assert.deepEqual(b[3].verdict, { kind: "crashed", text: "crashed" })
   const crashedKept = { ...status, profiles: [{ name: "x", builtin: false, risky: true, confirmed: true, crashes: 2 }] }
-  const c = M.profileChips(crashedKept)[0]
-  assert.equal(c.warn, true, "kept but crashed at boot: the same ring")
+  const c = M.profileTiles(crashedKept).mine[0]
+  assert.equal(c.verdict.kind, "crashed", "kept but crashed at boot: crashed")
   assert.equal(c.neverKept, false)
   const words = { active: "Active", crashed: "Crashed %1× at boot", neverkept: "never kept", armed: "armed" }
-  assert.equal(M.profileChipTip({ ...c, summary: "CO −5" }, false, words), "CO −5\nCrashed 2× at boot")
-  assert.equal(M.profileChipTip(chips[2], false, words), "Active", "the active chip says so (no summary in this fixture)")
-  assert.equal(M.profileChipTip({ ...chips[2], summary: "PPT 120/110 W" }, true, words), "Active\nPPT 120/110 W", "the active chip never arms")
-  assert.equal(M.profileChipTip(chips[3], true, words), "Crashed 1× at boot\nnever kept\narmed")
-  assert.equal(M.profileChipTip(chips[0], false, words), "")
-  assert.equal(M.profileChipTip(null, false, words), "")
-  assert.equal(M.chipAction(status, "performance", ""), "none", "the active profile: no re-apply, no Keep/Revert")
-  assert.equal(M.chipAction(status, "balanced", ""), "apply")
-  assert.equal(M.chipAction(null, "balanced", ""), "none")
+  assert.equal(M.profileTileTip({ ...c, summary: "CO all −5" }, false, words), "CO all −5\nCrashed 2× at boot")
+  assert.equal(M.profileTileTip(b[2], false, words), "Active", "the active tile says so (no summary in this fixture)")
+  assert.equal(M.profileTileTip({ ...b[2], summary: "PPT 120/110 W" }, true, words), "Active\nPPT 120/110 W", "the active tile never arms")
+  assert.equal(M.profileTileTip(b[3], true, words), "Crashed 1× at boot\nnever kept\narmed")
+  assert.equal(M.profileTileTip(b[0], false, words), "")
+  assert.equal(M.profileTileTip(null, false, words), "")
+  assert.equal(M.tileAction(status, "performance", ""), "none", "the active profile: no re-apply, no Keep/Revert")
+  assert.equal(M.tileAction(status, "balanced", ""), "apply")
+  assert.equal(M.tileAction(null, "balanced", ""), "none")
   const unreadable = { ...status, caps: { smu: true, pm_table: false },
     profiles: [...status.profiles, { name: "hot", builtin: false, tune: { smu: { fast_w: 120 } } }] }
-  assert.equal(M.chipAction(unreadable, "hot", ""), "arm", "first click arms")
-  assert.equal(M.chipAction(unreadable, "hot", "hot"), "apply", "second click applies")
-  assert.equal(M.chipAction({ ...unreadable, active: "hot" }, "hot", ""), "none", "active and risky: still nothing")
+  assert.equal(M.tileAction(unreadable, "hot", ""), "arm", "first click arms")
+  assert.equal(M.tileAction(unreadable, "hot", "hot"), "apply", "second click applies")
+  assert.equal(M.tileAction({ ...unreadable, active: "hot" }, "hot", ""), "none", "active and risky: still nothing")
 })
 
 test("ago: relative times from the status clock", () => {

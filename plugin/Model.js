@@ -354,51 +354,177 @@ function profileEntry(st, name) {
   return null
 }
 
-// One chip per profile. A risky profile that has never been kept through
-// its Keep/Revert window is drawn as a warning. Only built-ins carry an
-// icon: a user profile has nothing to draw but its name, and the chips
-// must fit one row.
-// A profile that crashed the machine at boot (an unclean shutdown while it
-// was active, `crashes`) gets the same ring: it is unproven either way.
-function profileChips(st) {
-  if (!st || !st.profiles) return []
-  return st.profiles.map(function(p) {
-    var neverKept = !!p.risky && !p.confirmed
-    var crashes = num(p.crashes) || 0
-    return {
-      name: p.name,
-      label: plain(profileLabel(p.name)),
-      icon: p.builtin ? profileIcon(p.name) : "",
-      on: p.name === st.active,
-      warn: neverKept || crashes > 0,
-      neverKept: neverKept,
-      crashes: crashes,
-      builtin: !!p.builtin,
-      summary: profileSummary(p)
-    }
-  })
+// ---- Home: the profile grid -------------------------------------------------
+//
+// Home's dominant element: one tile per profile, the built-ins on one row
+// (icon, name, a verdict word), the user's own below them, larger, with
+// what they change ("CO all −5"). A click applies (tileAction).
+
+// A profile's recorded stability tests (its cpu_test / gpu_test, one per
+// profile and kind): [{kind: "cpu"|"gpu", passed, errors, seconds, time}].
+function profileTests(p) {
+  var out = []
+  if (!p) return out
+  var add = function(kind, r) {
+    if (!r || typeof r !== "object") return
+    out.push({ kind: kind, passed: !!r.passed, errors: num(r.errors) || 0, seconds: num(r.seconds), time: num(r.time) })
+  }
+  add("cpu", p.cpu_test)
+  add("gpu", p.gpu_test)
+  return out
 }
 
-// A chip's tooltip, one fact a line: "Active", what it sets, "Crashed 2×
-// at boot", never kept, and why it needs a second click (`arms`). `words`
-// {active, crashed (%1 = the count), neverkept, armed}.
-function profileChipTip(chip, arms, words) {
-  if (!chip) return ""
+// Whether a profile's tune sets any Curve Optimizer value (lib/test.js
+// hasCo, which this file cannot import).
+function setsCo(p) {
+  var smu = p && p.tune && p.tune.smu ? p.tune.smu : null
+  if (!smu) return false
+  if ((num(smu.co_all) || 0) !== 0) return true
+  var cores = smu.co_cores && typeof smu.co_cores === "object" ? smu.co_cores : {}
+  for (var k in cores) if ((num(cores[k]) || 0) !== 0) return true
+  return false
+}
+
+// The verdict word under a tile's name, the one thing the grid says about
+// a profile besides its name: {kind, text}. By weight:
+//   crashed   active during an unclean shutdown (`crashes`)
+//   failed    a recorded stability test failed
+//   unproven  risky (sets SMU values) and never kept through its Keep/Revert window
+//   tested    a recorded test passed; "kept and tested" when also kept
+//   kept      risky and kept through a Keep/Revert window
+//   baseline  a built-in that sets nothing (Stock)
+//   safe      any other built-in (nothing risky)
+//   untested  a profile of the user's with no test on record
+// crashed and failed are drawn in urgent (real faults), unproven with the
+// ring in fg (a mark, not a fault), tested with a ✓ in accent, the rest
+// dim (components/ProfileTile.qml).
+function tileVerdict(p) {
+  if (!p) return { kind: "", text: "" }
+  var tests = profileTests(p)
+  var failed = tests.some(function(t) { return !t.passed })
+  var kept = !!p.risky && !!p.confirmed
+  if ((num(p.crashes) || 0) > 0) return { kind: "crashed", text: "crashed" }
+  if (failed) return { kind: "failed", text: "failed test" }
+  if (!!p.risky && !p.confirmed) return { kind: "unproven", text: "unproven" }
+  if (tests.length > 0) return { kind: "tested", text: kept ? "kept and tested" : "tested" }
+  if (kept) return { kind: "kept", text: "kept" }
+  if (p.builtin) {
+    var k = profileSummaryParts(p).length === 0 ? "baseline" : "safe"
+    return { kind: k, text: k }
+  }
+  return { kind: "untested", text: "untested" }
+}
+
+// What a user profile changes, for its tile: profileSummary's parts, or
+// "no changes yet"; "" for a built-in (its icon and name say it).
+function profileChange(p) {
+  return profileChangeItems(p).join(" · ")
+}
+
+// profileChange as its items, for a tile that shows as many as fit
+// (fitItems).
+function profileChangeItems(p) {
+  if (!p || p.builtin || !p.tune) return []
+  var parts = profileSummaryParts(p)
+  return parts.length ? parts : ["no changes yet"]
+}
+
+// The longest run of `items` from the first that fits `maxWidth` as
+// `measure(text)` reads it, joined " · ", with " · …" after it when some
+// are left out. The first item always shows (the view elides it).
+function fitItems(items, maxWidth, measure) {
+  var list = items ? Array.prototype.slice.call(items) : []
+  if (list.length === 0) return ""
+  var all = list.join(" · ")
+  if (list.length === 1 || !(measure(all) > maxWidth)) return all
+  var k = 1
+  while (k < list.length - 1 && !(measure(list.slice(0, k + 1).join(" · ") + " · …") > maxWidth)) k++
+  return list.slice(0, k).join(" · ") + " · …"
+}
+
+// The grid: {builtins: [tile], mine: [tile]}, each in the daemon's order.
+// A tile is {name, label, icon, on, builtin, verdict, change, changeItems, summary,
+// crashes, neverKept}; `on` is the active profile.
+function profileTiles(st) {
+  var out = { builtins: [], mine: [] }
+  if (!st || !st.profiles) return out
+  st.profiles.forEach(function(p) {
+    var t = {
+      name: p.name,
+      label: plain(profileLabel(p.name)),
+      icon: profileIcon(p.name),
+      on: p.name === st.active,
+      builtin: !!p.builtin,
+      verdict: tileVerdict(p),
+      change: profileChange(p),
+      changeItems: profileChangeItems(p),
+      summary: profileSummary(p),
+      crashes: num(p.crashes) || 0,
+      neverKept: !!p.risky && !p.confirmed
+    }
+    if (t.builtin) out.builtins.push(t)
+    else out.mine.push(t)
+  })
+  return out
+}
+
+// A tile's tooltip, one fact a line: "Active", what it sets, "Crashed 2×
+// at boot", never kept (and that it reverts unless kept), and why it needs
+// a second click (`arms`). `words` {active, crashed (%1 = the count),
+// neverkept, armed}.
+function profileTileTip(tile, arms, words) {
+  if (!tile) return ""
   var w = words || {}
   var lines = []
-  if (chip.on && w.active) lines.push(w.active)
-  if (chip.summary) lines.push(chip.summary)
-  if (chip.crashes > 0 && w.crashed) lines.push(String(w.crashed).replace("%1", chip.crashes))
-  if (chip.neverKept && w.neverkept) lines.push(w.neverkept)
-  if (arms && !chip.on && w.armed) lines.push(w.armed)
+  if (tile.on && w.active) lines.push(w.active)
+  if (tile.summary) lines.push(tile.summary)
+  if (tile.crashes > 0 && w.crashed) lines.push(String(w.crashed).replace("%1", tile.crashes))
+  if (tile.neverKept && w.neverkept) lines.push(w.neverkept)
+  if (arms && !tile.on && w.armed) lines.push(w.armed)
   return lines.join("\n")
 }
 
-// What a click on the chip for `name` does: "none" for the active profile
+// The active profile's test record, the line under the grid:
+// {text, hint, state: "none" | "pass" | "fail"}.
+//   "co-test passed CPU 2 min and GPU 1 min, 7 h ago"
+//   "co-test failed CPU 2 min (3 errors) and passed GPU 1 min, 7 h ago"
+//   "Perf has no stability test yet"
+// `hint` (dim, under it): a passed CPU run shorter than SHORT_TEST_SECONDS
+// on a profile that sets Curve Optimizer says little about its margins.
+var SHORT_TEST_SECONDS = 1800  // lib/test.js SHORT_SECONDS
+var TEST_KIND_WORDS = { cpu: "CPU", gpu: "GPU" }
+function activeTestLine(st) {
+  var p = st ? profileEntry(st, st.active) : null
+  if (!p) return { text: "", hint: "", state: "none" }
+  var label = plain(profileLabel(p.name))
+  var tests = profileTests(p)
+  if (tests.length === 0) return { text: label + " has no stability test yet", hint: "", state: "none" }
+  var run = function(t) {
+    var d = fmtDuration(t.seconds)
+    return TEST_KIND_WORDS[t.kind] + (d !== "" ? " " + d : "") + (!t.passed && t.errors > 0 ? " (" + t.errors + (t.errors === 1 ? " error)" : " errors)") : "")
+  }
+  var failed = tests.filter(function(t) { return !t.passed })
+  var passed = tests.filter(function(t) { return t.passed })
+  var clauses = []
+  if (failed.length) clauses.push("failed " + failed.map(run).join(" and "))
+  if (passed.length) clauses.push("passed " + passed.map(run).join(" and "))
+  var newest = null
+  tests.forEach(function(t) { if (t.time !== null && (newest === null || t.time > newest)) newest = t.time })
+  var when = newest !== null ? ago(newest, st.time) : ""
+  var cpu = tests.filter(function(t) { return t.kind === "cpu" })[0]
+  var short = !!cpu && cpu.passed && cpu.seconds !== null && cpu.seconds < SHORT_TEST_SECONDS && setsCo(p)
+  return {
+    text: label + " " + clauses.join(" and ") + (when !== "" ? ", " + when : ""),
+    hint: short ? "Short runs say little about CO margins" : "",
+    state: failed.length ? "fail" : "pass"
+  }
+}
+
+// What a click on the tile for `name` does: "none" for the active profile
 // (applying it again changes nothing, and for a risky one would reopen
 // Keep/Revert), "arm" for the first click of a two-click apply
-// (armBeforeApply; `armed` is the chip already waiting), else "apply".
-function chipAction(st, name, armed) {
+// (armBeforeApply; `armed` is the tile already waiting), else "apply".
+function tileAction(st, name, armed) {
   if (!st || name === st.active) return "none"
   if (armBeforeApply(st, name) && armed !== name) return "arm"
   return "apply"
@@ -441,10 +567,19 @@ function armBeforeApply(st, name) {
 var EPP_SHORT = { power: "power", balance_power: "bal-pwr", balance_performance: "bal-perf", performance: "perf" }
 
 // One line saying what a profile sets, from its tune: "PPT 120/110 W ·
-// Tctl 95 °C · CO −10 · GPU 190 W". A profile that sets nothing is stock.
+// Tctl 95 °C · CO all −10 · GPU 190 W". A profile that sets nothing is stock.
 function profileSummary(p) {
   var t = p && p.tune ? p.tune : null
   if (!t) return ""
+  var parts = profileSummaryParts(p)
+  if (parts.length === 0) return p.builtin ? "Everything at stock" : "Sets nothing yet: stock"
+  return parts.join(" · ")
+}
+
+// profileSummary's items, [] when the profile sets nothing (or has no tune).
+function profileSummaryParts(p) {
+  var t = p && p.tune ? p.tune : null
+  if (!t) return []
   var parts = []
   var smu = t.smu || {}, cpu = t.cpu || {}, gpu = t.gpu || {}, fans = t.fans || {}, plat = t.platform || {}
   var fast = num(smu.fast_w), slow = num(smu.slow_w)
@@ -456,7 +591,7 @@ function profileSummary(p) {
   if (num(smu.tdc_a) !== null) parts.push("TDC " + num(smu.tdc_a) + " A")
   if (num(smu.edc_a) !== null) parts.push("EDC " + num(smu.edc_a) + " A")
   var coCores = smu.co_cores ? Object.keys(smu.co_cores).length : 0
-  if (num(smu.co_all) !== null) parts.push("CO " + fmtCo(smu.co_all) + (coCores ? " (" + coCores + " per core)" : ""))
+  if (num(smu.co_all) !== null) parts.push("CO all " + fmtCo(smu.co_all) + (coCores ? " (" + coCores + " per core)" : ""))
   else if (coCores) parts.push("CO on " + coCores + (coCores === 1 ? " core" : " cores"))
   if (cpu.boost === false) parts.push("no boost")
   if (cpu.smt === false) parts.push("SMT off")
@@ -470,10 +605,9 @@ function profileSummary(p) {
   if (num(gpu.max_mhz) !== null) parts.push("GPU ≤ " + num(gpu.max_mhz) + " MHz")
   if (num(gpu.min_mhz) !== null) parts.push("GPU ≥ " + num(gpu.min_mhz) + " MHz")
   if (gpu.power_profile === "power_saving") parts.push("GPU power saving")
-  if (fans.profile) parts.push("fans " + plain(fans.profile))
+  if (fans.profile) parts.push("fans " + fanProfileName(fans.profile))
   if (plat.aspm) parts.push("ASPM " + plain(plat.aspm))
-  if (parts.length === 0) return p.builtin ? "Everything at stock" : "Sets nothing yet: stock"
-  return parts.join(" · ")
+  return parts
 }
 
 // Readable names for the SMU fields the daemon could not put back (its
@@ -507,14 +641,38 @@ function heldUntilReboot(st) {
   return list.map(rebootLabel).join(", ")
 }
 
-// The Overview's status strip, a door to the Auto page: the base profile
-// and whether automation is on ("Stock · Auto off"), or the profile it
-// has switched to ("Auto → Max"). Rules, the watchdog and its faults are
-// the Auto page's; the health counts (healthParts) follow the line.
-function automationLine(st) {
-  if (!st) return ""
-  if (st.auto_switch && st.auto_profile) return "Auto → " + profileLabel(st.auto_profile)
-  return profileLabel(st.base) + " · " + (st.auto_switch ? "Auto on" : "Auto off")
+// Home's Automation line, a door to the Safety page: {summary, on}.
+// `summary` names the rules ("No rules", "2 rules", or the profile a rule
+// switched to) and what boot applies ("Perf at boot": the base profile
+// when apply-at-boot is on, else stock); `on` is the auto switch.
+function homeAutomation(st) {
+  if (!st) return { summary: "", on: false }
+  var n = Array.isArray(st.rules) ? st.rules.length : 0
+  var rules = st.auto_switch && st.auto_profile ? "Rule chose " + plain(profileLabel(st.auto_profile))
+    : n === 0 ? "No rules" : n + (n === 1 ? " rule" : " rules")
+  var base = st.boot_apply && st.base && st.base !== "stock" ? st.base : "stock"
+  return { summary: rules + ", " + plain(profileLabel(base)) + " at boot", on: !!st.auto_switch }
+}
+
+// Home's Watchdog line, a door to the Safety page: {summary, urgent, on}.
+// The kernel's error counts when either is above 0 (urgent: a real
+// fault), else its last trip ("Tripped 2 h ago") or "Never tripped"; ""
+// from a daemon that does not report trips. `on` is watchdog.enabled.
+function homeWatchdog(st) {
+  var wd = st && st.watchdog ? st.watchdog : null
+  if (!wd) return { summary: "", urgent: false, on: false }
+  var health = healthParts(st)
+  if (health.urgent) return { summary: health.text, urgent: true, on: !!wd.enabled }
+  var summary = ""
+  if (Object.prototype.hasOwnProperty.call(wd, "last_trip")) {
+    var t = wd.last_trip
+    if (t === null || typeof t !== "object") summary = "Never tripped"
+    else {
+      var when = ago(t.time, st.time)
+      summary = "Tripped" + (when !== "" ? " " + when : "")
+    }
+  }
+  return { summary: summary, urgent: false, on: !!wd.enabled }
 }
 
 function series(st, name) {
@@ -537,12 +695,8 @@ function historySpan(st) {
   return (m % 1 === 0 ? m : m.toFixed(1)) + " min"
 }
 
-// Every tile pins its sparkline (`min`/`max`) so the line's height means
-// magnitude: a clock at a third of its ceiling sits a third of the way up,
-// and does not fill the tile because the last two minutes were flat.
-
-// The CPU sparkline runs 0 to the boost ceiling (cpuinfo_max_freq), or
-// 5000 MHz when the knobs have not been read.
+// The CPU chart's clock band runs 0 to the boost ceiling
+// (cpuinfo_max_freq), or 5000 MHz when the knobs have not been read.
 var CPU_MHZ_FALLBACK = 5000
 
 // The last finite sample of a history series, null without one.
@@ -552,39 +706,68 @@ function lastSample(st, name) {
   return null
 }
 
-// The headline is the busiest core's clock, the figure the CPU page's
-// Clock band names ("busiest core 5147 MHz"): the newest cpu_mhz_max
-// sample, else the reading's mhz_max. The sparkline follows it when the
-// daemon pushes that series, else it draws the all-core mean.
-function cpuTile(st) {
+// ---- Home: the live readouts ----------------------------------------------
+//
+// Four compact readouts under the profile grid, each a door to its page:
+// {figure, unit, detail}. The figure is drawn large (mono), the unit and
+// detail small on its baseline: `detail` is Segments parts ([text, kind]:
+// figures "n" in mono, words "w" in the dim sans), each group led by two
+// spaces so the groups read apart from the unit and each other ("°C  19 W  5273 MHz").
+function readout(figure, unit, groups) {
+  var f = num(figure)
+  var detail = []
+  for (var i = 0; i < groups.length; i++) {
+    var g = groups[i]
+    var lead = "  "
+    if (typeof g === "string") { if (g !== "") detail.push([lead + g, "w"]); continue }
+    var n = num(g[0])
+    if (n === null) continue
+    detail.push([lead + fmt(n, 0), "n"])
+    detail.push([g[1], "w"])
+  }
+  return { figure: f === null ? "—" : fmt(f, 0), unit: f === null ? "" : unit, detail: detail }
+}
+
+// CPU: the package temperature, then its draw and the busiest core's clock
+// (the newest cpu_mhz_max sample, else the reading's mhz_max: the CPU
+// page's "busiest core"). "52 °C  19 W  5273 MHz".
+function homeCpu(st) {
   var r = reading(st, "cpu")
-  var k = st && st.cpu ? st.cpu.knobs : null
-  var hasMax = series(st, "cpu_mhz_max").some(function(v) { return isFinite(v) })
-  var busiest = hasMax ? lastSample(st, "cpu_mhz_max") : null
+  var busiest = lastSample(st, "cpu_mhz_max")
   if (busiest === null && r) busiest = num(r.mhz_max)
-  var sub = fmt(r ? r.temp : null, 0, " °C")
-  var w = r ? num(r.package_w) : null
-  if (w !== null) {
-    var lim = st.smu && st.smu.limits ? num(st.smu.limits.fast_limit) : null
-    sub += " · " + fmt(w, 0, " W") + (lim !== null ? " of " + fmt(lim, 0, " W") : "")
+  return readout(r ? r.temp : null, "°C", [[r ? r.package_w : null, "W"], [busiest, "MHz"]])
+}
+
+// GPU: temperature, board power and the clock; xe reports act_mhz 0 while
+// the GT sleeps in rc6, which reads `idleText` ("idle") instead of a
+// clock. `label` names the card ("GPU · Arc A580").
+function homeGpu(st, idleText) {
+  var g = st ? st.gpu : null
+  var r = g ? g.reading : null
+  var mhz = r ? num(r.act_mhz) : null
+  var out = readout(r ? r.temp : null, "°C", [[r ? r.power_w : null, "W"], mhz === 0 ? (idleText || "idle") : [mhz, "MHz"]])
+  out.label = "GPU" + (g && g.name ? " · " + plain(g.name) : "")
+  return out
+}
+
+// Memory: one bar each for RAM and VRAM, [{label, frac (0..1, null when
+// the total is unknown), parts ("9.4 / 15.2 GiB")}]; VRAM only with a GPU
+// reading.
+function homeMemory(st) {
+  var out = []
+  var row = function(label, used, total) {
+    var u = num(used), t = num(total)
+    if (u === null) return
+    var parts = [[gib(u), "n"]]
+    if (t !== null && t > 0) parts.push(["/", "w"], [gib(t), "n"])
+    parts.push(["GiB", "w"])
+    out.push({ label: label, frac: t !== null && t > 0 ? Math.max(0, Math.min(1, u / t)) : null, parts: parts })
   }
-  // The part's rated Fmax when CPU_SPECS knows it (the boost ceiling AMD
-  // states, not the 5273 MHz a core's sysfs max may read), else the
-  // hardware max.
-  var spec = cpuSpec(st)
-  // The higher of the rated Fmax and the driver's ceiling: a board boost
-  // override runs past spec, and the line must not clip at the top.
-  var hw = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
-  var rated = spec && num(spec.fmax) ? num(spec.fmax) : null
-  var ceiling = rated !== null && hw !== null ? Math.max(rated, hw) : rated !== null ? rated : hw
-  return {
-    title: "CPU · busiest core",
-    value: busiest !== null ? fmt(busiest, 0, " MHz") : "—",
-    sub: sub,
-    seriesName: hasMax ? "cpu_mhz_max" : "cpu_mhz",
-    min: 0,
-    max: ceiling || CPU_MHZ_FALLBACK
-  }
+  var m = reading(st, "mem")
+  if (m) row("RAM", m.used_mib, m.total_mib)
+  var g = reading(st, "gpu")
+  if (g) row("VRAM", g.vram_used_mib, g.vram_total_mib)
+  return out
 }
 
 // ---- CPU chart (pages/Cpu.qml "Live", the Test page's trace) ----------------
@@ -672,107 +855,6 @@ function cpuChartSeries(st, tune, colors, labels) {
   ]
 }
 
-// xe reports act_mhz 0 while the GT sleeps in rc6: the headline keeps the
-// last clock the series saw (the 700 MHz it parks at) and `idleText`
-// opens the sub-line; with no clock in the window the headline is
-// `idleText` itself. The sparkline keeps those zeros as a flat floor
-// (0 MHz is a true clock, not a missing sample) and runs 0 to rp0, the
-// hardware maximum, so a 700 MHz idle sits low and a 2400 MHz load fills
-// the tile.
-function gpuTile(st, idleText) {
-  var g = st ? st.gpu : null
-  var r = g ? g.reading : null
-  var sub = ""
-  if (r) {
-    sub = fmt(r.temp, 0, " °C")
-    var w = num(r.power_w)
-    if (w !== null) {
-      var lim = g.knobs ? num(g.knobs.power_w) : null
-      sub += " · " + fmt(w, 0) + (lim !== null ? " of " + fmt(lim, 0) : "") + " W"
-    }
-    // Not the daemon's `busy`: it is awake time (1 − rc6), which reads
-    // high at a parked 700 MHz and contradicts the clock.
-  }
-  var mhz = r ? num(r.act_mhz) : null
-  var idle = mhz === 0
-  var value = mhz !== null ? fmt(mhz, 0, " MHz") : "—"
-  if (idle) {
-    var vals = series(st, "gpu_mhz"), last = null
-    for (var i = vals.length - 1; i >= 0 && last === null; i--) if (isFinite(vals[i]) && vals[i] > 0) last = vals[i]
-    value = last !== null ? fmt(last, 0, " MHz") : (idleText || "idle")
-    if (last !== null) sub = (idleText || "idle") + (sub !== "" ? " · " + sub : "")
-  }
-  var ceiling = g && g.knobs ? (num(g.knobs.rp0_mhz) || num(g.knobs.max_mhz)) : null
-  return {
-    title: "GPU" + (g && g.name ? " · " + plain(g.name) : ""),
-    value: value,
-    sub: sub,
-    idle: idle,
-    seriesName: "gpu_mhz",
-    holdBlips: true,
-    min: 0,
-    max: ceiling
-  }
-}
-
-// A tile's sparkline samples (missing samples are gaps, zeros stay zeros).
-// A GPU in rc6 reads 0 MHz for a sample or two between frames even under
-// load; on a 2-minute sparkline those blips draw as a comb of spikes. A run
-// of at most two zeros after a busy sample (before another busy sample, a
-// gap or the window's end) holds the previous clock, so the line never
-// notches below the firmware floor while the GPU is awake; a longer run
-// is real idle and stays at 0. A blip at the very start of the
-// window (its busy sample has scrolled off) takes the first clock after
-// it, so the line does not open with a ramp up from 0.
-function tileSeries(st, tile) {
-  var vals = series(st, tile ? tile.seriesName : "")
-  if (!tile || !tile.holdBlips) return vals
-  var out = vals.slice()
-  var lead = 0
-  while (lead < out.length && out[lead] === 0) lead++
-  if (lead > 0 && lead <= 2 && out[lead] > 0) for (var h = 0; h < lead; h++) out[h] = out[lead]
-  for (var i = 1; i < out.length; i++) {
-    if (out[i] !== 0 || !(out[i - 1] > 0)) continue
-    var j = i
-    while (j < out.length && out[j] === 0) j++
-    if (j - i <= 2) for (var k = i; k < j; k++) out[k] = out[i - 1]
-    i = j - 1
-  }
-  return out
-}
-
-// One past sample of a tile's sparkline as its hover caption shows it
-// ("3.1 GHz", "700 MHz" or `idleText` for a sleeping GPU, "57 %",
-// "641 rpm"), by the tile's series.
-function tileSampleText(tile, v, idleText) {
-  var n = num(v)
-  if (n === null) return "—"
-  var name = tile ? tile.seriesName : ""
-  if (name === "cpu_mhz" || name === "cpu_mhz_max") return (n / 1000).toFixed(1) + " GHz"
-  if (name === "gpu_mhz") return n === 0 ? (idleText || "idle") : fmt(n, 0, " MHz")
-  if (name === "mem_used_pct") return fmt(n, 0, " %")
-  if (name === "fan_cpu") return n === 0 ? "off" : fmt(n, 0, " rpm")
-  return fmt(n, 0)
-}
-
-function memTile(st) {
-  var r = reading(st, "mem")
-  var sub = ""
-  if (r) {
-    sub = gib(r.used_mib) + " / " + gib(r.total_mib) + " GiB"
-    var g = reading(st, "gpu")
-    if (g && num(g.vram_used_mib) !== null) sub += " · VRAM " + gib(g.vram_used_mib) + " GiB"
-  }
-  return {
-    title: "Memory",
-    value: r && num(r.used_pct) !== null ? fmt(r.used_pct, 0, " %") : "—",
-    sub: sub,
-    seriesName: "mem_used_pct",
-    min: 0,
-    max: 100
-  }
-}
-
 // A fan's short name, the same on every page: the daemon's label without
 // the word "fan" ("CPU fan" → "CPU", "System fan 1" → "Case 1": omarchy-fand
 // drives the board's "System fan" headers with its case curves, and the
@@ -794,39 +876,25 @@ function fanList(fans) {
   }).join(" · ")
 }
 
-// The headline is the CPU fan's speed ("507 rpm"); the title names the fan
-// it is and the curve in force ("Fans · CPU · Cool curve"), so it does
-// not read as a second active OC profile. The other fans line up under it
-// by name, a resting fan as "off". `maxRpm` is the largest calibrated
-// maximum among the fans (omarchy-fand knows it; the pushed status does
-// not): with the fastest rpm seen live and in the series it makes the one
-// rpm scale every fan is drawn on (rounded up to 500, the Fans page bars
-// use it too), the sparkline's ceiling, its floor pinned at 0.
-// `profileLabel` is the curve's display name as the Fans page prints it
-// ("Cool"; lib/fans.js profileOptions), else the token's display name.
-function fansTile(st, maxRpm, profileLabel) {
+// Fans: the CPU fan's speed ("off" at rest) and the curve in force
+// ("Cool curve"); `tip` lists the other fans ("Case 1 1112 · GPU 1875").
+// `curveLabel` is the curve's display name as the Fans page prints it
+// (lib/fans.js profileOptions), else the token's (fanProfileName).
+function homeFans(st, curveLabel) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
   var cpu = null, rest = []
-  var top = num(maxRpm) > 0 ? num(maxRpm) : 0
   for (var i = 0; i < list.length; i++) {
     var x = list[i]
     if (num(x.rpm) === null) continue
-    if (num(x.rpm) > top) top = num(x.rpm)
     if (x.role === "cpu" && cpu === null) cpu = x
     else rest.push(x)
   }
-  var vals = series(st, "fan_cpu")
-  for (var j = 0; j < vals.length; j++) if (isFinite(vals[j]) && vals[j] > top) top = vals[j]
-  var max = Math.max(1000, Math.ceil(top / 500) * 500)
-  return {
-    title: "Fans" + (cpu ? " · " + fanName(cpu) : "") + (f && f.profile ? " · " + fanProfileName(f.profile, profileLabel) + " curve" : ""),
-    value: cpu ? (num(cpu.rpm) === 0 ? "off" : fmt(cpu.rpm, 0, " rpm")) : "—",
-    sub: fanList(rest),
-    seriesName: "fan_cpu",
-    min: 0,
-    max: max
-  }
+  var curve = f && f.available && f.profile ? fanProfileName(f.profile, curveLabel) + " curve" : ""
+  var out = readout(cpu ? cpu.rpm : null, "rpm", [curve])
+  if (cpu && num(cpu.rpm) === 0) { out.figure = "off"; out.unit = "" }
+  out.tip = fanList(rest)
+  return out
 }
 
 // lib/fans.js PROFILE_NAMES: the daemon's ids, shown under these names.
@@ -1931,17 +1999,17 @@ if (typeof module !== "undefined") {
     clears: clears, num: num, sliderNote: sliderNote, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
-    profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileChips: profileChips,
-    automationLine: automationLine, series: series, cpuTile: cpuTile, gpuTile: gpuTile, memTile: memTile,
-    fansTile: fansTile, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
-    profileChipTip: profileChipTip, chipAction: chipAction, ago: ago, healthParts: healthParts, healthCounts: healthCounts, healthTip: healthTip, tilePeaks: tilePeaks,
+    profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileTiles: profileTiles,
+    homeAutomation: homeAutomation, homeWatchdog: homeWatchdog, series: series, homeCpu: homeCpu, homeGpu: homeGpu, homeMemory: homeMemory,
+    homeFans: homeFans, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
+    profileTileTip: profileTileTip, tileAction: tileAction, ago: ago, healthParts: healthParts, healthCounts: healthCounts, healthTip: healthTip, tilePeaks: tilePeaks,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
     unstage: unstage, retarget: retarget, applyRequest: applyRequest, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline, cpuCoreWatts: cpuCoreWatts,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
-    ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
+    ipcValue: ipcValue, smuStockNotice: smuStockNotice,
     fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuLiveSummary: cpuLiveSummary, cpuVcore: cpuVcore, cpuHeaderLine: cpuHeaderLine, cpuLiveHeading: cpuLiveHeading, cpuLiveAuto: cpuLiveAuto, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, clockReadout: clockReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
@@ -1950,6 +2018,8 @@ if (typeof module !== "undefined") {
     cpuClockView: cpuClockView, clampCpuClock: clampCpuClock, rowErrors: rowErrors, coStageNoop: coStageNoop, bestCores: bestCores,
     SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply,
     cpuChartRefs: cpuChartRefs, cpuChartSeries: cpuChartSeries, CPU_CHART_RATIO: CPU_CHART_RATIO,
-    coreClockShare: coreClockShare, coBar: coBar, CO_BAR_SPAN: CO_BAR_SPAN, tileSampleText: tileSampleText
+    coreClockShare: coreClockShare, coBar: coBar, CO_BAR_SPAN: CO_BAR_SPAN,
+    profileTests: profileTests, tileVerdict: tileVerdict, profileChange: profileChange, profileChangeItems: profileChangeItems, fitItems: fitItems, activeTestLine: activeTestLine,
+    readout: readout, setsCo: setsCo, profileSummaryParts: profileSummaryParts, lastSample: lastSample
   }
 }
