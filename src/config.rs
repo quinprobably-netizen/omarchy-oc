@@ -100,6 +100,12 @@ pub struct TestPeaks {
     /// Per-core run: each tested core's own clock while it ran alone.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cores: Vec<CorePeak>,
+    /// All-core run on a hybrid CPU: each core tier's ("fast" / "dense")
+    /// own clock over the load, so the all-thread mean above is not the only
+    /// figure for a part whose tiers boost differently. Absent on a uniform
+    /// CPU, a per-core run, and results recorded before this existed.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tiers: BTreeMap<String, TierPeak>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gpu_temp: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -108,6 +114,15 @@ pub struct TestPeaks {
     pub gpu_mhz_avg: Option<f64>,
     /// Samples the figures come from.
     pub samples: usize,
+}
+
+/// One core tier's clock over an all-core test: the mean and lowest MHz
+/// over every sample of every thread in the tier.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct TierPeak {
+    pub mhz_avg: f64,
+    pub mhz_min: f64,
 }
 
 /// One core's clock during its phase of a per-core test.

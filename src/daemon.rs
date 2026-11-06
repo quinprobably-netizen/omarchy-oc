@@ -12,7 +12,7 @@
 //! * settings are re-applied after suspend (the SMU forgets them).
 
 use crate::apply::{Applier, Report};
-use crate::config::{Config, CorePeak, Rule, Stability, TestPeaks, TestResult, Trip, glob, valid_name};
+use crate::config::{Config, CorePeak, Rule, Stability, TestPeaks, TestResult, TierPeak, Trip, glob, valid_name};
 use crate::cpu::Cpu;
 use crate::fans::Fans;
 use crate::gpu::Gpu;
@@ -25,6 +25,7 @@ use crate::testrun::{LoadWindow, TestRun};
 use crate::tune::{SmuTune, Tune, key_is_risky, value_text};
 use crate::util::{Sys, now, round1, write_atomic};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -81,7 +82,8 @@ struct StressState {
     /// When the daemon's own run loaded the machine (from its progress).
     load: LoadWindow,
     /// Each tick of a CPU test: (time, MHz of every thread in `Cpu::threads`
-    /// order, NaN when unread), for the per-core clocks of a per-core run.
+    /// order, NaN when unread), for the per-core clocks of a per-core run
+    /// and the per-tier clocks of an all-core run.
     clocks: Vec<(f64, Vec<f32>)>,
 }
 
@@ -945,7 +947,13 @@ impl Core {
         let per_core = kind == "cpu-per-core" || !load.cores.is_empty();
         let cpus: Vec<u32> = self.cpu.threads.iter().map(|t| t.cpu).collect();
         let cores = if kind == "gpu" { Vec::new() } else { core_clocks(load, until, &st.clocks, &cpus) };
-        test_peaks(&self.history, kind, from, until, per_core, cores)
+        let tiers = if kind == "gpu" || per_core {
+            BTreeMap::new()
+        } else {
+            let tiers: Vec<&str> = self.cpu.threads.iter().map(|t| t.tier.as_str()).collect();
+            tier_clocks(from, until, &st.clocks, &tiers)
+        };
+        test_peaks(&self.history, kind, from, until, per_core, cores, tiers)
     }
 
     /// Each tick: relay the daemon-run test's progress lines as
@@ -1421,12 +1429,43 @@ fn core_clocks(load: &LoadWindow, until: f64, clocks: &[(f64, Vec<f32>)], cpus: 
         .collect()
 }
 
+/// Each core tier's clock over the load window `from..=until` of an
+/// all-core run, from the per-tick thread clocks (`clocks`, columns in
+/// `tiers` order: each thread's tier): the mean and lowest of every sample
+/// of every thread in the tier. Empty on a uniform CPU (one tier), where
+/// the all-thread mean already says it, and when no tier has a sample.
+fn tier_clocks(from: f64, until: f64, clocks: &[(f64, Vec<f32>)], tiers: &[&str]) -> BTreeMap<String, TierPeak> {
+    let mut samples: BTreeMap<&str, Vec<f64>> = tiers.iter().map(|t| (*t, Vec::new())).collect();
+    if samples.len() < 2 {
+        return BTreeMap::new();
+    }
+    for (_, row) in clocks.iter().filter(|(t, _)| *t >= from && *t <= until) {
+        for (tier, m) in tiers.iter().zip(row) {
+            let m = *m as f64;
+            if m.is_finite() && m > 0.0 {
+                samples.get_mut(tier).expect("every tier has a bucket").push(m);
+            }
+        }
+    }
+    samples
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(tier, v)| {
+            let p = TierPeak {
+                mhz_avg: round1(v.iter().sum::<f64>() / v.len() as f64),
+                mhz_min: round1(v.iter().copied().fold(f64::MAX, f64::min)),
+            };
+            (tier.to_string(), p)
+        })
+        .collect()
+}
+
 /// A test's figures over the history window `from..=until`: a GPU run gets
 /// peak temperature and power and mean clock; a CPU run peak temperature
 /// and package power, mean and lowest clock (of the fastest thread on a
-/// per-core run, the all-thread mean otherwise), and `cores`. None when the
-/// window holds no sample.
-fn test_peaks(h: &History, kind: &str, from: f64, until: f64, per_core: bool, cores: Vec<CorePeak>) -> Option<TestPeaks> {
+/// per-core run, the all-thread mean otherwise), `cores` and `tiers`. None
+/// when the window holds no sample.
+fn test_peaks(h: &History, kind: &str, from: f64, until: f64, per_core: bool, cores: Vec<CorePeak>, tiers: BTreeMap<String, TierPeak>) -> Option<TestPeaks> {
     let st = |s: &str| h.stats_between(s, from, until);
     let max = |s: &str| st(s).map(|x| round1(x.max));
     let n = |s: &str| st(s).map_or(0, |x| x.n);
@@ -1448,6 +1487,7 @@ fn test_peaks(h: &History, kind: &str, from: f64, until: f64, per_core: bool, co
             cpu_mhz_min: mhz.map(|x| round1(x.min)),
             cpu_mhz_series: mhz.map(|_| series.to_string()),
             cores,
+            tiers,
             samples: mhz.map_or(0, |x| x.n),
             ..Default::default()
         }
@@ -1600,7 +1640,7 @@ mod tests {
         let load = LoadWindow { from: Some(101.5), until: Some(110.5), ..Default::default() };
         let (from, until) = test_window(&h, &load, "cpu", 100.0, 112.4);
         assert_eq!((from, until), (101.5, 110.5));
-        let p = test_peaks(&h, "cpu", from, until, false, vec![]).unwrap();
+        let p = test_peaks(&h, "cpu", from, until, false, vec![], BTreeMap::new()).unwrap();
         assert_eq!(p.cpu_mhz_min, Some(4800.0), "no idle sample from the reference phase or after the end");
         assert_eq!(p.cpu_mhz_avg, Some(4800.0));
         assert_eq!(p.cpu_mhz_series.as_deref(), Some("cpu_mhz"));
@@ -1608,7 +1648,7 @@ mod tests {
         // No window known (an older CLI): skip REFERENCE_SECONDS.
         let (from, until) = test_window(&h, &LoadWindow::default(), "cpu", 100.0, 110.0);
         assert_eq!((from, until), (103.0, 110.0));
-        assert_eq!(test_peaks(&h, "cpu", from, until, false, vec![]).unwrap().cpu_mhz_min, Some(4800.0));
+        assert_eq!(test_peaks(&h, "cpu", from, until, false, vec![], BTreeMap::new()).unwrap().cpu_mhz_min, Some(4800.0));
         // The untrimmed window is what the bug looked like.
         assert_eq!(h.stats_between("cpu_mhz", 100.0, 112.4).unwrap().min, 1200.0);
     }
@@ -1619,11 +1659,11 @@ mod tests {
         // From the progress lines.
         let load = LoadWindow { from: Some(101.5), until: Some(110.5), ..Default::default() };
         let (from, until) = test_window(&h, &load, "gpu", 100.0, 112.4);
-        assert_eq!(test_peaks(&h, "gpu", from, until, false, vec![]).unwrap().gpu_mhz_avg, Some(2400.0));
+        assert_eq!(test_peaks(&h, "gpu", from, until, false, vec![], BTreeMap::new()).unwrap().gpu_mhz_avg, Some(2400.0));
         // Without: from the first non-zero clock.
         let (from, until) = test_window(&h, &LoadWindow::default(), "gpu", 100.0, 110.0);
         assert_eq!(from, 102.0);
-        let p = test_peaks(&h, "gpu", from, until, false, vec![]).unwrap();
+        let p = test_peaks(&h, "gpu", from, until, false, vec![], BTreeMap::new()).unwrap();
         assert_eq!(p.gpu_mhz_avg, Some(2400.0));
         assert_eq!(p.samples, 9);
         assert!(p.cpu_mhz_series.is_none());
@@ -1632,7 +1672,7 @@ mod tests {
     #[test]
     fn per_core_run_uses_the_fastest_thread_and_each_core_clock() {
         let h = run_history();
-        let p = test_peaks(&h, "cpu-per-core", 101.5, 110.5, true, vec![]).unwrap();
+        let p = test_peaks(&h, "cpu-per-core", 101.5, 110.5, true, vec![], BTreeMap::new()).unwrap();
         // One core works, the rest idle: the all-thread mean (4800) is not
         // the tested clock.
         assert_eq!(p.cpu_mhz_avg, Some(5500.0));
@@ -1674,8 +1714,65 @@ mod tests {
         let mut l2 = load.clone();
         l2.cores[0].cpu = Some(7);
         assert_eq!(core_clocks(&l2, 120.0, &clocks, &cpus).len(), 1);
-        let p = test_peaks(&h, "cpu-per-core", 101.5, 110.5, true, cores).unwrap();
+        let p = test_peaks(&h, "cpu-per-core", 101.5, 110.5, true, cores, BTreeMap::new()).unwrap();
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v["cores"][1], json!({"core": 1, "cpu": 2, "mhz_avg": 5400.0, "mhz_min": 5400.0, "samples": 8}));
+        assert!(v.get("tiers").is_none(), "a per-core run has no tier clocks");
+    }
+
+    #[test]
+    fn all_core_run_on_a_hybrid_part_keeps_each_tier_clock() {
+        // Four threads: CPUs 0, 1 fast (Zen 4), CPUs 2, 3 dense (Zen 4c).
+        let tiers = ["fast", "fast", "dense", "dense"];
+        let clocks: Vec<(f64, Vec<f32>)> = (100..=112)
+            .map(|t| {
+                let t = t as f64;
+                let loaded = (101.0..=110.0).contains(&t);
+                let (f, d) = if loaded { (5040.0, 3720.0) } else { (600.0, 600.0) };
+                // One dense dip and one fast dip inside the load; an unread
+                // dense thread (NaN) and a 0 MHz offline-style reading are
+                // skipped, not counted as minima.
+                let f0 = if t == 105.0 { 4980.0 } else { f };
+                let d2 = if t == 107.0 { 3690.0 } else { d };
+                let d3 = if t == 103.0 { f32::NAN } else if t == 104.0 { 0.0 } else { d };
+                (t, vec![f0, f, d2, d3])
+            })
+            .collect();
+        let tiers_p = tier_clocks(101.0, 110.0, &clocks, &tiers);
+        assert_eq!(tiers_p.len(), 2);
+        let fast = &tiers_p["fast"];
+        assert_eq!(fast.mhz_min, 4980.0);
+        assert_eq!(fast.mhz_avg, round1((19.0 * 5040.0 + 4980.0) / 20.0));
+        let dense = &tiers_p["dense"];
+        assert_eq!(dense.mhz_min, 3690.0, "NaN and 0 MHz samples are not minima");
+        // 10 ticks x 2 threads less one NaN and one zero = 18 samples.
+        assert_eq!(dense.mhz_avg, round1((17.0 * 3720.0 + 3690.0) / 18.0));
+        // The idle ticks before and after the load are outside the window.
+        assert!(dense.mhz_min > 600.0 && fast.mhz_min > 600.0);
+
+        // A uniform CPU (one tier): nothing, the all-thread mean says it.
+        assert!(tier_clocks(101.0, 110.0, &clocks, &["fast"; 4]).is_empty());
+        // No sample in the window: nothing.
+        assert!(tier_clocks(200.0, 210.0, &clocks, &tiers).is_empty());
+        // A window where only one tier read anything keeps just that tier.
+        let partial = vec![(105.0, vec![5000.0, 5000.0, f32::NAN, f32::NAN])];
+        let one = tier_clocks(101.0, 110.0, &partial, &tiers);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one["fast"], TierPeak { mhz_avg: 5000.0, mhz_min: 5000.0 });
+
+        // Serialised shape on the test's peaks; absent when empty.
+        let h = run_history();
+        let p = test_peaks(&h, "cpu", 101.5, 110.5, false, vec![], tiers_p).unwrap();
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["cpu_mhz_series"], json!("cpu_mhz"));
+        assert_eq!(v["tiers"]["fast"], json!({"mhz_avg": 5037.0, "mhz_min": 4980.0}));
+        assert_eq!(v["tiers"]["dense"]["mhz_min"], json!(3690.0));
+        let back: TestPeaks = serde_json::from_value(v).unwrap();
+        assert_eq!(back, p);
+        let p = test_peaks(&h, "cpu", 101.5, 110.5, false, vec![], BTreeMap::new()).unwrap();
+        assert!(serde_json::to_value(&p).unwrap().get("tiers").is_none());
+        // An older result without the field still reads.
+        let old: TestPeaks = serde_json::from_value(json!({"cpu_mhz_avg": 4800.0, "samples": 3})).unwrap();
+        assert!(old.tiers.is_empty());
     }
 }
