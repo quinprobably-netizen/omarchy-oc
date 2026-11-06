@@ -686,7 +686,6 @@ Column {
   // sysfs values to their originals regardless.
   Note {
     visible: page.alive && Auto.limitsStickOnFallback(page.st)
-    wide: true
     text: page.strings.t("auto.watchdog.fallback.hint")
     opacity: page.wdOn ? 1 : 0.45
   }

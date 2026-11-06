@@ -138,7 +138,7 @@
   "auto.watchdog.trips": "Trips at",
   "auto.safety.hint": "live",
   "auto.confirm.hint": "window to keep a risky profile",
-  "auto.watchdog.fallback.hint": "CPU power limits stay until reboot; Curve Optimizer and GPU revert.",
+  "auto.watchdog.fallback.hint": "CPU power limits stay until reboot;\nCurve Optimizer and GPU revert.",
   "auto.watchdog.cpu.cant": "Can't fire: the CPU holds %1 °C",
   "auto.watchdog.cpu.set": "Set %1 °C · 30 s",
   "auto.watchdog.cpu.at": "At %1 °C it trips on sustained full load; a 30 s hold lets stress tests run.",

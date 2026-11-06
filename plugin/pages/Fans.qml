@@ -343,8 +343,9 @@ Column {
         // only: a duty mark on an rpm track is a different scale and reads
         // as a fault (omarchy-fand's status carries no floor rpm, so the
         // rpm a duty should give cannot be placed). The tooltip says so.
-        // A fan with no known maximum gets no track at all: an absent scale
-        // is absent, not drawn empty (the row says "max unknown").
+        // A fan with no known maximum gets no bar, only a faint hairline
+        // that keeps the column grid: the scale is absent, not drawn empty
+        // (the row says "max unknown").
         Rectangle {
           id: track
           anchors.left: nameLabel.right
@@ -357,6 +358,14 @@ Column {
           color: fanRow.hasMax ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1) : "transparent"
           border.width: 0
           border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.22)
+          Rectangle {
+            visible: !fanRow.hasMax && !fanRow.modelData.stalled
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: 1
+            color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.14)
+          }
           Rectangle {
             visible: fanRow.hasMax || fanRow.modelData.stalled
             anchors.left: parent.left
