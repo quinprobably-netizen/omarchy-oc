@@ -376,7 +376,8 @@ test("cpuSpec matches the exact model name", () => {
 test("limitView: no PM table draws the AMD spec tick and caps Tctl at Tjmax", () => {
   const st = noTable()
   const fast = M.limitView(st, "fast", "smu.fast_w", null, null)
-  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 10, max: 200, set: false, staged: false, held: false })
+  // The track runs ¼× to 2× the spec, and past the spec tints urgent.
+  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 22, max: 176, warnFrom: 88, set: false, staged: false, held: false })
   const tctl = M.limitView(st, "tctl", "smu.tctl_c", null, null)
   assert.equal(tctl.stock, 95)
   assert.equal(tctl.max, 95)
@@ -456,6 +457,9 @@ test("limitReadout: a set value, held, and stock with the tick's provenance", ()
   assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 88, stockSpec: true }, " W", w), { readout: "stock", note: "88 W spec" })
   assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 75, stockSpec: false }, " W", w), { readout: "stock", note: "75 W at boot" })
   assert.deepEqual(M.limitReadout(null, " W", w), { readout: "stock", note: "" })
+  // No tick at all (STAPM): the note says there is no spec to lean on.
+  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: null }, " W", { ...w, noSpec: "no spec" }), { readout: "stock", note: "no spec" })
+  assert.deepEqual(M.limitReadout({ value: 110, held: false, set: true, stock: null }, " W", { ...w, noSpec: "no spec" }), { readout: "110 W", note: "" })
   // With a PM table the stock value is in force: the number, then "stock".
   assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: false, stock: 88 }, " W", w), { readout: "88 W", note: "stock" })
   assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: true, stock: 88 }, " W", w), { readout: "88 W", note: "" }, "staged back to stock: the staged line takes the slot")
@@ -494,6 +498,141 @@ test("limitsHint is true to what the kernel gives", () => {
   assert.equal(M.limitsHint({ ...status6, caps: { smu: true, pm_table: true }, smu: { limits: null } }), "nolive")
   assert.equal(M.limitsHint(status6), "unavailable")
   assert.equal(M.limitsHint(null), "unavailable")
+})
+
+test("limitRange scales the track from the spec, clamped to the daemon's bounds", () => {
+  assert.deepEqual(M.limitRange("fast", 88), [22, 176])
+  assert.deepEqual(M.limitRange("tdc", 75), [19, 150])
+  assert.deepEqual(M.limitRange("edc", 150), [38, 250], "2× EDC is past the 250 A bound")
+  assert.deepEqual(M.limitRange("tctl", 95, 95), [60, 95])
+  assert.deepEqual(M.limitRange("tctl", null, null), [60, 100])
+  // No spec: the full bounds.
+  assert.deepEqual(M.limitRange("stapm", null), [10, 200])
+  assert.deepEqual(M.limitRange("fast", 0), [10, 200])
+  assert.deepEqual(M.limitRange("fast", 30), [10, 60], "a small spec floors at the bound")
+})
+
+test("limitView: the 8500G's ranges and spec tints; a held value past the track still reads", () => {
+  const st = noTable()
+  const v = s => M.limitView(st, s, { fast: "smu.fast_w", slow: "smu.slow_w", stapm: "smu.stapm_w", tctl: "smu.tctl_c", tdc: "smu.tdc_a", edc: "smu.edc_a" }[s], null, null)
+  assert.deepEqual([v("tdc").min, v("tdc").max, v("tdc").warnFrom], [19, 150, 75])
+  assert.deepEqual([v("edc").min, v("edc").max, v("edc").warnFrom], [38, 250, 150])
+  assert.deepEqual([v("tctl").min, v("tctl").max, v("tctl").warnFrom], [60, 95, null])
+  assert.deepEqual([v("stapm").min, v("stapm").max, v("stapm").warnFrom], [10, 200, null])
+  // 190 W held from an earlier profile: above the 176 W track end, the
+  // value is still 190 (the slider pins the knob, the readout says 190 W).
+  const held = M.limitView(noTable({ applied: { fast_w: 190 } }), "fast", "smu.fast_w", null, null)
+  assert.equal(held.value, 190)
+  assert.equal(held.max, 176)
+  const w = { held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec", boot: "%1 at boot" }
+  assert.equal(M.limitReadout(held, " W", w).readout, "190 W held")
+  const staged = M.limitView(st, "fast", "smu.fast_w", null, { "smu.fast_w": 200 })
+  assert.equal(M.limitReadout(staged, " W", w).readout, "200 W")
+})
+
+test("mode and governor segments: raw values, sentence-case labels", () => {
+  const k = status6.cpu.knobs
+  assert.deepEqual(M.modeOptions(k), [{ value: "active", label: "Active" }, { value: "passive", label: "Passive" }, { value: "guided", label: "Guided" }])
+  assert.deepEqual(M.governorOptions(k), [{ value: "performance", label: "Performance" }, { value: "powersave", label: "Powersave" }])
+  assert.deepEqual(M.governorOptions({ governors: ["schedutil", "ondemand", "conservative"] }).map(o => o.label), ["Schedutil", "On demand", "Conservative"])
+  assert.deepEqual(M.modeOptions(null), [])
+  assert.deepEqual(M.governorOptions({}), [])
+})
+
+test("cpuPolicyView: EPP in active mode, the governor in passive/guided", () => {
+  const base = { pstate_modes: ["active", "passive", "guided"], governors: ["performance", "powersave"] }
+  // Active, powersave governor: EPP is free.
+  assert.deepEqual(M.cpuPolicyView({ ...base, pstate_mode: "active", governor: "powersave", epps: ["default", "performance", "balance_performance", "balance_power", "power"] }),
+    { showGovernor: true, showEpp: true, eppEnabled: true, eppHint: "" })
+  // Active, performance governor: the kernel offers one EPP value, pinned.
+  assert.deepEqual(M.cpuPolicyView({ ...base, pstate_mode: "active", governor: "performance", epps: ["performance"] }),
+    { showGovernor: true, showEpp: true, eppEnabled: false, eppHint: "fixed" })
+  // Passive and guided: the governor instead of EPP.
+  assert.deepEqual(M.cpuPolicyView({ ...base, pstate_mode: "passive", governors: ["schedutil", "performance"] }),
+    { showGovernor: true, showEpp: false, eppEnabled: false, eppHint: "active" })
+  assert.equal(M.cpuPolicyView({ ...base, pstate_mode: "guided" }).showEpp, false)
+  // Passive without a governor list: EPP stays, off, "active mode only".
+  assert.deepEqual(M.cpuPolicyView({ pstate_modes: base.pstate_modes, pstate_mode: "passive", governors: [] }),
+    { showGovernor: false, showEpp: true, eppEnabled: false, eppHint: "active" })
+  // No knobs at all: the EPP row as a disabled placeholder.
+  assert.deepEqual(M.cpuPolicyView(null), { showGovernor: false, showEpp: true, eppEnabled: false, eppHint: "active" })
+})
+
+const clockSt = { ...status6, cpu: { ...status6.cpu, knobs: { ...status6.cpu.knobs, min_mhz: 2394, max_mhz: 5273, max_mhz_dense: 5273, hw_min_mhz: 404, hw_max_mhz: 5273, nonlinear_mhz: 2394 } } }
+
+test("cpuClockView: the hardware range, the stock floor, and the value's sources", () => {
+  const min = M.cpuClockView(clockSt, "min", null, {}, {}, null)
+  assert.deepEqual(min, { key: "cpu.min_mhz", value: 2394, stock: 2394, min: 404, max: 5273, set: false, staged: false })
+  const max = M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, {}, {}, null)
+  assert.deepEqual([max.value, max.stock, max.set], [4500, 5273, true])
+  // Unset, the dense max follows max_mhz.
+  const dense = M.cpuClockView(clockSt, "max_dense", { cpu: { max_mhz: 4500 } }, {}, {}, null)
+  assert.deepEqual([dense.key, dense.value, dense.set], ["cpu.max_mhz_dense", 4500, false])
+  assert.equal(M.cpuClockView(clockSt, "max_dense", { cpu: { max_mhz: 4500, max_mhz_dense: 3600 } }, {}, {}, null).value, 3600)
+  // A live edit still in the batch, then one in flight, beat the tune.
+  assert.equal(M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, { "cpu.max_mhz": 4000 }, { "cpu.max_mhz": 4200 }, null).value, 4000)
+  assert.equal(M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, {}, { "cpu.max_mhz": 4200 }, null).value, 4200)
+  // A pending reset shows the stock value.
+  assert.equal(M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, { "cpu.max_mhz": null }, {}, null).value, 5273)
+  assert.equal(M.cpuClockView(clockSt, "min", null, {}, {}, { "cpu.min_mhz": 1000 }).staged, true)
+  // No knobs: a fallback range, nothing shown.
+  const none = M.cpuClockView(null, "max", null, {}, {}, null)
+  assert.deepEqual([none.value, none.stock, none.min, none.max], [null, null, 400, 5000])
+  // The readout reuses limitReadout: an untouched floor reads as stock.
+  const w = { held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec", boot: "%1 at boot" }
+  assert.deepEqual(M.limitReadout(min, " MHz", w), { readout: "2394 MHz", note: "stock" })
+  assert.deepEqual(M.limitReadout(max, " MHz", w), { readout: "4500 MHz", note: "" })
+})
+
+test("clampCpuClock keeps the floor under both ceilings", () => {
+  const views = { min: { value: 2394 }, max: { value: 4500 }, max_dense: { value: 3600 } }
+  assert.equal(M.clampCpuClock("min", 4000, views), 3600)
+  assert.equal(M.clampCpuClock("min", 1000, views), 1000)
+  assert.equal(M.clampCpuClock("max", 1500, views), 2394)
+  assert.equal(M.clampCpuClock("max_dense", 3000.4, views), 3000)
+  assert.equal(M.clampCpuClock("min", 4000, { min: null, max: { value: null }, max_dense: null }), 4000)
+})
+
+test("rowErrors maps a report's failed writes to the page's rows", () => {
+  const r = { errors: ["fast: SMU refused (0xFE)", "co_all: timeout", "co[3]: SMU busy", "tdc_limit: no", "edc_a: x",
+    "scaling_max_freq: Invalid argument (×12)", "energy_performance_preference: Device busy",
+    "SMU settings skipped: no access", "fast: second one", "constructor: nope", "garbage"] }
+  assert.deepEqual(M.rowErrors(r), {
+    "smu.fast_w": "SMU refused (0xFE)", "smu.co_all": "timeout", "smu.co_cores.3": "SMU busy",
+    "smu.tdc_a": "no", "smu.edc_a": "x",
+    "cpu.max_mhz": "Invalid argument (×12)", "cpu.max_mhz_dense": "Invalid argument (×12)", "cpu.epp": "Device busy"
+  })
+  assert.deepEqual(M.rowErrors(null), {})
+  assert.deepEqual(M.rowErrors({ changed: [] }), {})
+  assert.equal(M.rowErrors({ errors: ["slow: <b>x</b>"] })["smu.slow_w"], "‹b›x‹/b›", "neutralised")
+})
+
+test("coStageNoop: Curve Optimizer edits that only restate the profile", () => {
+  const tune = { smu: { co_all: -10, co_cores: { "2": -15 } } }
+  assert.equal(M.coStageNoop(tune, "smu.co_all", -10), true)
+  assert.equal(M.coStageNoop(tune, "smu.co_all", -9), false)
+  assert.equal(M.coStageNoop(tune, "smu.co_all", null), false, "a reset of a set value is staged")
+  // Unset all-core is 0: a reset or a step to 0 restates it.
+  assert.equal(M.coStageNoop({ smu: {} }, "smu.co_all", null), true)
+  assert.equal(M.coStageNoop(null, "smu.co_all", 0), true)
+  // Per core: unset is not 0 (it follows co_all).
+  assert.equal(M.coStageNoop(tune, "smu.co_cores.2", -15), true)
+  assert.equal(M.coStageNoop(tune, "smu.co_cores.2", null), false)
+  assert.equal(M.coStageNoop(tune, "smu.co_cores.4", null), true)
+  assert.equal(M.coStageNoop(tune, "smu.co_cores.4", 0), false)
+  // A staged reset is a null in the stage; Apply sends it as a clear.
+  const s = M.stage(M.emptyStaged(), "custom", "smu.co_all", null)
+  assert.deepEqual(M.applyRequest(s, "custom"), { profile: "custom", changes: { "smu.co_all": null }, apply: true })
+  assert.equal(M.coAll(tune, s.changes), 0)
+})
+
+test("bestCores marks the top preferred-core rankings, only when the status has them", () => {
+  const withRank = r => ({ cpu: { cores: r.map((x, i) => ({ core: i, tier: "fast", cpu: i, ranking: x })) } })
+  assert.deepEqual(M.bestCores(withRank([236, 166, 166, 166, 231, 166])), [0, 4])
+  assert.deepEqual(M.bestCores(withRank([200, 236, 236, 180])), [1, 2], "ties at the top")
+  assert.deepEqual(M.bestCores(withRank([200, 200, 200])), [], "all equal: nothing to tell apart")
+  assert.deepEqual(M.bestCores(status6), [], "the status carries no rankings")
+  assert.deepEqual(M.bestCores(null), [])
 })
 
 test("coAll reads the all-core value with staged overlay", () => {
@@ -599,7 +738,7 @@ test("isRisky: every SMU power limit is staged, STAPM included; a clear goes liv
 
 test("EPP options are the four the daemon accepts", () => {
   assert.deepEqual(M.EPP_OPTIONS.map(o => o.value), ["power", "balance_power", "balance_performance", "performance"])
-  assert.deepEqual(M.EPP_OPTIONS.map(o => o.label), ["power", "bal-pwr", "bal-perf", "perf"])
+  assert.deepEqual(M.EPP_OPTIONS.map(o => o.label), ["Power", "Bal power", "Bal perf", "Perf"])
 })
 
 test("ipcValue turns a shell argument into the JSON the daemon expects", () => {

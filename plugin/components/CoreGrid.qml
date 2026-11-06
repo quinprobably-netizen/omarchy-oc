@@ -5,8 +5,9 @@ import "../Model.js" as Model
 
 // One tile per physical core:
 //
-//   C0      Zen 4       core number, and a tier tag on the Zen 4 cores of
-//                       a hybrid part (the Zen 4c cores carry none)
+//   C0 ★    Zen 4       core number (★: a firmware-preferred core, from
+//                       `best`), and a tier tag on the Zen 4 cores of a
+//                       hybrid part (the Zen 4c cores carry none)
 //        −20            Curve Optimizer offset (accent: per-core override
 //                       or staged; "±0" dimmed at stock; urgent past −30,
 //                       outside the BIOS range)
@@ -33,6 +34,11 @@ Grid {
   property bool hasDense: true
   property bool showClock: true
   property bool interactive: true
+  // Core ids the firmware prefers (Model.bestCores): a small ★ after the
+  // core number. Empty: no marks.
+  property var best: []
+  // Core ids whose last write was refused: an urgent outline.
+  property var failed: []
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
@@ -62,6 +68,8 @@ Grid {
       readonly property bool beyond: Model.coBeyondBios(modelData.co)
       readonly property color verdict: modelData.test === "pass" ? grid.okColor : modelData.test === "run" ? grid.accent : grid.urgent
       readonly property string tier: Model.tierTag(modelData.tier, grid.hasDense)
+      readonly property bool best: !!grid.best && grid.best.indexOf(modelData.core) >= 0
+      readonly property bool refused: !!grid.failed && grid.failed.indexOf(modelData.core) >= 0
 
       width: grid.cell
       implicitHeight: col.implicitHeight + Style.space(10)
@@ -73,7 +81,8 @@ Grid {
       // core in full, a staged or overridden one fainter, so the change
       // shows at the core before Apply.
       border.width: 1
-      border.color: tile.on ? grid.accent
+      border.color: tile.refused ? grid.urgent
+        : tile.on ? grid.accent
         : tile.marked ? Qt.rgba(grid.accent.r, grid.accent.g, grid.accent.b, 0.5)
         : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
       clip: true
@@ -99,7 +108,7 @@ Grid {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: "C" + tile.modelData.core
+            text: "C" + tile.modelData.core + (tile.best ? " ★" : "")
             color: grid.dim
             font.family: grid.fontFamily
             font.pixelSize: Style.font.caption

@@ -780,12 +780,32 @@ function cpuSpec(st) {
   return null
 }
 
+// A limit slider's range: with a known stock or spec value, about a
+// quarter of it to twice it inside the daemon's bounds, so the stock tick
+// sits near a third of the track (PPT 88 W: 22-176 W) and the track is
+// not half wasted; Temp limit runs 60 °C to Tjmax. Without either, the
+// full bounds. A value outside (a held 190 W) still reads as itself: the
+// knob pins to the end and the readout prints the number.
+var LIMIT_SPAN = [0.25, 2]
+function limitRange(stem, stock, tjmax) {
+  var b = LIMIT_BOUNDS[stem] || [0, 100]
+  if (stem === "tctl") {
+    var tj = num(tjmax)
+    return [b[0], tj !== null && tj > b[0] ? Math.min(b[1], tj) : b[1]]
+  }
+  var s = num(stock)
+  if (s === null || s <= 0) return [b[0], b[1]]
+  return [Math.max(b[0], Math.round(s * LIMIT_SPAN[0])), Math.min(b[1], Math.round(s * LIMIT_SPAN[1]))]
+}
+
 // One limit slider's state. `stem` is the PM-table stem (fast, slow, tctl,
 // tdc), `key` the tune key (smu.fast_w ...).
 //   value      what the slider shows: staged, then the profile, then the
 //              PM table or what the daemon applied; null when nothing is set
 //   stock      the stock tick: the PM table's, else AMD spec (stockSpec)
-//   max        the bound, Tctl capped at the part's Tjmax
+//   min, max   the track (limitRange): scaled from the stock value, Tctl
+//              capped at the part's Tjmax
+//   warnFrom   past this the track tints urgent: the stock/spec value
 //   set        the active profile asks for a value (the reset link shows)
 //   staged     the shown value waits for Apply
 //   held       the SMU keeps a value no profile asks for (stock unknown or
@@ -801,8 +821,7 @@ function limitView(st, stem, key, tune, stagedChanges) {
     stock = spec.limits[stem]
     stockSpec = true
   }
-  var max = row.max
-  if (stem === "tctl" && spec && spec.tjmax) max = Math.min(max, spec.tjmax)
+  var range = limitRange(stem, stock, spec ? spec.tjmax : null)
   var applied = smu && smu.applied ? num(smu.applied[field]) : null
   var live = row.value !== null ? row.value : applied
   var tuneV = tune && tune.smu ? num(tune.smu[field]) : null
@@ -814,8 +833,9 @@ function limitView(st, stem, key, tune, stagedChanges) {
     stock: stock,
     stockSpec: stockSpec,
     use: row.use,
-    min: row.min,
-    max: max,
+    min: range[0],
+    max: range[1],
+    warnFrom: stem === "tctl" ? null : stock,
     set: tuneV !== null,
     staged: staged,
     held: held
@@ -824,7 +844,7 @@ function limitView(st, stem, key, tune, stagedChanges) {
 
 // The two readout lines right of a limit slider: {readout, note}. `words`:
 // {held: "%1 held", heldUnknown: "held", stock: "stock", spec: "%1 spec",
-// boot: "%1 at boot"}. An untouched limit reads "stock": with no value in
+// boot: "%1 at boot", noSpec: "no spec"}. An untouched limit reads "stock": with no value in
 // force the note gives the tick's value and where it comes from ("stock"
 // over "88 W spec"); with the PM table's own stock value in force the
 // number is the readout and "stock" the note ("88 W" over "stock").
@@ -836,7 +856,7 @@ function limitReadout(view, unit, words) {
     var untouched = !view.set && !view.staged && stock !== null && v === stock
     return { readout: fmt(v, 0) + unit, note: untouched ? words.stock : "" }
   }
-  if (stock === null) return { readout: words.stock, note: "" }
+  if (stock === null) return { readout: words.stock, note: words.noSpec || "" }
   return { readout: words.stock, note: (view.stockSpec ? words.spec : words.boot).replace("%1", fmt(stock, 0) + unit) }
 }
 
@@ -894,10 +914,10 @@ function ipcValue(s) {
 }
 
 var EPP_OPTIONS = [
-  { value: "power", label: "power" },
-  { value: "balance_power", label: "bal-pwr" },
-  { value: "balance_performance", label: "bal-perf" },
-  { value: "performance", label: "perf" }
+  { value: "power", label: "Power" },
+  { value: "balance_power", label: "Bal power" },
+  { value: "balance_performance", label: "Bal perf" },
+  { value: "performance", label: "Perf" }
 ]
 
 // Empty when the SMU can be driven; otherwise why not (shown next to the
@@ -937,6 +957,176 @@ function smuFieldLabel(name, labels) {
   if (s === "co_all") return labels.co_all || s
   var stem = s.replace(/_(w|a|c)$/, "")
   return Object.prototype.hasOwnProperty.call(labels, stem) ? labels[stem] : s
+}
+
+// A kernel token as a segment label: "passive" -> "Passive". Known
+// governors get their spoken form.
+var GOVERNOR_LABELS = { ondemand: "On demand", schedutil: "Schedutil", powersave: "Powersave", performance: "Performance" }
+function sentenceLabel(token) {
+  var s = plain(token)
+  if (Object.prototype.hasOwnProperty.call(GOVERNOR_LABELS, s)) return GOVERNOR_LABELS[s]
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
+// The amd-pstate modes as segments: raw values, sentence-case labels.
+function modeOptions(knobs) {
+  var list = knobs && knobs.pstate_modes ? knobs.pstate_modes : []
+  return list.map(function(m) { return { value: String(m), label: sentenceLabel(m) } })
+}
+
+function governorOptions(knobs) {
+  var list = knobs && knobs.governors ? knobs.governors : []
+  return list.map(function(g) { return { value: String(g), label: sentenceLabel(g) } })
+}
+
+// Which of Governor and EPP the page shows, and why EPP is off when it is.
+// EPP only means something to amd-pstate in "active" mode (or a driver
+// without modes that reports an EPP); passive and guided take a governor
+// instead. Active mode has governors too (performance pins EPP to
+// "performance", the kernel then offers that one value), so the governor
+// row shows whenever the kernel lists governors, and EPP whenever it
+// applies or there is no governor row to replace it.
+//   eppHint    "" | "active" (needs active mode) | "fixed" (the governor
+//              pins it)
+function cpuPolicyView(knobs) {
+  var k = knobs || {}
+  var modes = k.pstate_modes || []
+  var govs = k.governors || []
+  var eppApplies = modes.length > 0 ? String(k.pstate_mode || "") === "active" : (k.epp !== null && k.epp !== undefined)
+  var epps = k.epps || []
+  var fixed = eppApplies && epps.length === 1
+  return {
+    showGovernor: govs.length > 0,
+    showEpp: eppApplies || govs.length === 0,
+    eppEnabled: eppApplies && !fixed,
+    eppHint: !eppApplies ? "active" : fixed ? "fixed" : ""
+  }
+}
+
+// The CPU clock limits: cpu.max_mhz, cpu.max_mhz_dense (the Zen 4c cores
+// of a hybrid part; unset, they follow max_mhz) and cpu.min_mhz.
+var CPU_CLOCKS = {
+  max: { key: "cpu.max_mhz", field: "max_mhz" },
+  max_dense: { key: "cpu.max_mhz_dense", field: "max_mhz_dense" },
+  min: { key: "cpu.min_mhz", field: "min_mhz" }
+}
+
+// A pending edit's value: undefined when `map` has no `key`, null for a
+// clear (back to stock), else the number.
+function pendingEdit(map, key) {
+  if (!map || !Object.prototype.hasOwnProperty.call(map, key)) return undefined
+  return clears(map[key]) ? null : num(map[key])
+}
+
+// One clock slider. The track is the hardware range (cpuinfo_min to
+// cpuinfo_max: 404-5273 MHz on an 8500G), not the floor the kernel starts
+// at; the stock tick is the hardware default: cpuinfo_max for the max
+// rows, the lowest non-linear clock amd-pstate starts its floor at (else
+// cpuinfo_min) for Min. The value is the edit still in the live batch,
+// then one in flight, a staged one, the profile's, then what sysfs reads.
+//   {key, value, stock, min, max, set, staged}
+function cpuClockView(st, which, tune, liveChanges, inflight, stagedChanges) {
+  var c = CPU_CLOCKS[which] || CPU_CLOCKS.max
+  var k = st && st.cpu && st.cpu.knobs ? st.cpu.knobs : {}
+  var hwMin = num(k.hw_min_mhz), hwMax = num(k.hw_max_mhz)
+  var stock = which === "min" ? (num(k.nonlinear_mhz) !== null ? num(k.nonlinear_mhz) : hwMin) : hwMax
+  var cpu = tune && tune.cpu ? tune.cpu : {}
+  var tuneV = num(cpu[c.field])
+  // An unset dense max follows max_mhz.
+  var follow = which === "max_dense" ? num(cpu.max_mhz) : null
+  var value
+  var pend = pendingEdit(liveChanges, c.key)
+  if (pend === undefined) pend = pendingEdit(inflight, c.key)
+  if (pend === undefined) pend = pendingEdit(stagedChanges, c.key)
+  if (pend !== undefined) value = pend !== null ? pend : (follow !== null ? follow : stock)
+  else if (tuneV !== null) value = tuneV
+  else if (follow !== null) value = follow
+  else value = num(k[c.field])
+  var lo = hwMin !== null ? hwMin : 400
+  var hi = hwMax !== null ? hwMax : CPU_MHZ_FALLBACK
+  return {
+    key: c.key,
+    value: value,
+    stock: stock,
+    min: Math.min(lo, hi),
+    max: hi,
+    set: tuneV !== null,
+    staged: stagedHas(stagedChanges, c.key)
+  }
+}
+
+// A clock edit held on its side of the other clocks, so the daemon never
+// sees a floor above a ceiling: Min stays at or under both maxima, a max
+// at or over Min. `views`: {min, max, max_dense} from cpuClockView.
+function clampCpuClock(which, v, views) {
+  var n = Math.round(num(v) || 0)
+  var val = function(x) { return x ? num(x.value) : null }
+  if (which === "min") {
+    var hi = [val(views.max), val(views.max_dense)].filter(function(x) { return x !== null })
+    return hi.length ? Math.min(n, Math.min.apply(null, hi)) : n
+  }
+  var lo = val(views.min)
+  return lo !== null ? Math.max(n, lo) : n
+}
+
+// The page rows a failed write belongs to: an apply report's errors read
+// "<name>: <message>", where the name is an SMU field ("fast", "co_all",
+// "co[3]"; src/smu.rs; a "_limit" or unit suffix is tolerated) or a sysfs
+// file (src/apply.rs). Returns {pageKey: message}; the first error per row
+// wins. Errors that name no row ("SMU settings skipped: ...") are left to
+// the footer, which shows them all.
+var ERROR_ROWS = {
+  stapm: ["smu.stapm_w"], fast: ["smu.fast_w"], slow: ["smu.slow_w"], tctl: ["smu.tctl_c"],
+  tdc: ["smu.tdc_a"], edc: ["smu.edc_a"], soc_tdc: ["smu.soc_tdc_a"], soc_edc: ["smu.soc_edc_a"],
+  co_all: ["smu.co_all"],
+  scaling_governor: ["cpu.governor"], energy_performance_preference: ["cpu.epp"],
+  scaling_min_freq: ["cpu.min_mhz"], scaling_max_freq: ["cpu.max_mhz", "cpu.max_mhz_dense"]
+}
+
+function errorRows(name) {
+  var s = String(name).trim()
+  var m = /^co\[(\d+)\]$/.exec(s)
+  if (m) return ["smu.co_cores." + m[1]]
+  var own = function(n) { return Object.prototype.hasOwnProperty.call(ERROR_ROWS, n) ? ERROR_ROWS[n] : null }
+  return own(s) || own(s.replace(/_limit$/, "").replace(/_(w|a|c)$/, "")) || []
+}
+
+function rowErrors(report) {
+  var out = {}
+  var errs = report && report.errors ? report.errors : []
+  for (var i = 0; i < errs.length; i++) {
+    var e = String(errs[i])
+    var at = e.indexOf(": ")
+    if (at <= 0) continue
+    var rows = errorRows(e.substring(0, at))
+    for (var j = 0; j < rows.length; j++) if (!Object.prototype.hasOwnProperty.call(out, rows[j])) out[rows[j]] = plain(e.substring(at + 2))
+  }
+  return out
+}
+
+// Whether a Curve Optimizer edit would only stage what the profile already
+// holds (stepping back to it, or resetting a value that is not set): the
+// page then drops the staged key instead. An unset all-core value is 0; an
+// unset per-core value is not (the core follows the all-core one).
+function coStageNoop(tune, key, value) {
+  var have = tuneValue(tune, key)
+  if (String(key) === "smu.co_all") return (num(have) || 0) === (clears(value) ? 0 : num(value))
+  if (clears(value)) return have === undefined || clears(have)
+  return num(have) !== null && num(have) === num(value)
+}
+
+// The cores the firmware prefers: the top preferred-core rankings
+// (amd_pstate_prefcore_ranking, cores[].ranking in the status), the best
+// two with ties. [] when the status has no rankings or they are all equal
+// (nothing to tell apart).
+function bestCores(st) {
+  var cores = st && st.cpu && st.cpu.cores ? st.cpu.cores : []
+  var ranked = cores.filter(function(c) { return num(c.ranking) !== null && num(c.ranking) > 0 })
+  if (ranked.length < 2) return []
+  var values = ranked.map(function(c) { return num(c.ranking) }).sort(function(a, b) { return b - a })
+  if (values[0] === values[values.length - 1]) return []
+  var cut = values[Math.min(1, values.length - 1)]
+  return ranked.filter(function(c) { return num(c.ranking) >= cut }).map(function(c) { return c.core })
 }
 
 // ---- bar ------------------------------------------------------------------
@@ -1097,6 +1287,8 @@ if (typeof module !== "undefined") {
     cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote,
+    limitRange: limitRange, modeOptions: modeOptions, governorOptions: governorOptions, cpuPolicyView: cpuPolicyView,
+    cpuClockView: cpuClockView, clampCpuClock: clampCpuClock, rowErrors: rowErrors, coStageNoop: coStageNoop, bestCores: bestCores,
     SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply
   }
 }
