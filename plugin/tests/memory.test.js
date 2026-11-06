@@ -270,3 +270,10 @@ test("vramTopText: the program holding the most VRAM", () => {
   assert.equal(Mem.vramTopText({ gpu: {} }), "")
   assert.equal(Mem.vramTopText(null), "")
 })
+
+test("splitFigure: the RAM readout's large used figure and the rest", () => {
+  assert.deepEqual(Mem.splitFigure("8.7 / 15.2 GiB"), { used: "8.7", rest: "/ 15.2 GiB" })
+  assert.deepEqual(Mem.splitFigure("7.5 GiB"), { used: "7.5", rest: "GiB" })
+  assert.deepEqual(Mem.splitFigure("—"), { used: "—", rest: "" })
+  assert.deepEqual(Mem.splitFigure(null), { used: "", rest: "" })
+})

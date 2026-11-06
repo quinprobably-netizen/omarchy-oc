@@ -304,6 +304,15 @@ function usageRows(st, info) {
   return rows
 }
 
+// A usage figure split for the RAM readout: "8.7 / 15.2 GiB" → {used:
+// "8.7", rest: "/ 15.2 GiB"}; a figure without a total ("7.5 GiB") →
+// {used: "7.5", rest: "GiB"}; "—" stays whole.
+function splitFigure(text) {
+  var s = String(text === null || text === undefined ? "" : text).trim()
+  var m = /^([\d.]+)\s+(.*)$/.exec(s)
+  return m ? { used: m[1], rest: m[2] } : { used: s, rest: "" }
+}
+
 // The header figure: RAM used as a percent, labelled "RAM used" (the
 // absolute figures are on the RAM row right under it). `label` is the
 // translated "RAM used".
@@ -333,6 +342,6 @@ if (typeof module !== "undefined") {
     usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, widestSlot: widestSlot,
-    dimmTemps: dimmTemps, vramTopText: vramTopText
+    dimmTemps: dimmTemps, vramTopText: vramTopText, splitFigure: splitFigure
   }
 }

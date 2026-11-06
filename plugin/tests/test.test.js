@@ -384,7 +384,8 @@ test("the default run: 30 min (not short), per core when the profile sets Curve 
   assert.equal(T.defaultKind({ smu: { co_all: null, co_cores: { "2": -20 } } }), "cpu-per-core")
   assert.equal(T.defaultKind(resultsStatus.profiles[1].tune), "cpu-per-core", "the live co-test profile")
   const strings = require("../i18n/en.json")
-  assert.match(strings["test.idle.co"], /Curve Optimizer/)
+  // The card says what the per-core test does, in one sentence.
+  assert.match(strings["test.about.cpu-per-core"], /Curve Optimizer offset/)
   // An untested profile has no Last-result card at all (the header says
   // "untested"); the placeholder lines are gone.
   assert.equal(strings["test.last.none"], undefined)
@@ -393,21 +394,61 @@ test("the default run: 30 min (not short), per core when the profile sets Curve 
   assert.equal(strings["test.grid.preview"], undefined)
 })
 
-test("the profile is named in the caption (\"On Stock\"); the verdict (non-Stock only) is bare; never the card heading", () => {
+test("the Test page: the run card proves, Results reads a verdict per profile, History folds", () => {
   const strings = require("../i18n/en.json")
   assert.equal(strings["test.profile"], "On %1")
-  assert.equal(strings["test.last"], "Last result")
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
-  assert.ok(/t\("test\.profile"\)\.arg\(page\.shownProfileLabel\)/.test(page))
-  assert.ok(/page\.shownProfile !== "stock"/.test(page), "Stock is the baseline: no verdict")
-  assert.ok(!/t\("test\.last"\)\.arg/.test(page))
-  // What a run does is on the "?" in the controls' heading, the one "?"
-  // of that section: never beside the Start button, never on screen.
-  assert.ok(/SectionLabel \{[^}]*info:[^}]*test\.idle/.test(page), "test.idle is the heading's info")
-  assert.ok(!/InfoTip \{/.test(page), "no loose InfoTip on the page")
-  assert.equal(strings["test.run"], "Run")
-  // An untested profile has no Last-result card.
-  assert.ok(/visible: page\.alive && !page\.showRun && \(page\.lastResults\.length > 0 \|\| page\.lastCrashes > 0\)/.test(page))
+  assert.ok(/t\("test\.profile"\)\.arg\(page\.shownProfileLabel\)/.test(page), "the caption names the profile")
+  // What a run does is the card's sentence, not a "?".
+  assert.ok(/t\("test\.about\." \+ page\.kind\)/.test(page), "the picked test explains itself")
+  assert.ok(!/InfoTip \{/.test(page) && !/SectionLabel/.test(page), "no '?' glyphs, no old headings")
+  for (const k of T.KINDS) assert.ok(strings["test.about." + k], "test.about." + k)
+  // Every control is still there, in reading order.
+  const order = ["id: kindTabs", "id: stopButton", "id: lengthSeg", "id: actionButton", "id: setButton", "id: historySection"]
+  const at = order.map(k => page.indexOf(k))
+  assert.ok(at.every(i => i > 0), "every control is on the page")
+  assert.match(page, /id: traceChart/)
+  // An opener may pick the test: root.pageArgs.kind through T.kindArg.
+  assert.match(page, /property string pickedKind: T\.kindArg\(root\.pageArgs\)/)
+})
+
+test("kindArg: the opener's test kind", () => {
+  assert.equal(T.kindArg({ kind: "percore" }), "cpu-per-core")
+  assert.equal(T.kindArg({ kind: "per-core" }), "cpu-per-core")
+  assert.equal(T.kindArg({ kind: "cpu-per-core" }), "cpu-per-core")
+  assert.equal(T.kindArg({ kind: "CPU" }), "cpu")
+  assert.equal(T.kindArg({ kind: "gpu" }), "gpu")
+  assert.equal(T.kindArg({ kind: "nope" }), "")
+  assert.equal(T.kindArg(null), "")
+  assert.equal(T.kindArg({}), "")
+})
+
+test("resultsTable: a line per tested profile, the active one first (even untested), Stock only when tested", () => {
+  const rows = T.resultsTable(resultsStatus, "max")
+  assert.deepEqual(rows.map(r => r.name), ["max", "co-test"])
+  assert.equal(rows[0].active, true)
+  assert.ok(rows[0].cpu && rows[0].cpu.passed === false && rows[0].cpu.errors === 2 && rows[0].gpu === null)
+  assert.ok(rows[1].cpu && rows[1].gpu, "co-test has both")
+  assert.equal(rows[1].ago, rows[1].gpu.time > rows[1].cpu.time ? rows[1].gpu.ago : rows[1].cpu.ago, "the newest result's age")
+  const withEco = { ...resultsStatus, profiles: resultsStatus.profiles.concat([{ name: "eco", tune: null }]) }
+  const untested = T.resultsTable(withEco, "eco")
+  assert.equal(untested[0].name, "eco", "the active profile is listed untested")
+  assert.equal(untested[0].cpu, null)
+  assert.equal(untested[0].gpu, null)
+  assert.ok(!T.resultsTable(resultsStatus, "stock").some(r => r.name === "stock"), "Stock is the baseline: listed only once tested")
+  assert.deepEqual(T.resultsTable(null, "max"), [])
+})
+
+test("historySummary: \"2 runs · last passed 7 h ago\"", () => {
+  const strings = require("../i18n/en.json")
+  const words = {
+    runs: n => (n === 1 ? strings["test.runs"].one : strings["test.runs"].other),
+    pass: strings["test.history.pass"], fail: strings["test.history.fail"]
+  }
+  assert.equal(T.historySummary([], words), "")
+  assert.equal(T.historySummary([{ passed: true, ago: "7 h ago" }, { passed: false, ago: "1 d ago" }], words), "2 runs · last passed 7 h ago")
+  assert.equal(T.historySummary([{ passed: false, ago: "1 d ago" }], words), "1 run · last failed 1 d ago")
+  assert.equal(T.historySummary([{ passed: true, ago: "" }], words), "1 run · last passed")
 })
 
 test("testHistory carries the short flag (the Last-result card tags it; history rows say the length in the label)", () => {
@@ -415,7 +456,8 @@ test("testHistory carries the short flag (the Last-result card tags it; history 
   assert.deepEqual(h.map(r => [r.profile, r.kind, r.short]), [["co-test", "gpu", true], ["co-test", "cpu", true], ["max", "cpu", false]])
   assert.equal(h[1].label, "co-test · CPU 2 min")
   const strings = require("../i18n/en.json")
-  assert.equal(strings["test.short"].replace("%1", T.fmtLength(T.SHORT_SECONDS)), "short (<30 min)")
+  assert.equal(strings["test.short.word"], "short (<30 min)")
+  assert.equal(T.fmtLength(T.SHORT_SECONDS), "30 min")
 })
 
 test("perCoreSeconds splits the length over the cores, never under the minimum", () => {
@@ -624,7 +666,7 @@ test("round 11 Test copy: the suggestion names the core like the stage bar; a ru
   const s = strings["test.suggest"].replace("%1", 3).replace("%2", 4).replace("%3", "−20").replace("%4", "−15")
   assert.equal(s, "Core 3 made 4 computation errors at −20 → suggest −15")
   assert.ok(M.stagedLabel("smu.co_cores.3", -15).indexOf("Core 3") === 0, "the stage bar's name for it")
-  assert.equal(strings["test.length.running"], "running")
+  assert.equal(strings["test.wait"], "Profile changes wait until the test ends")
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
   for (const m of page.matchAll(/strings\.tn?\("([a-z0-9_.-]+)"[),]/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
 })

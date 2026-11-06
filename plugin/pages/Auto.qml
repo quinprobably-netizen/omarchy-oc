@@ -6,16 +6,30 @@ import qs.Ui
 import "../Model.js" as Model
 import "../lib/auto.js" as Auto
 import "../lib/focus.js" as Focus
+import "../lib/tokens.js" as Tokens
 import "../components"
 
-// Auto page: the rules list (first match wins, its Auto switch in the
-// section heading) with a per-rule profile pick and an "add from running
-// programs" picker, the "Default profile" base, apply-at-boot, the watchdog
-// (trip points, errors, fallback) and the Revert-after window. Everything
-// here is a plain daemon request that takes effect at once; nothing is
-// staged. Every row is one line, so its label sits level with its control.
-// Explanations live in each section's one "?" (after its heading), never
-// on screen or beside a row.
+// Safety page (the rail's foot; IPC names `safety` and `auto`): what
+// happens when a profile misbehaves, read as plain sentences.
+//
+//   the watchdog card   the page's one dominant element: "Watchdog on",
+//                       its record ("Never tripped"), then its settings as
+//                       the sentence they make — "If the CPU stays above
+//                       [98 °C] / or the GPU stays above [100 °C] / for
+//                       [5 s] / or the hardware reports an error [on] /
+//                       fall back to [Stock ⌄]" — and one dim paragraph on
+//                       why the trip sits above the throttle point
+//   two sentences       "Revert a risky profile unless kept within [10 s |
+//                       20 s | 60 s]" and "At boot, apply the default
+//                       profile [on]"
+//   Automation          a Section ("2 rules · Auto on"): the Auto switch,
+//                       the rules as sentences ("When Steam runs, use
+//                       [Max ⌄] ✕"), "Otherwise use [Perf ⌄]" (the default
+//                       profile) and "Add a rule" with its program picker
+//
+// Everything here is a plain daemon request that takes effect at once;
+// nothing is staged. root.pageArgs `{ section: "automation" }` opens the
+// Automation section on arrival (Home's Automation line).
 Column {
   id: page
 
@@ -29,27 +43,25 @@ Column {
   readonly property color accent: root.accent
   readonly property color urgent: root.urgent
   readonly property string fontFamily: root.fontFamily
-  readonly property real controlX: root.labelWidth + Style.space(8)
+  readonly property string sans: root.sansFamily
 
   readonly property bool autoOn: !!(st && st.auto_switch)
   readonly property var wd: st && st.watchdog ? st.watchdog : null
   readonly property bool wdOn: !!(wd && wd.enabled)
   readonly property int cpuThrottleC: Auto.cpuThrottleC(st)
   readonly property int wdCpuC: Auto.watchdogShown(wdEdits, wd, "cpu_max_c")
-  // A CPU trip point above the throttle point can never fire: the CPU
-  // holds its own temperature there. Config advice (one dim line with the
-  // fix), not a fault. At or under the limit there is nothing to say.
   // The watchdog's last intervention ({state: "" | "never" | "trip"}) and
   // the kernel's error counts ({mce, gpu} or null): newer daemons only.
   readonly property var lastTrip: Auto.lastTrip(wd, st ? st.time : null, Model.profileLabel)
   readonly property var health: Auto.healthCounts(st)
+  readonly property var errorCounts: Auto.errorCountsShown(health)
   // Repeater models. Every status tick is a new object, so these are
   // replaced only when their content changes (Auto.listChanged); otherwise
   // the Repeaters would rebuild their delegates every second.
   property var rules: []
   // A never-kept risky profile carries `warn`: the pick-one strips draw it
-  // with the Overview chips' urgent ring (Segmented `warnMarks`), the rule
-  // pills draw their own.
+  // with the Overview chips' ring (Segmented `warnMarks`), the rule pills
+  // draw their own.
   property var profiles: []
   readonly property bool anyNeverKept: profiles.some(function(o) { return o.warn === true })
   // The fallback picker leaves out profiles with overclock settings.
@@ -63,11 +75,10 @@ Column {
   // The rule whose profile picker is open (−1: none). Page state, not
   // delegate state, so it survives a rebuilt delegate.
   property int pickingIndex: -1
-  readonly property string caption: {
-    if (!st) return strings.t("overview.offline")
-    if (st.auto_switch && st.auto_profile) return strings.t("auto.caption.on").arg(Model.plain(Model.profileLabel(st.auto_profile)))
-    return strings.t(st.auto_switch ? "auto.caption.idle" : "auto.caption.off").arg(Model.plain(Model.profileLabel(st.base)))
-  }
+
+  // Where every profile pill of the Automation section starts (the rules'
+  // and "Otherwise use"), so they form one column.
+  readonly property real pillX: Math.round(width * 0.56)
 
   // ---- add-rule picker ----
   property bool adding: false
@@ -87,13 +98,24 @@ Column {
       rules = nextRules
       pickingIndex = -1
     }
-    var nextProfiles = Auto.profileOptions(st, Model.profileLabel, Model.profileIcon)
+    var nextProfiles = Auto.profileOptions(st, Model.profileLabel, page.iconGap)
     if (Auto.listChanged(profiles, nextProfiles)) profiles = nextProfiles
-    var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel, Model.profileIcon)
+    var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel, page.iconGap)
     if (Auto.listChanged(fallbackProfiles, nextFallbacks)) fallbackProfiles = nextFallbacks
+    // The add-rule strip names all seven: no glyphs, so it fits the form.
+    var nextNames = Auto.profileOptions(st, Model.profileLabel)
+    if (Auto.listChanged(profileNames, nextNames)) profileNames = nextNames
     refreshMatchers()
   }
-  Component.onCompleted: stChanged()
+  property var profileNames: []
+  // A built-in's glyph before its name, a clear gap after it in the sans
+  // (the glyph comes from the Nerd Font fallback, which has no space).
+  function iconGap(name) { return Model.profileIcon(name) + " " }
+  Component.onCompleted: {
+    stChanged()
+    var a = root.pageArgs
+    if (a && typeof a === "object" && a.section) openSection(String(a.section))
+  }
 
   function refreshMatchers() {
     var next = Auto.matcherOptions(procs, st ? st.rules : null)
@@ -104,11 +126,17 @@ Column {
     pickingIndex = pickingIndex === index ? -1 : index
   }
 
-  // Esc closes an open profile picker (a rule's, or the fallback's), then
-  // the add-rule card, before it closes the panel (Panel.qml).
+  // Opens a section by name (pageArgs, IPC): only "automation" folds.
+  function openSection(name) {
+    if (String(name) === "automation" || String(name) === "rules") autoSection.setExpanded(true)
+  }
+
+  // Esc closes an open profile picker (a rule's, the default's or the
+  // fallback's), then the add-rule form, before it closes the panel.
   function cancel() {
     if (pickingIndex >= 0) { pickingIndex = -1; return true }
     if (fallbackPick.picking) { fallbackPick.picking = false; return true }
+    if (otherwisePick.picking) { otherwisePick.picking = false; return true }
     if (adding) { closeAdd(); return true }
     return false
   }
@@ -118,7 +146,7 @@ Column {
   //   omarchy-shell qqq.oc.auto add         open the add-rule picker
   IpcHandler {
     target: "qqq.oc.auto"
-    function pick(index: int): void { page.pickingIndex = index }
+    function pick(index: int): void { page.openSection("automation"); page.pickingIndex = index }
     function add(): void { page.openAdd() }
   }
 
@@ -130,6 +158,7 @@ Column {
   }
 
   function openAdd() {
+    openSection("automation")
     filterField.text = ""
     adding = true
     addProfile = root.active !== "" ? root.active : "performance"
@@ -144,9 +173,12 @@ Column {
     // The filter takes the keyboard at once: the page cursor goes to it
     // (onFocusedChanged gives it the active focus).
     cursor = focusables.indexOf(filterField)
+    revealAdd.restart()
   }
+  // After the form has laid out: scroll it into view.
+  Timer { id: revealAdd; interval: 30; onTriggered: if (typeof page.root.ensureVisible === "function") page.root.ensureVisible(addForm) }
 
-  // The keyboard goes back to the panel before the card hides (a hidden
+  // The keyboard goes back to the panel before the form hides (a hidden
   // field would take the active focus with it and leave no key handler).
   function closeAdd() {
     releaseFilter()
@@ -212,18 +244,22 @@ Column {
     }
   }
 
-  spacing: Style.space(8)
+  spacing: 0
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // The rules and the add-rule program pills are one stop each (←/→ move
-  // inside them). A control that hides itself when activated (Add a rule,
-  // Cancel) hands the cursor to the next one.
+  // In reading order: the watchdog card, the two sentences, then the
+  // Automation section's header and (open) its controls. The rules and the
+  // add-rule program pills are one stop each (←/→ move inside them). A
+  // control that hides itself when activated (Add a rule, Cancel) hands
+  // the cursor to the next one; hidden controls (watchdog off, section
+  // closed) are skipped.
   property int cursor: -1
   readonly property var focusables: [
-    autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton, otherwisePick,
-    bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, errorsToggle,
-    fallbackPick, confirmSeg
-  ]
+    watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, errorsToggle, fallbackPick,
+    confirmSeg, bootToggle
+  ].concat(autoSection.keys([
+    autoToggle, ruleRepeater, otherwisePick, addButton, filterField, addProfileSeg, pickFlow, cancelButton
+  ]))
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -235,69 +271,78 @@ Column {
     if (cursor >= 0 && Focus.current(focusables, cursor) === null) cursor = Focus.next(focusables, cursor, 1)
   }
 
-  // A settings row: the label at the left edge, the control at
-  // root.labelWidth like every other row in the panel.
-  component SettingRow: Row {
-    property alias label: lbl.text
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel { id: lbl; root: page.root; anchors.verticalCenter: parent.verticalCenter }
-  }
-
-  // A settings row whose control can outgrow the control column (a profile
-  // strip with seven names and their glyphs): then the control drops under
-  // the label and takes the row's full width instead of running past the
-  // edge. Otherwise it is a SettingRow. A `hint` sits after the control,
-  // or on the label's line in the control column once the row wraps.
-  component WrapRow: Item {
-    id: wrap
-    property alias label: wrapLabel.text
-    property alias hint: wrapHint.text
-    default property alias content: slot.data
-    readonly property real slotWidth: slot.childrenRect.width
-    readonly property real slotHeight: slot.childrenRect.height
-    readonly property real hintSpace: wrapHint.text !== "" ? wrapHint.implicitWidth + Style.space(8) : 0
-    // Always label-above-control (the Default profile strip, so it sits
-    // at the same x whether or not it would fit inline).
-    property bool forceWrap: false
-    readonly property bool wraps: forceWrap || slotWidth + hintSpace > width - page.controlX
-    width: parent.width
-    implicitHeight: wraps ? wrapLabel.implicitHeight + Style.space(6) + slotHeight : Math.max(wrapLabel.implicitHeight, slotHeight)
-    RowLabel {
-      id: wrapLabel
-      root: page.root
-      // On its own line the label has the row's width, not the column's.
-      width: wrap.wraps ? wrap.width : page.root.labelWidth
-      y: wrap.wraps ? 0 : Math.round((wrap.implicitHeight - implicitHeight) / 2)
-    }
-    Text {
-      id: wrapHint
-      visible: text !== ""
-      x: wrap.wraps ? page.controlX : page.controlX + wrap.slotWidth + Style.space(8)
-      y: wrap.wraps ? wrapLabel.y + Math.round((wrapLabel.implicitHeight - implicitHeight) / 2)
-        : Math.round((wrap.implicitHeight - implicitHeight) / 2)
-      textFormat: Text.PlainText
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
+  // One setting as the sentence it is: the words on the left (sans, body,
+  // fg; a dim hint under them), the control at the right edge.
+  component Sentence: Item {
+    id: sentence
+    property alias text: sentenceText.text
+    property alias hint: sentenceHint.text
+    property alias textColor: sentenceText.color
+    default property alias control: slot.data
+    property real padding: Style.space(7)
+    width: parent ? parent.width : 0
+    implicitHeight: Math.max(words.implicitHeight, slot.childrenRect.height) + 2 * padding
+    Column {
+      id: words
+      anchors.left: parent.left
+      anchors.right: slot.left
+      anchors.rightMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
+      Text {
+        id: sentenceText
+        width: parent.width
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        color: page.fg
+        font.family: page.sans
+        font.pixelSize: page.root.typeBody
+      }
+      Text {
+        id: sentenceHint
+        visible: text !== ""
+        width: parent.width
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        color: page.dim
+        font.family: page.sans
+        font.pixelSize: page.root.typeSmall
+      }
     }
     Item {
       id: slot
-      x: wrap.wraps ? 0 : page.controlX
-      y: wrap.wraps ? wrap.implicitHeight - wrap.slotHeight : Math.round((wrap.implicitHeight - wrap.slotHeight) / 2)
-      width: wrap.width - x
-      height: wrap.slotHeight
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      width: childrenRect.width
+      height: childrenRect.height
     }
   }
 
-  // A dim caption beside a control, vertically centred in its row.
-  component Hint: Text {
-    anchors.verticalCenter: parent.verticalCenter
-    elide: Text.ElideRight
+  // A row of the add-rule form: a short word, then the control.
+  component FormRow: Row {
+    property alias label: formLabel.text
+    width: parent ? parent.width : 0
+    spacing: Style.space(10)
+    Text {
+      id: formLabel
+      width: Style.space(84)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      color: page.dim
+      font.family: page.sans
+      font.pixelSize: page.root.typeBody
+    }
+  }
+
+  // Small dim prose.
+  component Note: Text {
+    width: parent ? parent.width : 0
+    wrapMode: Text.Wrap
     textFormat: Text.PlainText
     color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
+    font.family: page.sans
+    font.pixelSize: page.root.typeSmall
+    lineHeight: 1.1
   }
 
   // A pill in the add-rule picker.
@@ -306,7 +351,7 @@ Column {
     property string label: ""
     property bool hasCursor: false
     signal clicked()
-    implicitWidth: pickText.implicitWidth + Style.space(18)
+    implicitWidth: pickText.implicitWidth + Style.space(20)
     implicitHeight: pickText.implicitHeight + Style.space(8)
     radius: height / 2
     color: pickArea.containsMouse ? page.root.hoverFill : page.root.restFill
@@ -320,8 +365,8 @@ Column {
       textFormat: Text.PlainText
       text: pick.label
       color: page.fg
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: page.sans
+      font.pixelSize: page.root.typeSmall
     }
     MouseArea {
       id: pickArea
@@ -333,131 +378,413 @@ Column {
   }
 
   // ---- header ----
-  // The caption is the Overview strip's line ("Stock · Auto off", "Auto →
-  // Max"); the right slot holds nothing on this page.
   PageHeader {
     root: page.root
     width: parent.width
-    title: page.strings.t("page.auto")
-    caption: page.caption
+    title: page.strings.t("rail.safety")
+    caption: page.st ? page.strings.t("safety.caption") : page.strings.t("overview.offline")
   }
 
-  // ---- rules ----
-  // The Auto switch sits where a section's hint would: it is the rules'
-  // state (off: they are listed but nothing applies them), so no hint
-  // repeats it.
-  SectionLabel {
+  Item { width: 1; height: Style.space(16) }
+
+  // ---- the watchdog card: the page's dominant element ----
+  // A well like an open Section's (it reaches `wellBleed` past the column
+  // on each side, so its words line up with the title).
+  Item {
+    id: card
+    visible: page.alive
+    width: parent.width
+    implicitHeight: cardBody.implicitHeight + 2 * cardPad
+    readonly property real bleed: page.root.wellBleed !== undefined ? page.root.wellBleed : Style.space(8)
+    readonly property real cardPad: Style.space(12)
+
+    Rectangle {
+      x: -card.bleed
+      width: card.width + 2 * card.bleed
+      height: card.height
+      radius: Style.cornerRadius + 2
+      color: page.root.wellFill
+    }
+
+    Column {
+      id: cardBody
+      y: card.cardPad
+      width: card.width
+      spacing: 0
+
+      // "󰕥 Watchdog on" with its record under it, and the switch.
+      Item {
+        width: parent.width
+        implicitHeight: Math.max(titleBlock.implicitHeight, watchdogToggle.implicitHeight)
+
+        Text {
+          id: shield
+          anchors.verticalCenter: titleBlock.verticalCenter
+          textFormat: Text.PlainText
+          text: "󰕥"
+          color: page.wdOn ? page.accent : page.dim
+          font.family: page.fontFamily
+          font.pixelSize: Math.round(page.root.typeTitle * 1.35)
+        }
+        Column {
+          id: titleBlock
+          anchors.left: shield.right
+          anchors.leftMargin: Style.space(12)
+          anchors.right: watchdogToggle.left
+          anchors.rightMargin: Style.space(10)
+          spacing: Style.space(2)
+          Text {
+            width: parent.width
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: page.strings.t(page.wdOn ? "safety.watchdog.on" : "safety.watchdog.off")
+            color: page.fg
+            font.family: page.sans
+            font.pixelSize: Math.round(page.root.typeTitle * 0.88)
+            font.weight: Font.Medium
+          }
+          // "Never tripped" / "Last tripped 3 d ago · CPU 96 °C → Stock";
+          // nothing from a daemon that keeps no record.
+          Text {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: Auto.tripLine(page.strings.t, page.lastTrip)
+            color: page.dim
+            font.family: page.sans
+            font.pixelSize: page.root.typeSmall
+          }
+        }
+        Toggle {
+          id: watchdogToggle
+          anchors.right: parent.right
+          anchors.verticalCenter: titleBlock.verticalCenter
+          hasCursor: page.focused === watchdogToggle
+          checked: page.wdOn
+          foreground: page.fg; accent: page.accent; fontFamily: page.sans
+          onToggled: function(on) { page.request("watchdog", { enabled: on }) }
+        }
+      }
+
+      Item { width: 1; height: Style.space(10) }
+
+      // Off: one sentence on what that means; the settings wait under it.
+      Note {
+        visible: !page.wdOn
+        text: page.strings.t("safety.watchdog.offtext")
+        bottomPadding: Style.space(2)
+      }
+
+      // On: the settings as one sentence over five lines.
+      Column {
+        visible: page.wdOn
+        width: parent.width
+        spacing: 0
+
+        // The CPU trip may sit above the throttle point: the CPU holds
+        // its own temperature there, so the trip fires only if that limit
+        // stops holding (the note under the card says so).
+        Sentence {
+          text: page.strings.t("safety.watchdog.cpu")
+          Stepper {
+            id: cpuTripStepper
+            hasCursor: page.focused === cpuTripStepper
+            valueWidth: Style.space(58)
+            value: page.wdCpuC
+            valueText: Auto.fmtTempC(value)
+            from: Auto.WATCHDOG_BOUNDS.cpu_max_c[0]
+            to: Auto.cpuTripMax(page.st)
+            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+            onChanged: function(v) { page.stepWatchdog("cpu_max_c", v) }
+          }
+        }
+        Sentence {
+          text: page.strings.t("safety.watchdog.gpu")
+          Stepper {
+            id: gpuTripStepper
+            hasCursor: page.focused === gpuTripStepper
+            valueWidth: Style.space(58)
+            value: Auto.watchdogShown(page.wdEdits, page.wd, "gpu_max_c")
+            valueText: Auto.fmtTempC(value)
+            from: Auto.WATCHDOG_BOUNDS.gpu_max_c[0]
+            to: Auto.WATCHDOG_BOUNDS.gpu_max_c[1]
+            // The trip works, but xe reports no throttle point to check it
+            // against: said on hover.
+            tooltipText: page.strings.t("auto.watchdog.gpu.note")
+            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+            onChanged: function(v) { page.stepWatchdog("gpu_max_c", v) }
+          }
+        }
+        Sentence {
+          text: page.strings.t("safety.watchdog.hold")
+          Stepper {
+            id: secondsStepper
+            hasCursor: page.focused === secondsStepper
+            valueWidth: Style.space(58)
+            value: Auto.watchdogShown(page.wdEdits, page.wd, "seconds")
+            valueText: value + " s"
+            from: Auto.WATCHDOG_BOUNDS.seconds[0]
+            to: Auto.WATCHDOG_BOUNDS.seconds[1]
+            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+            onChanged: function(v) { page.stepWatchdog("seconds", v) }
+          }
+        }
+        // What the daemon counts as an error is in the note under the
+        // card. A kernel count above 0 (status.health) is a real fault and
+        // names its kind, in urgent, beside the switch: "2 MCE · 1 GPU reset".
+        Sentence {
+          text: page.strings.t("safety.watchdog.errors")
+          Row {
+            spacing: Style.space(10)
+            Text {
+              visible: text !== ""
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: page.errorCounts === null ? "" : [
+                page.errorCounts.mce > 0 ? page.strings.t("auto.health.mce").arg(page.errorCounts.mce) : "",
+                page.errorCounts.gpu > 0 ? page.strings.tn("auto.health.gpu", page.errorCounts.gpu).arg(page.errorCounts.gpu) : ""
+              ].filter(function(s) { return s !== "" }).join(" · ")
+              color: page.urgent
+              font.family: page.sans
+              font.pixelSize: page.root.typeSmall
+            }
+            Toggle {
+              id: errorsToggle
+              anchors.verticalCenter: parent.verticalCenter
+              hasCursor: page.focused === errorsToggle
+              checked: !!(page.wd && page.wd.on_errors)
+              foreground: page.fg; accent: page.accent; fontFamily: page.sans
+              onToggled: function(on) { page.request("watchdog", { on_errors: on }) }
+            }
+          }
+        }
+        // Where a trip or an error lands. Only when the active profile
+        // sets CPU power limits whose stock values are unknown, a hint
+        // under it says what a fallback cannot put back.
+        Sentence {
+          text: page.strings.t("safety.watchdog.fallback")
+          hint: page.limitsStick ? page.strings.t("auto.watchdog.fallback.hint") : ""
+          ProfilePick {
+            id: fallbackPick
+            hasCursor: page.focused === fallbackPick
+            options: page.fallbackProfiles
+            live: page.fallback
+            foreground: page.fg; accent: page.accent
+            fontFamily: page.sans; fontSize: page.root.typeSmall; glyphFamily: page.fontFamily
+            pressScale: page.root.pressScale
+            onPicked: function(v) { page.request("watchdog", { fallback: v }) }
+          }
+        }
+
+        Item { width: 1; height: Style.space(6) }
+        Note { text: Auto.watchdogNote(page.strings.t, page.cpuThrottleC) }
+      }
+    }
+  }
+
+  Item { width: 1; height: Style.space(10) }
+
+  // ---- the revert window and boot apply: one sentence each ----
+  // How long a risky profile runs before the Keep/Revert bar reverts it on
+  // its own (the daemon's confirm_seconds).
+  Sentence {
+    visible: page.alive
+    padding: Style.space(10)
+    text: page.strings.t("safety.revert")
+    hint: page.strings.t("safety.revert.hint")
+    Segmented {
+      id: confirmSeg
+      hasCursor: page.focused === confirmSeg
+      options: Auto.CONFIRM_OPTIONS
+      value: Auto.confirmValue(page.st)
+      foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.root.typeSmall
+      onChanged: function(v) {
+        var s = Auto.confirmSeconds(v)
+        if (s !== null) page.request("confirm-seconds", { seconds: s })
+      }
+    }
+  }
+
+  // At boot the daemon applies the default profile (`base`, the
+  // Automation section's "Otherwise use"), if it was kept.
+  Item {
+    visible: page.alive
+    width: parent.width
+    implicitHeight: bootSentence.implicitHeight
+    Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
+    Sentence {
+      id: bootSentence
+      padding: Style.space(10)
+      text: page.strings.t("safety.boot")
+      hint: Auto.bootHint(page.strings.t, page.st, Model.plain(Model.profileLabel(page.base)))
+      Toggle {
+        id: bootToggle
+        hasCursor: page.focused === bootToggle
+        checked: !!(page.st && page.st.boot_apply)
+        foreground: page.fg; accent: page.accent; fontFamily: page.sans
+        onToggled: function(on) { page.request("boot", { enabled: on }) }
+      }
+    }
+  }
+
+  // ---- automation ----
+  Section {
+    id: autoSection
     visible: page.alive
     root: page.root
     width: parent.width
-    text: page.strings.t("auto.rules")
+    hasCursor: page.focused === autoSection.header
+    name: page.strings.t("safety.automation")
+    summaryParts: Tokens.parts(Auto.automationSummary(page.strings.t, page.strings.tn, page.st,
+      page.st && page.st.auto_profile ? Model.plain(Model.profileLabel(page.st.auto_profile)) : ""))
     info: page.strings.t("auto.rules.info")
+    contentSpacing: Style.space(4)
 
-    Toggle {
-      id: autoToggle
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      hasCursor: page.focused === autoToggle
-      label: page.strings.t("auto.toggle")
-      checked: page.autoOn
-      enabled: page.alive
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onToggled: function(on) { page.request("auto", { enabled: on }) }
-    }
-  }
-
-  Text {
-    visible: page.alive && page.rules.length === 0
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: page.strings.t("auto.rules.none")
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-  }
-
-  Repeater {
-    id: ruleRepeater
-    model: page.alive ? page.rules : []
-
-    // One keyboard stop: ←/→ walk the rules, Enter opens the focused rule's
-    // profile picker; while it is open ←/→ change that rule's profile.
-    property int keyIndex: 0
-    readonly property int keyAt: Focus.clamp(keyIndex, count)
-    readonly property bool keyEnabled: count > 0
-    function keyStep(dx) {
-      var r = page.rules[keyAt]
-      if (r && page.pickingIndex === r.index) {
-        var p = Focus.optionStep(Focus.optionValues(page.profiles), r.profile, dx)
-        if (p !== null) page.request("rule-set", { index: r.index, profile: p })
-        return
+    Sentence {
+      text: page.strings.t("safety.auto.switch")
+      Toggle {
+        id: autoToggle
+        hasCursor: page.focused === autoToggle
+        checked: page.autoOn
+        enabled: page.alive
+        foreground: page.fg; accent: page.accent; fontFamily: page.sans
+        onToggled: function(on) { page.request("auto", { enabled: on }) }
       }
-      keyIndex = Focus.moveIndex(keyIndex, count, dx)
-    }
-    function keyActivate() {
-      var r = page.rules[keyAt]
-      if (r) page.togglePick(r.index)
     }
 
-    RuleRow {
-      required property var modelData
-      required property int index
+    Note {
+      visible: page.rules.length === 0
+      text: page.strings.t("auto.rules.none")
+    }
+
+    Repeater {
+      id: ruleRepeater
+      model: page.alive ? page.rules : []
+
+      // One keyboard stop: ←/→ walk the rules, Enter opens the focused
+      // rule's profile picker; while it is open ←/→ change that rule's
+      // profile.
+      property int keyIndex: 0
+      readonly property int keyAt: Focus.clamp(keyIndex, count)
+      readonly property bool keyEnabled: count > 0
+      function keyStep(dx) {
+        var r = page.rules[keyAt]
+        if (r && page.pickingIndex === r.index) {
+          var p = Focus.optionStep(Focus.optionValues(page.profiles), r.profile, dx)
+          if (p !== null) page.request("rule-set", { index: r.index, profile: p })
+          return
+        }
+        keyIndex = Focus.moveIndex(keyIndex, count, dx)
+      }
+      function keyActivate() {
+        var r = page.rules[keyAt]
+        if (r) page.togglePick(r.index)
+      }
+
+      RuleRow {
+        required property var modelData
+        required property int index
+        width: parent.width
+        hasCursor: page.focused === ruleRepeater && ruleRepeater.keyAt === index
+        label: modelData.label
+        profile: modelData.profile
+        profileLabel: Auto.optionLabel(page.profiles, modelData.profile)
+        profiles: page.profiles
+        // A never-kept risky profile: the daemon skips the rule until the
+        // profile is kept once (daemon.rs apply, Origin::Rule).
+        warn: Auto.optionWarn(page.profiles, modelData.profile)
+        warnTooltip: page.strings.t("auto.rule.neverkept")
+        removeTooltip: page.strings.t("auto.rule.remove")
+        whenText: page.strings.t("safety.rule.when")
+        useText: page.strings.t("safety.rule.runs")
+        pillX: page.pillX
+        foreground: page.fg; accent: page.accent; urgent: page.urgent
+        fontFamily: page.sans; fontSize: page.root.typeBody; glyphFamily: page.fontFamily
+        picking: page.pickingIndex === modelData.index
+        onToggled: page.togglePick(modelData.index)
+        onPicked: function(p) { page.pickingIndex = -1; page.request("rule-set", { index: modelData.index, profile: p }) }
+        onRemoved: page.request("rule-del", { index: modelData.index })
+      }
+    }
+
+    // The base profile: what runs when no rule matches, and what boot
+    // applies. Picking one applies it at once.
+    Item {
       width: parent.width
-      hasCursor: page.focused === ruleRepeater && ruleRepeater.keyAt === index
-      label: modelData.label
-      profile: modelData.profile
-      profileLabel: Auto.optionLabel(page.profiles, modelData.profile)
-      profiles: page.profiles
-      // A never-kept risky profile: the daemon skips the rule until the
-      // profile is kept once (daemon.rs apply, Origin::Rule).
-      warn: Auto.optionWarn(page.profiles, modelData.profile)
-      warnTooltip: page.strings.t("auto.rule.neverkept")
-      removeTooltip: page.strings.t("auto.rule.remove")
-      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      picking: page.pickingIndex === modelData.index
-      onToggled: page.togglePick(modelData.index)
-      onPicked: function(p) { page.pickingIndex = -1; page.request("rule-set", { index: modelData.index, profile: p }) }
-      onRemoved: page.request("rule-del", { index: modelData.index })
+      implicitHeight: Math.max(otherwiseWords.implicitHeight, otherwisePick.implicitHeight) + Style.space(10)
+      Column {
+        id: otherwiseWords
+        anchors.left: parent.left
+        anchors.right: otherwisePick.left
+        anchors.rightMargin: Style.space(10)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(1)
+        Text {
+          width: parent.width
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: page.strings.t("safety.otherwise")
+          color: page.fg
+          font.family: page.sans
+          font.pixelSize: page.root.typeBody
+        }
+        Text {
+          width: parent.width
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: page.strings.t("safety.otherwise.hint")
+          color: page.dim
+          font.family: page.sans
+          font.pixelSize: page.root.typeSmall
+        }
+      }
+      ProfilePick {
+        id: otherwisePick
+        x: otherwisePick.picking ? Math.max(0, Math.min(page.pillX, parent.width - width)) : page.pillX
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === otherwisePick
+        options: page.profiles
+        live: page.base
+        warnMarks: true
+        urgent: page.dim
+        foreground: page.fg; accent: page.accent
+        fontFamily: page.sans; fontSize: page.root.typeBody; glyphFamily: page.fontFamily
+        pressScale: page.root.pressScale
+        onPicked: function(v) { page.root.applyProfile(v) }
+      }
     }
-  }
 
-  // "Add a rule" (a bordered button), or the picker in its place.
-  ActionButton {
-    id: addButton
-    visible: page.alive && !page.adding
-    primary: false
-    hasCursor: page.focused === addButton
-    text: page.strings.t("auto.add")
-    foreground: page.fg
-    accent: page.accent
-    fontFamily: page.fontFamily
-    onClicked: page.openAdd()
-  }
+    Item { width: 1; height: Style.space(2) }
 
-  Rectangle {
-    visible: page.alive && page.adding
-    width: parent.width
-    implicitHeight: addBody.implicitHeight + Style.space(16)
-    radius: Style.cornerRadius
-    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06)
-    border.width: 1
-    border.color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.5)
+    // "Add a rule", or the form in its place.
+    ActionButton {
+      id: addButton
+      visible: !page.adding
+      primary: false
+      hasCursor: page.focused === addButton
+      text: page.strings.t("auto.add")
+      foreground: page.fg
+      accent: page.accent
+      fontFamily: page.sans
+      fontSize: page.root.typeSmall
+      onClicked: page.openAdd()
+    }
 
     Column {
-      id: addBody
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.margins: Style.space(8)
-      anchors.verticalCenter: parent.verticalCenter
+      id: addForm
+      visible: page.adding
+      width: parent.width
       spacing: Style.space(8)
 
+      Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
+
       // Type to narrow the programs below; Enter adds the one left.
-      SettingRow {
+      FormRow {
         label: page.strings.t("auto.add.filter")
         TextField {
           id: filterField
-          width: parent.width - page.root.labelWidth - parent.spacing
+          width: parent.width - Style.space(84) - parent.spacing
           anchors.verticalCenter: parent.verticalCenter
           // Tab belongs to the panel's cursor, not Qt's focus chain.
           activeFocusOnTab: false
@@ -465,9 +792,9 @@ Column {
           placeholderText: page.strings.t("auto.add.filter.placeholder")
           foreground: page.fg
           accent: page.accent
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          verticalPadding: Style.space(3)
+          font.family: page.sans
+          font.pixelSize: page.root.typeSmall
+          verticalPadding: Style.space(4)
           onTextChanged: page.filterText = text
           // A click into the field puts the page cursor on it. Holding the
           // keyboard, it stands the panel's key catcher aside.
@@ -477,7 +804,7 @@ Column {
           }
           // The keys the catcher would have taken: Tab/Shift+Tab move on
           // (and let go of the field), Enter adds the one program left, Esc
-          // closes the card. Up/Down do nothing here.
+          // closes the form. Up/Down do nothing here.
           Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
               page.tabFromFilter(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
@@ -496,27 +823,40 @@ Column {
         }
       }
 
-      WrapRow {
-        label: page.strings.t("auto.add.profile")
-        hint: page.anyNeverKept ? page.strings.t("auto.add.neverkept") : ""
+      // Seven names do not fit beside a label: the strip takes the
+      // form's width under its own.
+      Column {
+        width: parent.width
+        spacing: Style.space(6)
+        Text {
+          textFormat: Text.PlainText
+          text: page.strings.t("auto.add.profile")
+          color: page.dim
+          font.family: page.sans
+          font.pixelSize: page.root.typeBody
+        }
         Segmented {
           id: addProfileSeg
           hasCursor: page.focused === addProfileSeg
-          options: page.profiles
+          options: page.profileNames
           // The never-kept ring is a mark, not a fault: dim, as on a Chip.
           warnMarks: true
           urgent: page.dim
           value: page.addProfile
-          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: Math.round(page.root.typeSmall * 0.92)
           onChanged: function(v) { page.addProfile = v }
         }
       }
+      Note {
+        visible: page.anyNeverKept
+        text: page.strings.t("auto.add.neverkept")
+      }
 
-      SettingRow {
+      FormRow {
         label: page.strings.t("auto.add.when")
         Flow {
           id: pickFlow
-          width: parent.width - page.root.labelWidth - parent.spacing
+          width: parent.width - Style.space(84) - parent.spacing
           spacing: Style.space(6)
 
           // One keyboard stop: ←/→ walk the programs, Enter adds the rule.
@@ -549,21 +889,15 @@ Column {
               : page.filterText.trim() !== "" && pickRepeater.count === 0 ? page.strings.t("auto.add.nomatch")
               : ""
             color: page.dim
-            font.family: page.fontFamily
-            font.pixelSize: Style.font.caption
+            font.family: page.sans
+            font.pixelSize: page.root.typeSmall
           }
         }
       }
 
-      Text {
+      Note {
         visible: page.procsLoading || page.procsFailed
-        width: parent.width
-        wrapMode: Text.Wrap
-        textFormat: Text.PlainText
         text: page.strings.t(page.procsLoading ? "auto.add.loading" : "auto.add.noprocs")
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
       }
 
       ActionButton {
@@ -573,224 +907,9 @@ Column {
         text: page.strings.t("auto.add.cancel")
         foreground: page.fg
         accent: page.accent
-        fontFamily: page.fontFamily
+        fontFamily: page.sans
+        fontSize: page.root.typeSmall
         onClicked: page.closeAdd()
-      }
-    }
-  }
-
-  // The base profile: a setting, so the same compact picker as the
-  // watchdog's fallback (the Overview's chips mean "apply"); picking one
-  // applies it at once, like everything here.
-  SettingRow {
-    visible: page.alive
-    label: page.strings.t("auto.otherwise")
-    ProfilePick {
-      id: otherwisePick
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === otherwisePick
-      options: page.profiles
-      live: page.base
-      warnMarks: true
-      urgent: page.dim
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      pressScale: page.root.pressScale
-      onPicked: function(v) { page.root.applyProfile(v) }
-    }
-  }
-
-  // ---- safety ----
-  // Every control here is a plain daemon request that takes effect at
-  // once (boot, watchdog, confirm-seconds); "instant" is the default, so the
-  // heading carries no hint. The section's
-  // one "?" explains its rows (what "kept" is, what an error is, where a
-  // fallback lands and what it cannot undo, what Revert after counts).
-  SectionLabel {
-    visible: page.alive
-    root: page.root
-    width: parent.width
-    text: page.strings.t("auto.safety")
-    info: Auto.safetyInfo(page.strings.t, page.st, page.cpuThrottleC)
-  }
-
-  SettingRow {
-    visible: page.alive
-    label: page.strings.t("auto.boot")
-    Toggle {
-      id: bootToggle
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === bootToggle
-      checked: !!(page.st && page.st.boot_apply)
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onToggled: function(on) { page.request("boot", { enabled: on }) }
-    }
-  }
-
-  // The watchdog, written as the sentence it is: "Watchdog [on] · trips at
-  // CPU 95 °C GPU 100 °C for 5 s · on errors [on] · fall back to Stock".
-  SettingRow {
-    visible: page.alive
-    label: page.strings.t("auto.watchdog")
-    Toggle {
-      id: watchdogToggle
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === watchdogToggle
-      checked: page.wdOn
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onToggled: function(on) { page.request("watchdog", { enabled: on }) }
-    }
-    // Its record, beside the switch (nothing from a daemon that does not
-    // keep one): "Last trip: never" / "Last trip: 3 d ago · CPU 96 °C → Stock".
-    Hint {
-      visible: text !== ""
-      text: page.lastTrip.state === "never" ? page.strings.t("auto.watchdog.last.never")
-        : page.lastTrip.state === "trip" ? page.strings.t("auto.watchdog.last").arg(page.lastTrip.text)
-        : ""
-    }
-  }
-
-  // One line: three compact steppers fit the control column, so the label
-  // sits on the same line as every value.
-  SettingRow {
-    visible: page.alive
-    label: page.strings.t("auto.watchdog.trips")
-    // Widths add up to ~340 px at scale 1 (label, 18 px buttons, the
-    // value column), inside the ~360 px control column.
-    Row {
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(8)
-      // Capped at the throttle point: above it the CPU holds its own
-      // temperature and the trip can never fire. A stored value above the
-      // cap (an older daemon's 98 °C default) still shows, in the normal
-      // colour: the dim line under the row says why and offers the fix.
-      Stepper {
-        id: cpuTripStepper
-        hasCursor: page.focused === cpuTripStepper
-        compact: true
-        valueWidth: Style.space(38)
-        label: page.strings.t("auto.watchdog.cpu")
-        value: page.wdCpuC
-        valueText: Auto.fmtTempC(value)
-        from: Auto.WATCHDOG_BOUNDS.cpu_max_c[0]
-        to: Auto.cpuTripMax(page.st)
-        enabled: page.wdOn
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onChanged: function(v) { page.stepWatchdog("cpu_max_c", v) }
-      }
-      Stepper {
-        id: gpuTripStepper
-        hasCursor: page.focused === gpuTripStepper
-        compact: true
-        label: page.strings.t("auto.watchdog.gpu")
-        value: Auto.watchdogShown(page.wdEdits, page.wd, "gpu_max_c")
-        valueText: Auto.fmtTempC(value)
-        from: Auto.WATCHDOG_BOUNDS.gpu_max_c[0]
-        to: Auto.WATCHDOG_BOUNDS.gpu_max_c[1]
-        // The trip works, but xe reports no throttle point to check it
-        // against: said on hover, so the block keeps one caption.
-        tooltipText: page.strings.t("auto.watchdog.gpu.note")
-        enabled: page.wdOn
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onChanged: function(v) { page.stepWatchdog("gpu_max_c", v) }
-      }
-      Stepper {
-        id: secondsStepper
-        hasCursor: page.focused === secondsStepper
-        compact: true
-        valueWidth: Style.space(36)
-        label: page.strings.t("auto.watchdog.for")
-        value: Auto.watchdogShown(page.wdEdits, page.wd, "seconds")
-        valueText: value + " s"
-        from: Auto.WATCHDOG_BOUNDS.seconds[0]
-        to: Auto.WATCHDOG_BOUNDS.seconds[1]
-        enabled: page.wdOn
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onChanged: function(v) { page.stepWatchdog("seconds", v) }
-      }
-    }
-  }
-
-  SettingRow {
-    visible: page.alive
-    label: page.strings.t("auto.watchdog.errors")
-    Toggle {
-      id: errorsToggle
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === errorsToggle
-      checked: !!(page.wd && page.wd.on_errors)
-      enabled: page.wdOn
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onToggled: function(on) { page.request("watchdog", { on_errors: on }) }
-    }
-    // What the daemon counts as an error (daemon.rs watchdog): a machine
-    // check or a GPU hang/reset, and only while a risky profile is active:
-    // in the section's "?". A kernel count above 0 (status.health) is a
-    // real fault and names its kind, in urgent: "2 MCE · 1 GPU reset"; at
-    // 0 nothing is said (Auto.errorCountsShown).
-    Hint {
-      readonly property var counts: Auto.errorCountsShown(page.health)
-      visible: text !== ""
-      text: counts === null ? "" : [
-        counts.mce > 0 ? page.strings.t("auto.health.mce").arg(counts.mce) : "",
-        counts.gpu > 0 ? page.strings.tn("auto.health.gpu", counts.gpu).arg(counts.gpu) : ""
-      ].filter(function(s) { return s !== "" }).join(" · ")
-      color: page.urgent
-    }
-  }
-
-  // Where a trip or an error lands: the choice as one pill (the rules'
-  // profile pill, so a pill means "click to pick" everywhere on the page).
-  // A click swaps the pick-one strip into its place; a pick, Esc, Enter or
-  // the pointer leaving puts the pill back. Keyboard: Enter opens and
-  // closes the strip, ←/→ step the choice whether it is open or not. What
-  // a fallback cannot undo on this machine is in the section's "?".
-  SettingRow {
-    visible: page.alive
-    label: page.strings.t("auto.watchdog.fallback")
-    Row {
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(10)
-      enabled: page.wdOn
-      opacity: enabled ? 1 : page.root.disabledOpacity
-      ProfilePick {
-        id: fallbackPick
-        anchors.verticalCenter: parent.verticalCenter
-        hasCursor: page.focused === fallbackPick
-        options: page.fallbackProfiles
-        live: page.fallback
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        pressScale: page.root.pressScale
-        onPicked: function(v) { page.request("watchdog", { fallback: v }) }
-      }
-      // Only when the active profile sets CPU power limits whose stock
-      // values are unknown: a fallback cannot put them back.
-      Text {
-        visible: page.limitsStick
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: page.strings.t("auto.watchdog.fallback.note")
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-    }
-  }
-
-  // "Revert after": how long a risky profile runs before the Keep/Revert
-  // bar reverts it on its own (the daemon's confirm_seconds).
-  SettingRow {
-    visible: page.alive
-    label: page.strings.t("auto.confirm")
-    Segmented {
-      id: confirmSeg
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === confirmSeg
-      options: Auto.CONFIRM_OPTIONS
-      value: Auto.confirmValue(page.st)
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) {
-        var s = Auto.confirmSeconds(v)
-        if (s !== null) page.request("confirm-seconds", { seconds: s })
       }
     }
   }
