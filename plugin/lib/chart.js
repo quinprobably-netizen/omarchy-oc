@@ -42,12 +42,35 @@ function sampleCount(list) {
   return n
 }
 
+// A copy of `vals` with every gap of at most `maxGap` samples that sits
+// between two finite samples filled with the value before it. A sensor
+// that misses one reading in a hundred (gpu_w does) would otherwise
+// break the line into short runs the dot rule turns into stipple; only
+// gaps longer than `maxGap`, and leading/trailing ones, stay gaps.
+function bridge(vals, maxGap) {
+  var list = vals || []
+  var span = Math.max(0, Number(maxGap) || 0)
+  var out = list.slice()
+  var lastFinite = -1
+  for (var i = 0; i < list.length; i++) {
+    if (finite(list[i]) === null) continue
+    var gap = i - lastFinite - 1
+    if (lastFinite >= 0 && gap > 0 && gap <= span) {
+      for (var j = lastFinite + 1; j < i; j++) out[j] = list[lastFinite]
+    }
+    lastFinite = i
+  }
+  return out
+}
+
 // The unbroken runs of finite samples: [{start, end, dots}] with both ends
 // inclusive. A run shorter than `minRun` samples is marked `dots`: the
 // chart draws it as a dot per sample and never fills it, so a line that is
 // mostly gaps shows where it sits without turning into a row of slats.
-function segments(vals, minRun) {
-  var list = vals || []
+// Gaps of at most `maxGap` samples are bridged first (see bridge), so one
+// dropped reading does not cut a line.
+function segments(vals, minRun, maxGap) {
+  var list = maxGap ? bridge(vals, maxGap) : (vals || [])
   var need = Math.max(1, Number(minRun) || 1)
   var out = []
   var start = -1
@@ -63,6 +86,42 @@ function segments(vals, minRun) {
   return out
 }
 
+// The y of a value inside one band: `top`..`top + height` with `padTop`
+// and `padBottom` kept clear, the scale's low end at the bottom. Values
+// outside the scale sit on its edge.
+function bandY(v, sc, top, height, padTop, padBottom) {
+  var span = sc.hi - sc.lo
+  var f = span > 0 ? Math.max(0, Math.min(1, (Number(v) - sc.lo) / span)) : 0
+  var inner = Math.max(0, height - padTop - padBottom)
+  return top + height - padBottom - f * inner
+}
+
+// The latest finite sample, or null: where a band's value text sits.
+function lastFinite(vals) {
+  var list = vals || []
+  for (var i = list.length - 1; i >= 0; i--) {
+    var v = finite(list[i])
+    if (v !== null) return v
+  }
+  return null
+}
+
+// Where the n bands of a stacked chart sit: [{top, height}], the bands
+// equal and `gap` pixels apart (the separator), the last one taking the
+// rounding remainder.
+function bands(n, height, gap) {
+  var count = Math.max(0, Math.floor(Number(n) || 0))
+  var out = []
+  if (count === 0) return out
+  var each = (height - gap * (count - 1)) / count
+  for (var i = 0; i < count; i++) {
+    var top = Math.round(i * (each + gap))
+    var bottom = i === count - 1 ? height : Math.round((i + 1) * (each + gap) - gap)
+    out.push({ top: top, height: Math.max(0, bottom - top) })
+  }
+  return out
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { scaleOf: scaleOf, sampleCount: sampleCount, segments: segments }
+  module.exports = { scaleOf: scaleOf, sampleCount: sampleCount, segments: segments, bridge: bridge, bandY: bandY, bands: bands, lastFinite: lastFinite }
 }

@@ -45,7 +45,17 @@ Column {
   readonly property var shownMin: Gpu.shownClock("min", liveChanges, gpuTune, knobs, inflight)
   readonly property var clients: Gpu.gpuClients(st)
   readonly property string throttle: Gpu.throttleText(st)
-  readonly property var chartSeries: Gpu.chartSeries(st, { clock: String(root.clockColor), temp: String(root.tempColor), power: String(root.powerColor) }, strings.t("gpu.idle"))
+  // The power line: the foreground at 0.7, apart from the accent clock
+  // line (root.powerColor is an accent tint and reads as the same colour
+  // in a 1.5 px line). The PL1 slider's use strip matches it.
+  readonly property color powerLine: Qt.rgba(fg.r, fg.g, fg.b, 0.7)
+  readonly property var chartSeries: Gpu.chartSeries(st,
+    { clock: String(root.clockColor), temp: String(root.tempColor), power: String(powerLine) },
+    { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
+      idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit") })
+  // Three sliders share one readout width so their tracks line up; the
+  // widest readout is "150 W · stock".
+  readonly property real readoutWidth: Style.space(88)
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
@@ -66,7 +76,7 @@ Column {
     root: page.root
     width: parent.width
     title: page.strings.t("page.gpu")
-    caption: page.st ? page.head.caption : page.strings.t("overview.offline")
+    caption: page.st ? Gpu.captionWith(page.head.caption, Model.editNote(page.st)) : page.strings.t("overview.offline")
     value: page.shown ? page.head.value : ""
     valueLabel: page.head.valueLabel
     valueUrgent: page.throttle !== ""
@@ -96,12 +106,14 @@ Column {
   }
 
   // ---- chart ----
+  // Three strips (clock, temperature, power); the window note comes from
+  // the pushed history's sample count and tick, not a constant.
   Chart {
     visible: page.shown
     width: parent.width
-    height: Style.space(96)
+    height: Style.space(114)
     series: page.chartSeries
-    note: page.strings.t("gpu.chart.window")
+    note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))
     foreground: page.fg
     fontFamily: page.fontFamily
   }
@@ -128,11 +140,15 @@ Column {
     from: page.powerRow.min
     to: page.powerRow.max
     unit: " W"
+    showRange: true
     emptyText: page.strings.t("gpu.stock")
+    // "150 W · stock" while the limit in force is the stock one.
+    readout: Gpu.powerReadout(value, stock, staged, page.strings.t("gpu.stock"))
+    readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
     // The use strip is the same colour as the chart's power line.
-    useColor: page.root.powerColor
+    useColor: page.powerLine
     stockColor: page.root.stockColor
     onMoved: function(v) { page.edit("gpu.power_w", Math.round(v)) }
   }
@@ -147,6 +163,8 @@ Column {
     to: page.maxRow.max
     step: 50
     unit: " MHz"
+    showRange: true
+    readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
     stockColor: page.root.stockColor
@@ -163,6 +181,8 @@ Column {
     to: page.minRow.max
     step: 50
     unit: " MHz"
+    showRange: true
+    readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
     stockColor: page.root.stockColor
@@ -186,7 +206,8 @@ Column {
       }
       Segmented {
         anchors.verticalCenter: parent.verticalCenter
-        options: Gpu.profileOptions(page.knobs)
+        // The driver's "base" profile is its default, so the segment says so.
+        options: Gpu.profileOptions(page.knobs, { base: page.strings.t("gpu.profile.base") })
         value: page.knobs ? String(page.knobs.power_profile || "") : ""
         enabled: page.knobs !== null
         foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -230,39 +251,21 @@ Column {
   Repeater {
     model: page.shown ? page.clients : []
 
+    // One row per program: name | engine-time bar | VRAM | %. The bar is
+    // the same 6 px track as the Memory page's usage rows, so a share of
+    // the GPU reads the same way a share of RAM does.
     Item {
       id: client
       required property var modelData
       width: parent.width
-      implicitHeight: clientName.implicitHeight + Style.space(6)
-
-      // Engine time as a bar under the row: a faint track on every row so
-      // the filled part reads as a share of it.
-      Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: Math.max(1, Style.space(2))
-        radius: height / 2
-        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.08)
-
-        Rectangle {
-          anchors.left: parent.left
-          height: parent.height
-          radius: parent.radius
-          width: parent.width * Math.max(0, Math.min(1, Number(client.modelData.busy) / 100))
-          color: page.accent
-          opacity: 0.8
-          Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-        }
-      }
+      implicitHeight: Style.space(18)
 
       Text {
         id: clientName
         anchors.left: parent.left
-        anchors.right: clientVram.left
+        anchors.right: clientBar.left
         anchors.rightMargin: Style.space(8)
-        anchors.top: parent.top
+        anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: String(client.modelData.name)
@@ -270,11 +273,30 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
+      Rectangle {
+        id: clientBar
+        anchors.right: clientVram.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Style.space(96)
+        height: Style.space(6)
+        radius: height / 2
+        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
+
+        Rectangle {
+          anchors.left: parent.left
+          height: parent.height
+          radius: parent.radius
+          width: parent.width * Math.max(0, Math.min(1, Number(client.modelData.busy) / 100))
+          color: page.accent
+          Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+        }
+      }
       Text {
         id: clientVram
         anchors.right: clientBusy.left
         anchors.rightMargin: Style.space(8)
-        anchors.top: parent.top
+        anchors.verticalCenter: parent.verticalCenter
         width: Style.space(64)
         horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
@@ -286,8 +308,8 @@ Column {
       Text {
         id: clientBusy
         anchors.right: parent.right
-        anchors.top: parent.top
-        width: Style.space(44)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Style.space(40)
         horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
         text: Model.fmt(client.modelData.busy, 0, " %")

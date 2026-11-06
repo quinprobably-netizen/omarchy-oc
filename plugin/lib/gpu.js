@@ -183,38 +183,94 @@ function last(vals) {
   return null
 }
 
-// "700 / 2400 MHz": the latest sample over the series' scale top, so each
-// line's height can be read. `now` is the latest value or a word ("idle").
-function legend(now, top, unit) {
-  return now + " / " + fmt(top, 0) + unit
-}
-
-// Clock, temperature and power, each on its own scale (0..rp0, 0..100 °C,
-// 0..the PL1 slider's top) so the three lines share one box; every label
-// carries its scale top. xe reports act_mhz 0 while the GT sleeps in rc6:
-// that is plotted as 0 (the floor of the clock scale), and the legend
-// reads `idleText` while the latest sample is one. `colors` come from the
-// panel's roles (clockColor, tempColor, powerColor).
-function chartSeries(st, colors, idleText) {
+// Three stacked strips for components/Chart.qml: clock, temperature and
+// power, each on its own pinned scale, with its live value only (never
+// the scale top, which read as a limit). Clock: 0..rp0, filled. Temp:
+// 0..100 °C (xe gives no throttle temperature, so no limit is claimed).
+// Power: 0..the PL1 in force, with the limit line and its label where
+// the PL1 is known, else 0..the slider's top with no limit. xe reports
+// act_mhz 0 while the GT sleeps in rc6: plotted as 0 (the floor), and the
+// value reads `labels.idle` while the latest sample is one. `colors` are
+// the panel's roles; `labels` the band names and the limit's name.
+function chartSeries(st, colors, labels) {
   var k = knobs(st)
   var c = colors || {}
+  var l = labels || {}
   var mhz = series(st, "gpu_mhz"), temp = series(st, "gpu_temp"), w = series(st, "gpu_w")
   var idle = mhz.length > 0 && mhz[mhz.length - 1] === 0
   var rp0 = k ? num(k.rp0_mhz) : null
   var clockTop = rp0 !== null ? rp0 : CLOCK_BOUNDS[1]
-  var powerTop = powerRow(st).max
+  var pl1 = k ? num(k.power_w) : null
+  var powerTop = pl1 !== null && pl1 > 0 ? pl1 : powerRow(st).max
   return [
-    { values: mhz, color: c.clock || "#b57bff", label: legend(idle ? (idleText || "idle") : fmt(last(mhz), 0), clockTop, " MHz"), min: 0, max: clockTop },
-    { values: temp, color: c.temp || "#e8c26a", label: legend(fmt(last(temp), 0), TEMP_MAX_C, " °C"), min: 0, max: TEMP_MAX_C },
-    { values: w, color: c.power || "#ff6b8b", label: legend(fmt(last(w), 0), powerTop, " W"), min: 0, max: powerTop }
+    { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
+      value: idle ? (l.idle || "idle") : fmt(last(mhz), 0, " MHz"), min: 0, max: clockTop, fill: true, limit: "" },
+    { key: "temp", values: temp, color: c.temp || "#e8c26a", label: l.temp || "Temp",
+      value: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C, fill: false, limit: "" },
+    { key: "power", values: w, color: c.power || "#ff6b8b", label: l.power || "Power",
+      value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: false, limit: pl1 !== null && pl1 > 0 ? (l.limit || "PL1") : "" }
   ]
+}
+
+// The chart's time window from the pushed history itself: n samples at
+// the daemon's tick (from the sample times when there are two or more,
+// else 1 s). "last 2 min" / "last 45 s"; "" with nothing to show.
+function windowSeconds(st) {
+  var h = st && st.history ? st.history : null
+  if (!h) return 0
+  var t = h.t && h.t.length ? h.t : null
+  var n = t ? t.length : 0
+  if (!t && h.series) for (var name in h.series) if (h.series[name] && h.series[name].length > n) n = h.series[name].length
+  if (n === 0) return 0
+  var tick = 1
+  if (t && n >= 2) {
+    var first = num(t[0]), lastT = num(t[n - 1])
+    if (first !== null && lastT !== null && lastT > first) tick = (lastT - first) / (n - 1)
+  }
+  return n * tick
+}
+
+function windowText(st, lastText) {
+  var s = windowSeconds(st)
+  if (s <= 0) return ""
+  var word = lastText || "last"
+  if (s < 60) return word + " " + Math.round(s) + " s"
+  return word + " " + Math.round(s / 60) + " min"
+}
+
+// ---- header ---------------------------------------------------------------
+
+// The header caption with the edit note after it: "ASRock Arc A580 · PCIe
+// 4.0 ×4 · edits save to custom". Either side may be empty.
+function captionWith(caption, note) {
+  var a = String(caption || ""), b = String(note || "")
+  if (a === "") return b
+  if (b === "") return a
+  return a + " · " + b
+}
+
+// The PL1 readout when the limit in force is the stock one: "150 W ·
+// stock". Empty otherwise, so the slider prints the plain value (or its
+// staged one).
+function powerReadout(value, stock, staged, stockText) {
+  var v = num(value), s = num(stock)
+  if (staged || v === null || s === null || v !== s) return ""
+  return fmt(v, 0, " W") + " · " + (stockText || "stock")
 }
 
 // ---- profile and throttling ----------------------------------------------
 
-function profileOptions(k) {
+// The daemon's profile names as segments. `names` maps a raw value to its
+// label ("base" is the driver's default, so it says so); the rest get
+// their underscores spaced.
+function profileOptions(k, names) {
   var list = k && k.power_profiles ? k.power_profiles : []
-  return list.map(function(p) { return { value: String(p), label: plain(String(p).replace(/_/g, " ")) } })
+  var map = names || {}
+  return list.map(function(p) {
+    var v = String(p)
+    var label = Object.prototype.hasOwnProperty.call(map, v) && map[v] ? String(map[v]) : v.replace(/_/g, " ")
+    return { value: v, label: plain(label) }
+  })
 }
 
 // Empty when the GPU is not throttling; otherwise the reasons the driver
@@ -230,6 +286,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, pcieGen: pcieGen, gpuHeadline: gpuHeadline, chartSeries: chartSeries,
+    windowSeconds: windowSeconds, windowText: windowText, captionWith: captionWith, powerReadout: powerReadout,
     profileOptions: profileOptions, throttleText: throttleText
   }
 }
