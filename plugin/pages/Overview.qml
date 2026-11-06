@@ -1,12 +1,15 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
+import "../lib/fans.js" as Fans
 import "../components"
 
-// Overview page: profile chips, the automation line, live tiles with
-// sparklines, and the alert banner.
+// Overview page: header with the CPU temperature, the alert banner, the
+// limits-held-until-reboot line, the automation line, live tiles with
+// pinned sparklines (each a door to its page) and the profile chips.
 Column {
   id: page
 
@@ -22,60 +25,49 @@ Column {
   readonly property color urgent: root.urgent
   readonly property string fontFamily: root.fontFamily
 
+  // The CPU fan's calibrated maximum, the fans sparkline's ceiling. Only
+  // omarchy-fand knows it (the pushed status carries rpm, not max_rpm), so
+  // it is asked once per panel open, and again now and then while open.
+  property var fanMax: null
+
   readonly property var cpu: Model.cpuTile(st)
   readonly property var gpu: Model.gpuTile(st, strings.t("gpu.idle"))
   readonly property var mem: Model.memTile(st)
-  readonly property var fans: Model.fansTile(st)
+  readonly property var fans: Model.fansTile(st, fanMax)
+  readonly property string held: Model.heldUntilReboot(st)
+  readonly property var cpuTemp: st ? Model.cpuTemp(st) : null
+  readonly property var cpuMax: st && st.watchdog ? Model.num(st.watchdog.cpu_max_c) : null
 
   spacing: Style.space(10)
 
+  Timer {
+    interval: 30000
+    repeat: true
+    triggeredOnStart: true
+    running: page.alive && page.root.opened
+    onTriggered: page.fetchFanMax()
+  }
+
+  onAliveChanged: if (!alive) fanMax = null
+
+  function fetchFanMax() {
+    root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
+      if (!page) return
+      page.fanMax = ok && r && typeof r === "object" ? Fans.maxRpm(r, "cpu") : null
+    })
+  }
+
   // ---- header ----
-  Item {
+  PageHeader {
+    root: page.root
     width: parent.width
-    implicitHeight: Math.max(headLabels.implicitHeight, headTemp.implicitHeight)
-
-    Column {
-      id: headLabels
-      anchors.left: parent.left
-      anchors.right: headTemp.left
-      anchors.rightMargin: Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: page.strings.t("page.overview")
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.title
-        font.bold: true
-      }
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        elide: Text.ElideRight
-        text: (page.st
-          ? Model.profileLabel(page.st.active) + (page.st.auto_switch && page.st.auto_profile ? " · " + page.strings.t("overview.auto") : "")
-          : page.strings.t("overview.offline")).toUpperCase()
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-      }
-    }
-
-    Text {
-      id: headTemp
-      textFormat: Text.PlainText
-      text: page.st ? Model.fmt(Model.cpuTemp(page.st), 0, "°") : "—"
-      color: page.fg
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.displayLarge
-      font.bold: true
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-    }
+    title: page.strings.t("page.overview")
+    caption: page.st
+      ? Model.plain(Model.profileLabel(page.st.active)) + (page.st.auto_switch && page.st.auto_profile ? " · " + page.strings.t("overview.auto") : "")
+      : page.strings.t("overview.offline")
+    value: page.st ? Model.fmt(page.cpuTemp, 0, " °C") : ""
+    valueLabel: page.strings.t("page.cpu")
+    valueUrgent: page.cpuMax !== null && Model.num(page.cpuTemp) !== null && page.cpuTemp >= page.cpuMax
   }
 
   // ---- offline ----
@@ -133,13 +125,39 @@ Column {
     }
   }
 
-  // ---- automation line ----
+  // ---- limits held until reboot ----
+  // The SMU keeps an earlier profile's limits when their stock values
+  // could not be read back (no PM table): "Stock" above would be a lie.
+  Text {
+    visible: page.alive && page.held !== ""
+    width: parent.width
+    wrapMode: Text.Wrap
+    textFormat: Text.PlainText
+    text: Model.HELD_MARK + " " + page.strings.t("overview.reboot").arg(page.held)
+    color: page.urgent
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.bodySmall
+
+    MouseArea {
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: page.root.showPage("cpu")
+      Controls.ToolTip.visible: containsMouse
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.strings.t("overview.reboot.tip")
+    }
+  }
+
+  // ---- automation line (a door to the Auto page) ----
   Rectangle {
+    id: autoLine
     visible: page.alive
     width: parent.width
     implicitHeight: autoText.implicitHeight + Style.space(14)
     radius: Style.cornerRadius
-    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06)
+    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, autoMouse.containsMouse ? 0.11 : 0.06)
+    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
 
     Rectangle {
       id: autoDot
@@ -165,6 +183,13 @@ Column {
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
     }
+    MouseArea {
+      id: autoMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: page.root.showPage("auto")
+    }
   }
 
   // ---- tiles ----
@@ -181,25 +206,33 @@ Column {
       width: grid.cell
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
       values: Model.tileSeries(page.st, page.cpu)
+      min: page.cpu.min; max: page.cpu.max
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onClicked: page.root.showPage("cpu")
     }
     Tile {
       width: grid.cell
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
       values: Model.tileSeries(page.st, page.gpu)
+      min: page.gpu.min; max: page.gpu.max
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onClicked: page.root.showPage("gpu")
     }
     Tile {
       width: grid.cell
       title: page.mem.title; value: page.mem.value; sub: page.mem.sub
       values: Model.tileSeries(page.st, page.mem)
+      min: page.mem.min; max: page.mem.max
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onClicked: page.root.showPage("memory")
     }
     Tile {
       width: grid.cell
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
       values: Model.tileSeries(page.st, page.fans)
+      min: page.fans.min; max: page.fans.max
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onClicked: page.root.showPage("fans")
     }
   }
 
@@ -207,7 +240,7 @@ Column {
   Flow {
     visible: page.alive
     width: parent.width
-    spacing: Style.space(6)
+    spacing: Style.space(5)
 
     Repeater {
       model: Model.profileChips(page.st)
@@ -217,11 +250,12 @@ Column {
         text: modelData.label
         on: modelData.on
         warn: modelData.warn
+        user: !modelData.builtin
         foreground: page.fg
         accent: page.accent
         urgent: page.urgent
         fontFamily: page.fontFamily
-        tooltipText: modelData.warn ? page.strings.t("profiles.untested") : ""
+        tooltipText: modelData.summary + (modelData.warn ? (modelData.summary !== "" ? "\n" : "") + page.strings.t("profiles.untested") : "")
         onClicked: page.root.applyProfile(modelData.name)
       }
     }

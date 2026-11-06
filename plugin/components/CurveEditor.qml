@@ -17,6 +17,12 @@ Item {
 
   property var points: []
   property real currentTemp: NaN
+  // What the x axis measures: the sensor driving this curve ("GPU °C").
+  property string axisLabel: ""
+  // The 0 % region is shaded up to `stopEnd` (°C; NaN for none) and
+  // labelled with what 0 % does to the fan ("off" / "slowest").
+  property real stopEnd: NaN
+  property string stopLabel: ""
   property color foreground: Color.foreground
   property color accent: Color.accent
   property string fontFamily: Style.font.family
@@ -63,6 +69,9 @@ Item {
   }
   onShownChanged: canvas.requestPaint()
   onCurrentTempChanged: canvas.requestPaint()
+  onAxisLabelChanged: canvas.requestPaint()
+  onStopEndChanged: canvas.requestPaint()
+  onStopLabelChanged: canvas.requestPaint()
   onForegroundChanged: canvas.requestPaint()
   onAccentChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
@@ -86,6 +95,14 @@ Item {
       var pts = root.shown
       ctx.font = Math.round(Style.font.caption) + "px '" + root.fontFamily + "'"
 
+      // stop zone: where the curve commands 0 %, shaded under the grid
+      var stopW = 0
+      if (isFinite(root.stopEnd) && root.stopEnd > Fans.T_MIN) {
+        stopW = root.xOf(Math.min(Fans.T_MAX, root.stopEnd)) - root.padL
+        ctx.fillStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.05)
+        ctx.fillRect(root.padL, root.padT, stopW, root.plotH)
+      }
+
       // grid + axis labels
       ctx.lineWidth = 1
       ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.10)
@@ -103,6 +120,22 @@ Item {
         var gy = Math.round(root.yOf(p)) + 0.5
         ctx.beginPath(); ctx.moveTo(root.padL, gy); ctx.lineTo(root.padL + root.plotW, gy); ctx.stroke()
         ctx.fillText(p + "%", root.padL - Style.space(5), gy)
+      }
+
+      // axis title, top-left of the plot (curves start low, so it is free)
+      if (root.axisLabel !== "") {
+        ctx.textAlign = "left"
+        ctx.textBaseline = "top"
+        ctx.fillText(root.axisLabel + " →", root.padL + Style.space(4), root.padT + Style.space(3))
+      }
+      // what 0 % means, inside the stop zone when it has the room
+      if (stopW > 0 && root.stopLabel !== "") {
+        var sw = ctx.measureText(root.stopLabel).width
+        if (sw + Style.space(8) <= stopW) {
+          ctx.textAlign = "left"
+          ctx.textBaseline = "bottom"
+          ctx.fillText(root.stopLabel, root.padL + Style.space(4), root.yOf(0) - Style.space(8))
+        }
       }
       if (!pts || pts.length === 0) return
 

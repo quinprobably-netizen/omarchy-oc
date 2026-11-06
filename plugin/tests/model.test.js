@@ -402,20 +402,111 @@ test("tile summaries", () => {
   const cpu = M.cpuTile(status)
   assert.equal(cpu.title, "CPU · 2c")
   assert.equal(cpu.value, "4563 MHz")
-  assert.equal(cpu.sub, "71° · 38 W of 120 W")
+  assert.equal(cpu.sub, "71 °C · 38 W of 120 W")
   const gpu = M.gpuTile(status)
   assert.equal(gpu.title, "GPU · Arc A580")
   assert.equal(gpu.value, "2400 MHz")
-  assert.equal(gpu.sub, "52° · 141 of 190 W")
+  assert.equal(gpu.sub, "52 °C · 141 of 190 W")
   const mem = M.memTile(status)
   assert.equal(mem.value, "57 %")
   assert.equal(mem.sub, "8.8 / 15.2 GiB · VRAM 6.8 GiB")
   const fans = M.fansTile(status)
   assert.equal(fans.title, "Fans · Perf")
-  assert.equal(fans.value, "1662 rpm")
-  assert.equal(fans.sub, "case 1599 · GPU 3059")
+  assert.equal(fans.value, "CPU 1662 rpm", "the headline names the fan")
+  assert.equal(fans.sub, "Sys 1 1599 · GPU 3059", "the same short names as the Fans page")
   assert.equal(M.gpuTile({ ...status, gpu: null }).value, "—")
   assert.equal(M.fansTile({ ...status, fans: { available: false, fans: [] } }).value, "—")
+})
+
+test("fan names: the daemon label without 'fan', no two fans called 'case'", () => {
+  assert.equal(M.fanName({ label: "CPU fan", role: "cpu" }), "CPU")
+  assert.equal(M.fanName({ label: "System fan 1", role: "case" }), "Sys 1")
+  assert.equal(M.fanName({ label: "System fan 2", role: "case" }), "Sys 2")
+  assert.equal(M.fanName({ label: "GPU fan", role: "gpu" }), "GPU")
+  assert.equal(M.fanName({ label: "Rear fan", role: "case" }), "Rear")
+  assert.equal(M.fanName({ label: "", id: "", role: "gpu" }), "GPU")
+  assert.equal(M.fanName({ label: "<b>x</b> fan" }), "‹b›x‹/b›", "neutralised")
+})
+
+test("fans tile: a resting fan reads off, the sparkline runs 0 to the calibrated max", () => {
+  const st = { ...status, fans: { available: true, profile: "silent", fans: [
+    { id: "p1", label: "CPU fan", role: "cpu", rpm: 507, percent: 6.8 },
+    { id: "p2", label: "System fan 1", role: "case", rpm: 864, percent: 2.6 },
+    { id: "p3", label: "System fan 2", role: "case", rpm: 224, percent: 2.6 },
+    { id: "g", label: "GPU fan", role: "gpu", rpm: 0, percent: 0 },
+  ] } }
+  const t = M.fansTile(st, 1650)
+  assert.equal(t.value, "CPU 507 rpm")
+  assert.equal(t.sub, "Sys 1 864 · Sys 2 224 · GPU off")
+  assert.equal(t.title, "Fans · silent")
+  assert.deepEqual([t.min, t.max], [0, 1650])
+  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 0 }] } }).value, "CPU off")
+  // No calibrated maximum: the floor is still 0, the ceiling the series' peak rounded up.
+  const peak = { ...st, history: { series: { fan_cpu: [500, 1234, 900] } } }
+  assert.deepEqual([M.fansTile(peak).min, M.fansTile(peak).max], [0, 1500])
+  assert.deepEqual([M.fansTile(status).min, M.fansTile(status).max], [0, 1000], "no series: a sane floor")
+})
+
+test("tiles pin their sparkline scale", () => {
+  assert.deepEqual([M.memTile(status).min, M.memTile(status).max], [0, 100])
+  const knobs = { ...status, cpu: { ...status.cpu, knobs: { hw_max_mhz: 5273, max_mhz: 4800 } } }
+  assert.deepEqual([M.cpuTile(knobs).min, M.cpuTile(knobs).max], [0, 5273], "the boost ceiling from cpuinfo_max_freq")
+  assert.equal(M.cpuTile({ ...status, cpu: { ...status.cpu, knobs: { max_mhz: 4800 } } }).max, 4800, "scaling max when no hw max")
+  assert.equal(M.cpuTile(status).max, 5000, "no knobs: 5000 MHz")
+  assert.equal(M.cpuTile(null).max, 5000)
+  const gpu = { ...status, gpu: { ...status.gpu, knobs: { ...status.gpu.knobs, rp0_mhz: 2400, max_mhz: 1800 } } }
+  assert.deepEqual([M.gpuTile(gpu).min, M.gpuTile(gpu).max], [0, 2400], "rp0, not the profile's max clock")
+  assert.equal(M.gpuTile(status).max, 2400, "max_mhz when rp0 is unknown")
+  assert.equal(M.gpuTile({ ...status, gpu: null }).max, null)
+})
+
+test("profile summary from the tune", () => {
+  const max = { name: "max", builtin: true, tune: {
+    cpu: { boost: true, epp: null, governor: "performance", idle_max: "C1" },
+    fans: { profile: "performance" }, gpu: { min_mhz: 1500, power_profile: "base", power_w: 190 },
+    platform: { aspm: "performance" }, smu: { co_all: -10, co_cores: {}, fast_w: 120, slow_w: 110, stapm_w: 110, tctl_c: 95 },
+  } }
+  assert.equal(M.profileSummary(max),
+    "PPT 120/110 W · STAPM 110 W · Tctl 95 °C · CO −10 · governor performance · ≤C1 · GPU 190 W · GPU ≥ 1500 MHz · fans performance · ASPM performance")
+  const eco = { name: "eco", builtin: true, tune: { cpu: { boost: false, epp: "power", governor: "powersave" }, fans: { profile: "silent" },
+    gpu: { max_mhz: 1800, power_profile: "power_saving", power_w: 100 }, platform: { aspm: "powersupersave" }, smu: {} } }
+  assert.equal(M.profileSummary(eco), "no boost · EPP power · GPU 100 W · GPU ≤ 1800 MHz · GPU power saving · fans silent · ASPM powersupersave")
+  assert.equal(M.profileSummary({ name: "stock", builtin: true, tune: { cpu: {}, smu: {} } }), "Everything at stock")
+  assert.equal(M.profileSummary({ name: "custom", builtin: false, tune: { cpu: {}, smu: {} } }), "Sets nothing yet: stock")
+  assert.equal(M.profileSummary({ name: "co", tune: { smu: { co_all: -5, co_cores: { 2: -8 } } } }), "CO −5 (1 per core)")
+  assert.equal(M.profileSummary({ name: "co", tune: { smu: { co_cores: { 2: -8, 3: -4 } } } }), "CO on 2 cores")
+  assert.equal(M.profileSummary({ name: "x", tune: { smu: { fast_w: 120 } } }), "PPT fast 120 W")
+  assert.equal(M.profileSummary({ name: "x" }), "", "no tune in the status")
+  assert.equal(M.profileSummary({ name: "x", builtin: true, tune: { gpu: { power_profile: "base" } } }), "Everything at stock", "the base GPU profile says nothing")
+  assert.equal(M.profileSummary({ name: "x", tune: { fans: { profile: "<b>" } } }), "fans ‹b›", "neutralised")
+})
+
+test("profile chips carry a summary, and only built-ins an icon", () => {
+  const st = { ...status, profiles: [
+    { name: "stock", builtin: true, risky: false, confirmed: false, tune: { smu: {} } },
+    { name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } } },
+  ] }
+  const chips = M.profileChips(st)
+  assert.equal(chips[0].icon, M.profileIcon("stock"))
+  assert.equal(chips[0].summary, "Everything at stock")
+  assert.equal(chips[1].icon, "", "a user profile has no icon")
+  assert.equal(chips[1].builtin, false)
+  assert.equal(chips[1].summary, "CO −5")
+  assert.equal(chips[1].label, "co-test")
+})
+
+test("limits held until reboot: readable names, the bar mark and the tooltip line", () => {
+  const held = { ...status, smu: { ...status.smu, needs_reboot: ["fast", "tctl", "co_all", "co[3]", "soc_edc"] } }
+  assert.equal(M.heldUntilReboot(held), "PPT fast, Temp limit, Curve Optimizer, CO core 3, SoC EDC")
+  assert.equal(M.heldUntilReboot(status), "")
+  assert.equal(M.heldUntilReboot(null), "")
+  assert.equal(M.rebootLabel("<x>"), "‹x›")
+  assert.equal(M.barLabel(held, true, "Temps"), "\u{F04C5}↻ 71° · 52°")
+  assert.equal(M.barLabel(held, true, "Icon"), "\u{F04C5}↻")
+  assert.equal(M.barLabel(status, true, "Icon"), "\u{F04C5}", "no mark when nothing is held")
+  const t = M.tooltip(held, true)
+  assert.ok(t.indexOf("↻ CPU limits held until reboot: PPT fast, Temp limit") >= 0, t)
+  assert.ok(M.tooltip(status, true).indexOf("held") < 0)
 })
 
 test("offline hint names the socket", () => {
@@ -552,7 +643,7 @@ test("gpuTile reads idle while xe reports act_mhz 0 (rc6)", () => {
   const t = M.gpuTile(rc6, "idle")
   assert.equal(t.value, "idle")
   assert.equal(t.idle, true)
-  assert.equal(t.sub, "52° · 141 of 190 W", "the detail line is unchanged")
+  assert.equal(t.sub, "52 °C · 141 of 190 W", "the detail line is unchanged")
   assert.equal(M.gpuTile(rc6).value, "idle", "default text without i18n")
   const busy = M.gpuTile(status, "idle")
   assert.equal(busy.value, "2400 MHz")
@@ -560,9 +651,9 @@ test("gpuTile reads idle while xe reports act_mhz 0 (rc6)", () => {
   assert.equal(M.gpuTile({ ...status, gpu: null }, "idle").idle, false)
 })
 
-test("tileSeries: the GPU sparkline draws 0-MHz samples as gaps, other tiles keep zeros", () => {
+test("tileSeries: 0 MHz (rc6) stays a flat floor on the GPU sparkline; only missing samples are gaps", () => {
   const st = { ...status, history: { series: { gpu_mhz: [700, 0, 700, null, 0], cpu_mhz: [4000, 0, 4500], fan_cpu: [0, 0, 900] } } }
-  assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [700, NaN, 700, NaN, NaN])
+  assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [700, 0, 700, NaN, 0])
   assert.deepEqual(M.tileSeries(st, M.cpuTile(st)), [4000, 0, 4500])
   assert.deepEqual(M.tileSeries(st, M.fansTile(st)), [0, 0, 900])
   assert.deepEqual(M.tileSeries(null, M.gpuTile(null)), [])
