@@ -442,7 +442,7 @@ mod tests {
     fn mem_test_record_round_trips() {
         let mut c = Config::default();
         assert!(serde_json::to_value(&c).unwrap().get("mem_test").is_none());
-        let r = TestResult { time: 5.0, seconds: 1800.0, passed: true, errors: 0, detail: "5131 MiB".into(), peaks: None };
+        let r = TestResult { time: 5.0, seconds: 1800.0, passed: true, errors: 0, detail: "5131 MiB".into(), peaks: None, kind: "mem".into() };
         c.mem_test = Some(MemTestRecord { result: r.clone(), profile: "custom".into(), mts: Some(6400) });
         c.stability_mut("custom", &Tune::default()).mem = Some(r);
         let v = serde_json::to_value(&c).unwrap();
