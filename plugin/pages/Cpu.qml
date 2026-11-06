@@ -58,9 +58,9 @@ Column {
     driverDefault: strings.t("cpu.clock.driver_default")
   })
   // One readout column for every slider on the page, wide enough for the
-  // longest second line ("driver max · 5.0 GHz spec"), so the tracks of
+  // longest second line ("driver max · 5000 MHz spec"), so the tracks of
   // both sections end at the same x.
-  readonly property real readoutWidth: Style.space(136)
+  readonly property real readoutWidth: Style.space(158)
   // A built-in profile forks into "custom" on the first live edit: the
   // live section's hint says so.
   readonly property string editNote: Model.editNote(st)
