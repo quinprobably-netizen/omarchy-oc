@@ -202,12 +202,12 @@ function hasMax(f) {
   return isFinite(max) && max > 0
 }
 
-// Short: it sits in the row's command column (the hint under the row says
-// the BIOS drives a PWM-deaf fan). A GPU fan with no calibrated maximum
-// says so: its meter is an empty outline, not a different quantity.
+// Why a fan's meter has no scale, for its tooltip: the BIOS drives a
+// PWM-deaf fan; an uncalibrated one has no maximum to measure against. A
+// GPU fan reports no ceiling by design, which fanTip says in its own words.
 function fanTag(f) {
   if (ignoresPwm(f)) return "ignores PWM"
-  if (f && f.kind === "gpu") return hasMax(f) ? "" : "max unknown"
+  if (f && f.kind === "gpu") return ""
   return f && f.connected && !f.calibrated ? "uncalibrated" : ""
 }
 
@@ -246,15 +246,6 @@ function profileOptions(st) {
   })
 }
 
-// What an edit of a built-in fan profile does: omarchy-fand forks it into
-// Custom on the first curve edit. "" while Custom is already the profile
-// (edits land in it) or there is no profile to name.
-function forkNote(st) {
-  if (!st || !st.profile || st.profile === "custom") return ""
-  var p = profileLabel(st)
-  return p === "" ? "" : "edits fork " + p + " into Custom"
-}
-
 // Under the title, sentence case, profile identity only: "Balanced ·
 // curve mode", "Balanced · BIOS mode", "Balanced · calibrating 40 %".
 function caption(st, alive) {
@@ -275,12 +266,6 @@ function calibrationText(st) {
   return c.step ? plain(c.step) + " · " + pct : capitalise(modeLabel(st, true))
 }
 
-// The hint next to the "Curve" section: whose curves these are.
-function curveSource(st) {
-  var p = profileLabel(st)
-  return p === "" ? "" : p + " profile"
-}
-
 // The chart's x axis title: the sensor driving the selected curve (the
 // editor adds the arrow; the tick labels carry the unit, "40 °C").
 function axisLabel(st, tab) {
@@ -296,11 +281,15 @@ function readoutText(t, p) {
 
 // The live readout: omarchy-fand feeds its curves a smoothed temperature
 // (with hysteresis), which trails the sensor, so the readout says which
-// one it reads: "smoothed 65 °C → 20 %". That the % is a share of the
-// fan's calibrated range, not PWM duty, the y axis title says ("% of
-// range").
-function liveReadoutText(held, p) {
-  return "smoothed " + readoutText(held, p)
+// one it reads: "smoothed 65 °C → 20 %". When the sensor's own reading
+// (`live`) sits apart from it, it goes in front: "now 61 °C · smoothed
+// 65 °C → 20 %" (the chart marks only the smoothed one). That the % is a
+// share of the fan's calibrated range, not PWM duty, the y axis title
+// says ("% of range").
+function liveReadoutText(held, p, live) {
+  var l = Number(live)
+  var apart = isFinite(l) && (!isFinite(Number(held)) || Math.abs(l - Number(held)) >= 0.5)
+  return (apart ? "now " + formatTemp(l) + " · " : "") + "smoothed " + readoutText(held, p)
 }
 
 // ---- keyboard on the curve (CurveEditor's "Points" stop) ------------------
@@ -499,14 +488,26 @@ function percentText(f) {
   return f && f.percent !== null && f.percent !== undefined ? Math.round(Number(f.percent)) + " %" : ""
 }
 
-// The row's command column: "cmd 35 %", what omarchy-fand asks of the fan;
-// "" when it commands nothing (BIOS mode). It is text only: the status
-// carries no floor rpm or response table, so the rpm the duty should give
-// cannot be placed on the bar, and a duty mark on an rpm track would read
-// as a fault.
+// What omarchy-fand asks of the fan, "PWM 35 %", for the row's tooltip;
+// "" when it commands nothing (BIOS mode). Text only: the status carries
+// no floor rpm or response table, so the rpm a duty should give cannot be
+// placed on the bar, and a duty mark on an rpm track would read as a fault.
 function commandText(f) {
   var p = percentText(f)
-  return p === "" ? "" : "cmd " + p
+  return p === "" ? "" : "PWM " + p
+}
+
+// The fan row's tooltip, one line per fact: the rpm against the maximum
+// the bar is measured on ("903 of 1580 rpm", or why there is none), the
+// commanded PWM, and for a PWM-deaf fan how to make it controllable.
+function fanTip(f) {
+  var lines = []
+  if (hasMax(f)) lines.push(meterText(f))
+  else if (f && f.kind === "gpu") lines.push("No bar: the card reports no rpm ceiling and stops this fan while the GPU is cool")
+  else if (fanTag(f) === "uncalibrated") lines.push("No bar: uncalibrated, no maximum to measure the rpm against")
+  if (ignoresPwm(f)) lines.push("Ignores PWM. " + fanHint(f))
+  else if (commandText(f) !== "") lines.push(commandText(f) + " commanded")
+  return lines.filter(function(l) { return l !== "" }).join("\n")
 }
 
 function clamp01(s) {
@@ -555,10 +556,10 @@ if (typeof module !== "undefined") {
     profileLabel: profileLabel, profileOptions: profileOptions, caption: caption, calibrationText: calibrationText,
     fanRows: fanRows, rpmText: rpmText, percentText: percentText, speedShare: speedShare, hasStall: hasStall,
     hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,
-    sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, curveSource: curveSource, axisLabel: axisLabel,
+    sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, axisLabel: axisLabel,
     stopZoneEnd: stopZoneEnd, stopMeaning: stopMeaning, stopZoneLabel: stopZoneLabel, stopText: stopText,
     followsText: followsText, commandShare: commandShare, commandText: commandText,
-    readoutText: readoutText, liveReadoutText: liveReadoutText, forkNote: forkNote, meterText: meterText, boardSensors: boardSensors,
+    readoutText: readoutText, liveReadoutText: liveReadoutText, meterText: meterText, fanTip: fanTip, boardSensors: boardSensors,
     KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
     nudgePoint: nudgePoint, keyReadoutText: keyReadoutText
   }

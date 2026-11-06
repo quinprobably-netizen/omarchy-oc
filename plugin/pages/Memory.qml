@@ -2,15 +2,15 @@ import QtQuick
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
-import "../Model.js" as Model
 import "../lib/memory.js" as Mem
-import "../lib/chart.js" as ChartLib
 import "../components"
 
-// Memory page: RAM, swap and VRAM usage, the DIMM table (SMBIOS, root
-// only) and SPD profiles when the daemon can read them, and one line
-// saying timings are the BIOS's. Nothing here is tunable; the page reads
-// `info` once and the status stream after that.
+// Memory page: one question, "am I running out?". The header figure is
+// RAM used; under it a bar each for RAM, swap and VRAM; then the DIMM
+// table (SMBIOS, root only) and SPD profiles when the daemon can read
+// them. Nothing here is tunable; the page reads `info` once and the status
+// stream after that. A full bar is not a fault (a full VRAM is llama-server
+// working as intended), so nothing on this page is urgent.
 Column {
   id: page
 
@@ -21,8 +21,6 @@ Column {
   readonly property var strings: root.strings
   readonly property color fg: root.fg
   readonly property color dim: root.dim
-  readonly property color accent: root.accent
-  readonly property color urgent: root.urgent
   readonly property string fontFamily: root.fontFamily
 
   // info.json, fetched once per page load.
@@ -33,15 +31,9 @@ Column {
   readonly property var head: Mem.memHeadline(st, strings.t("memory.ram.used"))
   readonly property var dimms: Mem.dimmRows(info)
   readonly property var populated: dimms.filter(function(r) { return r.populated })
-  readonly property string emptySlots: Mem.emptySlotsText(dimms)
   readonly property string dimmHint: Mem.dimmHint(info)
   readonly property var spd: Mem.spdRows(info)
   readonly property string caption: Mem.memCaption(info)
-  // RAM used (%) over the window the pushed status carries, one sample a
-  // second (NaN where a sample is missing).
-  readonly property var ramSeries: Mem.ramSeries(st)
-  // VRAM used (%), when the daemon records it.
-  readonly property var vramSeries: Mem.vramSeries(st)
   // The VRAM row's tooltip: who holds the most of it.
   readonly property string vramTop: Mem.vramTopText(st, strings.t("memory.vram.top"))
   readonly property bool singleChannel: Mem.singleChannel(dimms)
@@ -85,7 +77,7 @@ Column {
   Component.onCompleted: if (alive) fetchInfo()
   onAliveChanged: if (alive && info === null) fetchInfo()
 
-  // Only populated slots are rows (the empty ones are one line under them).
+  // Only populated slots are rows (the header caption counts the slots).
   function cell(row, key) {
     if (key === "slot") return String(row.short || row.slot)
     if (key === "part") return (String(row.vendor || "") + " " + String(row.part || "")).trim()
@@ -120,7 +112,6 @@ Column {
     caption: page.st ? page.caption : page.strings.t("overview.offline")
     value: page.alive ? page.head.value : ""
     valueLabel: page.head.valueLabel
-    valueUrgent: page.head.urgent
   }
 
   // ---- usage ----
@@ -131,6 +122,10 @@ Column {
     text: page.strings.t("memory.usage")
   }
 
+  // One meter row on the panel's grid: the name in the label column, the
+  // bar (used over total) to the value column, the figure ("8.9 / 15.2
+  // GiB") right-aligned in it. The percent is the bar; hovering the row
+  // says it in digits (and, for VRAM, who holds the most of it).
   Repeater {
     model: page.alive ? page.usage : []
 
@@ -140,12 +135,12 @@ Column {
       width: parent.width
       implicitHeight: Style.space(18)
 
-      // The VRAM row names who holds the most of it (the GPU page lists
-      // them all).
       HoverHandler { id: usageHover }
-      Controls.ToolTip.visible: usageHover.hovered && usageRow.modelData.key === "vram" && page.vramTop !== ""
+      Controls.ToolTip.visible: usageHover.hovered && usageTip !== ""
       Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: page.vramTop
+      Controls.ToolTip.text: usageTip
+      readonly property string usageTip: [String(modelData.value), modelData.key === "vram" ? page.vramTop : ""]
+        .filter(function(s) { return s !== "" && s !== "—" }).join(" · ")
 
       RowLabel {
         id: usageLabel
@@ -159,7 +154,7 @@ Column {
         id: bar
         anchors.left: usageLabel.right
         anchors.leftMargin: Style.space(8)
-        anchors.right: usageText.left
+        anchors.right: usageValue.left
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
         height: Style.space(6)
@@ -173,196 +168,38 @@ Column {
           radius: parent.radius
           width: parent.width * frac
           // A data mark: the data tint, not the state accent.
-          color: usageRow.modelData.urgent ? page.urgent : page.root.dataColor
+          color: page.root.dataColor
           Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         }
       }
 
       Text {
-        id: usageText
-        anchors.right: usageValue.left
-        anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(96)
-        horizontalAlignment: Text.AlignRight
-        textFormat: Text.PlainText
-        text: String(usageRow.modelData.text)
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
-      // The percent carries the meaning: above 90 % it turns urgent with
-      // the bar, so the number and the colour say the same thing.
-      Text {
         id: usageValue
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(40)
+        width: page.root.meterValueWidth
         horizontalAlignment: Text.AlignRight
+        elide: Text.ElideLeft
         textFormat: Text.PlainText
-        text: String(usageRow.modelData.value)
-        color: usageRow.modelData.urgent ? page.urgent : page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        font.bold: true
-      }
-    }
-  }
-
-  // ---- history ----
-  // RAM used over the window the pushed status carries (Model.historySpan:
-  // 120 samples at one a second, "last 2 min"), pinned 0 to 100 % like
-  // the Overview tile, so a creeping leak shows as a slope and a flat
-  // hour as a flat line. The window's range sits under the name ("RAM",
-  // "54–60 %") and the 100 % ceiling is named in the corner, so the height
-  // means magnitude. A daemon that records VRAM (vram_used_pct) adds a
-  // second row with the same anatomy.
-  SectionLabel {
-    visible: page.alive && page.ramSeries.length > 1
-    root: page.root
-    width: parent.width
-    text: page.strings.t("memory.history")
-    hint: Mem.ramHistoryHint(page.st, Model.historySpan(page.st))
-  }
-
-  // One History row: the name and, under it, the window's range ("54–60
-  // %", bold like the Usage percent, urgent while the value now is above
-  // 90 %) in the label column, then the band. Hovering the band swaps the
-  // sample under the pointer ("−32 s · 57 %") into the range's slot; the
-  // name stays.
-  component HistoryRow: Item {
-    id: hrow
-    property string name: ""
-    property var series: []
-    readonly property var label: Mem.historyLabel(name, series)
-    width: parent.width
-    implicitHeight: Style.space(44)
-
-    // The name on top, always; under it the window's range at rest
-    // ("54–60 %": the Usage row already says the value now) or, while
-    // the band is hovered, the sample under the pointer ("−39 s · 57 %")
-    // in the same slot.
-    Column {
-      id: historyLabel
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      width: page.root.labelWidth
-      spacing: Style.space(1)
-
-      Text {
-        width: parent.width
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: hrow.label.name
-        color: page.dim
+        text: String(usageRow.modelData.text)
+        color: page.fg
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
-      Text {
-        readonly property bool hovering: historyBand.hoverIndex >= 0
-        width: parent.width
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: hovering
-          ? ChartLib.sampleCaption(hrow.series, historyBand.hoverIndex, ChartLib.historyTick(page.st ? page.st.history : null),
-              function(v) { return Model.fmt(v, 0, " %") })
-          : hrow.label.range
-        color: hovering ? page.fg : hrow.label.urgent ? page.urgent : page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        font.bold: !hovering
-      }
     }
-
-    Rectangle {
-      id: historyBand
-      anchors.left: historyLabel.right
-      anchors.leftMargin: Style.space(8)
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      radius: Style.cornerRadius
-      color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.04)
-
-      // The sample under the pointer, −1 with none.
-      property int hoverIndex: -1
-
-      Sparkline {
-        id: line
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.right: parent.right
-        anchors.margins: Style.space(2)
-        anchors.rightMargin: ceilingText.implicitWidth + Style.space(8)
-        values: hrow.series
-        min: 0
-        max: 100
-        color: page.root.dataColor
-      }
-
-      // The scale top like the Overview tiles: a faint rule at 100 % with
-      // "100 %" at its right end, in the value column.
-      Rectangle {
-        anchors.left: line.left
-        anchors.right: line.right
-        y: Math.round(line.y + 1.5)
-        height: 1
-        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
-      }
-      Text {
-        id: ceilingText
-        anchors.right: parent.right
-        anchors.rightMargin: Style.space(3)
-        y: Math.round(Math.max(0, line.y + 1.5 - height / 2))
-        textFormat: Text.PlainText
-        text: page.strings.t("memory.history.ceiling")
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-
-      // The hairline at the hovered sample.
-      Rectangle {
-        visible: historyBand.hoverIndex >= 0
-        x: line.x + Math.round(ChartLib.xAt(historyBand.hoverIndex, 0, line.width, hrow.series.length))
-        y: line.y
-        width: 1
-        height: line.height
-        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.5)
-      }
-
-      MouseArea {
-        anchors.fill: line
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
-        onPositionChanged: function(mouse) { historyBand.hoverIndex = ChartLib.indexAt(mouse.x, 0, line.width, hrow.series.length) }
-        onExited: historyBand.hoverIndex = -1
-      }
-    }
-  }
-
-  HistoryRow {
-    visible: page.alive && page.ramSeries.length > 1
-    name: page.strings.t("memory.ram")
-    series: page.ramSeries
-  }
-
-  // VRAM over the same window, from a daemon that records it (history's
-  // vram_used_pct); an older one has no series and no row.
-  HistoryRow {
-    visible: page.alive && page.ramSeries.length > 1 && page.vramSeries.length > 1
-    name: page.strings.t("memory.vram")
-    series: page.vramSeries
   }
 
   // ---- DIMM table ----
+  // The slot count is in the header caption ("1 DIMM in 4 slots"); the
+  // table lists the fitted ones. Where the data comes from and why there
+  // are no timings is the heading's "?".
   SectionLabel {
     visible: page.alive
     root: page.root
     width: parent.width
     text: page.strings.t("memory.dimms")
     hint: page.dimms.length > 0 ? page.strings.t("memory.dimms.hint") : ""
+    info: page.strings.t("memory.timings")
   }
 
   Body {
@@ -432,6 +269,7 @@ Column {
               elide: Text.ElideRight
               textFormat: Text.PlainText
               text: page.cell(dimmRow.modelData, cellItem.modelData.key)
+              // Module data is data: fg, never the state accent.
               color: cellItem.modelData.key === "slot" ? page.dim : page.fg
               font.family: page.fontFamily
               font.pixelSize: Style.font.bodySmall
@@ -452,18 +290,6 @@ Column {
           }
         }
       }
-    }
-
-    // The empty slots, by short name, on one dim line.
-    Text {
-      visible: page.emptySlots !== ""
-      width: parent.width
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: page.emptySlots
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
     }
 
     // One DIMM on one channel: half the bandwidth of a pair.
@@ -500,13 +326,5 @@ Column {
         String(modelData.profiles)
       ].filter(function(s) { return s !== "" }).join(" · ")
     }
-  }
-
-  // ---- timings: one line, nothing to set here ----
-  Body {
-    visible: page.alive
-    topPadding: Style.space(4)
-    text: page.strings.t("memory.timings")
-    font.pixelSize: Style.font.caption
   }
 }

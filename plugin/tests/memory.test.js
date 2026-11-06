@@ -87,10 +87,6 @@ test("dimmRows: repeated locators get the channel in front; a configured speed a
   assert.equal(rows[1].speed, "6400 (rated 6000)", "above the part's rating: that is what it is measured against")
   assert.equal(rows[1].oc, true)
   assert.equal(rows[0].oc, false)
-  assert.equal(Mem.emptySlotsText(rows), "3 empty slots: A0, B0, B1")
-  assert.equal(Mem.emptySlotsText(Mem.dimmRows(rootInfo)), "2 empty slots: A1, B1")
-  assert.equal(Mem.emptySlotsText([rows[1]]), "")
-  assert.equal(Mem.emptySlotsText([rows[0], rows[1]]), "1 empty slot: A0")
   assert.equal(Mem.widestSlot(rows, "Slot"), "Slot", "the header when the names are shorter")
   assert.equal(Mem.widestSlot([{ populated: true, short: "BANK 0 · DIMM 0" }], "Slot"), "BANK 0 · DIMM 0")
   // No channel anywhere but a bank locator: that goes in front instead.
@@ -103,7 +99,6 @@ test("dimmRows: repeated locators get the channel in front; a configured speed a
   // Nothing to tell them apart: the locator stays.
   const bare = { mem: { dimms: [{ locator: "DIMM 0", populated: false }, { locator: "DIMM 0", populated: false }] } }
   assert.deepEqual(Mem.dimmRows(bare).map(r => r.slot), ["DIMM 0", "DIMM 0"])
-  assert.equal(Mem.emptySlotsText(Mem.dimmRows(bare)), "2 empty slots: DIMM 0, DIMM 0")
 })
 
 test("speedText: configured first, then the rating it beats or the maximum it is under", () => {
@@ -181,97 +176,44 @@ test("memCaption: sentence case, from SMBIOS when present: size, type-speed, slo
   assert.equal(Mem.memCaption(bare), "8 GiB · 3200 MT/s · 1 DIMM in 2 slots")
 })
 
-test("usageRows: RAM, swap and VRAM with fractions, text and the urgent flag above 90 %", () => {
+test("usageRows: RAM, swap and VRAM with fractions, the figure and the percent; no pressure flag", () => {
   const u = Mem.usageRows(status, userInfo)
   assert.equal(u.length, 3)
-  assert.deepEqual(u[0], { key: "ram", frac: 0.767, value: "77 %", text: "11.7 / 15.2 GiB", urgent: false })
-  assert.deepEqual(u[1], { key: "swap", frac: 4204 / 31182, value: "13 %", text: "4.1 / 30.5 GiB", urgent: false })
-  assert.deepEqual(u[2], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB", urgent: true })
+  assert.deepEqual(u[0], { key: "ram", frac: 0.767, value: "77 %", text: "11.7 / 15.2 GiB" })
+  assert.deepEqual(u[1], { key: "swap", frac: 4204 / 31182, value: "13 %", text: "4.1 / 30.5 GiB" })
+  assert.deepEqual(u[2], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB" })
   // Without the VRAM size, the bar has no fraction but the text keeps the used figure.
   const noInfo = Mem.usageRows(status, null)
-  assert.deepEqual(noInfo[2], { key: "vram", frac: null, value: "—", text: "7.6 GiB", urgent: false })
+  assert.deepEqual(noInfo[2], { key: "vram", frac: null, value: "—", text: "7.6 GiB" })
   // No swap: the row is dropped. Nothing at all: RAM only, empty.
   const noSwap = Mem.usageRows({ mem: { reading: { used_pct: 10, used_mib: 1024, total_mib: 10240, swap_total_mib: 0 } } }, null)
   assert.deepEqual(noSwap.map(r => r.key), ["ram"])
   assert.deepEqual(Mem.usageRows(null, null).map(r => r.key), ["ram"])
-  assert.deepEqual(Mem.usageRows(null, null)[0], { key: "ram", frac: null, value: "—", text: "—", urgent: false })
+  assert.deepEqual(Mem.usageRows(null, null)[0], { key: "ram", frac: null, value: "—", text: "—" })
 })
 
 test("memHeadline: RAM percent as the figure, the absolute figures in its label", () => {
-  assert.deepEqual(Mem.memHeadline(status, "RAM"), { value: "77 %", valueLabel: "RAM", urgent: false })
-  assert.deepEqual(Mem.memHeadline(null, "RAM"), { value: "—", valueLabel: "RAM", urgent: false })
+  assert.deepEqual(Mem.memHeadline(status, "RAM"), { value: "77 %", valueLabel: "RAM" })
+  assert.deepEqual(Mem.memHeadline(null, "RAM"), { value: "—", valueLabel: "RAM" })
   const full = { mem: { reading: { used_pct: 95, used_mib: 14800, total_mib: 15591 } } }
-  assert.deepEqual(Mem.memHeadline(full, "RAM"), { value: "95 %", valueLabel: "RAM", urgent: true })
+  assert.deepEqual(Mem.memHeadline(full, "RAM"), { value: "95 %", valueLabel: "RAM" }, "a full RAM is the figure, not a fault: nothing on the page is urgent")
 })
 
-test("ramSeries: the RAM sparkline as percentages, NaN gaps for missing samples, clamped to the 0 to 100 band", () => {
-  const hist = { history: { series: { mem_used_pct: [50, null, 52.5, "57.4", "junk", 120, -3] } } }
-  assert.deepEqual(Mem.ramSeries(hist), [50, NaN, 52.5, 57.4, NaN, 100, 0])
-  assert.deepEqual(Mem.ramSeries(status), [])
-  assert.deepEqual(Mem.ramSeries(null), [])
-  assert.deepEqual(Mem.ramSeries({ history: { series: { mem_used_pct: null } } }), [])
-  // The daemon's shape: one sample a second, every value a percent.
-  const live = Mem.ramSeries({ history: { series: { mem_used_pct: new Array(180).fill(57.4) } } })
-  assert.equal(live.length, 180)
-  assert.ok(live.every(v => v >= 0 && v <= 100))
-})
-
-test("the History hint is the window alone; the scale is on the chart", () => {
-  const M = require("../Model.js")
-  // The pushed status carries 120 samples at one a second (server.rs PUSH_HISTORY).
-  const pushed = { history: { t: new Array(120).fill(0), series: { mem_used_pct: new Array(120).fill(1) } } }
-  assert.equal(M.historySpan(pushed), "2 min")
-  assert.equal(Mem.ramHistoryHint(pushed, M.historySpan(pushed)), "last 2 min")
-  const young = { history: { t: new Array(45).fill(0), series: { mem_used_pct: new Array(45).fill(1) } } }
-  assert.equal(Mem.ramHistoryHint(young, M.historySpan(young)), "last 45 s")
-  assert.equal(Mem.ramHistoryHint({ history: { series: { mem_used_pct: [1] } } }, "1 s"), "", "one sample draws nothing")
-  assert.equal(Mem.ramHistoryHint(null, ""), "")
-  assert.equal(strings["memory.history"], "History")
-  assert.equal(strings["memory.history.hint"].replace("%1", "2 min"), "last 2 min")
-  assert.ok(strings["memory.history.hint"].length <= 30, "a section hint is one short fact")
-  assert.equal(strings["memory.history.ceiling"], "100 %")
-  assert.equal(strings["memory.history.mid"], undefined, "no unlabelled mid rule, no label for it")
-})
-
-test("ramEnd: the line's end label is the newest sample it ends on", () => {
-  assert.deepEqual(Mem.ramEnd([50, 52.5, 59.3]), { value: 59.3, text: "59 %" })
-  assert.deepEqual(Mem.ramEnd([50, 61.6, NaN]), { value: 61.6, text: "62 %" }, "a missing newest sample: the line ends on the last one drawn")
-  assert.deepEqual(Mem.ramEnd(Mem.ramSeries({ history: { series: { mem_used_pct: [10, 120] } } })), { value: 100, text: "100 %" })
-  assert.equal(Mem.ramEnd([NaN, NaN]), null)
-  assert.equal(Mem.ramEnd([]), null)
-  assert.equal(Mem.ramEnd(null), null)
-})
-
-test("peakIn: the line's highest point under a corner label", () => {
-  const s = [10, 80, 20, 30, NaN, 40, 50, 60, 70, 90, 55]
-  assert.equal(Mem.peakIn(s, 0, 0.1), 80, "the oldest tenth: samples 0 and 1")
-  assert.equal(Mem.peakIn(s, 0, 0), 10)
-  assert.equal(Mem.peakIn(s, 0.3, 0.5), 40, "a NaN gap is skipped")
-  assert.equal(Mem.peakIn(s, 0, 1), 90)
-  assert.equal(Mem.peakIn([], 0, 1), -Infinity)
-  assert.equal(Mem.peakIn(null, 0, 1), -Infinity)
-  assert.equal(Mem.peakIn([NaN], 0, 1), -Infinity)
-})
-
-test("hasExtraSeries: the chart stays RAM-only until the daemon records swap or VRAM", () => {
-  assert.equal(Mem.hasExtraSeries({ history: { series: { mem_used_pct: [1, 2] } } }), false)
-  assert.equal(Mem.hasExtraSeries({ history: { series: { mem_used_pct: [1, 2], swap_used_pct: [1, 2] } } }), true)
-  assert.equal(Mem.hasExtraSeries({ history: { series: { vram_used_pct: [1] } } }), false, "one sample draws nothing")
-  assert.equal(Mem.hasExtraSeries(null), false)
-})
-
-test("the timings line says the BIOS sets them and the panel does not read them, no more", () => {
+test("the timings note (the Modules heading's info) says the BIOS sets them and the panel does not read them, no more", () => {
+  assert.equal(strings["memory.history"], undefined, "no History section: the Overview has the RAM history")
+  assert.equal(strings["memory.history.hint"], undefined)
+  assert.equal(strings["memory.history.ceiling"], undefined)
   assert.equal(strings["memory.timings"], "Timings and memory clock are set in BIOS (EXPO/XMP); they aren't read here.")
   assert.ok(!/can't read/.test(strings["memory.timings"]), "ZenTimings reads the UMC registers: 'the OS can't' would overstate it")
 })
 
-test("usage bars: urgent only above 90 %, so the fill is the data tint until then", () => {
-  assert.equal(Mem.URGENT_FRAC, 0.9)
+test("usage bars: no pressure colour, a full bar is the data tint like any other", () => {
+  assert.equal(Mem.URGENT_FRAC, undefined)
   const at90 = Mem.usageRows({ mem: { reading: { used_pct: 90, used_mib: 9000, total_mib: 10000 } } }, null)[0]
-  assert.equal(at90.urgent, false, "exactly 90 % is not yet urgent")
+  assert.equal(at90.urgent, undefined)
   const vram = Mem.usageRows({ gpu: { reading: { vram_used_mib: 7400 } } }, { gpu: { vram_bar_gib: 8 } })
   assert.equal(vram[1].key, "vram")
-  assert.equal(vram[1].urgent, true, "VRAM above 90 % is urgent")
+  assert.equal(vram[1].urgent, undefined, "VRAM above 90 % is llama-server working as intended, not a fault")
 })
 
 test("singleChannel: exactly one channel populated gets the half-bandwidth line", () => {
@@ -294,27 +236,17 @@ test("layoutText: one DDR5 DIMM by its subchannels, else the channel count", () 
   assert.equal(Mem.layoutText(null), "")
 })
 
-test("usage rows: one pressure rule (above 90 %) for RAM, swap and VRAM; VRAM sized from the daemon without info.json", () => {
+test("usage rows: RAM, swap and VRAM alike; VRAM sized from the daemon without info.json", () => {
   const at = (ram, swap, vram) => Mem.usageRows({
     mem: { reading: { used_pct: ram * 100, used_mib: ram * 10000, total_mib: 10000, swap_total_mib: 1000, swap_used_mib: swap * 1000 } },
     gpu: { reading: { vram_used_mib: vram * 8192 } },
   }, { gpu: { vram_bar_gib: 8 } })
-  assert.deepEqual(at(0.9, 0.9, 0.9).map(r => r.urgent), [false, false, false], "90 % exactly is not yet urgent")
-  assert.deepEqual(at(0.91, 0.91, 0.91).map(r => r.urgent), [true, true, true], "past 90 %: all three alike")
+  assert.deepEqual(at(0.91, 0.91, 0.91).map(r => r.value), ["91 %", "91 %", "91 %"], "past 90 %: all three alike, none urgent")
+  assert.ok(at(0.91, 0.91, 0.91).every(r => !("urgent" in r)))
   const daemonTotal = Mem.usageRows({ gpu: { reading: { vram_used_mib: 7733, vram_total_mib: 8192 } } }, null)
-  assert.deepEqual(daemonTotal[1], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB", urgent: true })
+  assert.deepEqual(daemonTotal[1], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB" })
   const pctOnly = Mem.usageRows({ gpu: { reading: { vram_used_mib: 7733, vram_used_pct: 50 } } }, null)
-  assert.deepEqual(pctOnly[1], { key: "vram", frac: 0.5, value: "50 %", text: "7.6 GiB", urgent: false })
-})
-
-test("history rows: the VRAM series when the daemon records it, labels with the value urgent above 90 %", () => {
-  const st = { history: { series: { mem_used_pct: [55, 57.2], vram_used_pct: [90, null, 96.4] } } }
-  assert.deepEqual(Mem.vramSeries(st), [90, NaN, 96.4])
-  assert.deepEqual(Mem.vramSeries({ history: { series: { mem_used_pct: [1, 2] } } }), [], "an older daemon: no VRAM row")
-  assert.deepEqual(Mem.historyLabel("RAM", Mem.ramSeries(st)), { name: "RAM", value: "57 %", range: "55–57 %", urgent: false })
-  assert.deepEqual(Mem.historyLabel("VRAM", Mem.vramSeries(st)), { name: "VRAM", value: "96 %", range: "90–96 %", urgent: true })
-  assert.deepEqual(Mem.historyLabel("VRAM", []), { name: "VRAM", value: "", range: "", urgent: false })
-  assert.equal(Mem.historyLabel("RAM", [57.2, 56.9, 57.4]).range, "57 %", "a flat window reads as one figure")
+  assert.deepEqual(pctOnly[1], { key: "vram", frac: 0.5, value: "50 %", text: "7.6 GiB" })
 })
 
 test("dimmTemps: a module's sensor reading, paired only when every module has one", () => {

@@ -158,14 +158,6 @@ function dimmTemps(st, populatedCount) {
   return out
 }
 
-// The one dim line under the populated modules: "3 empty slots: A0, B0,
-// B1" by short name; "" when every slot is filled.
-function emptySlotsText(rows) {
-  var empty = (rows || []).filter(function(r) { return !r.populated }).map(function(r) { return r.short || r.slot })
-  if (empty.length === 0) return ""
-  return empty.length + (empty.length === 1 ? " empty slot: " : " empty slots: ") + empty.join(", ")
-}
-
 // The widest text the slot column must hold: the header or a populated
 // row's name, whichever is longest (the column is sized to it).
 function widestSlot(rows, header) {
@@ -292,19 +284,18 @@ function memSummary(info) { var m = mem(info); return m ? plain(m.summary) : "" 
 
 // ---- usage ----------------------------------------------------------------
 
-var URGENT_FRAC = 0.9
-
-function pct(frac) { return frac === null ? "—" : Math.round(frac * 100) + " %" }
+function pct(frac) { return frac === null ? "\u2014" : Math.round(frac * 100) + " %" }
 
 function usageRow(key, frac, text) {
-  return { key: key, frac: frac, value: pct(frac), text: text, urgent: frac !== null && frac > URGENT_FRAC }
+  return { key: key, frac: frac, value: pct(frac), text: text }
 }
 
 // RAM, swap (when there is any) and VRAM (its size from info.json's GPU
 // block, else the daemon's vram_total_mib / vram_used_pct; without any the
-// bar is empty and only the used figure shows). One pressure rule for all
-// three: `urgent` above 90 % (URGENT_FRAC); the bar and the percent both
-// change colour, so the colour is never the only cue.
+// bar is empty and only the used figure shows). `text` is the row's
+// figure ("8.9 / 15.2 GiB"), `frac` its bar, `value` the percent for the
+// row's tooltip. No pressure colour: a full VRAM is llama-server working as
+// intended, and a full RAM is the header's figure, not a fault.
 function usageRows(st, info) {
   var r = st && st.mem && st.mem.reading ? st.mem.reading : null
   var g = st && st.gpu && st.gpu.reading ? st.gpu.reading : null
@@ -336,105 +327,7 @@ function usageRows(st, info) {
 // translated "RAM used".
 function memHeadline(st, label) {
   var ram = usageRows(st, null)[0]
-  return { value: ram.value, valueLabel: label, urgent: ram.urgent }
-}
-
-// ---- history --------------------------------------------------------------
-
-// RAM used (%) over the samples the pushed status carries, for the History
-// sparkline pinned 0 to 100. A missing sample (null) is a NaN gap, which
-// Sparkline breaks the line at; anything outside 0..100 is clamped so a
-// stray sample cannot run off the band.
-function ramSeries(st) {
-  return pctSeries(st, "mem_used_pct")
-}
-
-// VRAM used (%), the same way (history's vram_used_pct; [] from a daemon
-// that does not record it, and the row is then not drawn).
-function vramSeries(st) {
-  return pctSeries(st, "vram_used_pct")
-}
-
-function pctSeries(st, name) {
-  var h = st && st.history && st.history.series ? st.history.series[name] : null
-  if (!h || h.length === undefined) return []
-  var out = []
-  for (var i = 0; i < h.length; i++) {
-    var n = num(h[i])
-    out.push(n === null ? NaN : Math.max(0, Math.min(100, n)))
-  }
-  return out
-}
-
-// The label at the right end of the RAM line: the newest sample the line
-// ends on, {value: 59.3 (0..100, where the label sits), text: "59 %"};
-// null when the series has no sample to end on.
-function ramEnd(series) {
-  var list = series && series.length !== undefined ? series : []
-  for (var i = list.length - 1; i >= 0; i--) {
-    var v = Number(list[i])
-    if (isFinite(v)) return { value: v, text: pct(v / 100) }
-  }
-  return null
-}
-
-// The highest sample over a stretch of the series given as fractions of
-// its length (0 = oldest, 1 = newest): whether the line climbs into a
-// label in that stretch. -Infinity when there is none.
-function peakIn(series, from, to) {
-  var list = series && series.length !== undefined ? series : []
-  var n = list.length
-  if (n === 0) return -Infinity
-  var a = Math.max(0, Math.floor(Math.min(from, to) * (n - 1)))
-  var b = Math.min(n - 1, Math.ceil(Math.max(from, to) * (n - 1)))
-  var peak = -Infinity
-  for (var i = a; i <= b; i++) {
-    var v = Number(list[i])
-    if (isFinite(v) && v > peak) peak = v
-  }
-  return peak
-}
-
-// The History section's hint, "last 2 min": the window is the sample count
-// at the daemon's one sample per second (server.rs PUSH_HISTORY, 120), so
-// `span` is Model.historySpan(st); a young daemon has fewer samples and
-// says "last 45 s". "" without a series to draw (the section is hidden).
-function ramHistoryHint(st, span) {
-  if (ramSeries(st).length < 2 || !span) return ""
-  return "last " + String(span)
-}
-
-// The other memory series the history may carry (a newer daemon records
-// vram_used_pct; none records swap yet).
-var EXTRA_SERIES = ["swap_used_pct", "vram_used_pct"]
-
-function hasExtraSeries(st) {
-  var s = st && st.history && st.history.series ? st.history.series : null
-  if (!s) return false
-  for (var i = 0; i < EXTRA_SERIES.length; i++) if (s[EXTRA_SERIES[i]] && s[EXTRA_SERIES[i]].length > 1) return true
-  return false
-}
-
-// A History row's label: the name and the newest value, {name: "RAM",
-// value: "57 %", urgent} (the page draws "RAM · " dim and the value bold,
-// urgent above 90 % like the usage bars); value "" with no sample.
-//
-// `range` is what the row says at rest: the window's lowest and highest
-// sample ("54–60 %"; "57 %" when they round alike), so the History row
-// adds what the Usage row (the value now) does not say. "" with no sample.
-function historyLabel(name, series) {
-  var end = ramEnd(series)
-  var list = series && series.length !== undefined ? series : []
-  var lo = Infinity, hi = -Infinity
-  for (var i = 0; i < list.length; i++) {
-    var v = Number(list[i])
-    if (!isFinite(v)) continue
-    if (v < lo) lo = v
-    if (v > hi) hi = v
-  }
-  var range = ""
-  if (isFinite(lo)) range = Math.round(lo) === Math.round(hi) ? pct(hi / 100) : Math.round(lo) + "–" + pct(hi / 100)
-  return { name: String(name), value: end ? end.text : "", range: range, urgent: end !== null && end.value / 100 > URGENT_FRAC }
+  return { value: ram.value, valueLabel: label }
 }
 
 // The VRAM row's tooltip: the program holding the most VRAM, from the
@@ -457,8 +350,7 @@ if (typeof module !== "undefined") {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
     usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
-    speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramEnd: ramEnd, peakIn: peakIn, ramHistoryHint: ramHistoryHint,
-    hasExtraSeries: hasExtraSeries, URGENT_FRAC: URGENT_FRAC,
-    layoutText: layoutText, busText: busText, dimmTemps: dimmTemps, vramSeries: vramSeries, pctSeries: pctSeries, historyLabel: historyLabel, vramTopText: vramTopText
+    speedText: speedText, widestSlot: widestSlot,
+    layoutText: layoutText, busText: busText, dimmTemps: dimmTemps, vramTopText: vramTopText
   }
 }
