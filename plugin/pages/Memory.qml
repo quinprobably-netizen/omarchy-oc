@@ -223,7 +223,10 @@ Column {
       root: page.root
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      text: page.strings.t("memory.ram")
+      // The current value sits with the name ("RAM  57 %"), like a tile's
+      // value beside its sparkline, so the band's right edge holds only
+      // the scale ("100 %").
+      text: page.strings.t("memory.ram") + (historyBand.end !== null ? "  " + historyBand.end.text : "")
     }
 
     Rectangle {
@@ -236,10 +239,8 @@ Column {
       radius: Style.cornerRadius
       color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.04)
 
-      // The current value level with the line's end, in a column the line
-      // stops short of; "100 %" at the top of the same column.
+      // "100 %" at the right end of the rule marking the scale top.
       readonly property var end: Mem.ramEnd(page.ramSeries)
-      readonly property real scaleWidth: endText.implicitWidth + Style.space(6)
 
       Sparkline {
         id: ramLine
@@ -248,7 +249,7 @@ Column {
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         anchors.margins: Style.space(2)
-        anchors.rightMargin: historyBand.scaleWidth + Style.space(4)
+        anchors.rightMargin: ceilingText.implicitWidth + Style.space(8)
         values: page.ramSeries
         min: 0
         max: 100
@@ -267,7 +268,7 @@ Column {
       }
       Text {
         id: ceilingText
-        visible: historyBand.end === null || historyBand.end.value < 75
+        visible: true
         anchors.right: parent.right
         anchors.rightMargin: Style.space(3)
         y: Math.round(Math.max(0, ramLine.y + 1.5 - height / 2))
@@ -278,22 +279,6 @@ Column {
         font.pixelSize: Style.font.caption - 1
       }
 
-      // "59 %" at the line's end, centred on its height (Sparkline draws
-      // 0..100 between 1.5 px pads), kept inside the band.
-      Text {
-        id: endText
-        visible: historyBand.end !== null
-        anchors.right: parent.right
-        anchors.rightMargin: Style.space(3)
-        readonly property real lineY: historyBand.end === null ? 0
-          : ramLine.y + ramLine.height - 1.5 - historyBand.end.value / 100 * (ramLine.height - 3)
-        y: Math.round(Math.max(0, Math.min(parent.height - height, lineY - height / 2)))
-        textFormat: Text.PlainText
-        text: historyBand.end !== null ? historyBand.end.text : ""
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-      }
     }
   }
 

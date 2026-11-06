@@ -232,7 +232,10 @@ Column {
   // A dim note under a row, starting at the control column (a plain child
   // of the page Column: no vertical anchors).
   component Note: Text {
-    x: page.controlX
+    // `wide`: from the label column, for a sentence that would otherwise
+    // wrap one word onto a second line.
+    property bool wide: false
+    x: wide ? 0 : page.controlX
     width: parent.width - x
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
@@ -634,17 +637,13 @@ Column {
     }
   }
 
-  Note {
-    visible: page.alive && page.cpuTripAbove
-    text: page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC)
-    opacity: page.wdOn ? 1 : 0.45
-  }
-
-  // The GPU half gets no such check: xe reports no throttle temperature,
-  // so the panel says so rather than inventing one.
+  // One explanation under the trips: what the CPU fix means (while the
+  // CPU trip can't fire) and that the GPU trip, which works, has no
+  // throttle point to be checked against (xe reports none).
   Note {
     visible: page.alive
-    text: page.strings.t("auto.watchdog.gpu.note")
+    text: (page.cpuTripAbove ? page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC) + " " : "")
+      + page.strings.t("auto.watchdog.gpu.note")
     opacity: page.wdOn ? 1 : 0.45
   }
 
@@ -687,6 +686,7 @@ Column {
   // sysfs values to their originals regardless.
   Note {
     visible: page.alive && Auto.limitsStickOnFallback(page.st)
+    wide: true
     text: page.strings.t("auto.watchdog.fallback.hint")
     opacity: page.wdOn ? 1 : 0.45
   }
