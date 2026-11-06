@@ -129,6 +129,12 @@ impl Mem {
         })
     }
 
+    /// The speed the first populated DIMM runs at (SMBIOS configured
+    /// speed), MT/s; None without SMBIOS.
+    pub fn configured_mts(&self) -> Option<u32> {
+        self.dimms.iter().filter(|d| d.populated).find_map(|d| d.configured_speed_mts)
+    }
+
     /// Live readings.
     pub fn reading(&self) -> Value {
         let l = &self.live;

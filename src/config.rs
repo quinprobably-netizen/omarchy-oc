@@ -153,8 +153,24 @@ pub struct Stability {
     pub confirmed: bool,
     pub cpu: Option<TestResult>,
     pub gpu: Option<TestResult>,
+    /// Memory test (memtest.rs) on this profile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mem: Option<TestResult>,
     /// Boots that ended in a crash with this profile applied.
     pub crashes: u32,
+}
+
+/// The last memory test on any profile, with the speed the DIMMs ran at:
+/// the memory's own verdict (BIOS-set speed and timings, not a profile's),
+/// valid while the speed is unchanged.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct MemTestRecord {
+    #[serde(flatten)]
+    pub result: TestResult,
+    pub profile: String,
+    /// Configured DIMM speed at the time (SMBIOS), MT/s; None when unread.
+    pub mts: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -172,6 +188,9 @@ pub struct Config {
     pub watchdog: Watchdog,
     pub metrics: MetricsCfg,
     pub stability: BTreeMap<String, Stability>,
+    /// The last recorded memory test.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mem_test: Option<MemTestRecord>,
 }
 
 impl Default for Config {
@@ -189,6 +208,7 @@ impl Default for Config {
             watchdog: Watchdog::default(),
             metrics: MetricsCfg::default(),
             stability: BTreeMap::new(),
+            mem_test: None,
         }
     }
 }
@@ -384,6 +404,22 @@ mod tests {
             let want = (c.parse::<f64>().unwrap(), secs);
             assert_eq!((loaded, stored, rewritten), (want, want, false), "{tag}");
         }
+    }
+
+    #[test]
+    fn mem_test_record_round_trips() {
+        let mut c = Config::default();
+        assert!(serde_json::to_value(&c).unwrap().get("mem_test").is_none());
+        let r = TestResult { time: 5.0, seconds: 1800.0, passed: true, errors: 0, detail: "5131 MiB".into(), peaks: None };
+        c.mem_test = Some(MemTestRecord { result: r.clone(), profile: "custom".into(), mts: Some(6400) });
+        c.stability_mut("custom", &Tune::default()).mem = Some(r);
+        let v = serde_json::to_value(&c).unwrap();
+        // Flat: the result's fields beside the profile and speed.
+        assert_eq!(v["mem_test"]["passed"], true);
+        assert_eq!(v["mem_test"]["mts"], 6400);
+        let d: Config = serde_json::from_value(v).unwrap();
+        assert_eq!(d.mem_test.unwrap().result.seconds, 1800.0);
+        assert!(d.stability["custom"].mem.as_ref().unwrap().passed);
     }
 
     #[test]

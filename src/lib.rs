@@ -14,6 +14,7 @@ pub mod gpu;
 pub mod health;
 pub mod history;
 pub mod mem;
+pub mod memtest;
 pub mod metrics;
 pub mod platform;
 pub mod server;

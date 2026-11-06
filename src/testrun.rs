@@ -1,5 +1,5 @@
 //! A stability test run as a child of the daemon: `omarchy-oc stress cpu
-//! --json` or `omarchy-oc-gpustress --json`. The child's stdout is read on
+//! --json`, `omarchy-oc stress mem --json` or `omarchy-oc-gpustress --json`. The child's stdout is read on
 //! a thread and drained by the daemon tick with [`TestRun::poll`], so the
 //! test belongs to the daemon: a panel that started it may close, the
 //! daemon still streams its progress and records the verdict.
@@ -22,7 +22,7 @@ pub const MIN_CORE_SECONDS: u32 = 10;
 const EOF_GRACE: Duration = Duration::from_secs(2);
 
 pub struct TestRun {
-    /// `cpu`, `cpu-per-core` or `gpu`, as requested.
+    /// `cpu`, `cpu-per-core`, `gpu` or `mem`, as requested.
     pub kind: String,
     child: Child,
     lines: Receiver<String>,
@@ -48,12 +48,17 @@ pub fn command(kind: &str, seconds: u32, cores: usize, bin_dir: &Path) -> io::Re
             }
             c
         }
+        "mem" => {
+            let mut c = Command::new(bin_dir.join("omarchy-oc"));
+            c.args(["stress", "mem", "--json", "--seconds"]).arg(seconds.to_string());
+            c
+        }
         "gpu" => {
             let mut c = Command::new(bin_dir.join("omarchy-oc-gpustress"));
             c.args(["--json", "--seconds"]).arg(seconds.to_string());
             c
         }
-        other => return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("test kind must be cpu, cpu-per-core or gpu, not \"{other}\""))),
+        other => return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("test kind must be cpu, cpu-per-core, gpu or mem, not \"{other}\""))),
     };
     cmd.env("OMARCHY_OC_CHILD", "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit());
     Ok(cmd)
@@ -250,6 +255,7 @@ mod tests {
         // Never under MIN_CORE_SECONDS per core.
         assert_eq!(argv(&command("cpu-per-core", 30, 8, bin).unwrap())[8], "10");
         assert_eq!(argv(&command("gpu", 60, 8, bin).unwrap()), ["/opt/bin/omarchy-oc-gpustress", "--json", "--seconds", "60"]);
+        assert_eq!(argv(&command("mem", 600, 8, bin).unwrap()), ["/opt/bin/omarchy-oc", "stress", "mem", "--json", "--seconds", "600"]);
         assert!(command("disk", 60, 8, bin).is_err());
         let c = command("cpu", 1, 1, bin).unwrap();
         assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));

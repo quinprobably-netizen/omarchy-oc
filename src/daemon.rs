@@ -12,7 +12,7 @@
 //! * settings are re-applied after suspend (the SMU forgets them).
 
 use crate::apply::{Applier, Report};
-use crate::config::{Config, CorePeak, Rule, Stability, TestPeaks, TestResult, TierPeak, Trip, glob, valid_name};
+use crate::config::{Config, CorePeak, MemTestRecord, Rule, Stability, TestPeaks, TestResult, TierPeak, Trip, glob, valid_name};
 use crate::cpu::Cpu;
 use crate::fans::Fans;
 use crate::gpu::Gpu;
@@ -782,6 +782,7 @@ impl Core {
                     "crashes": st.crashes,
                     "cpu_test": st.cpu,
                     "gpu_test": st.gpu,
+                    "mem_test": st.mem,
                     "tune": tune,
                 }))
             })
@@ -816,7 +817,9 @@ impl Core {
                        "stock_power_w": self.stock_gpu_w(),
                        "throttle_last": throttle_last, "throttle_counts": throttle_counts, "throttle_seconds": throttle_seconds})
             }),
-            "mem": {"reading": self.mem.reading()},
+            // `test`: the last memory test (any profile) with the speed it
+            // ran at; `mts`: the speed now. Equal speeds: the verdict holds.
+            "mem": {"reading": self.mem.reading(), "test": self.cfg.mem_test, "mts": self.mem.configured_mts()},
             "platform": {"reading": self.platform.reading, "knobs": self.platform.knobs()},
             "fans": self.fans.summary(),
             "profiles": profiles,
@@ -925,11 +928,14 @@ impl Core {
         let recorded = completed || !passed;
         if recorded && let Some(t) = self.cfg.profile(&st.profile) {
             let rec: &mut Stability = self.cfg.stability_mut(&st.profile, &t);
-            if kind == "gpu" {
-                rec.gpu = Some(res.clone());
-            } else {
-                rec.cpu = Some(res.clone());
+            match kind {
+                "gpu" => rec.gpu = Some(res.clone()),
+                "mem" => rec.mem = Some(res.clone()),
+                _ => rec.cpu = Some(res.clone()),
             }
+        }
+        if recorded && kind == "mem" {
+            self.cfg.mem_test = Some(MemTestRecord { result: res.clone(), profile: st.profile.clone(), mts: self.mem.configured_mts() });
         }
         self.clear_dirty();
         self.save_cfg();
@@ -990,6 +996,8 @@ impl Core {
         let detail = message.unwrap_or_else(|| {
             if kind == "gpu" {
                 format!("{} GFLOPS, {} GB/s", round1(fin["gflops"].as_f64().unwrap_or(0.0)), round1(fin["vram_gbps"].as_f64().unwrap_or(0.0)))
+            } else if kind == "mem" {
+                fin["summary"].as_str().unwrap_or("").to_string()
             } else {
                 format!("{}, {} blocks", fin["isa"].as_str().unwrap_or("?"), fin["blocks"].as_u64().unwrap_or(0))
             }
@@ -1312,8 +1320,14 @@ impl Core {
                 // The daemon runs the tester as its own child and streams
                 // its progress as events; see `poll_test`.
                 let kind = s("kind").unwrap_or("cpu").to_string();
-                if !["cpu", "cpu-per-core", "gpu"].contains(&kind.as_str()) {
-                    return Err(format!("test kind must be cpu, cpu-per-core or gpu, not \"{kind}\""));
+                if !["cpu", "cpu-per-core", "gpu", "mem"].contains(&kind.as_str()) {
+                    return Err(format!("test kind must be cpu, cpu-per-core, gpu or mem, not \"{kind}\""));
+                }
+                if kind == "mem" {
+                    // Refuse up front rather than start a run that cannot size its buffer.
+                    let r = self.mem.reading();
+                    let mib = |k: &str| r[k].as_u64().unwrap_or(0);
+                    crate::memtest::size_mib(mib("total_mib"), mib("available_mib"), None)?;
                 }
                 let seconds = req.get("seconds").and_then(Value::as_u64).unwrap_or(120).clamp(5, 86_400) as u32;
                 // Ours, or a CLI run that reported in with stress-begin.

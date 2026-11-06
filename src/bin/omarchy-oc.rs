@@ -45,6 +45,8 @@ automation
 stability
   omarchy-oc stress cpu [--seconds N] [--per-core] [--core-seconds N] [--json]
   omarchy-oc stress gpu [--seconds N] [--mode compute|vram|mixed] [--json]
+  omarchy-oc stress mem [--seconds N] [--mib M] [--json]
+                                      M defaults to 70 % of free memory
   omarchy-oc stress all [--seconds N] [--json]
   omarchy-oc csv [file] [--seconds N]  export the metric history (1 h kept)
   omarchy-oc probe                    SMU / PM table diagnostics";
@@ -380,6 +382,80 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
     (passed, res.errors)
 }
 
+/// The memory test (memtest.rs): one pinned thread per logical CPU over a
+/// buffer sized from free memory, never past what the desktop needs.
+fn stress_mem(args: &[String], json_out: bool) -> (bool, u64) {
+    use omarchy_oc::memtest;
+    let seconds: f64 = flag(args, "--seconds").and_then(|s| s.parse().ok()).unwrap_or(120.0);
+    let requested: Option<u64> = flag(args, "--mib").and_then(|s| s.parse().ok());
+    let tracked = begin_tracking("mem", json_out);
+    let end = |passed: bool, errors: u64, secs: Option<f64>, detail: &str, completed: bool, load: Value| {
+        if tracked.is_ok() {
+            let _ = try_call(json!({"cmd": "stress-end", "kind": "mem", "passed": passed, "errors": errors, "seconds": secs,
+                                    "detail": detail, "completed": completed, "load": load}));
+        }
+    };
+    let (total, avail) = memtest::meminfo().unwrap_or((0, 0));
+    let mib = match memtest::size_mib(total, avail, requested) {
+        Ok(m) => m,
+        Err(e) => {
+            // Not a verdict on the memory: nothing was tested.
+            end(false, 0, None, &e, false, Value::Null);
+            if json_out {
+                println!("{}", json!({"kind": "mem", "phase": "done", "done": true, "passed": false, "interrupted": true,
+                                      "errors": 0, "message": e, "summary": e}));
+                std::process::exit(3);
+            }
+            die(&e)
+        }
+    };
+    memtest::prefer_oom_kill();
+    let plan = memtest::Plan {
+        cpus: memtest::allowed_cpus().into_iter().map(Some).collect(),
+        mib,
+        seconds,
+        inject_fault: args.iter().any(|a| a == "--inject-fault"),
+        floor_mib: memtest::RUN_FLOOR_MIB,
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let s2 = stop.clone();
+    std::thread::spawn(move || {
+        while !STOP.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        s2.store(true, Ordering::Relaxed);
+    });
+    let mut load = omarchy_oc::testrun::LoadWindow::default();
+    let res = memtest::run(&plan, stop, |p| {
+        let mut v = serde_json::to_value(p).unwrap_or_default();
+        v["kind"] = json!("mem");
+        load.note(&v, omarchy_oc::util::now());
+        if json_out {
+            println!("{v}");
+        } else if p.done {
+            println!(
+                "\nmem: {} — {}{}",
+                if p.passed == Some(true) { "PASSED" } else if p.interrupted && p.errors == 0 { "STOPPED" } else { "FAILED" },
+                memtest::detail(p),
+                p.message.as_ref().filter(|_| p.errors > 0).map(|m| format!("\n  {m}")).unwrap_or_default()
+            );
+            for e in &p.first_errors {
+                println!("  {} (+{} MiB) {}: expected {} read {} (bits {})", e.addr, e.offset_mib, e.pattern, e.expected, e.actual, e.flipped);
+            }
+        } else {
+            print!("\r{:<8} {:>5.0} s  {} MiB  pass {}  {:>5.1} GB/s  {:<20} errors {}   ", p.phase, p.t, p.mib, p.passes, p.gbps, p.pattern, p.errors);
+            let _ = std::io::stdout().flush();
+        }
+    });
+    let passed = res.passed == Some(true);
+    end(passed, res.errors, Some(res.t), &memtest::detail(&res), !res.interrupted, serde_json::to_value(&load).unwrap_or_default());
+    if res.interrupted && res.errors == 0 && !STOP.load(Ordering::Relaxed) {
+        // Free memory ran low: no verdict, and not a failure of the DIMM.
+        std::process::exit(3);
+    }
+    (passed, res.errors)
+}
+
 fn gpustress_bin() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         let side = exe.with_file_name("omarchy-oc-gpustress");
@@ -664,6 +740,7 @@ fn main() {
             let (ok, _) = match kind {
                 "cpu" => stress_cpu(rest, json_out),
                 "gpu" => stress_gpu(rest, json_out),
+                "mem" => stress_mem(rest, json_out),
                 "all" => {
                     let (a, e1) = stress_cpu(rest, json_out);
                     if STOP.load(Ordering::Relaxed) {
@@ -673,7 +750,7 @@ fn main() {
                         (a && b, e1 + e2)
                     }
                 }
-                _ => die("stress cpu|gpu|all"),
+                _ => die("stress cpu|gpu|mem|all"),
             };
             std::process::exit(if ok { 0 } else { 1 });
         }

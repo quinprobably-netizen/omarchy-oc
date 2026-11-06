@@ -544,3 +544,98 @@ fn watchdog_fallback_during_test_fails_it() {
     assert_eq!(d.core.lock().unwrap().status(1)["stress"], Value::Null);
     assert!(!d.dirty());
 }
+
+// ---- the memory test (memtest.rs) ------------------------------------------------
+
+/// Free memory in the fake tree, then a fresh sample of it.
+fn set_meminfo(d: &Daemon, total_mib: u64, avail_mib: u64) {
+    common::w(&d.fake.root, "/proc/meminfo", &format!("MemTotal: {} kB\nMemAvailable: {} kB\n", total_mib * 1024, avail_mib * 1024));
+    d.core.lock().unwrap().mem.sample();
+}
+
+#[test]
+fn test_mem_runs_and_records() {
+    let d = Daemon::start("test-mem");
+    set_meminfo(&d, 15591, 7330);
+    d.fake.tester(
+        "omarchy-oc",
+        &script_lines(
+            &[
+                r#"{"t":0.1,"phase":"allocate","mib":5131,"passes":0,"gbps":0,"errors":0,"done":false}"#,
+                r#"{"t":2,"phase":"test","mib":5131,"passes":1,"gbps":38.5,"errors":0,"done":false}"#,
+                r#"{"t":60,"phase":"done","mib":5131,"passes":30,"gbps":38.1,"errors":0,"done":true,"passed":true,"interrupted":false,"summary":"5131 MiB · 30 passes · 38 GB/s"}"#,
+            ],
+            0,
+        ),
+    );
+    let mut c = d.connect();
+    subscribe(&mut c);
+    c.send(json!({"id": 2, "cmd": "test-start", "kind": "mem", "seconds": 60}));
+    c.recv_ok();
+    assert_eq!(d.core.lock().unwrap().status(1)["stress"]["kind"], json!("mem"));
+    let evs = d.events_until(&mut c, "test-done", Duration::from_secs(10));
+    assert_eq!(evs[1]["kind"], json!("mem"), "{evs:?}");
+    assert_eq!(evs[1]["gbps"], json!(38.5));
+    let done = evs.last().unwrap();
+    assert_eq!(done["passed"], json!(true), "{done}");
+    assert_eq!(std::fs::read_to_string(d.fake.dir.join("args")).unwrap().trim(), "stress mem --json --seconds 60");
+    let p = d.profile("stock");
+    assert_eq!(p["mem_test"]["passed"], json!(true), "{p}");
+    assert_eq!(p["mem_test"]["detail"], json!("5131 MiB · 30 passes · 38 GB/s"));
+    assert_eq!(p["cpu_test"], Value::Null, "a memory run is not a CPU verdict");
+    // The memory's own last verdict, with the speed it ran at (no SMBIOS
+    // in the fake: unknown).
+    let st = d.core.lock().unwrap().status(1);
+    assert_eq!(st["mem"]["test"]["passed"], json!(true), "{}", st["mem"]);
+    assert_eq!(st["mem"]["test"]["profile"], json!("stock"));
+    assert_eq!(st["mem"]["test"]["mts"], Value::Null);
+    assert!(!d.dirty());
+}
+
+#[test]
+fn test_mem_errors_fail_and_low_memory_is_no_verdict() {
+    let d = Daemon::start("test-mem-fail");
+    set_meminfo(&d, 15591, 7330);
+    d.fake.tester(
+        "omarchy-oc",
+        &script_lines(
+            &[r#"{"t":9,"phase":"done","errors":2,"done":true,"passed":false,"interrupted":false,"message":"2 memory errors: first at 0x7f0000001000 (random, bits 0x80)","summary":"2 memory errors"}"#],
+            1,
+        ),
+    );
+    let mut c = d.connect();
+    subscribe(&mut c);
+    c.send(json!({"id": 2, "cmd": "test-start", "kind": "mem", "seconds": 60}));
+    c.recv_ok();
+    let done = d.events_until(&mut c, "test-done", Duration::from_secs(10)).pop().unwrap();
+    assert_eq!(done["passed"], json!(false), "{done}");
+    assert_eq!(done["errors"], json!(2));
+    let p = d.profile("stock");
+    assert_eq!(p["mem_test"]["passed"], json!(false), "{p}");
+    assert!(p["mem_test"]["detail"].as_str().unwrap().contains("0x7f0000001000"), "{p}");
+
+    // Free memory ran low mid-run (exit 3, interrupted): no verdict, the
+    // failed one stays.
+    d.fake.tester(
+        "omarchy-oc",
+        &script_lines(
+            &[r#"{"t":5,"phase":"done","errors":0,"done":true,"passed":false,"interrupted":true,"message":"stopped early: free memory fell to 900 MiB (another program needed it)"}"#],
+            3,
+        ),
+    );
+    c.send(json!({"id": 3, "cmd": "test-start", "kind": "mem", "seconds": 60}));
+    c.recv_ok();
+    let done = d.events_until(&mut c, "test-done", Duration::from_secs(10)).pop().unwrap();
+    assert_eq!(done["recorded"], json!(false), "{done}");
+    assert_eq!(done["interrupted"], json!(true));
+    assert_eq!(d.profile("stock")["mem_test"]["passed"], json!(false));
+    assert!(!d.dirty());
+
+    // Too little free memory to size a buffer: refused before it starts.
+    set_meminfo(&d, 15591, 2000);
+    c.send(json!({"id": 4, "cmd": "test-start", "kind": "mem", "seconds": 60}));
+    let r = c.recv().unwrap();
+    assert_eq!(r["ok"], json!(false), "{r}");
+    assert!(r["error"].as_str().unwrap().contains("not enough free memory"), "{r}");
+    assert_eq!(d.core.lock().unwrap().status(1)["stress"], Value::Null);
+}
