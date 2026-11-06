@@ -12,9 +12,16 @@
 // case fans (omarchy-fand's "System fan N" headers), the GPU fan.
 var ROLE_SHORT = { cpu: "CPU", case: "Case", gpu: "GPU" }
 var PROFILE_ICONS = { silent: "\uDB82\uDD04", balanced: "\uDB83\uDF85", performance: "\uDB81\uDCC5", full: "\uDB80\uDE10", custom: "\uDB81\uDC93" }
-// Five profiles share one segmented row: "Performance" does not fit. The
-// chip's short name is the curve's name everywhere else too ("Perf curve").
-var PROFILE_SHORT = { performance: "Perf" }
+// The daemon's profile ids keep their names on the wire; the panel shows
+// them as Quiet / Normal / Cool / Full / Custom, on the chips, the page
+// caption ("Cool curve") and the Overview tile alike.
+var PROFILE_NAMES = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Custom" }
+var PROFILE_SHORT = PROFILE_NAMES
+
+function profileName(id, label) {
+  var key = String(id)
+  return PROFILE_NAMES[key] || plain(label || id)
+}
 
 // Chart range. Below 20°C nothing on a desktop is interesting; above 100°C
 // everything is already at full speed.
@@ -70,16 +77,18 @@ function fanName(f) {
   return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
 }
 
-// The calibrated maximum of the first fan in `role` (the CPU fan for the
-// Overview sparkline's ceiling), or null when none is calibrated.
+// The largest calibrated maximum among the connected fans (the Overview
+// sparkline's ceiling, shared with the Fans page bars), or null when none
+// is calibrated. With a `role`, only that role's fans count.
 function maxRpm(st, role) {
   var fans = connectedFans(st)
+  var best = null
   for (var i = 0; i < fans.length; i++) {
-    if (fans[i].role !== role) continue
+    if (role && fans[i].role !== role) continue
     var m = Number(fans[i].max_rpm)
-    if (isFinite(m) && m > 0) return m
+    if (isFinite(m) && m > 0 && (best === null || m > best)) best = m
   }
-  return null
+  return best
 }
 
 function connectedFans(st) {
@@ -111,11 +120,12 @@ function curveTabs(st) {
         key: role + ":" + sid,
         role: role,
         sensor: sid,
-        // Every tab reads the same way, fan ← sensor: "CPU ← CPU",
-        // "Case ← GPU", "GPU ← VRAM". The fan by its row's name (fanName),
-        // the sensor by its name on the Sensors row; the unit is the
-        // chart's (five tabs with " °C" overrun the strip).
-        label: ROLE_SHORT[role] + " ← " + plain(sen.label),
+        // Every tab reads the same way, fan then sensor: "CPU  CPU temp",
+        // "Case  GPU temp", "GPU  VRAM temp". The page draws `fan` in
+        // normal text and `sensorText` dim; `label` is the two joined.
+        fan: ROLE_SHORT[role],
+        sensorText: plain(sen.label) + " temp",
+        label: ROLE_SHORT[role] + "  " + plain(sen.label) + " temp",
         points: curves[sid]
       })
     }
@@ -239,25 +249,25 @@ function modeLabel(st, alive) {
 
 function profileLabel(st) {
   if (!st || !st.profiles) return ""
-  for (var i = 0; i < st.profiles.length; i++) if (st.profiles[i].id === st.profile) return plain(st.profiles[i].label)
-  return plain(st.profile || "")
+  for (var i = 0; i < st.profiles.length; i++) if (st.profiles[i].id === st.profile) return profileName(st.profile, st.profiles[i].label)
+  return st.profile ? profileName(st.profile) : ""
 }
 
-// The profile's name as its chip spells it ("Perf" for Performance).
+// The profile's name as its chip spells it ("Cool" for Performance).
 function profileShort(st) {
   if (!st) return ""
-  return PROFILE_SHORT[st.profile] || profileLabel(st)
+  return PROFILE_NAMES[st.profile] || profileLabel(st)
 }
 
 // {value, label} per omarchy-fand profile, for the Segmented control.
 function profileOptions(st) {
   if (!st || !st.profiles) return []
   return st.profiles.map(function(p) {
-    return { value: String(p.id), label: PROFILE_SHORT[p.id] || plain(p.label || p.id) }
+    return { value: String(p.id), label: profileName(p.id, p.label) }
   })
 }
 
-// Under the title: the curve in force by its chip's name, "Perf curve";
+// Under the title: the curve in force by its chip's name, "Cool curve";
 // "BIOS control" when the board runs the fans (the BIOS switch is the
 // alternative, so there is no "curve mode"); "· calibrating" or
 // "· re-testing" after it while omarchy-fand works (the progress is the
@@ -297,15 +307,11 @@ function readoutText(t, p) {
 
 // The live readout: omarchy-fand feeds its curves a smoothed temperature
 // (with hysteresis), which trails the sensor, so the readout says which
-// one it reads: "smoothed 65 °C → 20 %". When the sensor's own reading
-// (`live`) prints as a different figure, it goes in front: "now 61 °C ·
-// smoothed 65 °C → 20 %" (the chart marks only the smoothed one). Two
-// readings that round to the same degree are one figure: "now 45 °C ·
-// smoothed 45 °C" would read as a disagreement that is not there.
-function liveReadoutText(held, p, live) {
-  var l = Number(live), h = Number(held)
-  var apart = isFinite(l) && (!isFinite(h) || Math.round(l) !== Math.round(h))
-  return (apart ? "now " + formatTemp(l) + " · " : "") + "smoothed " + readoutText(held, p)
+// one it reads and what the curve commands there: "smoothed 65 °C → 20 %
+// PWM". The sensor's own reading is not repeated (the chart marks only
+// the smoothed one).
+function liveReadoutText(held, p) {
+  return "smoothed " + readoutText(held, p) + " PWM"
 }
 
 // ---- keyboard on the curve (CurveEditor's "Points" stop) ------------------
@@ -455,8 +461,8 @@ function rpmText(f) {
   return rpm === 0 ? "off" : rpm + " rpm"
 }
 
-// The meter's tooltip head: the rpm against the calibrated maximum the
-// bar is measured on, "903 of 1580 rpm"; "" without both.
+// The meter's tooltip head: the rpm against the fan's calibrated maximum,
+// "903 of 1580 rpm"; "" without both.
 function meterText(f) {
   if (!hasMax(f) || f.rpm === null || f.rpm === undefined || !isFinite(Number(f.rpm))) return ""
   return Math.round(Number(f.rpm)) + " of " + Math.round(Number(f.max_rpm)) + " rpm"
@@ -513,14 +519,12 @@ function commandText(f) {
   return p === "" ? "" : "PWM " + p
 }
 
-// The fan row's tooltip, one line per fact: the rpm against the maximum
-// the bar is measured on ("903 of 1580 rpm", or why there is none), the
-// commanded PWM, and for a PWM-deaf fan how to make it controllable.
+// The fan row's tooltip, one line per fact: the rpm against the fan's
+// calibrated maximum ("903 of 1580 rpm"), the commanded PWM, and for a
+// PWM-deaf fan how to make it controllable.
 function fanTip(f) {
   var lines = []
   if (hasMax(f)) lines.push(meterText(f))
-  else if (f && f.kind === "gpu") lines.push("No bar: the card reports no rpm ceiling and stops this fan while the GPU is cool")
-  else if (fanTag(f) === "uncalibrated") lines.push("No bar: uncalibrated, no maximum to measure the rpm against")
   if (ignoresPwm(f)) lines.push("Ignores PWM. " + fanHint(f))
   else if (commandText(f) !== "") lines.push(commandText(f) + " commanded")
   return lines.filter(function(l) { return l !== "" }).join("\n")
@@ -530,14 +534,26 @@ function clamp01(s) {
   return Math.max(0, Math.min(1, isFinite(s) ? s : 0))
 }
 
-// Fill of the speed bar: what the fan measurably does, its rpm as a share
-// of its calibrated maximum. A fan without a calibrated maximum (the GPU
-// fan, whose driver reports no ceiling) has nothing to fill it with: 0,
-// and the page draws no track for it at all (the command is a different
-// quantity, so it does not stand in).
-function speedShare(f) {
-  if (!hasMax(f) || f.rpm === null || f.rpm === undefined) return 0
-  return clamp01(Number(f.rpm) / Number(f.max_rpm))
+// The one rpm scale all the fan bars (and the Overview sparkline) share, so
+// lengths compare across fans: 0 to the largest calibrated maximum or rpm
+// seen among `fans`, rounded up to 500 (at least 500).
+function rpmScale(fans) {
+  var top = 0
+  var list = fans || []
+  for (var i = 0; i < list.length; i++) {
+    var m = Number(list[i].max_rpm), r = Number(list[i].rpm)
+    if (isFinite(m) && m > top) top = m
+    if (list[i].rpm !== null && list[i].rpm !== undefined && isFinite(r) && r > top) top = r
+  }
+  return Math.max(500, Math.ceil(top / 500) * 500)
+}
+
+// Fill of the speed bar: the fan's rpm as a share of the shared `scale`
+// (rpmScale), so the GPU fan, which reports no maximum, gets a bar too.
+function speedShare(f, scale) {
+  var sc = Number(scale)
+  if (!f || f.rpm === null || f.rpm === undefined || !isFinite(sc) || sc <= 0) return 0
+  return clamp01(Number(f.rpm) / sc)
 }
 
 // The commanded duty as a share; 0 when omarchy-fand is not commanding
@@ -564,7 +580,7 @@ function cpuFanRpm(st) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    ROLE_SHORT: ROLE_SHORT, PROFILE_ICONS: PROFILE_ICONS, PROFILE_SHORT: PROFILE_SHORT, T_MIN: T_MIN, T_MAX: T_MAX,
+    ROLE_SHORT: ROLE_SHORT, PROFILE_ICONS: PROFILE_ICONS, PROFILE_SHORT: PROFILE_SHORT, PROFILE_NAMES: PROFILE_NAMES, profileName: profileName, rpmScale: rpmScale, T_MIN: T_MIN, T_MAX: T_MAX,
     plain: plain, sensor: sensor, sensorTemp: sensorTemp, formatTemp: formatTemp, connectedFans: connectedFans,
     curveTabs: curveTabs, findTab: findTab, interp: interp, clonePoints: clonePoints, movePoint: movePoint,
     addPoint: addPoint, removePoint: removePoint, pointsArg: pointsArg, curveRequest: curveRequest,

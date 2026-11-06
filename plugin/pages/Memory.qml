@@ -5,8 +5,8 @@ import qs.Commons as Commons
 import "../lib/memory.js" as Mem
 import "../components"
 
-// Memory page: one question, "am I running out?". The header figure is
-// RAM used; under it a bar each for RAM, swap and VRAM; then the DIMM
+// Memory page: one question, "am I running out?". No header figure (the RAM
+// bar is it); a bar each for RAM, swap and VRAM; then the DIMM
 // table (SMBIOS, root only) and SPD profiles when the daemon can read
 // them. Nothing here is tunable; the page reads `info` once and the status
 // stream after that. A full bar is not a fault (a full VRAM is llama-server
@@ -28,7 +28,6 @@ Column {
   property bool infoFailed: false
 
   readonly property var usage: Mem.usageRows(st, info)
-  readonly property var head: Mem.memHeadline(st, strings.t("memory.ram.used"))
   readonly property var dimms: Mem.dimmRows(info)
   readonly property var populated: dimms.filter(function(r) { return r.populated })
   readonly property string dimmHint: Mem.dimmHint(info)
@@ -84,11 +83,9 @@ Column {
     return String(row[key] || "")
   }
 
-  // The dim tag after a cell: "above 6000 rating" after a speed past the
-  // part's; "· 43 °C" after the part when the module's temperature sensor
-  // reads (Mem.dimmTemps; the `i`th populated row).
+  // The dim tag after a cell: "· 43 °C" after the part when the module's
+  // temperature sensor reads (Mem.dimmTemps; the `i`th populated row).
   function cellTag(row, key, i) {
-    if (key === "speed") return row.oc ? page.strings.t("memory.dimm.oc").arg(row.rated) : ""
     if (key === "part") return i < dimmTemps.length && dimmTemps[i] !== "" ? "· " + dimmTemps[i] : ""
     return ""
   }
@@ -110,8 +107,6 @@ Column {
     width: parent.width
     title: page.strings.t("page.memory")
     caption: page.st ? page.caption : page.strings.t("overview.offline")
-    value: page.alive ? page.head.value : ""
-    valueLabel: page.head.valueLabel
   }
 
   // ---- usage ----
@@ -248,7 +243,7 @@ Column {
         Repeater {
           model: page.columns
           // A cell: its text in fg (the slot name dim) and, after it, a
-          // dim tag when the row carries one ("above 6000 rating" after the speed).
+          // dim tag when the row carries one (the part's temperature).
           Item {
             id: cellItem
             required property var modelData

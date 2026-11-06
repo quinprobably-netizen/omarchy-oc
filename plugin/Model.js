@@ -619,8 +619,10 @@ function gpuTile(st, idleText) {
 // A tile's sparkline samples (missing samples are gaps, zeros stay zeros).
 // A GPU in rc6 reads 0 MHz for a sample or two between frames even under
 // load; on a 2-minute sparkline those blips draw as a comb of spikes. A run
-// of at most two zeros between busy samples holds the previous clock; a
-// longer run is real idle and stays at 0. A blip at the very start of the
+// of at most two zeros after a busy sample (before another busy sample, a
+// gap or the window's end) holds the previous clock, so the line never
+// notches below the firmware floor while the GPU is awake; a longer run
+// is real idle and stays at 0. A blip at the very start of the
 // window (its busy sample has scrolled off) takes the first clock after
 // it, so the line does not open with a ramp up from 0.
 function tileSeries(st, tile) {
@@ -634,7 +636,7 @@ function tileSeries(st, tile) {
     if (out[i] !== 0 || !(out[i - 1] > 0)) continue
     var j = i
     while (j < out.length && out[j] === 0) j++
-    if (j < out.length && j - i <= 2 && out[j] > 0) for (var k = i; k < j; k++) out[k] = out[i - 1]
+    if (j - i <= 2) for (var k = i; k < j; k++) out[k] = out[i - 1]
     i = j - 1
   }
   return out
@@ -694,32 +696,30 @@ function fanList(fans) {
 }
 
 // The headline is the CPU fan's speed ("507 rpm"); the title names the fan
-// it is and the curve in force ("Fans · CPU · Perf curve"), so it does
+// it is and the curve in force ("Fans · CPU · Cool curve"), so it does
 // not read as a second active OC profile. The other fans line up under it
-// by name, a resting fan as "off". `maxRpm` is the CPU fan's calibrated maximum
-// (omarchy-fand knows it; the pushed status does not), the sparkline's
-// ceiling; unknown, the ceiling is the series' own peak rounded up, with
-// the floor still pinned at 0.
-// `profileLabel` is the curve's name as the Fans page chip prints it
-// ("Perf"; lib/fans.js profileOptions), else the token in sentence case,
-// shortened the same way.
+// by name, a resting fan as "off". `maxRpm` is the largest calibrated
+// maximum among the fans (omarchy-fand knows it; the pushed status does
+// not): with the fastest rpm seen live and in the series it makes the one
+// rpm scale every fan is drawn on (rounded up to 500, the Fans page bars
+// use it too), the sparkline's ceiling, its floor pinned at 0.
+// `profileLabel` is the curve's display name as the Fans page prints it
+// ("Cool"; lib/fans.js profileOptions), else the token's display name.
 function fansTile(st, maxRpm, profileLabel) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
   var cpu = null, rest = []
+  var top = num(maxRpm) > 0 ? num(maxRpm) : 0
   for (var i = 0; i < list.length; i++) {
     var x = list[i]
     if (num(x.rpm) === null) continue
+    if (num(x.rpm) > top) top = num(x.rpm)
     if (x.role === "cpu" && cpu === null) cpu = x
     else rest.push(x)
   }
-  var max = num(maxRpm)
-  if (max === null || max <= 0) {
-    var peak = 0
-    var vals = series(st, "fan_cpu")
-    for (var j = 0; j < vals.length; j++) if (isFinite(vals[j]) && vals[j] > peak) peak = vals[j]
-    max = Math.max(1000, Math.ceil(peak / 500) * 500)
-  }
+  var vals = series(st, "fan_cpu")
+  for (var j = 0; j < vals.length; j++) if (isFinite(vals[j]) && vals[j] > top) top = vals[j]
+  var max = Math.max(1000, Math.ceil(top / 500) * 500)
   return {
     title: "Fans" + (cpu ? " · " + fanName(cpu) : "") + (f && f.profile ? " · " + fanProfileName(f.profile, profileLabel) + " curve" : ""),
     value: cpu ? (num(cpu.rpm) === 0 ? "off" : fmt(cpu.rpm, 0, " rpm")) : "—",
@@ -730,8 +730,8 @@ function fansTile(st, maxRpm, profileLabel) {
   }
 }
 
-// lib/fans.js PROFILE_SHORT: the one name the chip row cannot fit.
-var FAN_PROFILE_SHORT = { performance: "Perf" }
+// lib/fans.js PROFILE_NAMES: the daemon's ids, shown under these names.
+var FAN_PROFILE_SHORT = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Custom" }
 
 function fanProfileName(token, label) {
   var l = plain(label || "")

@@ -31,7 +31,8 @@ test("the fans page is wired into the rail", () => {
 test("curve tabs skip sensors this machine lacks and roles without fans", () => {
   const tabs = F.curveTabs(status)
   assert.deepEqual(tabs.map(t => t.key), ["cpu:cpu", "case:cpu", "case:gpu"])
-  assert.deepEqual(tabs.map(t => t.label), ["CPU ← CPU", "Case ← CPU", "Case ← GPU"], "every tab fan ← sensor, the fan by its row's name; five of them must fit the strip")
+  assert.deepEqual(tabs.map(t => t.label), ["CPU  CPU temp", "Case  CPU temp", "Case  GPU temp"], "every tab fan, then sensor; five of them must fit the strip")
+  assert.deepEqual(tabs.map(t => [t.fan, t.sensorText]), [["CPU", "CPU temp"], ["Case", "CPU temp"], ["Case", "GPU temp"]], "the page draws the fan in normal text, the sensor dim")
   const noCase = { ...status, fans: [status.fans[0]] }
   assert.deepEqual(F.curveTabs(noCase).map(t => t.key), ["cpu:cpu"])
   assert.equal(F.findTab(tabs, "missing").key, "cpu:cpu")
@@ -77,14 +78,14 @@ test("fans copy: no y axis title (the ticks end in %), BIOS beside the curve str
   }
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
   const order = page.match(/readonly property var focusables: \[(.*)\]/)[1].split(",").map(s => s.trim())
-  assert.deepEqual(order.slice(0, 3), ["fandCard", "profileSeg", "biosToggle"], "Tab reaches BIOS right after the curve strip")
+  assert.deepEqual(order.slice(0, 5), ["fandCard", "fanRepeater", "profileSeg", "biosToggle", "curveTabSeg"], "Tab walks the page top to bottom: the fans, then the Curve section's presets, BIOS, tabs")
 })
 
 test("profile options are short enough for one segmented row", () => {
   assert.deepEqual(F.profileOptions(status), [
-    { value: "silent", label: "Silent" },
-    { value: "balanced", label: "Balanced" },
-    { value: "performance", label: "Perf" },
+    { value: "silent", label: "Quiet" },
+    { value: "balanced", label: "Normal" },
+    { value: "performance", label: "Cool" },
   ])
   assert.deepEqual(F.profileOptions(null), [])
 })
@@ -111,28 +112,27 @@ test("rpm and percent text", () => {
   assert.equal(F.commandText({ percent: 35.3 }), "PWM 35 %", "the commanded duty: tooltip text only, no mark on the rpm bar")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
-  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature")
-  assert.equal(F.liveReadoutText(65.4, 20.2, 61), "now 61 °C · smoothed 65 °C → 20 %", "the sensor now, in front, when it prints as a different figure")
-  assert.equal(F.liveReadoutText(65.4, 20.2, 65.2), "smoothed 65 °C → 20 %", "same rounded degree: one figure")
-  assert.equal(F.liveReadoutText(44.6, 0, 45.4), "smoothed 45 °C → 0 %", "0.8 apart but both print 45: one figure, never 'now 45 · smoothed 45'")
-  assert.equal(F.liveReadoutText(65.4, 20.2, 64.4), "now 64 °C · smoothed 65 °C → 20 %", "one degree apart once rounded: both")
-  assert.equal(F.liveReadoutText(65.4, 20.2, NaN), "smoothed 65 °C → 20 %")
-  assert.equal(F.liveReadoutText(NaN, 0, 61), "now 61 °C · smoothed NaN °C → 0 %".replace("NaN", "NaN"), "no smoothed value yet: the sensor still reads")
+  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 % PWM", "the live readout names the smoothed temperature and the PWM it commands")
+  assert.equal(F.liveReadoutText(65.4, 20.2, 61), "smoothed 65 °C → 20 % PWM", "no 'now' reading: the sensor figure is not repeated")
 })
 
-test("the meter is measured rpm over the calibrated max; a fan without a max has an empty meter", () => {
-  assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: 1000 }), 0.5, "rpm share, not the command")
-  assert.equal(F.speedShare({ percent: null, rpm: 500, max_rpm: 1000 }), 0.5, "BIOS mode: still the rpm share")
-  assert.equal(F.speedShare({ percent: 35, rpm: 500 }), 0, "no calibrated max (GPU fan): no other quantity stands in")
-  assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: null }), 0)
-  assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: 0 }), 0)
-  assert.equal(F.speedShare({ percent: null, rpm: 500 }), 0)
-  assert.equal(F.speedShare(null), 0)
+test("the meter is rpm over one scale shared by every fan", () => {
+  assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: 1000 }, 1000), 0.5, "rpm share, not the command")
+  assert.equal(F.speedShare({ percent: null, rpm: 500, max_rpm: 1000 }, 1000), 0.5, "BIOS mode: still the rpm share")
+  assert.equal(F.speedShare({ percent: 35, rpm: 500 }, 2000), 0.25, "no calibrated max (GPU fan): same scale, it gets a bar")
+  assert.equal(F.speedShare({ percent: 35, rpm: 500 }, 0), 0, "no scale: no bar")
+  assert.equal(F.speedShare({ percent: null, rpm: null }, 1000), 0)
+  assert.equal(F.speedShare(null, 1000), 0)
+  const fans = [{ rpm: 900, max_rpm: 1580 }, { rpm: 300, max_rpm: 1650 }, { rpm: 3059 }, { rpm: 0 }]
+  assert.equal(F.rpmScale(fans), 3500, "the largest of the calibrated maxima and the rpm seen, rounded up to 500")
+  assert.equal(F.rpmScale(fans.slice(0, 2)), 2000)
+  assert.equal(F.rpmScale([]), 500)
+  assert.equal(F.rpmScale([{ rpm: null }]), 500)
   assert.equal(F.hasMax({ max_rpm: 1650 }), true)
   assert.equal(F.hasMax({ max_rpm: 0 }), false)
   assert.equal(F.hasMax({}), false)
   assert.equal(F.hasMax(null), false)
-  assert.equal(F.speedShare({ percent: 35, rpm: 1500, max_rpm: 1000 }), 1, "clamped")
+  assert.equal(F.speedShare({ percent: 35, rpm: 1500, max_rpm: 1000 }, 1000), 1, "clamped")
   assert.equal(F.commandShare({ percent: 35 }), 0.35)
   assert.equal(F.commandShare({ percent: null }), 0)
   assert.equal(F.hasCommand, undefined, "no duty mark on the rpm track: the status has no floor rpm to place it with")
@@ -143,8 +143,9 @@ test("labels", () => {
   assert.equal(F.modeLabel({ ...status, mode: "auto" }, true), "BIOS")
   assert.equal(F.modeLabel({ ...status, calibration: { progress: 0.42 } }, true), "calibrating 42 %")
   assert.equal(F.modeLabel(null, true), "offline")
-  assert.equal(F.profileLabel(status), "Balanced")
-  assert.equal(F.profileLabel({ ...status, profile: "custom" }), "custom")
+  assert.equal(F.profileLabel(status), "Normal", "the display name, the daemon id stays on the wire")
+  assert.equal(F.profileLabel({ ...status, profile: "custom" }), "Custom")
+  assert.equal(F.profileName("mine", "<b>"), "‹b›", "an unknown id keeps the daemon's label")
   assert.equal(F.formatTemp(45.2), "45 °C")
   assert.equal(F.formatTemp(NaN), "—")
   assert.equal(F.sensorTemp(status, "cpu"), 45.2)
@@ -161,12 +162,12 @@ test("no on-screen note about what an edit does; the caption stays identity only
 })
 
 test("header caption: the curve by its chip's name, BIOS control, and calibration text", () => {
-  assert.equal(F.caption(status, true), "Balanced curve")
-  assert.equal(F.caption({ ...status, profile: "performance" }, true), "Perf curve", "the chip's short name, no 'curve mode'")
-  assert.equal(F.profileShort({ ...status, profile: "performance" }), "Perf")
+  assert.equal(F.caption(status, true), "Normal curve")
+  assert.equal(F.caption({ ...status, profile: "performance" }, true), "Cool curve", "the chip's name, no 'curve mode'")
+  assert.equal(F.profileShort({ ...status, profile: "performance" }), "Cool")
   assert.equal(F.caption({ ...status, mode: "auto" }, true), "BIOS control", "the BIOS switch is the alternative to a curve")
-  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true), "Balanced curve · calibrating", "the progress is the button's")
-  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true), "Balanced curve · re-testing")
+  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true), "Normal curve · calibrating", "the progress is the button's")
+  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true), "Normal curve · re-testing")
   assert.equal(F.caption(null, true), "Offline")
   assert.equal(F.calibrationText(status), "")
   assert.equal(F.calibrationText({ ...status, calibration: { kind: "calibrate", step: "CPU fan: finding start", progress: 0.3 } }), "CPU fan: finding start · 30 %")
@@ -195,7 +196,10 @@ test("fan names match the Overview's (one name per fan everywhere)", () => {
   assert.deepEqual(F.fanRows(status, null).map(r => r.name), ["CPU", "Case 1"])
 })
 
-test("the CPU fan's calibrated maximum for the Overview sparkline", () => {
+test("the largest calibrated maximum for the Overview sparkline", () => {
+  const two = { ...status, fans: [{ ...status.fans[0], max_rpm: 1650 }, { ...status.fans[1], max_rpm: 2100 }] }
+  assert.equal(F.maxRpm(two), 2100, "any role: the largest")
+  assert.equal(F.maxRpm(two, "cpu"), 1650)
   assert.equal(F.maxRpm({ ...status, fans: [{ ...status.fans[0], max_rpm: 1650 }] }, "cpu"), 1650)
   assert.equal(F.maxRpm(status, "cpu"), null, "uncalibrated: no max")
   assert.equal(F.maxRpm({ ...status, fans: [{ ...status.fans[0], max_rpm: 0 }] }, "cpu"), null)
@@ -282,7 +286,7 @@ test("PWM-deaf fans get a tag, a fix hint (in the row's tooltip) and a re-test s
   assert.match(F.fanTip(deaf), /^Ignores PWM\. 3-pin fan: set this header to Voltage mode/, "the tooltip carries the fix; nothing under the row")
   assert.equal(F.fanTip({ ...ok, rpm: 903, max_rpm: 1580, percent: 35 }), "903 of 1580 rpm\nPWM 35 % commanded")
   assert.equal(F.fanTip({ ...ok, rpm: 903, max_rpm: 1580, percent: null }), "903 of 1580 rpm", "BIOS mode: no command to name")
-  assert.equal(F.fanTip({ connected: true, calibrated: false, rpm: 500, percent: 20 }), "No bar: uncalibrated, no maximum to measure the rpm against\nPWM 20 % commanded")
+  assert.equal(F.fanTip({ connected: true, calibrated: false, rpm: 500, percent: 20 }), "PWM 20 % commanded", "no 'no bar' note: every fan has a bar on the shared scale")
   assert.equal(F.fanTip(null), "")
   const st = { calibration: { kind: "retest", progress: 0.5, fans: ["it/pwm2"] } }
   assert.equal(F.retestRunning(st, "it/pwm2"), true)
@@ -302,9 +306,9 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
     ],
   }
   assert.deepEqual(F.connectedFans(st).map(f => f.id), ["it/pwm1", "xe/gpu"])
-  assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU ← CPU", "GPU ← GPU", "GPU ← VRAM"])
+  assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU  CPU temp", "GPU  GPU temp", "GPU  VRAM temp"])
   assert.equal(F.fanTag(st.fans[1]), "", "no calibrated max: the row reads just \"off\"; the tooltip says why there is no bar")
-  assert.match(F.fanTip({ ...st.fans[1], percent: 0 }), /^No bar: the card reports no rpm ceiling[^\n]*\nPWM 0 % commanded$/)
+  assert.equal(F.fanTip({ ...st.fans[1], percent: 0 }), "PWM 0 % commanded")
   assert.equal(F.rpmText(st.fans[1]), "off")
   assert.equal(F.fanTag({ ...st.fans[1], max_rpm: 3000 }), "", "with a max the GPU fan reads like any other")
   assert.equal(F.fanTip({ ...st.fans[1], max_rpm: 3000, rpm: 1500 }), "1500 of 3000 rpm")
@@ -313,7 +317,7 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
 test("fan labels from the daemon are shown as plain text, markup neutralised", () => {
   const st = { ...status, fans: [{ ...status.fans[0], label: "<img src=x>" }] }
   assert.equal(F.fanRows(st, null)[0].label, "‹img src=x›")
-  assert.equal(F.curveTabs({ ...st, sensors: [{ id: "cpu", label: "<b>CPU</b>" }] })[0].label, "CPU ← ‹b›CPU‹/b›")
+  assert.equal(F.curveTabs({ ...st, sensors: [{ id: "cpu", label: "<b>CPU</b>" }] })[0].label, "CPU  ‹b›CPU‹/b› temp")
 })
 
 test("keyboard on the curve: select the nearest point, nudge by 1 °C or 5 % within the daemon's rules", () => {

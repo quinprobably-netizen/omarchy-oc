@@ -22,10 +22,6 @@ Item {
   // What the curve is evaluated at: omarchy-fand's smoothed (held)
   // temperature. The readout names it "smoothed".
   property real currentTemp: NaN
-  // The sensor's reading now, which the smoothed value trails: named in
-  // the live readout ("now 52 °C · smoothed 56 °C → 9 %") when the two
-  // print as different degrees; the chart marks only the smoothed one.
-  property real liveTemp: NaN
   // What the x axis measures: the sensor driving this curve ("GPU
   // temperature"). The y axis has no title: its ticks end in %.
   property string axisLabel: ""
@@ -282,7 +278,7 @@ Item {
   // Value readout: the point under the cursor (or being dragged) above its
   // handle, boxed like a tooltip; with nothing hovered, the live operating
   // point as plain dim text at the top of its dashed line ("smoothed 57 °C
-  // → 12 %": the smoothed temperature the curve is read at, and what it
+  // → 12 % PWM": the smoothed temperature the curve is read at, and what it
   // commands there). It lives in the band above the plot (padT reserves
   // its height), so even a point at 100 % keeps it clear of the handle.
   // Its size is kept while hidden: padT depends on it.
@@ -295,7 +291,6 @@ Item {
     // The pointer between handles: the curve at its temperature, plain.
     readonly property bool probe: !has && isFinite(root.probeTemp) && root.shown.length > 0
     readonly property bool live: !has && !probe && isFinite(root.currentTemp) && root.shown.length > 0
-    readonly property real liveT: live ? Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp)) : 0
     readonly property real liveP: live ? Fans.interp(root.shown, root.currentTemp) : 0
     visible: has || probe || live
     color: has ? Color.tooltip.background : "transparent"
@@ -304,7 +299,9 @@ Item {
     radius: Style.cornerRadius
     width: readoutText.implicitWidth + Style.space(10)
     height: readoutText.implicitHeight + Style.space(4)
-    x: Math.min(root.width - width, Math.max(0, (has ? root.xOf(pt[0]) : probe ? root.xOf(root.probeTemp) : live ? root.xOf(liveT) : 0) - width / 2))
+    // The live readout is plain text left-aligned with the plot's left
+    // edge; a point's or the pointer's sits over what it reads.
+    x: live ? root.padL - Style.space(5) : Math.min(root.width - width, Math.max(0, (has ? root.xOf(pt[0]) : probe ? root.xOf(root.probeTemp) : 0) - width / 2))
     y: has ? Math.max(0, root.yOf(pt[1]) - height - root.handle) : 0
 
     Text {
@@ -315,7 +312,7 @@ Item {
       // band's height steady.
       text: readout.has ? (readout.keyed ? Fans.keyReadoutText(readout.pt[0], readout.pt[1], root.keyMode, root.keyWords) : Fans.readoutText(readout.pt[0], readout.pt[1]))
         : readout.probe ? Fans.readoutText(root.probeTemp, Fans.interp(root.shown, root.probeTemp))
-        : readout.live ? Fans.liveReadoutText(root.currentTemp, readout.liveP, root.liveTemp) : Fans.liveReadoutText(0, 0)
+        : readout.live ? Fans.liveReadoutText(root.currentTemp, readout.liveP) : Fans.liveReadoutText(0, 0)
       color: readout.has ? Color.tooltip.text : Qt.darker(root.foreground, 1.4)
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption

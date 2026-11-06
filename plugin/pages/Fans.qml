@@ -38,6 +38,8 @@ Column {
 
   readonly property bool fansAlive: alive && fst !== null
   readonly property var rows: Fans.fanRows(fst, st)
+  // One rpm scale for every bar, so their lengths compare.
+  readonly property real rpmScale: Fans.rpmScale(rows)
   readonly property var tabs: Fans.curveTabs(fst)
   property string tabKey: ""
   readonly property var tab: Fans.findTab(tabs, tabKey)
@@ -45,7 +47,8 @@ Column {
   readonly property bool biosMode: fansAlive && fst.mode === "auto"
   readonly property bool critical: fansAlive && Fans.hasCritical(fst)
   readonly property bool stalled: fansAlive && Fans.hasStall(fst)
-  // The header corner shows the CPU sensor; the row under it the rest.
+  // The header corner shows the CPU sensor (nothing lower on the page
+  // repeats it); the Sensors row the rest.
   readonly property var cpuSensor: fansAlive ? Fans.sensor(fst, "cpu") : null
   readonly property var otherSensors: fansAlive ? Fans.sensorRows(fst, "cpu") : []
   // Motherboard sensors from omarchy-ocd's platform readings (chipset,
@@ -163,10 +166,10 @@ Column {
   }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // Tab walks the controls; the curve tabs are the strip above the editor,
-  // so ←/→ on it switch curves.
+  // Tab walks the page top to bottom; the curve tabs are the strip above
+  // the editor, so ←/→ on it switch curves.
   property int cursor: -1
-  readonly property var focusables: [fandCard, profileSeg, biosToggle, fanRepeater, curveTabSeg, curveEditor, calibrateButton]
+  readonly property var focusables: [fandCard, fanRepeater, profileSeg, biosToggle, curveTabSeg, curveEditor, calibrateButton]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -271,42 +274,6 @@ Column {
     readings: page.boardSensors
   }
 
-  // ---- fan curve (omarchy-fand's profile; "profile" on this panel means
-  // a CPU/GPU profile) ----
-  // The curve in force, and at the row's end the alternative to any of
-  // them: the BIOS running the fans on its own curve (then no curve is
-  // selected and the caption says "BIOS control").
-  Item {
-    visible: page.fansAlive
-    width: parent.width
-    implicitHeight: Math.max(profileLabel.implicitHeight, profileSeg.implicitHeight, biosToggle.implicitHeight)
-
-    RowLabel { id: profileLabel; root: page.root; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("fans.profile") }
-    Segmented {
-      id: profileSeg
-      anchors.left: profileLabel.right
-      anchors.leftMargin: Style.space(8)
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === profileSeg
-      options: Fans.profileOptions(page.fst)
-      value: page.fansAlive && !page.biosMode ? String(page.fst.profile || "") : ""
-      enabled: page.fansAlive && !page.calibrating
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.setProfile(v) }
-    }
-    Toggle {
-      id: biosToggle
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === biosToggle
-      label: page.strings.t("fans.bios")
-      checked: page.biosMode
-      enabled: page.fansAlive && !page.calibrating
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onToggled: function(on) { page.setBios(on) }
-    }
-  }
-
   // ---- fans ----
   SectionLabel {
     visible: page.fansAlive && page.rows.length > 0
@@ -333,18 +300,15 @@ Column {
     function keyActivate() { if (keyAt >= 0) page.retest(deafIds[keyAt]) }
 
     // One fan on the panel's meter grid: name (label column) | bar (rpm
-    // over the calibrated maximum) | "549 rpm" right-aligned in the value
-    // column. One quantity per bar: the commanded PWM, the maximum the bar
-    // is measured on and why a bar is missing are the row's tooltip.
+    // on the one scale every fan shares) | "549 rpm" right-aligned in the
+    // value column. One quantity per bar: the commanded PWM and the fan's
+    // own calibrated maximum are the row's tooltip.
     Item {
       id: fanRow
       required property var modelData
       readonly property bool deaf: Fans.ignoresPwm(modelData)
       readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
       readonly property bool resting: !modelData.stalled && Model.num(modelData.rpm) === 0
-      // No calibrated maximum (the GPU fan): nothing to measure the rpm
-      // against, so the row is name and reading alone on the same grid.
-      readonly property bool hasMax: Fans.hasMax(modelData)
       width: parent.width
       implicitHeight: Math.max(nameLabel.implicitHeight, rpm.implicitHeight, retestButton.visible ? retestButton.implicitHeight : 0, Style.space(18))
 
@@ -362,13 +326,10 @@ Column {
         text: fanRow.modelData.name
       }
 
-      // The fill is what the fan measurably does (rpm over its calibrated
-      // maximum), empty at rest. A fan with no known maximum gets no track
-      // at all: the scale is absent, not drawn empty. A stalled one keeps
-      // its track for the urgent dot.
+      // The fill is what the fan measurably does (its rpm on the shared
+      // scale), empty at rest; a stalled one shows an urgent dot.
       Rectangle {
         id: track
-        visible: fanRow.hasMax || fanRow.modelData.stalled
         anchors.left: nameLabel.right
         anchors.leftMargin: Style.space(8)
         anchors.right: retestButton.visible ? retestButton.left : rpm.left
@@ -384,7 +345,7 @@ Column {
           color: fanRow.modelData.stalled ? page.urgent : page.root.dataColor
           // Empty at rest; a stalled fan (0 rpm when it should spin) keeps
           // an urgent dot so the empty track is not mistaken for rest.
-          width: fanRow.modelData.stalled ? height : parent.width * Fans.speedShare(fanRow.modelData)
+          width: fanRow.modelData.stalled ? height : parent.width * Fans.speedShare(fanRow.modelData, page.rpmScale)
           Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         }
       }
@@ -439,17 +400,16 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  // ---- curve editor ----
-  // Edits land on omarchy-fand as they are made ("instant"); how to edit,
-  // that an edit to a built-in curve saves as Custom, what 0 % does, how
-  // a role with several curves picks one and what the BIOS switch does
-  // are the heading's "?".
+  // ---- curve ----
+  // Everything here takes effect as it is touched. How to edit, that an
+  // edit to a built-in curve saves as Custom, what 0 % does, how a role
+  // with several curves picks one and what the BIOS switch does are the
+  // heading's "?".
   SectionLabel {
-    visible: page.fansAlive && page.tab !== null
+    visible: page.fansAlive
     root: page.root
     width: parent.width
     text: page.strings.t("fans.curve")
-    hint: page.strings.t("fans.hint.instant")
     info: (page.fansAlive && page.fst.profile !== "custom"
       ? page.strings.t("fans.curve.hint.fork").arg(Fans.profileLabel(page.fst))
       : page.strings.t("fans.curve.hint"))
@@ -458,11 +418,44 @@ Column {
       + " " + page.strings.t("fans.bios.info")
   }
 
-  Segmented {
+  // The curve in force (Quiet / Normal / Cool / Full / Custom), and at the
+  // row's end the alternative to any of them: the BIOS running the fans on
+  // its own curve (then no curve is selected and the caption says "BIOS
+  // control").
+  Item {
+    visible: page.fansAlive
+    width: parent.width
+    implicitHeight: Math.max(profileSeg.implicitHeight, biosToggle.implicitHeight)
+
+    Segmented {
+      id: profileSeg
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === profileSeg
+      options: Fans.profileOptions(page.fst)
+      value: page.fansAlive && !page.biosMode ? String(page.fst.profile || "") : ""
+      enabled: page.fansAlive && !page.calibrating
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onChanged: function(v) { page.setProfile(v) }
+    }
+    Toggle {
+      id: biosToggle
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === biosToggle
+      label: page.strings.t("fans.bios")
+      checked: page.biosMode
+      enabled: page.fansAlive && !page.calibrating
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onToggled: function(on) { page.setBios(on) }
+    }
+  }
+
+  CurveTabs {
     id: curveTabSeg
     visible: page.fansAlive && page.tabs.length > 1
     hasCursor: page.focused === curveTabSeg
-    options: page.tabs.map(function(t) { return { value: t.key, label: t.label } })
+    options: page.tabs.map(function(t) { return { value: t.key, fan: t.fan, sensorText: t.sensorText } })
     value: page.tab ? page.tab.key : ""
     enabled: page.fansAlive
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -470,10 +463,9 @@ Column {
   }
 
   // The curve is fed omarchy-fand's smoothed temperature (with
-  // hysteresis), which trails the sensor the header shows; the editor
-  // marks the smoothed one and names both in its readout when they print
-  // as different figures, so the two readings never look like a
-  // disagreement. The y ticks end in %, so the axis has no title.
+  // hysteresis), which trails the sensor; the editor marks the smoothed
+  // one and its readout names it ("smoothed 43 °C → 38 % PWM"). The y
+  // ticks end in %, so the axis has no title.
   CurveEditor {
     id: curveEditor
     visible: page.fansAlive && page.tab !== null
@@ -484,7 +476,6 @@ Column {
     keyWords: ({ select: page.strings.t("fans.curve.key.select"), temp: page.strings.t("fans.curve.key.temp"), duty: page.strings.t("fans.curve.key.duty") })
     points: page.tab ? page.tab.points : []
     currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
-    liveTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).temp) : NaN
     axisLabel: Fans.axisLabel(page.fst, page.tab)
     stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
     stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
