@@ -267,14 +267,23 @@ function profileOptions(st) {
   })
 }
 
-// Under the title: the curve in force by its chip's name, "Cool curve";
-// "BIOS control" when the board runs the fans (the BIOS switch is the
-// alternative, so there is no "curve mode"); "· calibrating" or
-// "· re-testing" after it while omarchy-fand works (the progress is the
-// button's, not repeated here).
-function caption(st, alive) {
+// "Four fans", "One fan": the caption's count, a word up to twelve.
+var COUNT_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
+function fanCount(n) {
+  var k = Math.max(0, Math.round(Number(n) || 0))
+  return (k < COUNT_WORDS.length ? COUNT_WORDS[k] : String(k)) + (k === 1 ? " fan" : " fans")
+}
+
+// Under the title: how many fans and what runs them, "Four fans on the
+// Quiet curve set" (the set by its tab's name); "Four fans under BIOS
+// control" when the board runs them (the BIOS switch is the alternative,
+// so there is no "curve mode"); "· calibrating" or "· re-testing" after it
+// while omarchy-fand works (the progress is the button's, not repeated
+// here). `n` defaults to the connected fans.
+function caption(st, alive, n) {
   if (!st || !alive) return "Offline"
-  var head = st.mode === "auto" ? "BIOS control" : profileShort(st) + " curve"
+  var count = fanCount(n === undefined || n === null ? connectedFans(st).length : n)
+  var head = st.mode === "auto" ? count + " under BIOS control" : count + " on the " + profileShort(st) + " curve set"
   if (!st.calibration) return head
   return head + " · " + (st.calibration.kind === "retest" ? "re-testing" : "calibrating")
 }
@@ -490,7 +499,7 @@ function boardSensors(oc) {
     }
     if (!hit) continue
     var chip = String(hit.id).split("/")[0].replace(/_[0-9a-f]+$/i, "")
-    out.push({ id: String(hit.id), label: b.label, text: formatTemp(Number(hit.temp)), tip: "Board sensor (" + plain(chip) + " " + b.sensor + ", Gigabyte's usual wiring)" })
+    out.push({ id: String(hit.id), label: b.label, temp: Number(hit.temp), text: formatTemp(Number(hit.temp)), tip: "Board sensor (" + plain(chip) + " " + b.sensor + ", Gigabyte's usual wiring)" })
   }
   // The memory modules' own sensors (omarchy-ocd's mem.reading.dimm_temps,
   // an SPD hub or jc42 on each DIMM): "DIMM 43 °C" for one module, "DIMM 1
@@ -500,7 +509,7 @@ function boardSensors(oc) {
     var dt = dimms[d] || {}
     if (dt.temp === null || dt.temp === undefined || !isFinite(Number(dt.temp))) continue
     var name = dimms.length === 1 ? "DIMM" : plain(dt.dimm || "DIMM " + (d + 1))
-    out.push({ id: "dimm/" + d, label: name, text: formatTemp(Number(dt.temp)),
+    out.push({ id: "dimm/" + d, label: name, temp: Number(dt.temp), text: formatTemp(Number(dt.temp)),
       tip: "Module sensor (" + plain(dt.driver || "SPD hub") + (dt.dimm ? ", " + plain(dt.dimm) : "") + ")" })
   }
   return out
@@ -578,6 +587,133 @@ function cpuFanRpm(st) {
   return fans.length > 0 && fans[0].rpm !== null ? fans[0].rpm : NaN
 }
 
+// ---- the A+B page: fan picker, curve card, Sensors section ---------------
+
+// The curves of one role, in curveTabs order (CPU first).
+function roleTabs(tabs, role) {
+  return (tabs || []).filter(function(t) { return t.role === role })
+}
+
+// The fan picker's columns: every listed fan (fanRows) with what its
+// curves follow, "CPU temp" or "CPU, GPU temp" (one role's curves drive
+// all of its fans), and its curve key when it has a curve to edit.
+function fanColumns(st, oc) {
+  var tabs = curveTabs(st)
+  return fanRows(st, oc).map(function(f) {
+    var mine = roleTabs(tabs, f.role)
+    f.follows = mine.length > 0 ? mine.map(function(t) { return plain((sensor(st, t.sensor) || {}).label || t.sensor) }).join(", ") + " temp" : ""
+    f.hasCurve = mine.length > 0
+    return f
+  })
+}
+
+// The tab the picker opens for `role`: the one last edited there
+// (`remembered`, a key), else the role's first curve; null without one.
+function roleTab(tabs, role, remembered) {
+  var mine = roleTabs(tabs, role)
+  for (var i = 0; i < mine.length; i++) if (mine[i].key === remembered) return mine[i]
+  return mine.length > 0 ? mine[0] : null
+}
+
+// The curve card's heading for a role: "CPU fan", "GPU fan"; the case
+// curves drive every case fan, so "Case fans" with more than one.
+function curveOwner(st, role) {
+  var n = roleFans(st, role).length
+  if (role === "case") return n > 1 ? "Case fans" : "Case fan"
+  return (ROLE_SHORT[role] || plain(role)) + " fan"
+}
+
+// "follows" / "follow", agreeing with curveOwner.
+function followsVerb(st, role) {
+  return role === "case" && roleFans(st, role).length > 1 ? "follow" : "follows"
+}
+
+// The curve's live operating point for the card's corner, as Segments
+// parts: [["now","h"],["41","n"],["°C","w"],["→","h"],["38","n"],["%","w"]].
+// It is the temperature the curve is actually read at, omarchy-fand's
+// smoothed (held) one, and what the curve commands there. The word is
+// "now" while that matches the sensor, "smoothed" while it trails it.
+// [] without a reading.
+function liveParts(st, tab, points) {
+  if (!tab) return []
+  var s = sensor(st, tab.sensor)
+  if (!s || s.ok === false) return []
+  var held = Number(s.held !== undefined && s.held !== null ? s.held : s.temp)
+  if (!isFinite(held)) return []
+  var now = Number(s.temp)
+  var word = !isFinite(now) || Math.round(now) === Math.round(held) ? "now" : "smoothed"
+  var p = interp(points || tab.points, held)
+  return [[word, "h"], [String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
+}
+
+// The live readout's tooltip: which temperature the curve reads and why.
+function liveTip(st, tab) {
+  if (!tab) return ""
+  var s = sensor(st, tab.sensor)
+  if (!s) return ""
+  var name = plain(s.label || tab.sensor)
+  var now = Number(s.temp), held = Number(s.held)
+  var head = "The curve is read at omarchy-fand's smoothed " + name + " temperature"
+  if (isFinite(now) && isFinite(held) && Math.round(now) !== Math.round(held))
+    return head + " (" + Math.round(held) + " °C; the sensor reads " + Math.round(now) + " °C now)."
+  return head + ", which trails quick spikes so the fans do not hunt."
+}
+
+// The curve switch inside the card for a role with several curves:
+// [{value: key, label: "CPU"}] by sensor name; [] for a single curve.
+function sensorOptions(st, tabs, role) {
+  var mine = roleTabs(tabs, role)
+  if (mine.length < 2) return []
+  return mine.map(function(t) { return { value: t.key, label: plain((sensor(st, t.sensor) || {}).label || t.sensor) } })
+}
+
+// Every sensor for the Sensors section: omarchy-fand's (the curve inputs,
+// the CPU included) then the board's (read-only, Fans.boardSensors), each
+// {id, label, temp, text, urgent, tip, board}.
+function sensorList(st, oc) {
+  var out = []
+  var fand = st && st.sensors ? st.sensors : []
+  for (var i = 0; i < fand.length; i++) {
+    var s = fand[i]
+    var lost = s.ok === false
+    var temp = s.temp === null || s.temp === undefined ? NaN : Number(s.temp)
+    var held = Number(s.held)
+    var tip = "Fan curves can follow it" + (isFinite(held) && isFinite(temp) && Math.round(held) !== Math.round(temp) ? "; smoothed " + Math.round(held) + " °C" : "")
+      + (isFinite(Number(s.critical)) ? "; critical at " + Math.round(Number(s.critical)) + " °C" : "")
+    out.push({ id: String(s.id), label: plain(s.label || s.id), temp: temp, text: lost ? "lost" : formatTemp(temp),
+      urgent: lost || (isFinite(temp) && temp >= Number(s.critical)), lost: lost, tip: tip, board: false })
+  }
+  var board = boardSensors(oc)
+  for (var j = 0; j < board.length; j++) {
+    var b = board[j]
+    out.push({ id: b.id, label: b.label, temp: b.temp, text: b.text, urgent: false, lost: false, tip: b.tip, board: true })
+  }
+  return out
+}
+
+// The Sensors section's summary: a sensor in trouble (lost or at its
+// critical temperature) first, in urgent; else the hottest reading,
+// "hottest Chipset 55 °C". Segments parts; [] with no reading.
+function sensorSummary(list) {
+  var l = list || []
+  for (var i = 0; i < l.length; i++) {
+    if (!l[i].urgent) continue
+    return l[i].lost ? [[l[i].label, "f"], ["lost", "u"]] : [[l[i].label, "f"], [String(Math.round(l[i].temp)), "u"], ["°C", "u"]]
+  }
+  var best = null
+  for (var j = 0; j < l.length; j++) if (isFinite(l[j].temp) && (best === null || l[j].temp > best.temp)) best = l[j]
+  if (!best) return []
+  return [["hottest", "w"], [best.label, "h"], [String(Math.round(best.temp)), "n"], ["°C", "w"]]
+}
+
+// The fan picker's rpm figure and its unit: ["874", "rpm"]; ["off", ""]
+// at rest; ["stalled", ""] when it should spin; ["—", ""] unread.
+function rpmParts(f) {
+  var t = rpmText(f)
+  var m = /^(\d+) rpm$/.exec(t)
+  return m ? [m[1], "rpm"] : [t, ""]
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     ROLE_SHORT: ROLE_SHORT, PROFILE_ICONS: PROFILE_ICONS, PROFILE_SHORT: PROFILE_SHORT, PROFILE_NAMES: PROFILE_NAMES, profileName: profileName, rpmScale: rpmScale, T_MIN: T_MIN, T_MAX: T_MAX,
@@ -593,6 +729,8 @@ if (typeof module !== "undefined") {
     followsText: followsText, commandShare: commandShare, commandText: commandText,
     readoutText: readoutText, liveReadoutText: liveReadoutText, meterText: meterText, fanTip: fanTip, boardSensors: boardSensors,
     KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
-    nudgePoint: nudgePoint, keyReadoutText: keyReadoutText
+    nudgePoint: nudgePoint, keyReadoutText: keyReadoutText,
+    fanCount: fanCount, roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, curveOwner: curveOwner, followsVerb: followsVerb,
+    liveParts: liveParts, liveTip: liveTip, sensorOptions: sensorOptions, sensorList: sensorList, sensorSummary: sensorSummary, rpmParts: rpmParts
   }
 }

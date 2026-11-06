@@ -1,24 +1,32 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 
-// The fan curve tabs: a Segmented strip whose cells carry two words, the
-// fan in normal text and the sensor that drives it dim ("CPU  CPU temp").
-// `options` is [{value, fan, sensorText}]. Same contract as Segmented:
-// bind `value`, act on `changed(value)`; `hasCursor` rings it and
-// Left/Right (`keyStep`) pick the neighbouring tab.
-Rectangle {
-  id: seg
+// The fan curve sets as tabs on top of the curve card (the A+B Fans page):
+//
+//    Quiet  Normal ┌▔▔▔▔┐ Full  Custom
+//   ┌──────────────┘Cool└──────────────────┐
+//   │ the card: the set's curve             │
+//
+// The selected tab is filled with the card's colour (`fill`) and opens
+// into it, with an accent bar along its top; the others are plain dim
+// words. Same contract as Segmented: `options` [{value, label}], bind
+// `value` ("" selects none: the BIOS runs the fans), act on
+// `changed(value)`. `hasCursor` rings the strip; Left/Right (`keyStep`)
+// pick the neighbouring set. `firstSelected` tells the card to square its
+// top-left corner under the first tab.
+Item {
+  id: tabs
 
+  required property var root
   property var options: []
   property string value: ""
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property string fontFamily: Style.font.family
-  property real fontSize: Style.font.caption
+  property color fill: root.wellFill
+  property real fontSize: root.typeSmall
   property bool hasCursor: false
+  // The rounding of the tab's top corners and the card's.
+  property real radius: Style.space(8)
 
   signal changed(string value)
 
@@ -26,88 +34,88 @@ Rectangle {
   property string requested: ""
   readonly property string shownValue: requested !== "" ? requested : value
   onValueChanged: if (value === requested) requested = ""
-  Timer { id: requestTimer; interval: 1500; onTriggered: seg.requested = "" }
+  Timer { id: requestTimer; interval: 1500; onTriggered: tabs.requested = "" }
   function request(v) {
     requested = v
     requestTimer.restart()
     changed(v)
   }
 
-  readonly property color dim: Qt.darker(foreground, 1.4)
-  readonly property int pad: Style.space(2)
+  readonly property bool firstSelected: options.length > 0 && String(options[0].value) === shownValue
 
   function keyStep(dx) {
     var v = Focus.optionStep(Focus.optionValues(options), shownValue, dx)
     if (v !== null) request(v)
   }
 
-  implicitWidth: row.implicitWidth + pad * 2
-  implicitHeight: row.implicitHeight + pad * 2
-  radius: Style.cornerRadius
-  color: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.REST_FILL)
+  implicitWidth: row.implicitWidth
+  implicitHeight: Style.space(36)
   opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
-
-  CursorRing { visible: seg.hasCursor; baseRadius: seg.radius; foreground: seg.foreground; accent: seg.accent }
 
   Row {
     id: row
-    x: seg.pad
-    y: seg.pad
-    spacing: seg.pad
+    height: parent.height
 
     Repeater {
-      model: seg.options
+      model: tabs.options
 
-      Rectangle {
+      Item {
         id: cell
         required property var modelData
-        readonly property bool on: String(modelData.value) === seg.shownValue
+        readonly property bool on: String(modelData.value) === tabs.shownValue
 
-        implicitWidth: labelRow.implicitWidth + Style.space(16)
-        implicitHeight: fanText.implicitHeight + Style.space(6)
-        radius: seg.radius > 0 ? Math.max(2, seg.radius - seg.pad) : 0
-        color: on ? Style.selectedFillFor(seg.foreground, seg.accent)
-          : mouse.containsMouse ? Qt.rgba(seg.foreground.r, seg.foreground.g, seg.foreground.b, Tokens.HOVER_FILL - Tokens.REST_FILL)
-          : "transparent"
+        width: label.implicitWidth + Style.space(28)
+        height: row.height
 
-        Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-        scale: mouse.pressed ? Tokens.PRESS_SCALE : 1
-        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+        // The selected tab: the card's fill, square at the bottom where it
+        // meets the card, so the two read as one surface.
+        Rectangle {
+          visible: cell.on
+          anchors.fill: parent
+          color: tabs.fill
+          topLeftRadius: tabs.radius
+          topRightRadius: tabs.radius
+          bottomLeftRadius: 0
+          bottomRightRadius: 0
+        }
+        Rectangle {
+          visible: cell.on
+          x: Style.space(14)
+          y: Style.space(2)
+          width: parent.width - Style.space(28)
+          height: Math.max(2, Style.space(2))
+          radius: height / 2
+          color: tabs.root.accent
+        }
 
-        Row {
-          id: labelRow
+        Text {
+          id: label
           anchors.centerIn: parent
-          spacing: Style.space(5)
-
-          Text {
-            id: fanText
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: String(cell.modelData.fan)
-            color: seg.foreground
-            font.family: seg.fontFamily
-            font.pixelSize: seg.fontSize
-            font.bold: cell.on
-          }
-          Text {
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: String(cell.modelData.sensorText)
-            color: seg.dim
-            font.family: seg.fontFamily
-            font.pixelSize: seg.fontSize
-          }
+          textFormat: Text.PlainText
+          text: String(cell.modelData.label)
+          color: cell.on || mouse.containsMouse ? tabs.root.fg : tabs.root.dim
+          font.family: tabs.root.sansFamily
+          font.pixelSize: tabs.fontSize
+          font.weight: cell.on ? Font.DemiBold : Font.Normal
         }
 
         MouseArea {
           id: mouse
           anchors.fill: parent
-          enabled: seg.enabled
+          enabled: tabs.enabled
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: if (!cell.on) seg.request(String(cell.modelData.value))
+          onClicked: if (!cell.on) tabs.request(String(cell.modelData.value))
         }
       }
     }
+  }
+
+  Item {
+    x: -Style.space(2)
+    y: Style.space(2)
+    width: row.width + Style.space(4)
+    height: parent.height - Style.space(4)
+    CursorRing { visible: tabs.hasCursor; baseRadius: tabs.radius; foreground: tabs.root.fg; accent: tabs.root.accent }
   }
 }

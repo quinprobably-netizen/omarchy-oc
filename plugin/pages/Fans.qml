@@ -1,18 +1,33 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import qs.Commons
+import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
 import "../components"
 
-// Fans page: what the qqq.fans widget did, through omarchy-ocd's `fans`
-// proxy to omarchy-fand. Profile strip and live RPM list, one curve editor
-// tab per (fan role, sensor), calibrate / re-test and the BIOS hand-over.
+// Fans page (the A+B design): what the qqq.fans widget did, through
+// omarchy-ocd's `fans` proxy to omarchy-fand.
+//
+//   Fans                                              CPU 41 °C
+//   Four fans on the Quiet curve set
+//   Quiet ┌Normal┐ Cool  Full  Custom          (curve sets: tabs on the card)
+//   ┌─────┘      └─────────────────────────────┐
+//   │ CPU fan follows CPU temperature   now 41 °C → 38 % │
+//   │ (the curve editor)                                  │
+//   │ Drag a point to start a Custom curve from Normal.   │
+//   └─────────────────────────────────────────────┘
+//   ▔▔▔▔▔▔  ──────  ──────  ──────            (the fan picker: which curve)
+//   CPU     Case 1  Case 2  GPU
+//   874 rpm …
+//   Sensors                          hottest Chipset 55 °C ⌄
+//   [Calibrate fans]                      Hand fans to BIOS [ ]
 //
 // Two statuses: `st` is omarchy-ocd's pushed status (live rpm/percent in
-// st.fans.fans every tick); `fst` is omarchy-fand's full status (curves,
-// sensors, calibration), polled every 2 s while the panel is open.
+// st.fans.fans every tick, the board sensors); `fst` is omarchy-fand's full
+// status (curves, sensors, calibration), polled every 2 s while the panel
+// is open.
 Column {
   id: page
 
@@ -26,6 +41,10 @@ Column {
   readonly property color accent: root.accent
   readonly property color urgent: root.urgent
   readonly property string fontFamily: root.fontFamily
+  readonly property string sans: root.sansFamily
+  // The mockup's hint size (12 at the 13 px small size): the card's hint
+  // line, the picker's "follows" line, the rpm unit.
+  readonly property int typeHint: Math.round(root.typeSmall * 12 / 13)
 
   property var fst: null
   property bool polled: false
@@ -37,29 +56,61 @@ Column {
   property string fansError: ""
 
   readonly property bool fansAlive: alive && fst !== null
-  readonly property var rows: Fans.fanRows(fst, st)
-  // One rpm scale for every bar, so their lengths compare.
-  readonly property real rpmScale: Fans.rpmScale(rows)
+  // The fan picker's columns: every listed fan with its live rpm (the
+  // push) and what its curves follow.
+  readonly property var columns: Fans.fanColumns(fst, st)
   readonly property var tabs: Fans.curveTabs(fst)
-  property string tabKey: ""
-  readonly property var tab: Fans.findTab(tabs, tabKey)
   readonly property bool calibrating: fansAlive && !!fst.calibration
   readonly property bool biosMode: fansAlive && fst.mode === "auto"
   readonly property bool critical: fansAlive && Fans.hasCritical(fst)
   readonly property bool stalled: fansAlive && Fans.hasStall(fst)
-  // The header corner shows the CPU sensor (nothing lower on the page
-  // repeats it); the Sensors row the rest.
   readonly property var cpuSensor: fansAlive ? Fans.sensor(fst, "cpu") : null
-  readonly property var otherSensors: fansAlive ? Fans.sensorRows(fst, "cpu") : []
-  // Motherboard sensors from omarchy-ocd's platform readings (chipset,
-  // VRM), read-only context: no curve follows them.
-  readonly property var boardSensors: Fans.boardSensors(st)
-  readonly property string followsText: Fans.followsText(fst, tab)
+  readonly property var sensorList: fansAlive ? Fans.sensorList(fst, st) : []
+
+  // ---- which curve the card edits ----
+  // The picked fan (by id) decides the role; a role with several curves
+  // (case fans following CPU and GPU, the GPU fan following GPU and VRAM)
+  // remembers which of them was last opened (`sensorFor`, role → tab key).
+  property string pickedId: ""
+  property var sensorFor: ({})
+  readonly property int pickedIndex: {
+    var first = -1
+    for (var i = 0; i < columns.length; i++) {
+      if (!columns[i].hasCurve) continue
+      if (String(columns[i].id) === pickedId) return i
+      if (first < 0) first = i
+    }
+    return first
+  }
+  readonly property var picked: pickedIndex >= 0 ? columns[pickedIndex] : null
+  readonly property string role: picked ? String(picked.role) : ""
+  readonly property var tab: picked ? Fans.roleTab(tabs, role, sensorFor[role]) : null
+  readonly property var sensorOptions: Fans.sensorOptions(fst, tabs, role)
   readonly property string stopText: Fans.stopText(fst, tab)
+  readonly property string followsText: Fans.followsText(fst, tab)
+
+  function pickFan(i) {
+    if (i < 0 || i >= columns.length || !columns[i].hasCurve) return
+    pickedId = String(columns[i].id)
+  }
+  // A curve of the picked role, by tab key or sensor id.
+  function pickSensor(v) {
+    var mine = Fans.roleTabs(tabs, role)
+    for (var i = 0; i < mine.length; i++) {
+      if (mine[i].key !== v && mine[i].sensor !== v) continue
+      var m = {}
+      for (var k in sensorFor) m[k] = sensorFor[k]
+      m[role] = mine[i].key
+      sensorFor = m
+      return
+    }
+  }
+  function sensorsOpen(on) { sensorsSection.setExpanded(on) }
+  readonly property alias editorItem: curveEditor
 
   property bool confirmCalibrate: false
 
-  spacing: Style.space(8)
+  spacing: Style.space(10)
 
   // ---- omarchy-fand status, through the proxy ----
 
@@ -166,10 +217,14 @@ Column {
   }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // Tab walks the page top to bottom; the curve tabs are the strip above
-  // the editor, so ←/→ on it switch curves.
+  // Tab walks the page top to bottom: the curve sets (←/→ switch), the
+  // card's curve switch on a fan with two curves, the curve's points, the
+  // fan picker (←/→ pick the fan whose curve the card shows), the re-test
+  // buttons of PWM-deaf fans, Sensors, Calibrate, the BIOS switch.
   property int cursor: -1
-  readonly property var focusables: [fandCard, fanRepeater, profileSeg, biosToggle, curveTabSeg, curveEditor, calibrateButton]
+  readonly property var focusables: [fandCard, presetTabs, curveSwitch, curveEditor, fanPicker, retestStop]
+    .concat(sensorsSection.keys([]))
+    .concat([calibrateButton, biosToggle])
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -178,14 +233,68 @@ Column {
   function stepFocused(dx) { Focus.step(focused, dx) }
   function activate() { Focus.activate(focused) }
 
+  // The keyboard help ("?" on a focused control, Panel.toggleHelp): an
+  // invisible mark at the top of a block carries the block's help prose;
+  // lib/focus.js helpFor finds the nearest one above the control.
+  component HelpMark: Item {
+    id: mark
+    property string text: ""
+    property bool keyOpen: false
+    readonly property bool isInfoTip: true
+    readonly property bool helpStop: true
+    width: parent ? parent.width : 1
+    height: 1
+    Controls.ToolTip {
+      visible: mark.keyOpen && mark.text !== ""
+      y: Style.space(6)
+      delay: 0
+      width: Math.min(implicitWidth, Style.space(340))
+      contentItem: Text {
+        textFormat: Text.PlainText
+        text: mark.text
+        wrapMode: Text.WordWrap
+        color: Commons.Color.tooltip.text
+        font.family: page.sans
+        font.pixelSize: page.root.typeSmall
+      }
+      background: Rectangle {
+        color: Commons.Color.tooltip.background
+        border.width: 1
+        border.color: Commons.Color.tooltip.border
+      }
+    }
+  }
+
+  // A hover tooltip in the page's style (sans, small).
+  component Tip: Controls.ToolTip {
+    id: tipRoot
+    delay: 400
+    width: Math.min(implicitWidth, Style.space(340))
+    contentItem: Text {
+      textFormat: Text.PlainText
+      text: tipRoot.text
+      wrapMode: Text.WordWrap
+      color: Commons.Color.tooltip.text
+      font.family: page.sans
+      font.pixelSize: page.root.typeSmall
+    }
+    background: Rectangle {
+      color: Commons.Color.tooltip.background
+      border.width: 1
+      border.color: Commons.Color.tooltip.border
+    }
+  }
+
   // ---- header ----
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("page.fans")
-    caption: Fans.caption(page.fst, page.fansAlive)
-    value: page.cpuSensor ? (page.cpuSensor.ok === false ? "lost" : Fans.formatTemp(Number(page.cpuSensor.temp))) : ""
-    valueLabel: page.cpuSensor ? Fans.plain(page.cpuSensor.label) : ""
+    caption: Fans.caption(page.fst, page.fansAlive, page.columns.length)
+    valueParts: !page.cpuSensor ? []
+      : page.cpuSensor.ok === false ? [[Fans.plain(page.cpuSensor.label), "h"], ["lost", "u"]]
+      : isFinite(Number(page.cpuSensor.temp)) ? [[Fans.plain(page.cpuSensor.label), "h"], [String(Math.round(Number(page.cpuSensor.temp))), "n"], ["°C", "w"]]
+      : []
     valueUrgent: page.critical || page.stalled
   }
 
@@ -203,241 +312,453 @@ Column {
       + page.strings.t("offline.retry.plain").arg(2)
   }
 
-  // ---- the other sensors (the CPU is the header figure) ----
-  // Two labelled rows like every other, the readings starting at the
-  // panel's control column: omarchy-fand's sensors, then the board's.
-  component SensorReading: Row {
-    property string label: ""
-    property string value: ""
-    property bool urgent: false
-    spacing: Style.space(5)
-    Text {
-      textFormat: Text.PlainText
-      text: parent.label
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
-    // A reading is data: fg, plain weight; urgent only lost or critical.
-    Text {
-      textFormat: Text.PlainText
-      text: parent.value
-      color: parent.urgent ? page.urgent : page.fg
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
-  }
-
-  // A labelled row of readings, starting at the control column.
-  component SensorLine: Item {
-    id: sensorLine
-    property string label: ""
-    property var readings: []
-    visible: page.fansAlive && readings.length > 0
-    width: parent.width
-    implicitHeight: Math.max(lineLabel.implicitHeight, lineFlow.implicitHeight)
-
-    RowLabel { id: lineLabel; root: page.root; anchors.left: parent.left; anchors.top: parent.top; text: sensorLine.label }
-    Flow {
-      id: lineFlow
-      anchors.left: lineLabel.right
-      anchors.leftMargin: Style.space(8)
-      anchors.right: parent.right
-      anchors.top: parent.top
-      spacing: Style.space(14)
-      Repeater {
-        model: sensorLine.readings
-        SensorReading {
-          required property var modelData
-          label: modelData.label
-          value: modelData.text
-          urgent: !!modelData.urgent
-          // Where a board reading comes from: a board sensor by its usual
-          // wiring, or a DIMM's own sensor; not a curve input.
-          HoverHandler { id: readingHover }
-          Controls.ToolTip.visible: readingHover.hovered && !!modelData.tip
-          Controls.ToolTip.delay: 400
-          Controls.ToolTip.text: modelData.tip || ""
-        }
-      }
-    }
-  }
-
-  // The fan daemon's sensors (GPU, VRAM, NVMe), then the board's own
-  // (chipset, VRM, DIMM) on a row of their own.
-  SensorLine {
-    label: page.strings.t("fans.sensors")
-    readings: page.otherSensors
-  }
-  SensorLine {
-    label: page.strings.t("fans.sensors.board")
-    readings: page.boardSensors
-  }
-
-  // ---- fans ----
-  SectionLabel {
-    visible: page.fansAlive && page.rows.length > 0
-    root: page.root
-    width: parent.width
-    text: page.strings.t("fans.fans")
-    info: page.strings.t("fans.fans.info")
-  }
-
-  Repeater {
-    id: fanRepeater
-    model: page.fansAlive ? page.rows : []
-
-    // One keyboard stop: the re-test buttons of the fans that ignored PWM
-    // (←/→ between them, Enter re-tests). The rows are rebuilt with every
-    // status, so the stop keeps fan ids, not delegates.
-    readonly property var deafIds: page.fansAlive
-      ? page.rows.filter(function(r) { return Fans.ignoresPwm(r) }).map(function(r) { return String(r.id) })
-      : []
-    property int keyIndex: 0
-    readonly property int keyAt: Focus.clamp(keyIndex, deafIds.length)
-    readonly property bool keyEnabled: deafIds.length > 0 && !page.calibrating
-    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, deafIds.length, dx) }
-    function keyActivate() { if (keyAt >= 0) page.retest(deafIds[keyAt]) }
-
-    // One fan on the panel's meter grid: name (label column) | bar (rpm
-    // on the one scale every fan shares) | "549 rpm" right-aligned in the
-    // value column. One quantity per bar: the commanded PWM and the fan's
-    // own calibrated maximum are the row's tooltip.
-    Item {
-      id: fanRow
-      required property var modelData
-      readonly property bool deaf: Fans.ignoresPwm(modelData)
-      readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
-      readonly property bool resting: !modelData.stalled && Model.num(modelData.rpm) === 0
-      width: parent.width
-      implicitHeight: Math.max(nameLabel.implicitHeight, rpm.implicitHeight, retestButton.visible ? retestButton.implicitHeight : 0, Style.space(18))
-
-      HoverHandler { id: fanHover }
-      Controls.ToolTip.visible: fanHover.hovered && fanTip !== ""
-      Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: fanTip
-      readonly property string fanTip: Fans.fanTip(modelData)
-
-      RowLabel {
-        id: nameLabel
-        root: page.root
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        text: fanRow.modelData.name
-      }
-
-      // The fill is what the fan measurably does (its rpm on the shared
-      // scale), empty at rest; a stalled one shows an urgent dot.
-      Rectangle {
-        id: track
-        anchors.left: nameLabel.right
-        anchors.leftMargin: Style.space(8)
-        anchors.right: retestButton.visible ? retestButton.left : rpm.left
-        anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        height: Style.space(6)
-        radius: height / 2
-        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
-        Rectangle {
-          anchors.left: parent.left
-          height: parent.height
-          radius: parent.radius
-          color: fanRow.modelData.stalled ? page.urgent : page.root.dataColor
-          // Empty at rest; a stalled fan (0 rpm when it should spin) keeps
-          // an urgent dot so the empty track is not mistaken for rest.
-          width: fanRow.modelData.stalled ? height : parent.width * Fans.speedShare(fanRow.modelData, page.rpmScale)
-          Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-        }
-      }
-
-      // Fans that ignored PWM: check again on demand (omarchy-fand also
-      // does this at every start, e.g. after a BIOS change).
-      ActionButton {
-        id: retestButton
-        primary: false
-        visible: fanRow.deaf
-        anchors.right: rpm.left
-        anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        iconText: "󰑓"
-        iconSpinning: fanRow.retesting
-        text: fanRow.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
-        tooltipText: page.strings.t("fans.retest.tip")
-        compact: true
-        foreground: page.fg
-        accent: page.accent
-        fontFamily: page.fontFamily
-        enabled: !page.calibrating
-        hasCursor: page.focused === fanRepeater && fanRepeater.deafIds[fanRepeater.keyAt] === String(fanRow.modelData.id)
-        onClicked: page.retest(fanRow.modelData.id)
-      }
-
-      // "549 rpm"; "off" at rest (dim), "stalled" when it should spin.
-      Text {
-        id: rpm
-        width: page.root.meterValueWidth
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        horizontalAlignment: Text.AlignRight
-        textFormat: Text.PlainText
-        text: Fans.rpmText(fanRow.modelData)
-        color: fanRow.modelData.stalled ? page.urgent : fanRow.resting ? page.dim : page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        font.bold: !fanRow.resting
-      }
-    }
-  }
-
   Text {
-    visible: page.fansAlive && page.rows.length === 0
+    visible: page.fansAlive && page.columns.length === 0
     width: parent.width
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
     text: page.strings.t("fans.none")
     color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    font.family: page.sans
+    font.pixelSize: page.root.typeSmall
   }
 
-  // ---- curve ----
-  // Everything here takes effect as it is touched. How to edit, that an
-  // edit to a built-in curve saves as Custom, what 0 % does, how a role
-  // with several curves picks one and what the BIOS switch does are the
-  // heading's "?".
-  SectionLabel {
-    visible: page.fansAlive
-    root: page.root
+  // ---- the curve sets and the card ----
+  // Everything here takes effect as it is touched. A set's tab picks the
+  // set (Quiet … Custom); the card shows the picked fan's curve in it.
+  Column {
+    id: curveBlock
+    visible: page.fansAlive && page.tab !== null
     width: parent.width
-    text: page.strings.t("fans.curve")
-    info: (page.fansAlive && page.fst.profile !== "custom"
-      ? page.strings.t("fans.curve.hint.fork").arg(Fans.profileLabel(page.fst))
-      : page.strings.t("fans.curve.hint"))
-      + (page.stopText !== "" ? " " + page.stopText : "")
-      + (page.followsText !== "" ? " " + page.followsText + "." : "")
-      + " " + page.strings.t("fans.bios.info")
+    spacing: 0
+
+    HelpMark {
+      text: page.strings.t("fans.curve.help")
+        + (page.stopText !== "" ? " " + page.stopText : "")
+        + (page.followsText !== "" ? " " + page.followsText + "." : "")
+        + " " + page.strings.t("fans.bios.info")
+    }
+
+    CurveTabs {
+      id: presetTabs
+      root: page.root
+      hasCursor: page.focused === presetTabs
+      options: Fans.profileOptions(page.fst)
+      // In BIOS mode no set is in force: no tab is selected.
+      value: page.fansAlive && !page.biosMode ? String(page.fst.profile || "") : ""
+      enabled: page.fansAlive && !page.calibrating
+      fill: page.root.wellFill
+      onChanged: function(v) { page.setProfile(v) }
+    }
+
+    Item {
+      id: card
+      width: parent.width
+      height: cardColumn.implicitHeight + Style.space(12)
+
+      Rectangle {
+        anchors.fill: parent
+        color: page.root.wellFill
+        radius: presetTabs.radius
+        topLeftRadius: presetTabs.firstSelected ? 0 : presetTabs.radius
+      }
+
+      Column {
+        id: cardColumn
+        y: Style.space(12)
+        width: parent.width
+        spacing: 0
+
+        // "CPU fan  follows CPU temperature            now 41 °C → 38 %"
+        // A role with two curves names them in a small switch instead:
+        // "Case fans  follow [CPU|GPU]".
+        Item {
+          x: Style.space(12)
+          width: parent.width - Style.space(24)
+          height: Math.max(Style.space(24), curveSwitch.visible ? curveSwitch.implicitHeight : 0)
+
+          Row {
+            id: ownerRow
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(6)
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: Fans.curveOwner(page.fst, page.role)
+              color: page.fg
+              font.family: page.sans
+              font.pixelSize: page.root.typeSmall
+              font.weight: Font.DemiBold
+            }
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: Fans.followsVerb(page.fst, page.role)
+                + (curveSwitch.visible || !page.tab ? "" : " " + Fans.axisLabel(page.fst, page.tab))
+              color: page.dim
+              font.family: page.sans
+              font.pixelSize: page.root.typeSmall
+            }
+            Segmented {
+              id: curveSwitch
+              visible: page.sensorOptions.length > 1
+              anchors.verticalCenter: parent.verticalCenter
+              hasCursor: page.focused === curveSwitch
+              options: page.sensorOptions
+              value: page.tab ? page.tab.key : ""
+              foreground: page.fg; accent: page.accent
+              fontFamily: page.sans
+              fontSize: Math.round(page.root.typeSmall * 0.92)
+              onChanged: function(v) { page.pickSensor(v) }
+              HoverHandler { id: switchHover }
+              Tip {
+                visible: switchHover.hovered && text !== ""
+                text: page.followsText !== "" ? page.followsText + "." : ""
+              }
+            }
+          }
+
+          // The live operating point: the temperature the curve is read
+          // at (omarchy-fand's smoothed one) and what it commands there.
+          Segments {
+            id: liveReadout
+            root: page.root
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            size: page.root.typeSmall
+            // In BIOS mode no curve is in force: nothing to read off it.
+            parts: page.biosMode ? [] : Fans.liveParts(page.fst, page.tab, curveEditor.shown)
+            HoverHandler { id: liveHover }
+            Tip {
+              visible: liveHover.hovered && text !== ""
+              text: Fans.liveTip(page.fst, page.tab)
+            }
+          }
+        }
+
+        Item { width: 1; height: Style.space(10) }
+
+        CurveEditor {
+          id: curveEditor
+          x: Style.space(4)
+          width: parent.width - Style.space(22)
+          height: Style.space(228)
+          // The "Points" stop: ←/→ select, Enter moves (°C, then %), and
+          // the readout over the point says which keys do what.
+          hasCursor: page.focused === curveEditor
+          keyWords: ({ select: page.strings.t("fans.curve.key.select"), temp: page.strings.t("fans.curve.key.temp"), duty: page.strings.t("fans.curve.key.duty") })
+          points: page.tab ? page.tab.points : []
+          currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
+          stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
+          stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
+          foreground: page.fg
+          accent: page.accent
+          dataColor: page.root.dataColor
+          labelColor: page.dim
+          fontFamily: page.fontFamily
+          sansFamily: page.sans
+          handleFill: Qt.tint(Commons.Color.popups.background, page.root.wellFill)
+          editable: page.fansAlive && !page.calibrating
+          onEdited: function(points) { page.saveCurve(points) }
+        }
+
+        Item { width: 1; height: Style.space(8) }
+
+        // One dim line: what a drag does here. The rest (what 0 % does,
+        // how two curves combine, the BIOS switch) is its tooltip and the
+        // "?" key's.
+        Text {
+          id: curveHint
+          x: Style.space(12)
+          width: parent.width - Style.space(24)
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: page.calibrating ? page.strings.t("fans.curve.hint.busy")
+            : page.biosMode ? page.strings.t("fans.curve.hint.bios")
+            : page.fansAlive && page.fst.profile !== "custom" ? page.strings.t("fans.curve.hint.fork").arg(Fans.profileLabel(page.fst))
+            : page.strings.t("fans.curve.hint")
+          color: page.dim
+          font.family: page.sans
+          font.pixelSize: page.typeHint
+          HoverHandler { id: hintHover }
+          Tip {
+            visible: hintHover.hovered
+            text: page.strings.t("fans.curve.help")
+              + (page.stopText !== "" ? " " + page.stopText : "")
+              + (page.followsText !== "" ? " " + page.followsText + "." : "")
+          }
+        }
+      }
+    }
   }
 
-  // The curve in force (Quiet / Normal / Cool / Full / Custom), and at the
-  // row's end the alternative to any of them: the BIOS running the fans on
-  // its own curve (then no curve is selected and the caption says "BIOS
-  // control").
+  // ---- the fan picker ----
+  // One column per fan: the picked one's curve is the card's. Its rule is
+  // accent; the fans that share that curve (the case fans) a fainter one.
+  Item {
+    id: pickerBlock
+    visible: page.fansAlive && page.columns.length > 0
+    width: parent.width
+    height: fanPicker.height + Style.space(6)
+
+    HelpMark { text: page.strings.t("fans.fans.info") }
+
+    Item {
+      id: fanPicker
+      y: Style.space(6)
+      width: parent.width
+      height: pickerRow.height
+
+      // One keyboard stop: ←/→ pick the fan (a fan without a curve is
+      // skipped).
+      readonly property bool keyEnabled: page.columns.some(function(c) { return c.hasCurve })
+      function keyStep(dx) {
+        var i = page.pickedIndex
+        for (var j = i + (dx < 0 ? -1 : 1); j >= 0 && j < page.columns.length; j += (dx < 0 ? -1 : 1)) {
+          if (page.columns[j].hasCurve) { page.pickFan(j); return }
+        }
+      }
+
+      CursorRing {
+        visible: page.focused === fanPicker
+        baseRadius: Style.cornerRadius
+        foreground: page.fg
+        accent: page.accent
+      }
+
+      Row {
+        id: pickerRow
+      width: parent.width
+
+      Repeater {
+        id: fanRepeater
+        model: page.fansAlive ? page.columns : []
+
+        Item {
+          id: fanCol
+          required property var modelData
+          required property int index
+          readonly property bool isPicked: index === page.pickedIndex
+          readonly property bool shares: !isPicked && modelData.hasCurve && String(modelData.role) === page.role
+          readonly property bool deaf: Fans.ignoresPwm(modelData)
+          readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
+          readonly property bool resting: !modelData.stalled && Model.num(modelData.rpm) === 0
+          readonly property var rpm: Fans.rpmParts(modelData)
+          readonly property bool hot: colMouse.containsMouse
+
+          width: fanPicker.width / Math.max(1, page.columns.length)
+          height: colStack.implicitHeight + Style.space(4)
+
+          Rectangle {
+            width: parent.width - Style.space(10)
+            height: Math.max(2, Style.space(2))
+            radius: height / 2
+            color: fanCol.isPicked ? page.accent
+              : fanCol.shares ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4)
+              : page.root.lineColor
+          }
+
+          MouseArea {
+            id: colMouse
+            width: parent.width - Style.space(10)
+            height: parent.height
+            hoverEnabled: true
+            cursorShape: fanCol.modelData.hasCurve ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: page.pickFan(fanCol.index)
+          }
+          Tip {
+            visible: colMouse.containsMouse && text !== ""
+            text: Fans.fanTip(fanCol.modelData)
+          }
+
+          Column {
+            id: colStack
+            y: Style.space(10)
+            width: parent.width - Style.space(10)
+            spacing: Style.space(3)
+
+            Text {
+              width: parent.width
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: fanCol.modelData.name
+              color: fanCol.isPicked || fanCol.hot ? page.fg : page.dim
+              font.family: page.sans
+              font.pixelSize: page.root.typeSmall
+              font.weight: fanCol.isPicked ? Font.DemiBold : Font.Normal
+            }
+            // "874 rpm"; "off" at rest, "stalled" (urgent) when it should spin.
+            Segments {
+              root: page.root
+              size: page.root.typeBody
+              parts: fanCol.rpm[1] !== "" ? [[fanCol.rpm[0], "n"], [fanCol.rpm[1], "w"]]
+                : [[fanCol.rpm[0], fanCol.modelData.stalled ? "u" : "w"]]
+              numberColor: fanCol.isPicked || fanCol.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.78)
+            }
+            Text {
+              visible: text !== ""
+              width: parent.width
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: fanCol.deaf ? "ignores PWM" : fanCol.modelData.follows
+              color: page.dim
+              font.family: page.sans
+              font.pixelSize: page.typeHint
+            }
+            // Fans that ignored PWM: check again on demand (omarchy-fand
+            // also does this at every start, e.g. after a BIOS change).
+            ActionButton {
+              visible: fanCol.deaf
+              primary: false
+              compact: true
+              iconText: "󰑓"
+              iconSpinning: fanCol.retesting
+              text: fanCol.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
+              tooltipText: page.strings.t("fans.retest.tip")
+              foreground: page.fg
+              accent: page.accent
+              fontFamily: page.sans
+              enabled: !page.calibrating
+              hasCursor: page.focused === retestStop && retestStop.deafIds[retestStop.keyAt] === String(fanCol.modelData.id)
+              onClicked: page.retest(fanCol.modelData.id)
+            }
+          }
+        }
+      }
+     }
+    }
+
+    // The re-test buttons of the fans that ignored PWM, one keyboard stop
+    // (←/→ between them, Enter re-tests). The columns are rebuilt with
+    // every status, so the stop keeps fan ids, not delegates.
+    QtObject {
+      id: retestStop
+      readonly property bool visible: pickerBlock.visible
+      readonly property var deafIds: page.fansAlive
+        ? page.columns.filter(function(r) { return Fans.ignoresPwm(r) }).map(function(r) { return String(r.id) })
+        : []
+      property int keyIndex: 0
+      readonly property int keyAt: Focus.clamp(keyIndex, deafIds.length)
+      readonly property bool keyEnabled: deafIds.length > 0 && !page.calibrating
+      function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, deafIds.length, dx) }
+      function keyActivate() { if (keyAt >= 0) page.retest(deafIds[keyAt]) }
+    }
+  }
+
+  // ---- sensors ----
+  // Closed: the hottest reading (or one in trouble). Open: every sensor,
+  // omarchy-fand's (the curve inputs) and the board's, two to a row.
   Item {
     visible: page.fansAlive
     width: parent.width
-    implicitHeight: Math.max(profileSeg.implicitHeight, biosToggle.implicitHeight)
+    height: sensorsSection.height
 
-    Segmented {
-      id: profileSeg
+    Section {
+      id: sensorsSection
+      root: page.root
+      width: parent.width
+      name: page.strings.t("fans.sensors")
+      summaryParts: Fans.sensorSummary(page.sensorList)
+      info: page.strings.t("fans.sensors.info")
+      hasCursor: page.focused === sensorsSection.header
+
+      Grid {
+        id: sensorGrid
+        width: parent.width
+        columns: 2
+        columnSpacing: Style.space(24)
+        rowSpacing: Style.space(8)
+        Repeater {
+          model: page.sensorList
+          Item {
+            id: sensorCell
+            required property var modelData
+            width: (sensorGrid.width - sensorGrid.columnSpacing) / 2
+            height: Math.max(sensorName.implicitHeight, sensorValue.implicitHeight)
+            Text {
+              id: sensorName
+              anchors.left: parent.left
+              anchors.baseline: sensorValue.baseline
+              textFormat: Text.PlainText
+              text: sensorCell.modelData.label
+              color: page.fg
+              font.family: page.sans
+              font.pixelSize: page.root.typeSmall
+            }
+            Text {
+              anchors.left: sensorName.right
+              anchors.leftMargin: Style.space(6)
+              anchors.baseline: sensorValue.baseline
+              visible: sensorCell.modelData.board
+              textFormat: Text.PlainText
+              text: page.strings.t("fans.sensors.board").toLowerCase()
+              color: page.root.dim2
+              font.family: page.sans
+              font.pixelSize: page.typeHint
+            }
+            Segments {
+              id: sensorValue
+              root: page.root
+              anchors.right: parent.right
+              size: page.root.typeSmall
+              parts: sensorCell.modelData.lost ? [["lost", "u"]]
+                : isFinite(sensorCell.modelData.temp) ? [[String(Math.round(sensorCell.modelData.temp)), sensorCell.modelData.urgent ? "u" : "n"], ["°C", sensorCell.modelData.urgent ? "u" : "w"]]
+                : [["—", "w"]]
+            }
+            HoverHandler { id: sensorHover }
+            Tip {
+              visible: sensorHover.hovered && text !== ""
+              text: sensorCell.modelData.tip || ""
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ---- calibrate, and the BIOS hand-over ----
+  Item {
+    visible: page.fansAlive
+    width: parent.width
+    height: Style.space(48)
+    // The hairline sits in the gap above (the Section draws none below it).
+
+    Rectangle {
+      visible: !sensorsSection.expanded
+      y: -page.spacing
+      width: parent.width
+      height: 1
+      color: page.root.lineColor
+    }
+    HelpMark {
+      y: -page.spacing
+      text: page.strings.t("fans.calibrate.tip") + ". " + page.strings.t("fans.bios.info")
+    }
+
+    ActionButton {
+      id: calibrateButton
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === profileSeg
-      options: Fans.profileOptions(page.fst)
-      value: page.fansAlive && !page.biosMode ? String(page.fst.profile || "") : ""
-      enabled: page.fansAlive && !page.calibrating
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.setProfile(v) }
+      primary: false
+      hasCursor: page.focused === calibrateButton
+      iconText: page.calibrating ? "󰑓" : "\uDB81\uDD1F"
+      iconSpinning: page.calibrating
+      text: page.calibrating
+        ? Fans.calibrationText(page.fst)
+        : page.strings.t(page.confirmCalibrate ? "fans.calibrate.confirm" : "fans.calibrate")
+      tooltipText: page.strings.t("fans.calibrate.tip")
+      foreground: page.confirmCalibrate ? page.urgent : page.fg
+      accent: page.accent
+      fontFamily: page.sans
+      fontSize: page.root.typeSmall
+      verticalPadding: Style.space(6)
+      enabled: !page.calibrating
+      onClicked: page.calibrate()
     }
+
+    // The alternative to every curve set: the BIOS runs the fans on its
+    // own curve (then no tab is selected and the caption says so).
     Toggle {
       id: biosToggle
       anchors.right: parent.right
@@ -446,64 +767,11 @@ Column {
       label: page.strings.t("fans.bios")
       checked: page.biosMode
       enabled: page.fansAlive && !page.calibrating
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      foreground: page.fg; accent: page.accent
+      fontFamily: page.sans
+      fontSize: page.root.typeSmall
       onToggled: function(on) { page.setBios(on) }
     }
-  }
-
-  CurveTabs {
-    id: curveTabSeg
-    visible: page.fansAlive && page.tabs.length > 1
-    hasCursor: page.focused === curveTabSeg
-    options: page.tabs.map(function(t) { return { value: t.key, fan: t.fan, sensorText: t.sensorText } })
-    value: page.tab ? page.tab.key : ""
-    enabled: page.fansAlive
-    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-    onChanged: function(v) { page.tabKey = v }
-  }
-
-  // The curve is fed omarchy-fand's smoothed temperature (with
-  // hysteresis), which trails the sensor; the editor marks the smoothed
-  // one and its readout names it ("smoothed 43 °C → 38 % PWM"). The y
-  // ticks end in %, so the axis has no title.
-  CurveEditor {
-    id: curveEditor
-    visible: page.fansAlive && page.tab !== null
-    width: parent.width
-    // The "Points" stop: ←/→ select, Enter moves (°C, then %), and the
-    // readout over the point says which keys do what.
-    hasCursor: page.focused === curveEditor
-    keyWords: ({ select: page.strings.t("fans.curve.key.select"), temp: page.strings.t("fans.curve.key.temp"), duty: page.strings.t("fans.curve.key.duty") })
-    points: page.tab ? page.tab.points : []
-    currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
-    axisLabel: Fans.axisLabel(page.fst, page.tab)
-    stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
-    stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
-    foreground: page.fg
-    accent: page.accent
-    dataColor: page.root.dataColor
-    fontFamily: page.fontFamily
-    editable: page.fansAlive && !page.calibrating
-    onEdited: function(points) { page.saveCurve(points) }
-  }
-
-  // ---- calibrate ----
-  ActionButton {
-    id: calibrateButton
-    visible: page.fansAlive
-    primary: false
-    hasCursor: page.focused === calibrateButton
-    iconText: page.calibrating ? "󰑓" : "󰔛"
-    iconSpinning: page.calibrating
-    text: page.calibrating
-      ? Fans.calibrationText(page.fst)
-      : page.strings.t(page.confirmCalibrate ? "fans.calibrate.confirm" : "fans.calibrate")
-    tooltipText: page.strings.t("fans.calibrate.tip")
-    foreground: page.confirmCalibrate ? page.urgent : page.fg
-    accent: page.accent
-    fontFamily: page.fontFamily
-    enabled: !page.calibrating
-    onClicked: page.calibrate()
   }
 
   // omarchy-fand's own word: a rejected fan command, or its status message
@@ -517,7 +785,7 @@ Column {
     textFormat: Text.PlainText
     text: msg
     color: page.fansError !== "" || msg.indexOf("failed") >= 0 ? page.urgent : page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
+    font.family: page.sans
+    font.pixelSize: page.typeHint
   }
 }

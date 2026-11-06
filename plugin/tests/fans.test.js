@@ -65,20 +65,22 @@ test("curve request carries integer points for omarchy-fand", () => {
   assert.equal(F.curveRequest(null, [[1, 1]]), null)
 })
 
-test("fans copy: no y axis title (the ticks end in %), BIOS beside the curve strip, no on-screen 'profile' (a CPU/GPU word)", () => {
+test("fans copy: no y axis title (the ticks end in %), the BIOS switch in words, no on-screen 'profile' (a CPU/GPU word)", () => {
   const strings = require("../i18n/en.json")
   assert.equal(strings["fans.curve.yaxis"], undefined)
   const editor = require("fs").readFileSync(require("path").join(__dirname, "../components/CurveEditor.qml"), "utf8")
   assert.ok(!/yAxisLabel/.test(editor), "the editor draws no y axis title")
-  assert.equal(strings["fans.bios"], "BIOS", "short: it sits at the end of the Fan curve row")
+  assert.equal(strings["fans.bios"], "Hand fans to BIOS", "the bottom row's switch says what it does")
   assert.match(strings["fans.bios.info"], /motherboard's own curve/)
-  assert.equal(strings["fans.bios.tip"], undefined, "folded into the Curve heading's ?")
+  assert.equal(strings["fans.bios.tip"], undefined, "folded into the curve card's help")
+  assert.equal(strings["fans.curve.hint.fork"], "Drag a point to start a Custom curve from %1. Double-click adds a point.", "the card's one hint line (the mockup's)")
   for (const k of Object.keys(strings)) {
     if (k.indexOf("fans.") === 0 && typeof strings[k] === "string") assert.ok(!/profile/i.test(strings[k]), k + " must say curve, not profile")
   }
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
   const order = page.match(/readonly property var focusables: \[(.*)\]/)[1].split(",").map(s => s.trim())
-  assert.deepEqual(order.slice(0, 5), ["fandCard", "fanRepeater", "profileSeg", "biosToggle", "curveTabSeg"], "Tab walks the page top to bottom: the fans, then the Curve section's presets, BIOS, tabs")
+  assert.deepEqual(order, ["fandCard", "presetTabs", "curveSwitch", "curveEditor", "fanPicker", "retestStop"], "Tab walks the page top to bottom: the curve sets, the card's curve switch and points, the fan picker, re-test")
+  assert.match(page, /\.concat\(sensorsSection\.keys\(\[\]\)\)\s*\.concat\(\[calibrateButton, biosToggle\]\)/, "then Sensors, Calibrate and the BIOS switch")
 })
 
 test("profile options are short enough for one segmented row", () => {
@@ -161,14 +163,18 @@ test("no on-screen note about what an edit does; the caption stays identity only
   assert.equal(F.caption(status, true).indexOf("edit"), -1)
 })
 
-test("header caption: the curve by its chip's name, BIOS control, and calibration text", () => {
-  assert.equal(F.caption(status, true), "Normal curve")
-  assert.equal(F.caption({ ...status, profile: "performance" }, true), "Cool curve", "the chip's name, no 'curve mode'")
+test("header caption: how many fans on which curve set, BIOS control, and calibration text", () => {
+  assert.equal(F.caption(status, true), "Two fans on the Normal curve set", "the connected fans, counted in words")
+  assert.equal(F.caption(status, true, 4), "Four fans on the Normal curve set")
+  assert.equal(F.caption({ ...status, profile: "performance" }, true, 4), "Four fans on the Cool curve set", "the set by its tab's name, no 'curve mode'")
+  assert.equal(F.caption({ ...status, profile: "silent" }, true, 1), "One fan on the Quiet curve set")
+  assert.equal(F.caption(status, true, 14), "14 fans on the Normal curve set")
   assert.equal(F.profileShort({ ...status, profile: "performance" }), "Cool")
-  assert.equal(F.caption({ ...status, mode: "auto" }, true), "BIOS control", "the BIOS switch is the alternative to a curve")
-  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true), "Normal curve · calibrating", "the progress is the button's")
-  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true), "Normal curve · re-testing")
+  assert.equal(F.caption({ ...status, mode: "auto" }, true, 4), "Four fans under BIOS control", "the BIOS switch is the alternative to a curve set")
+  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true, 4), "Four fans on the Normal curve set · calibrating", "the progress is the button's")
+  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true, 4), "Four fans on the Normal curve set · re-testing")
   assert.equal(F.caption(null, true), "Offline")
+  assert.equal(F.fanCount(0), "No fans")
   assert.equal(F.calibrationText(status), "")
   assert.equal(F.calibrationText({ ...status, calibration: { kind: "calibrate", step: "CPU fan: finding start", progress: 0.3 } }), "CPU fan: finding start · 30 %")
   assert.equal(F.calibrationText({ ...status, calibration: { kind: "calibrate", progress: 0.3 } }), "Calibrating 30 %")
@@ -364,8 +370,8 @@ test("boardSensors: chipset and VRM from the it8689, gigabyte_wmi as the fallbac
   ]
   const oc = { platform: { reading: { temps } } }
   assert.deepEqual(F.boardSensors(oc), [
-    { id: "it8689_90030506/temp2", label: "Chipset", text: "73 °C", tip: "Board sensor (it8689 temp2, Gigabyte's usual wiring)" },
-    { id: "it8689_90030506/temp5", label: "VRM", text: "60 °C", tip: "Board sensor (it8689 temp5, Gigabyte's usual wiring)" },
+    { id: "it8689_90030506/temp2", label: "Chipset", temp: 73, text: "73 °C", tip: "Board sensor (it8689 temp2, Gigabyte's usual wiring)" },
+    { id: "it8689_90030506/temp5", label: "VRM", temp: 60.4, text: "60 °C", tip: "Board sensor (it8689 temp5, Gigabyte's usual wiring)" },
   ])
   const wmi = { platform: { reading: { temps: temps.filter(t => !t.id.startsWith("it8689")) } } }
   assert.deepEqual(F.boardSensors(wmi).map(s => [s.label, s.text, s.tip]), [
@@ -381,8 +387,100 @@ test("boardSensors: chipset and VRM from the it8689, gigabyte_wmi as the fallbac
 
 test("boardSensors: the DIMMs' own sensors after the board's, when they read", () => {
   const one = { mem: { reading: { dimm_temps: [{ dimm: "DIMM 1", slot: 1, driver: "spd5118", temp: 43.4 }] } } }
-  assert.deepEqual(F.boardSensors(one), [{ id: "dimm/0", label: "DIMM", text: "43 °C", tip: "Module sensor (spd5118, DIMM 1)" }])
+  assert.deepEqual(F.boardSensors(one), [{ id: "dimm/0", label: "DIMM", temp: 43.4, text: "43 °C", tip: "Module sensor (spd5118, DIMM 1)" }])
   const two = { mem: { reading: { dimm_temps: [{ dimm: "DIMM 1", temp: 41 }, { dimm: "DIMM 3", temp: null }] } } }
   assert.deepEqual(F.boardSensors(two).map(s => [s.label, s.text]), [["DIMM 1", "41 °C"]], "named by the daemon; an unread one is left out")
   assert.deepEqual(F.boardSensors({ mem: { reading: { dimm_temps: [] } } }), [], "the live board has none")
+})
+
+// ---- the A+B page: fan picker, curve card, Sensors section ----
+
+const abStatus = {
+  mode: "curve", profile: "silent",
+  curves: {
+    cpu: { cpu: [[40, 0], [55, 0], [70, 30], [85, 60], [95, 100]] },
+    case: { cpu: [[45, 10], [88, 100]], gpu: [[60, 10], [95, 100]] },
+    gpu: { gpu: [[50, 0], [95, 100]], vram: [[70, 0], [100, 100]] },
+  },
+  sensors: [
+    { id: "cpu", label: "CPU", temp: 52.2, held: 56, critical: 90, ok: true },
+    { id: "gpu", label: "GPU", temp: 59, held: 59, critical: 97, ok: true },
+    { id: "vram", label: "VRAM", temp: 68, held: 68, critical: 105, ok: true },
+    { id: "nvme", label: "NVMe", temp: null, critical: 80, ok: false },
+  ],
+  fans: [
+    { id: "it/pwm1", label: "CPU fan", role: "cpu", connected: true, calibrated: true, rpm: 549, percent: 9 },
+    { id: "it/pwm2", label: "System fan 1", role: "case", connected: true, calibrated: true, rpm: 884, percent: 5 },
+    { id: "it/pwm3", label: "System fan 2", role: "case", connected: true, calibrated: true, rpm: 257, percent: 5 },
+    { id: "xe/gpu", label: "GPU fan", role: "gpu", kind: "gpu", connected: true, rpm: 0, percent: 0 },
+  ],
+}
+
+test("fan picker columns: the name, live rpm and what the fan's curves follow", () => {
+  const oc = { fans: { fans: [{ id: "it/pwm1", rpm: 874 }] } }
+  const cols = F.fanColumns(abStatus, oc)
+  assert.deepEqual(cols.map(c => c.name), ["CPU", "Case 1", "Case 2", "GPU"])
+  assert.deepEqual(cols.map(c => c.follows), ["CPU temp", "CPU, GPU temp", "CPU, GPU temp", "GPU, VRAM temp"])
+  assert.equal(cols[0].rpm, 874, "the push's rpm")
+  assert.deepEqual(cols.map(c => c.hasCurve), [true, true, true, true])
+  const noGpuCurve = { ...abStatus, curves: { cpu: abStatus.curves.cpu } }
+  assert.deepEqual(F.fanColumns(noGpuCurve, null).map(c => [c.follows, c.hasCurve]), [["CPU temp", true], ["", false], ["", false], ["", false]])
+  assert.deepEqual(F.fanColumns(null, oc), [])
+  assert.deepEqual(F.rpmParts({ rpm: 874.4 }), ["874", "rpm"])
+  assert.deepEqual(F.rpmParts({ rpm: 0 }), ["off", ""])
+  assert.deepEqual(F.rpmParts({ rpm: 0, stalled: true }), ["stalled", ""])
+  assert.deepEqual(F.rpmParts({ rpm: null }), ["—", ""])
+})
+
+test("picking a fan picks its role's curve; a role with two remembers which", () => {
+  const tabs = F.curveTabs(abStatus)
+  assert.deepEqual(F.roleTabs(tabs, "case").map(t => t.key), ["case:cpu", "case:gpu"])
+  assert.equal(F.roleTab(tabs, "case").key, "case:cpu", "the role's first curve")
+  assert.equal(F.roleTab(tabs, "case", "case:gpu").key, "case:gpu", "the one opened last")
+  assert.equal(F.roleTab(tabs, "case", "gpu:vram").key, "case:cpu", "another role's key does not count")
+  assert.equal(F.roleTab(tabs, "nvme"), null)
+  assert.deepEqual(F.sensorOptions(abStatus, tabs, "gpu"), [{ value: "gpu:gpu", label: "GPU" }, { value: "gpu:vram", label: "VRAM" }])
+  assert.deepEqual(F.sensorOptions(abStatus, tabs, "cpu"), [], "one curve: no switch")
+})
+
+test("the curve card's heading: whose curve, and the verb agreeing with it", () => {
+  assert.equal(F.curveOwner(abStatus, "cpu"), "CPU fan")
+  assert.equal(F.curveOwner(abStatus, "gpu"), "GPU fan")
+  assert.equal(F.curveOwner(abStatus, "case"), "Case fans", "the case curves drive every case fan")
+  assert.equal(F.followsVerb(abStatus, "case"), "follow")
+  assert.equal(F.followsVerb(abStatus, "cpu"), "follows")
+  const oneCase = { ...abStatus, fans: abStatus.fans.filter(f => f.id !== "it/pwm3") }
+  assert.equal(F.curveOwner(oneCase, "case"), "Case fan")
+  assert.equal(F.followsVerb(oneCase, "case"), "follows")
+})
+
+test("the live readout is the temperature the curve is read at, and what it commands there", () => {
+  const tabs = F.curveTabs(abStatus)
+  const cpu = F.findTab(tabs, "cpu:cpu"), gpu = F.findTab(tabs, "gpu:gpu")
+  assert.deepEqual(F.liveParts(abStatus, gpu), [["now", "h"], ["59", "n"], ["°C", "w"], ["→", "h"], ["20", "n"], ["%", "w"]], "held matches the sensor: now")
+  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 2), [["smoothed", "h"], ["56", "n"]], "the held temperature, named smoothed while it trails the sensor")
+  assert.equal(F.liveParts(abStatus, cpu)[4][0], "2", "the curve at 56 °C")
+  assert.equal(F.liveParts(abStatus, cpu, [[40, 50], [80, 50]])[4][0], "50", "a draft being dragged reads live")
+  const lost = { ...abStatus, sensors: abStatus.sensors.map(s => s.id === "cpu" ? { ...s, ok: false } : s) }
+  assert.deepEqual(F.liveParts(lost, cpu), [], "a lost sensor: no readout")
+  assert.deepEqual(F.liveParts(abStatus, null), [])
+  assert.match(F.liveTip(abStatus, cpu), /smoothed CPU temperature \(56 °C; the sensor reads 52 °C now\)/)
+  assert.match(F.liveTip(abStatus, gpu), /trails quick spikes/)
+})
+
+test("Sensors section: every sensor, the board's after fand's; the summary names the hottest or one in trouble", () => {
+  const oc = { platform: { reading: { temps: [{ id: "it8689_1/temp2", temp: 74 }, { id: "it8689_1/temp5", temp: 59 }] } } }
+  const list = F.sensorList(abStatus, oc)
+  assert.deepEqual(list.map(s => [s.label, s.text, s.board]), [
+    ["CPU", "52 °C", false], ["GPU", "59 °C", false], ["VRAM", "68 °C", false], ["NVMe", "lost", false],
+    ["Chipset", "74 °C", true], ["VRM", "59 °C", true],
+  ])
+  assert.match(list[0].tip, /smoothed 56 °C/)
+  assert.deepEqual(F.sensorSummary(list), [["NVMe", "f"], ["lost", "u"]], "a lost sensor first")
+  const fine = list.filter(s => !s.lost)
+  assert.deepEqual(F.sensorSummary(fine), [["hottest", "w"], ["Chipset", "h"], ["74", "n"], ["°C", "w"]])
+  const hot = fine.map(s => s.label === "VRAM" ? { ...s, temp: 106, urgent: true } : s)
+  assert.deepEqual(F.sensorSummary(hot), [["VRAM", "f"], ["106", "u"], ["°C", "u"]], "one at its critical temperature")
+  assert.deepEqual(F.sensorSummary([]), [])
+  assert.deepEqual(F.sensorList(null, null), [])
 })

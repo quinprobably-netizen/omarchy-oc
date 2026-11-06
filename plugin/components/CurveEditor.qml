@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import "../lib/fans.js" as Fans
 
 // Temperature -> fan speed chart with draggable points (ported from the
@@ -15,24 +16,34 @@ import "../lib/fans.js" as Fans
 // Edits are reported through `edited(points)`; the Fans page sends them to
 // omarchy-fand through the daemon's `fans` proxy, and omarchy-fand forks the
 // active profile into "custom" on the first edit.
+//
+// The live operating point is a dot on the curve with a dashed line; its
+// figures ("now 41 °C → 38 %") are the page's, in the card's heading. The
+// ticks are compact mono ("100%", "40°") in `labelColor`.
 Item {
   id: root
 
   property var points: []
   // What the curve is evaluated at: omarchy-fand's smoothed (held)
-  // temperature. The readout names it "smoothed".
+  // temperature, marked with the dot and the dashed line.
   property real currentTemp: NaN
-  // What the x axis measures: the sensor driving this curve ("GPU
-  // temperature"). The y axis has no title: its ticks end in %.
+  // An optional x axis title drawn top-left in the plot ("GPU temperature
+  // →"); the Fans page names the sensor in the card's heading instead.
   property string axisLabel: ""
+  // Tick labels and the stop-zone word.
+  property color labelColor: Qt.darker(foreground, 1.6)
+  property string sansFamily: fontFamily
+  // The handles' fill: the surface the chart sits on, so a hollow handle
+  // hides the curve under it.
+  property color handleFill: Commons.Color.popups.background
   // The 0 % region is shaded up to `stopEnd` (°C; NaN for none) and
   // labelled with what 0 % does to the fan ("off" / "slowest").
   property real stopEnd: NaN
   property string stopLabel: ""
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   // `accent` is state (the handle under the cursor); the curve itself is a
   // data mark in `dataColor` (the panel's tinted accent).
-  property color accent: Color.accent
+  property color accent: Commons.Color.accent
   property color dataColor: accent
   property string fontFamily: Style.font.family
   property bool editable: true
@@ -91,18 +102,18 @@ Item {
 
   signal edited(var points)
 
-  implicitHeight: Style.space(192)
+  implicitHeight: Style.space(228)
 
-  // Room for "100 %" left of the plot, half of "100 °C" right of it, and a
-  // band above it for the readout box, so the live "63 °C → 17 %" never
-  // sits on the 100 % line or covers a handle.
-  readonly property real padL: Style.space(38)
-  readonly property real padR: Style.space(20)
-  readonly property real padT: readout.height + Style.space(4)
-  readonly property real padB: Style.space(20)
+  // Room for "100%" left of the plot, half of "100°" right of it, half a
+  // handle above the 100 % line and the °C ticks below. A point's readout
+  // floats over the plot (above its handle, below it at the top).
+  readonly property real padL: Style.space(40)
+  readonly property real padR: Style.space(16)
+  readonly property real padT: Style.space(8)
+  readonly property real padB: Style.space(22)
   readonly property real plotW: Math.max(1, width - padL - padR)
   readonly property real plotH: Math.max(1, height - padT - padB)
-  readonly property real handle: Style.space(9)
+  readonly property real handle: Style.space(12)
 
   function xOf(t) { return padL + (t - Fans.T_MIN) / (Fans.T_MAX - Fans.T_MIN) * plotW }
   function yOf(p) { return padT + (1 - p / 100) * plotH }
@@ -134,7 +145,7 @@ Item {
   onDataColorChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
   onHeightChanged: canvas.requestPaint()
-  onPadTChanged: canvas.requestPaint()
+  onLabelColorChanged: canvas.requestPaint()
   onProbeTempChanged: canvas.requestPaint()
 
   // Never leave a stale draft on screen if the daemon rejected the edit.
@@ -153,7 +164,9 @@ Item {
       ctx.reset()
       var fg = root.foreground, ac = root.dataColor
       var pts = root.shown
-      ctx.font = Math.round(Style.font.caption) + "px '" + root.fontFamily + "'"
+      var monoFont = Math.round(Style.font.bodySmall) + "px '" + root.fontFamily + "'"
+      var sansFont = Math.round(Style.font.bodySmall) + "px '" + root.sansFamily + "'"
+      ctx.font = monoFont
 
       // stop zone: where the curve commands 0 %, shaded under the grid
       var stopW = 0
@@ -163,25 +176,27 @@ Item {
         ctx.fillRect(root.padL, root.padT, stopW, root.plotH)
       }
 
-      // grid + axis labels
+      // grid + axis labels ("100%", "40°"): a line every 20 °C and 25 %
       ctx.lineWidth = 1
-      ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.10)
-      ctx.fillStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.55)
+      ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.09)
+      ctx.fillStyle = root.labelColor
       ctx.textAlign = "center"
       ctx.textBaseline = "top"
-      for (var t = Fans.T_MIN; t <= Fans.T_MAX; t += 10) {
+      for (var t = Fans.T_MIN; t <= Fans.T_MAX; t += 20) {
         var gx = Math.round(root.xOf(t)) + 0.5
         ctx.beginPath(); ctx.moveTo(gx, root.padT); ctx.lineTo(gx, root.padT + root.plotH); ctx.stroke()
-        if ((t - Fans.T_MIN) % 20 === 0) ctx.fillText(t + " °C", gx, root.padT + root.plotH + Style.space(4))
+        ctx.fillText(t + "°", gx, root.padT + root.plotH + Style.space(6))
       }
       ctx.textAlign = "right"
       ctx.textBaseline = "middle"
       for (var p = 0; p <= 100; p += 25) {
         var gy = Math.round(root.yOf(p)) + 0.5
         ctx.beginPath(); ctx.moveTo(root.padL, gy); ctx.lineTo(root.padL + root.plotW, gy); ctx.stroke()
-        ctx.fillText(p + " %", root.padL - Style.space(5), gy)
+        ctx.fillText(p + "%", root.padL - Style.space(8), gy)
       }
 
+      // words in the sans
+      ctx.font = sansFont
       // axis title, top-left of the plot (curves start low, so it is free)
       if (root.axisLabel !== "") {
         ctx.textAlign = "left"
@@ -212,7 +227,7 @@ Item {
       ctx.lineTo(root.xOf(Fans.T_MAX), root.yOf(0))
       ctx.lineTo(root.xOf(Fans.T_MIN), root.yOf(0))
       ctx.closePath()
-      ctx.fillStyle = Qt.rgba(ac.r, ac.g, ac.b, 0.14)
+      ctx.fillStyle = Qt.rgba(ac.r, ac.g, ac.b, 0.13)
       ctx.fill()
       ctx.beginPath()
       trace()
@@ -234,11 +249,11 @@ Item {
         var cx = root.xOf(ct), cy = root.yOf(Fans.interp(pts, root.currentTemp))
         ctx.setLineDash([3, 3])
         ctx.lineWidth = 1
-        ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.5)
+        ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.45)
         ctx.beginPath(); ctx.moveTo(cx, root.padT); ctx.lineTo(cx, root.padT + root.plotH); ctx.stroke()
         ctx.setLineDash([])
         ctx.fillStyle = fg
-        ctx.beginPath(); ctx.arc(cx, cy, Style.space(4), 0, Math.PI * 2); ctx.fill()
+        ctx.beginPath(); ctx.arc(cx, cy, Style.space(5), 0, Math.PI * 2); ctx.fill()
       }
     }
   }
@@ -257,7 +272,7 @@ Item {
       width: hot ? root.handle * 1.4 : root.handle
       height: width
       radius: width / 2
-      color: hot ? root.accent : Color.popups.background
+      color: hot ? root.accent : root.handleFill
       border.width: Math.max(2, Style.space(2))
       border.color: hot ? root.accent : root.dataColor
       visible: root.editable || hot
@@ -275,47 +290,41 @@ Item {
     }
   }
 
-  // Value readout: the point under the cursor (or being dragged) above its
-  // handle, boxed like a tooltip; with nothing hovered, the live operating
-  // point as plain dim text at the top of its dashed line ("smoothed 57 °C
-  // → 12 % PWM": the smoothed temperature the curve is read at, and what it
-  // commands there). It lives in the band above the plot (padT reserves
-  // its height), so even a point at 100 % keeps it clear of the handle.
-  // Its size is kept while hidden: padT depends on it.
+  // Value readout: the point under the pointer, being dragged or held by
+  // the keyboard, boxed like a tooltip above its handle (below it when
+  // the point is too high for that); the pointer between handles reads
+  // the curve at its temperature ("72 °C → 48 %") the same way. The live
+  // operating point's figures are the page's (the card's heading).
   Rectangle {
     id: readout
     readonly property bool keyed: root.dragIndex < 0 && root.hoverIndex < 0 && root.hasCursor && root.keyPoint >= 0
     readonly property int idx: root.dragIndex >= 0 ? root.dragIndex : root.hoverIndex >= 0 ? root.hoverIndex : keyed ? root.keyPoint : -1
     readonly property var pt: idx >= 0 ? root.shown[idx] : null
     readonly property bool has: pt !== null && pt !== undefined
-    // The pointer between handles: the curve at its temperature, plain.
+    // The pointer between handles: the curve at its temperature.
     readonly property bool probe: !has && isFinite(root.probeTemp) && root.shown.length > 0
-    readonly property bool live: !has && !probe && isFinite(root.currentTemp) && root.shown.length > 0
-    readonly property real liveP: live ? Fans.interp(root.shown, root.currentTemp) : 0
-    visible: has || probe || live
-    color: has ? Color.tooltip.background : "transparent"
+    readonly property real at: has ? pt[0] : probe ? root.probeTemp : 0
+    readonly property real atP: has ? pt[1] : probe ? Fans.interp(root.shown, root.probeTemp) : 0
+    readonly property real above: root.yOf(atP) - height - root.handle
+    visible: has || probe
+    color: Commons.Color.tooltip.background
     border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.3)
-    border.width: has ? 1 : 0
+    border.width: 1
     radius: Style.cornerRadius
     width: readoutText.implicitWidth + Style.space(10)
     height: readoutText.implicitHeight + Style.space(4)
-    // The live readout is plain text left-aligned with the plot's left
-    // edge; a point's or the pointer's sits over what it reads.
-    x: live ? root.padL - Style.space(5) : Math.min(root.width - width, Math.max(0, (has ? root.xOf(pt[0]) : probe ? root.xOf(root.probeTemp) : 0) - width / 2))
-    y: has ? Math.max(0, root.yOf(pt[1]) - height - root.handle) : 0
+    x: Math.min(root.width - width, Math.max(0, root.xOf(at) - width / 2))
+    y: above >= 0 ? above : root.yOf(atP) + root.handle
 
     Text {
       id: readoutText
       anchors.centerIn: parent
       textFormat: Text.PlainText
-      // A placeholder of the real shape while nothing is shown keeps the
-      // band's height steady.
-      text: readout.has ? (readout.keyed ? Fans.keyReadoutText(readout.pt[0], readout.pt[1], root.keyMode, root.keyWords) : Fans.readoutText(readout.pt[0], readout.pt[1]))
-        : readout.probe ? Fans.readoutText(root.probeTemp, Fans.interp(root.shown, root.probeTemp))
-        : readout.live ? Fans.liveReadoutText(root.currentTemp, readout.liveP) : Fans.liveReadoutText(0, 0)
-      color: readout.has ? Color.tooltip.text : Qt.darker(root.foreground, 1.4)
+      text: readout.has && readout.keyed ? Fans.keyReadoutText(readout.at, readout.atP, root.keyMode, root.keyWords)
+        : Fans.readoutText(readout.at, readout.atP)
+      color: Commons.Color.tooltip.text
       font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Style.font.bodySmall
       font.bold: readout.has
     }
   }
