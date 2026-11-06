@@ -440,9 +440,6 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === addButton
       text: page.strings.t("auto.add")
-      fontSize: Style.font.bodySmall
-      horizontalPadding: Style.space(10)
-      verticalPadding: Style.space(4)
       foreground: page.fg
       accent: page.accent
       fontFamily: page.fontFamily
@@ -586,9 +583,6 @@ Column {
         primary: false
         hasCursor: page.focused === cancelButton
         text: page.strings.t("auto.add.cancel")
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(10)
-        verticalPadding: Style.space(3)
         foreground: page.fg
         accent: page.accent
         fontFamily: page.fontFamily
@@ -709,6 +703,9 @@ Column {
         valueText: Auto.fmtTempC(value)
         from: Auto.WATCHDOG_BOUNDS.gpu_max_c[0]
         to: Auto.WATCHDOG_BOUNDS.gpu_max_c[1]
+        // The trip works, but xe reports no throttle point to check it
+        // against: said on hover, so the block keeps one caption.
+        tooltipText: page.strings.t("auto.watchdog.gpu.note")
         enabled: page.wdOn
         foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
         onChanged: function(v) { page.stepWatchdog("gpu_max_c", v) }
@@ -757,9 +754,6 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === setTripButton
       text: page.strings.t("auto.watchdog.cpu.set").arg(page.cpuThrottleC)
-      fontSize: Style.font.caption
-      horizontalPadding: Style.space(10)
-      verticalPadding: Style.space(3)
       foreground: page.fg
       accent: page.accent
       fontFamily: page.fontFamily
@@ -774,17 +768,11 @@ Column {
     }
   }
 
-  // Two one-line captions under the trips: what the CPU fix means (only
-  // while the CPU trip can't fire), and that the GPU trip works but has no
-  // throttle point to be checked against (xe reports none).
+  // One caption under the trips: what the CPU fix means, only while the
+  // CPU trip can't fire (the GPU trip's note is its stepper's tooltip).
   Note {
     visible: page.alive && page.cpuTripAbove
     text: page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC)
-    opacity: page.wdOn ? 1 : page.root.disabledOpacity
-  }
-  Note {
-    visible: page.alive
-    text: page.strings.t("auto.watchdog.gpu.note")
     opacity: page.wdOn ? 1 : page.root.disabledOpacity
   }
 
@@ -802,24 +790,25 @@ Column {
     }
     // What the daemon counts as an error (daemon.rs watchdog): a machine
     // check or a GPU hang/reset, and only while a risky profile is active.
-    // With the kernel's counts (status.health) the counts name the two
-    // kinds: "under an overclock · 0 MCE · 0 GPU resets", a count above 0
-    // in urgent.
+    // A kernel count above 0 (status.health) names its kind, in urgent:
+    // "under an overclock · 2 MCE"; at 0 nothing is said beyond the hint
+    // (Auto.errorCountsShown).
     Row {
+      readonly property var counts: Auto.errorCountsShown(page.health)
       anchors.verticalCenter: parent.verticalCenter
       spacing: 0
       Hint {
-        text: page.strings.t(page.health !== null ? "auto.watchdog.errors.hint.short" : "auto.watchdog.errors.hint")
+        text: page.strings.t(parent.counts !== null ? "auto.watchdog.errors.hint.short" : "auto.watchdog.errors.hint")
       }
       Hint {
-        visible: page.health !== null
-        text: page.health !== null ? " · " + page.strings.t("auto.health.mce").arg(page.health.mce) : ""
-        color: page.health !== null && page.health.mce > 0 ? page.urgent : page.dim
+        visible: parent.counts !== null && parent.counts.mce > 0
+        text: parent.counts !== null ? " · " + page.strings.t("auto.health.mce").arg(parent.counts.mce) : ""
+        color: page.urgent
       }
       Hint {
-        visible: page.health !== null
-        text: page.health !== null ? " · " + page.strings.tn("auto.health.gpu", page.health.gpu).arg(page.health.gpu) : ""
-        color: page.health !== null && page.health.gpu > 0 ? page.urgent : page.dim
+        visible: parent.counts !== null && parent.counts.gpu > 0
+        text: parent.counts !== null ? " · " + page.strings.tn("auto.health.gpu", parent.counts.gpu).arg(parent.counts.gpu) : ""
+        color: page.urgent
       }
     }
   }
@@ -844,8 +833,10 @@ Column {
   // stock power limits were never read, so the daemon has nothing to put
   // back (smu.rs needs_reboot). Curve Optimizer goes to 0 and the GPU's
   // sysfs values to their originals regardless.
+  // One line from the label column, like the fallback strip above it.
   Note {
     visible: page.alive && Auto.limitsStickOnFallback(page.st)
+    wide: true
     text: page.strings.t("auto.watchdog.fallback.hint")
     opacity: page.wdOn ? 1 : page.root.disabledOpacity
   }

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
@@ -6,9 +7,10 @@ import "../lib/tokens.js" as Tokens
 
 // One tile per physical core:
 //
-//   C0 ★    Zen 4       core number (★: a firmware-preferred core, from
-//                       `best`), and a tier tag on the Zen 4 cores of a
-//                       hybrid part (the Zen 4c cores carry none)
+//   C0 ★                core number (★: a firmware-preferred core, from
+//                       `best`); on a hybrid part the Zen 4 ids are bold
+//                       foreground, the Zen 4c ids plain dim, and the
+//                       tile's tooltip names the tier
 //        −20            Curve Optimizer offset (accent: per-core override
 //                       or staged; "±0" dimmed at stock; urgent past −30,
 //                       outside the BIOS range)
@@ -82,7 +84,7 @@ Grid {
       readonly property bool marked: !!modelData.override || !!modelData.staged
       readonly property bool beyond: Model.coBeyondBios(modelData.co)
       readonly property color verdict: modelData.test === "pass" ? grid.okColor : modelData.test === "run" ? grid.accent : grid.urgent
-      readonly property string tier: Model.tierTag(modelData.tier, grid.hasDense)
+      readonly property var tier: Model.coreTier(modelData.tier, grid.hasDense)
       readonly property bool best: !!grid.best && grid.best.indexOf(modelData.core) >= 0
       readonly property bool refused: !!grid.failed && grid.failed.indexOf(modelData.core) >= 0
 
@@ -115,44 +117,17 @@ Grid {
         anchors.rightMargin: Style.space(4)
         spacing: Style.space(1)
 
-        Item {
+        // The core id; its weight is the tier (bold: Zen 4).
+        Text {
+          id: coreText
           width: parent.width
-          height: Math.max(coreText.implicitHeight, tag.height)
-
-          Text {
-            id: coreText
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: "C" + tile.modelData.core + (tile.best ? " ★" : "")
-            color: grid.dim
-            font.family: grid.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          // The tier as a small tag, not a headline.
-          Rectangle {
-            id: tag
-            visible: tile.tier !== ""
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(tagText.implicitWidth + Style.space(6), parent.width - coreText.implicitWidth - Style.space(3))
-            height: tagText.implicitHeight + Style.space(1)
-            radius: Style.space(3)
-            color: Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.08)
-
-            Text {
-              id: tagText
-              anchors.centerIn: parent
-              width: Math.min(implicitWidth, parent.width - Style.space(4))
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-              text: tile.tier
-              color: grid.dim
-              font.family: grid.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-          }
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: "C" + tile.modelData.core + (tile.best ? " ★" : "")
+          color: tile.tier.strong ? grid.foreground : grid.dim
+          font.family: grid.fontFamily
+          font.pixelSize: Style.font.caption
+          font.bold: tile.tier.strong
         }
 
         Text {
@@ -208,10 +183,13 @@ Grid {
           // A results-only grid may keep a second line for the loaded
           // core's clock (`verdictLines`); every tile reserves it, so the
           // rows do not jump as the phases move on.
-          height: grid.verdictLines > 1 && !grid.showClock ? Math.ceil(lineMetrics.lineSpacing * grid.verdictLines) : implicitHeight
+          height: grid.verdictLines > 1 && !grid.showClock ? Math.ceil(lineMetrics.lineSpacing * grid.verdictLines) + 2 : implicitHeight
           horizontalAlignment: Text.AlignHCenter
           elide: Text.ElideRight
           maximumLineCount: grid.showClock ? 1 : Math.max(1, grid.verdictLines)
+          // Two kept lines wrap at their "\n": eliding a one-line layout would
+          // cut the text at the break ("testing…").
+          wrapMode: !grid.showClock && grid.verdictLines > 1 ? Text.Wrap : Text.NoWrap
           textFormat: Text.PlainText
           text: {
             var n = tile.modelData.errors > 0 ? String(tile.modelData.errors) : ""
@@ -279,6 +257,11 @@ Grid {
         cursorShape: grid.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: grid.tapped(tile.modelData.core)
       }
+      // The tier in words ("Zen 4c core"), whatever the grid's mode.
+      HoverHandler { id: tierHover }
+      Controls.ToolTip.visible: tierHover.hovered && tile.tier.tip !== ""
+      Controls.ToolTip.delay: 600
+      Controls.ToolTip.text: tile.tier.tip
     }
   }
 }

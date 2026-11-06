@@ -65,6 +65,13 @@ Item {
   // every notch steps, as before.
   property bool wheelScrolls: false
   property string wheelHint: ""
+  // A plain notch went on to the page (the panel uses it to say once,
+  // in the open, that Shift+wheel adjusts a slider).
+  signal wheelPassed()
+  // A tooltip on the readout's dim second line ("5273 MHz is the driver's
+  // maximum; AMD rates 5000"); "" for none.
+  property string noteTip: ""
+  readonly property bool noteHovered: noteHover.hovered
 
   signal moved(real v)
 
@@ -364,7 +371,7 @@ Item {
       onWheel: function(w) {
         var stepKey = (w.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
         // A plain notch on a scrolling page goes on to the Flickable.
-        if (slider.wheelScrolls && !stepKey) { w.accepted = false; return }
+        if (slider.wheelScrolls && !stepKey) { w.accepted = false; slider.wheelPassed(); return }
         // Shift+wheel may arrive as a horizontal delta.
         var d = w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x
         if (d === 0) return
@@ -409,6 +416,10 @@ Item {
         color: slider.dim
         font.family: slider.fontFamily
         font.pixelSize: Style.font.caption
+        HoverHandler { id: noteHover; enabled: slider.noteTip !== "" }
+        ToolTip.visible: noteHover.hovered && slider.noteTip !== ""
+        ToolTip.delay: 400
+        ToolTip.text: slider.noteTip
       }
       Text {
         id: resetLink

@@ -333,8 +333,11 @@ Column {
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
       subExtra: page.cpuPeaks.sub; tooltip: page.cpuPeaks.tip
       values: Model.tileSeries(page.st, page.cpu)
+      // The fastest core, a dimmer line under the average: "−32 s · 2.9 ·
+      // peak 5.1 GHz" on hover.
+      extraValues: Model.tileExtraSeries(page.st, page.cpu)
       min: page.cpu.min; max: page.cpu.max; ceiling: page.cpu.ceiling
-      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.cpu, v, page.strings.t("gpu.idle")) }
+      tick: page.tick; formatSample: function(v, x) { return Model.tileSampleText(page.cpu, v, page.strings.t("gpu.idle"), x) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 0
       onClicked: page.root.showPage("cpu")

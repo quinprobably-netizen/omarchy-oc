@@ -197,7 +197,7 @@ test("chartSeries: the VRAM temperature is the Temp band's extra line; no voltag
   const st = { gpu: { reading: { act_mhz: 700 } }, history: { series: { gpu_mhz: [700], gpu_temp: [55, 56], gpu_vram_temp: [64, 66] } } }
   const s = G.chartSeries(st, { temp: "t" }, { vram: "VRAM" })
   assert.deepEqual(s[1].extra, { values: [64, 66], color: "t", label: "VRAM" })
-  assert.equal(s[1].value, "56 · VRAM 66 °C")
+  assert.equal(s[1].value, "56 °C · VRAM 66 °C", "every number carries its unit")
   assert.equal(s[0].value, "700 MHz", "an older daemon without voltage_mv")
   const old = G.chartSeries({ history: { series: { gpu_temp: [55] } } }, {}, {})
   assert.equal(old[1].extra, null)
@@ -436,6 +436,21 @@ test("clientRows: the bar is each program's share of the card's VRAM, rows by VR
   const bare = { gpu: { procs: [{ name: "x", busy: 1, vram_mib: 30 }, { name: "y", busy: 0, vram_mib: 10 }] } }
   assert.deepEqual(G.clientRows(bare, null).map(r => r.share), [0.75, 0.25])
   assert.deepEqual(G.clientRows(null, null), [])
+})
+
+test("vramTotal / clientsCaption: the card's total names the share; in use or nothing, said so", () => {
+  const w = { vram: "VRAM", share: "share", of: "share of %1", ofUsed: "share of %1 in use" }
+  // A newer daemon's own total wins over the BAR size.
+  const fresh = { gpu: { reading: { vram_used_mib: 7733, vram_total_mib: 8128 } } }
+  assert.deepEqual(G.vramTotalInfo(fresh, info), { mib: 8128, card: true })
+  assert.equal(G.clientsCaption(fresh, null, w), "VRAM · share of 8 GiB", "an 8 GB card less its reserved memory")
+  assert.equal(G.fmtVramTotal(7900), "7.7 GiB")
+  assert.equal(G.clientsCaption(status, info, w), "VRAM · share of 8 GiB")
+  assert.equal(G.clientsCaption(status, null, w), "VRAM · share of 7.6 GiB in use")
+  assert.equal(G.clientsCaption(null, null, w), "VRAM · share")
+  assert.equal(G.fmtVramTotal(8192), "8 GiB")
+  assert.equal(G.fmtVramTotal(512), "512 MiB")
+  assert.equal(G.fmtVramTotal(null), "")
 })
 
 test("chartSeries: every band says how to print one of its samples (the hover readout)", () => {

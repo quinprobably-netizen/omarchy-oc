@@ -459,7 +459,7 @@ function meterText(f) {
 // pushed status), named by Gigabyte's conventional it8689 wiring (the
 // lm-sensors mapping): temp2 the chipset, temp5 the VRM MOSFETs. Only these
 // mapped names are shown; the it8689 reading first, gigabyte_wmi's copy of
-// it otherwise. [{id, label, text, tip}] for the Sensors row.
+// it otherwise. [{id, label, text, tip}] for the Board row.
 var BOARD_SENSORS = [{ sensor: "temp2", label: "Chipset" }, { sensor: "temp5", label: "VRM" }]
 
 function boardSensors(oc) {

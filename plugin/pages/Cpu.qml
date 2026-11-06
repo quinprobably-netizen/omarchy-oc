@@ -40,9 +40,6 @@ Column {
   })
   readonly property var stockNotice: Model.smuStockNotice(st, fieldLabels)
   readonly property var head: Model.cpuHeadline(st)
-  // "Vcore 1.06 V · peak 88 °C · 5249 MHz" under the caption.
-  readonly property var vcore: Model.cpuVcore(st)
-  readonly property string headerLine: Model.cpuHeaderLine(st)
   // "C3 82 %" by the C-states control (a newer daemon only).
   readonly property var idleView: Model.cpuIdleView(st)
   // The daemon keeps one all-core result per profile: it goes on one line
@@ -54,13 +51,13 @@ Column {
     held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
     heldOwn: strings.t("cpu.limit.held_own"),
     stock: strings.t("cpu.stock"), spec: strings.t("cpu.limit.spec"), boot: strings.t("cpu.limit.stock"),
-    noSpec: strings.t("cpu.limit.no_spec"), driverMax: strings.t("cpu.clock.driver_max"),
+    noSpec: strings.t("cpu.limit.no_spec"), driverMaxTip: strings.t("cpu.clock.driver_max_tip"),
     driverDefault: strings.t("cpu.clock.driver_default")
   })
-  // One readout column for every slider on the page, wide enough for the
-  // longest second line ("driver max · 5000 MHz spec"), so the tracks of
-  // both sections end at the same x.
-  readonly property real readoutWidth: Style.space(158)
+  // One readout column for every slider on the page, the GPU page's width,
+  // so the tracks of both pages end at the same x; the notes are kept short
+  // to fit it ("5000 MHz spec", "driver default").
+  readonly property real readoutWidth: Style.space(108)
   // A built-in profile forks into "custom" on the first live edit: the
   // live section's hint says so.
   readonly property string editNote: Model.editNote(st)
@@ -163,35 +160,16 @@ Column {
   }
 
   // ---- header ----
-  // The caption's second line: Vcore from the board sensor and the
-  // session peak (a newer daemon only); hovering the caption says where
-  // Vcore comes from.
-  Item {
+  // One identity line, like every page; Vcore and the session peak sit in
+  // the Live heading below.
+  PageHeader {
+    root: page.root
     width: parent.width
-    implicitHeight: cpuHeader.implicitHeight
-
-    PageHeader {
-      id: cpuHeader
-      root: page.root
-      width: parent.width
-      title: page.strings.t("page.cpu")
-      caption: !page.st ? page.strings.t("overview.offline")
-        : page.head.caption + (page.headerLine !== "" ? "\n" + page.headerLine : "")
-      value: page.head.value
-      valueLabel: page.head.valueLabel
-      valueUrgent: page.head.urgent
-    }
-    // Over the left (title and caption) part only; it takes no clicks.
-    Item {
-      anchors.left: parent.left
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      width: parent.width * 0.6
-      HoverHandler { id: vcoreHover }
-      Controls.ToolTip.visible: vcoreHover.hovered && page.vcore.tip !== ""
-      Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: page.vcore.tip
-    }
+    title: page.strings.t("page.cpu")
+    caption: !page.st ? page.strings.t("overview.offline") : page.head.caption
+    value: page.head.value
+    valueLabel: page.head.valueLabel
+    valueUrgent: page.head.urgent
   }
 
   // ---- live chart ----
@@ -199,41 +177,57 @@ Column {
   // temperature (to the Tctl limit) and package power (to PPT), three
   // bands over the pushed history (Model.cpuChartSeries); the Clock band is
   // the average with the fastest core as a dimmer line under it.
-  // Collapsed by default (root.cpuLiveOpen, kept for the session): the
-  // heading row then carries the readings in its hint slot ("3386 MHz avg
-  // · 57 °C · 20 W") and a "›"; a click, or Enter on it, opens the chart.
-  Item {
+  // A disclosure, collapsed by default (root.cpuLiveOpen, kept for the
+  // session): the heading row carries the readings in its hint slot
+  // ("2675 MHz avg · peak 5147 · 54 °C · 13 W · 0.86 V") and "▸"; a click,
+  // or Enter on it, opens the chart ("▾"). It opens by itself while a CPU
+  // test runs or a profile waits for Keep/Revert (Model.cpuLiveAuto), and
+  // goes back to the user's choice after; a click meanwhile closes it for
+  // that stretch.
+  Rectangle {
     id: liveToggle
-    readonly property bool open: page.root.cpuLiveOpen
+    readonly property bool auto: Model.cpuLiveAuto(page.st)
+    property bool autoDismissed: false
+    onAutoChanged: autoDismissed = false
+    readonly property bool open: auto ? !autoDismissed : page.root.cpuLiveOpen
+    readonly property var heading: Model.cpuLiveHeading(page.st)
     visible: page.alive && cpuChart.sampleCount > 1
     width: parent.width
-    implicitHeight: liveLabel.implicitHeight
-    function keyActivate() { page.root.cpuLiveOpen = !page.root.cpuLiveOpen }
+    implicitHeight: liveLabel.implicitHeight + Style.space(4)
+    radius: Style.cornerRadius
+    color: liveMouse.containsMouse ? page.root.hoverFill : page.root.restFill
+    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    function keyActivate() {
+      if (auto) autoDismissed = !autoDismissed
+      else page.root.cpuLiveOpen = !page.root.cpuLiveOpen
+    }
 
-    CursorRing { visible: page.focused === liveToggle; foreground: page.fg; accent: page.accent }
+    CursorRing { visible: page.focused === liveToggle; baseRadius: liveToggle.radius; foreground: page.fg; accent: page.accent }
 
     SectionLabel {
       id: liveLabel
       anchors.left: parent.left
+      anchors.leftMargin: Style.space(6)
       anchors.right: liveChevron.left
-      anchors.rightMargin: Style.space(4)
+      anchors.rightMargin: Style.space(6)
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: Style.space(4)
       root: page.root
       text: page.strings.t("cpu.live")
-      hint: !liveToggle.open ? Model.cpuLiveSummary(page.st)
+      hint: !liveToggle.open ? liveToggle.heading.text
         : Model.historySpan(page.st) !== "" ? page.strings.t("cpu.live.hint").arg(Model.historySpan(page.st)) : ""
       hintColor: liveMouse.containsMouse ? page.fg : page.dim
     }
     Text {
       id: liveChevron
       anchors.right: parent.right
-      anchors.bottom: parent.bottom
+      anchors.rightMargin: Style.space(6)
+      anchors.bottom: liveLabel.bottom
       textFormat: Text.PlainText
-      text: "›"
-      rotation: liveToggle.open ? 90 : 0
+      text: liveToggle.open ? "▾" : "▸"
       color: liveMouse.containsMouse ? page.fg : page.dim
       font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      Behavior on rotation { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+      font.pixelSize: Style.font.caption
     }
     MouseArea {
       id: liveMouse
@@ -241,6 +235,10 @@ Column {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: liveToggle.keyActivate()
+      // Where the Vcore figure comes from (the board sensor).
+      Controls.ToolTip.visible: containsMouse && !liveToggle.open && liveToggle.heading.tip !== ""
+      Controls.ToolTip.delay: 600
+      Controls.ToolTip.text: liveToggle.heading.tip
     }
   }
 
@@ -436,7 +434,8 @@ Column {
       id: clock
       required property var modelData
       readonly property var view: page.clockViews[modelData.which]
-      // "5273 MHz" over "driver max · 5.0 GHz spec" / "3.7 GHz spec" / "stock".
+      // "5273 MHz" over "5000 MHz spec" / "3700 MHz spec" / "driver default";
+      // the note's tooltip says the 5273 MHz is the driver's maximum.
       readonly property var lines: Model.clockReadout(view, page.readoutWords)
       readonly property bool failed: page.rowError(view.key) !== ""
       // Max Zen 4c only on a hybrid part.
@@ -459,6 +458,8 @@ Column {
       showRange: true
       readout: lines.readout
       note: lines.note
+      noteTip: lines.tip
+      onWheelPassed: page.root.wheelPassed()
       resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
       onReset: page.edit(view.key, null)
       staged: view.staged || failed
@@ -477,7 +478,7 @@ Column {
       onMoved: function(v) { page.edit(view.key, Model.clampCpuClock(modelData.which, v, page.clockViews)) }
 
       HoverHandler { id: clockHover }
-      Controls.ToolTip.visible: dense && clockHover.hovered && Model.num(view.spec) !== null
+      Controls.ToolTip.visible: dense && clockHover.hovered && !noteHovered && Model.num(view.spec) !== null
       Controls.ToolTip.delay: 400
       Controls.ToolTip.text: page.strings.t("cpu.clock.dense_tip")
     }
@@ -552,6 +553,7 @@ Column {
         hasCursor: page.focused === limit
         wheelScrolls: page.root.scrollable
         wheelHint: page.strings.t("slider.wheel")
+        onWheelPassed: page.root.wheelPassed()
         // "stock" over a dim "150 A spec"; "120 W" over "held until reboot".
         readonly property var lines: Model.limitReadout(view, modelData.unit, page.readoutWords)
         // The last apply failed for this limit: "not applied" in urgent.
@@ -693,11 +695,14 @@ Column {
     }
   }
 
-  // How to reach a core's own offset, and what the ★ on a tile means
-  // (only when the status carries preferred-core rankings).
+  // How to reach a core's own offset, what a bold id means on a hybrid
+  // part (the header's "2 Zen 4 + 4 Zen 4c"), and what the ★ on a tile
+  // means (only when the status carries preferred-core rankings).
   Caption {
     visible: page.alive && page.tiles.length > 0
-    text: page.strings.t("cpu.co.tap") + (page.bestCores.length > 0 ? " · " + page.strings.t("cpu.co.best") : "")
+    text: page.strings.t("cpu.co.tap")
+      + (page.hasDense ? " · " + page.strings.t("cpu.co.bold") : "")
+      + (page.bestCores.length > 0 ? " · " + page.strings.t("cpu.co.best") : "")
   }
 
   // The profile's test result (one all-core run per profile) under the

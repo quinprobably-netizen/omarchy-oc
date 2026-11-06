@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
@@ -39,11 +40,20 @@ Item {
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
   property bool hasCursor: false
+  // A tooltip over the whole stepper, for a fact about the value that has
+  // no room on the row ("The GPU trip is active; xe reports no throttle
+  // point."). "" for none.
+  property string tooltipText: ""
 
   signal changed(int v)
   signal cleared()
 
   readonly property color dim: Qt.darker(foreground, 1.4)
+
+  HoverHandler { id: tipHover }
+  Controls.ToolTip.visible: tipHover.hovered && tooltipText !== ""
+  Controls.ToolTip.delay: 400
+  Controls.ToolTip.text: tooltipText
 
   implicitWidth: row.implicitWidth
   implicitHeight: row.implicitHeight

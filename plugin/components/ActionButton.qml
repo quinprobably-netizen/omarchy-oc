@@ -26,9 +26,14 @@ Rectangle {
   property color accent: Commons.Color.accent
   property color background: Commons.Color.background
   property string fontFamily: Style.font.family
-  property real fontSize: Style.font.bodySmall
-  property real horizontalPadding: Style.space(12)
-  property real verticalPadding: Style.space(6)
+  // One size rule: a standalone page button (Add a rule, Calibrate fans,
+  // Start test) is bodySmall with 6 px vertical padding; a button inside
+  // a card or bar (Keep, Revert, Apply, Discard, Clear, Copy, the pinned
+  // strips) sets `compact`: caption size, 3 px.
+  property bool compact: false
+  property real fontSize: compact ? Style.font.caption : Style.font.bodySmall
+  property real horizontalPadding: compact ? Style.space(10) : Style.space(12)
+  property real verticalPadding: compact ? Style.space(3) : Style.space(6)
   // An optional glyph before the label ("󰑓"), turning while `iconSpinning`
   // (a calibration in progress).
   property string iconText: ""

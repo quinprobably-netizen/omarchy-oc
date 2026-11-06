@@ -501,6 +501,8 @@ function cpuTile(st) {
     value: r && num(r.mhz_avg) !== null ? fmt(r.mhz_avg, 0, " MHz") : "—",
     sub: sub,
     seriesName: "cpu_mhz",
+    // The fastest core's clock, a dimmer line on the same scale.
+    extraSeries: "cpu_mhz_max",
     min: 0,
     max: ceiling || CPU_MHZ_FALLBACK,
     ceiling: ceilingGhz(ceiling || CPU_MHZ_FALLBACK)
@@ -564,14 +566,14 @@ function cpuChartSeries(st, tune, colors, labels) {
     ? String(l.spec || "%1 spec").replace("%1", fmt(refs.ppt, 0, " W"))
     : (l.ppt || "PPT") + " " + fmt(refs.ppt, 0, " W")
   // The fastest core's clock (cpu_mhz_max) as the band's extra line under
-  // the all-core average: "2954 · peak core 5147 MHz".
+  // the all-core average: "2954 MHz · peak core 5147 MHz".
   var peakMhz = series(st, "cpu_mhz_max")
   var hasPeak = peakMhz.some(function(v) { return isFinite(v) })
   var lastPeak = lastOf(peakMhz)
   var peakWord = l.peakCore || "peak core"
   return [
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
-      value: lastPeak !== null && lastOf(mhz) !== null ? fmt(lastOf(mhz), 0) + " · " + peakWord + " " + fmt(lastPeak, 0, " MHz") : fmt(lastOf(mhz), 0, " MHz"),
+      value: lastPeak !== null && lastOf(mhz) !== null ? fmt(lastOf(mhz), 0, " MHz") + " · " + peakWord + " " + fmt(lastPeak, 0, " MHz") : fmt(lastOf(mhz), 0, " MHz"),
       min: 0, max: Math.round(clockTop * CPU_CHART_RATIO), fill: true,
       extra: hasPeak ? { values: peakMhz, color: c.clock || "#b57bff", label: peakWord } : null,
       limit: (l.max || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop, unit: " MHz", digits: 0 },
@@ -658,13 +660,24 @@ function tileSeries(st, tile) {
   return out
 }
 
+// A tile's second, dimmer sparkline line (tile.extraSeries: the CPU's
+// fastest core), or [] when the tile has none or the history lacks it.
+function tileExtraSeries(st, tile) {
+  if (!tile || !tile.extraSeries) return []
+  var vals = series(st, tile.extraSeries)
+  return vals.some(function(v) { return isFinite(v) }) ? vals : []
+}
+
 // One past sample of a tile's sparkline as its hover caption shows it
 // ("3.1 GHz", "700 MHz" or `idleText` for a sleeping GPU, "57 %",
 // "641 rpm"), by the tile's series.
-function tileSampleText(tile, v, idleText) {
+function tileSampleText(tile, v, idleText, extraV) {
   var n = num(v)
   if (n === null) return "—"
   var name = tile ? tile.seriesName : ""
+  // With the fastest core's sample beside it: "2.9 · peak 5.1 GHz".
+  var x = extraV === undefined ? null : num(extraV)
+  if (name === "cpu_mhz" && x !== null && x > 0) return (n / 1000).toFixed(1) + " · peak " + (x / 1000).toFixed(1) + " GHz"
   if (name === "cpu_mhz") return (n / 1000).toFixed(1) + " GHz"
   if (name === "gpu_mhz") return n === 0 ? (idleText || "idle") : fmt(n, 0, " MHz")
   if (name === "mem_used_pct") return fmt(n, 0, " %")
@@ -1130,6 +1143,41 @@ function cpuHeaderLine(st) {
   return [cpuVcore(st).text, cpuPeakLine(st)].filter(function(s) { return s !== "" }).join(" · ")
 }
 
+// The CPU page's collapsed "Live" heading: the newest average clock, the
+// session's peak clock (status.peaks, a newer daemon), the temperature,
+// package power and the board's Vcore, "2675 MHz avg · peak 5147 · 54 °C
+// · 13 W · 0.86 V" (any missing part left out). `tip` says where Vcore
+// comes from ("" without it).
+function cpuLiveHeading(st) {
+  var last = function(name) {
+    var vals = series(st, name)
+    for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
+    return null
+  }
+  var pk = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
+  var peakX = pk ? pk.cpu_mhz_max : null
+  var peak = peakX !== null && typeof peakX === "object" ? num(peakX.value) : num(peakX)
+  var mhz = last("cpu_mhz"), t = last("cpu_temp"), w = last("cpu_w")
+  var vc = cpuVcore(st)
+  var parts = []
+  if (mhz !== null) parts.push(fmt(mhz, 0, " MHz") + " avg")
+  if (peak !== null && peak > 0) parts.push("peak " + fmt(peak, 0))
+  if (t !== null) parts.push(fmt(t, 0, " °C"))
+  if (w !== null) parts.push(fmt(w, 0, " W"))
+  if (vc.text !== "") parts.push(vc.text.replace(/^Vcore /, ""))
+  return { text: parts.join(" · "), tip: vc.tip }
+}
+
+// The CPU "Live" section opens by itself while a CPU stress test runs or
+// a profile waits for Keep/Revert (the chart is what to watch then); after
+// that the user's own choice holds again.
+function cpuLiveAuto(st) {
+  if (!st) return false
+  if (st.pending) return true
+  var s = st.stress
+  return !!(s && typeof s === "object" && String(s.kind || "") !== "gpu")
+}
+
 // C-state residency over the daemon's last window (status.cpu.idle, a
 // newer daemon: {window_s, states: [{name, pct}]}), for the dim hint by the
 // C-states control: `text` the deepest state still enabled and its share
@@ -1265,13 +1313,14 @@ function limitReadout(view, unit, words) {
 }
 
 // A CPU clock slider's two readout lines, in limitReadout's shape. Line 1
-// is the clock in force ("5273 MHz"). Line 2, at the driver's ceiling:
-// the Max row says so next to AMD's rated clock ("driver max · 5.0 GHz
-// spec": amd-pstate offers 5273 MHz, above the 5.0 GHz rating), Max Zen 4c
-// gives its own rating ("3.7 GHz spec"), a part without a spec "stock". A
-// set or moved clock keeps the rating ("5.0 GHz spec"), else the stock
-// clock ("2394 MHz stock"), for reference. `view` from cpuClockView;
-// `words`: {stock, spec: "%1 spec", boot: "%1 stock", driverMax}.
+// is the clock in force ("5273 MHz"). Line 2 is AMD's rated clock
+// ("5000 MHz spec", Max Zen 4c "3700 MHz spec"), Min untouched "driver
+// default", a part without a spec "stock". At the driver's ceiling `tip`
+// (for a tooltip on line 2) says whose 5273 MHz is ("5273 MHz is the
+// driver's maximum; AMD rates 5000"). A set or moved clock keeps the
+// rating, else the stock clock ("2394 MHz stock"), for reference. `view`
+// from cpuClockView; `words`: {stock, spec: "%1 spec", boot: "%1 stock",
+// driverDefault, driverMaxTip: "%1 … %2"}.
 function clockReadout(view, words) {
   var v = view ? num(view.value) : null
   var stock = view ? num(view.stock) : null
@@ -1282,14 +1331,18 @@ function clockReadout(view, words) {
   var readout = fmt(v, 0) + " MHz"
   var untouched = !view.set && !view.staged && stock !== null && v === stock
   if (untouched) {
-    // Min has no rating: the driver's own default floor, named as such so
-    // the three clock rows share one vocabulary ("driver max", "driver default").
-    if (specText === "") return { readout: readout, note: view.which === "min" && words.driverDefault ? words.driverDefault : words.stock }
-    // Both maxima sit at the driver's shared ceiling; say so on both.
-    return { readout: readout, note: view.which === "min" ? specText : words.driverMax + " · " + specText }
+    // Min has no rating: the driver's own default floor, named as such
+    // ("driver default", the GPU page's word too).
+    if (specText === "") return { readout: readout, note: view.which === "min" && words.driverDefault ? words.driverDefault : words.stock, tip: "" }
+    // Both maxima sit at the driver's shared ceiling: the note keeps to
+    // the rating, and a tooltip on it says whose the readout is ("5273
+    // MHz is the driver's maximum; AMD rates 5000").
+    var tip = view.which !== "min" && words.driverMaxTip
+      ? words.driverMaxTip.replace("%1", fmt(v, 0)).replace("%2", fmt(spec, 0)) : ""
+    return { readout: readout, note: specText, tip: tip }
   }
-  if (specText !== "") return { readout: readout, note: specText }
-  return { readout: readout, note: stock !== null ? words.boot.replace("%1", fmt(stock, 0) + " MHz") : "" }
+  if (specText !== "") return { readout: readout, note: specText, tip: "" }
+  return { readout: readout, note: stock !== null ? words.boot.replace("%1", fmt(stock, 0) + " MHz") : "", tip: "" }
 }
 
 // Any staged SMU change: the profile's test result predates what the
@@ -1327,12 +1380,14 @@ function coBeyondBios(v) {
   return n !== null && n < CO_BIOS_MIN
 }
 
-// The tier tag on a core tile: only the Zen 4 cores of a hybrid part are
-// tagged; the Zen 4c majority carries no tag (the header caption counts
-// both). Short ("Z4"): the tag shares a narrow tile with "C0 ★" at
-// caption size.
-function tierTag(tier, hasDense) {
-  return hasDense && tier === "fast" ? "Z4" : ""
+// How a core tile names its tier on a hybrid part, in the header
+// caption's words ("2 Zen 4 + 4 Zen 4c"): the Zen 4 cores' ids in bold
+// foreground (`strong`), the Zen 4c ids plain dim, and a tooltip ("Zen 4
+// core" / "Zen 4c core"). A part without dense cores: plain, no tooltip.
+function coreTier(tier, hasDense) {
+  if (!hasDense) return { strong: false, tip: "" }
+  var label = tierLabel(tier, true)
+  return { strong: tier === "fast", tip: label !== "" ? label + " core" : "" }
 }
 
 // A value typed on the omarchy-shell command line: numbers and booleans as
@@ -1771,9 +1826,9 @@ if (typeof module !== "undefined") {
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
     unstage: unstage, retarget: retarget, applyRequest: applyRequest, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline,
-    smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, tierTag: tierTag, EPP_OPTIONS: EPP_OPTIONS,
+    smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
-    fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuLiveSummary: cpuLiveSummary, cpuVcore: cpuVcore, cpuHeaderLine: cpuHeaderLine, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
+    fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuLiveSummary: cpuLiveSummary, cpuVcore: cpuVcore, cpuHeaderLine: cpuHeaderLine, cpuLiveHeading: cpuLiveHeading, cpuLiveAuto: cpuLiveAuto, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, clockReadout: clockReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote,
@@ -1781,6 +1836,6 @@ if (typeof module !== "undefined") {
     cpuClockView: cpuClockView, clampCpuClock: clampCpuClock, rowErrors: rowErrors, coStageNoop: coStageNoop, bestCores: bestCores,
     SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply,
     cpuChartRefs: cpuChartRefs, cpuChartSeries: cpuChartSeries, CPU_CHART_RATIO: CPU_CHART_RATIO,
-    coreClockShare: coreClockShare, coBar: coBar, CO_BAR_SPAN: CO_BAR_SPAN, tileSampleText: tileSampleText
+    coreClockShare: coreClockShare, coBar: coBar, CO_BAR_SPAN: CO_BAR_SPAN, tileSampleText: tileSampleText, tileExtraSeries: tileExtraSeries
   }
 }

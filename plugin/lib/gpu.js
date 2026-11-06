@@ -70,16 +70,41 @@ function fmtVram(mib) {
   return n >= 1024 ? (n / 1024).toFixed(1) + " GiB" : Math.round(n) + " MiB"
 }
 
-// The card's VRAM in MiB for the clients' share bars: info.json's BAR
+// The card's VRAM in MiB for the clients' share bars: the driver's own
+// total (reading.vram_total_mib, a newer daemon), else info.json's BAR
 // size when ReBAR maps all of it (the Memory page's VRAM total), else the
 // VRAM in use (the bars are then shares of what is resident), else null.
-function vramTotal(st, info) {
+// vramTotalInfo also says which: {mib, card} (`card` false for "in use").
+function vramTotalInfo(st, info) {
   var ig = info && info.gpu ? info.gpu : null
   var bar = ig && ig.resizable_bar ? num(ig.vram_bar_gib) : null
   var r = reading(st)
   var used = r ? num(r.vram_used_mib) : null
-  if (bar !== null && bar > 0 && (used === null || bar * 1024 >= used)) return bar * 1024
-  return used !== null && used > 0 ? used : null
+  var total = r ? num(r.vram_total_mib) : null
+  if (total !== null && total > 0 && (used === null || total >= used)) return { mib: total, card: true }
+  if (bar !== null && bar > 0 && (used === null || bar * 1024 >= used)) return { mib: bar * 1024, card: true }
+  return { mib: used !== null && used > 0 ? used : null, card: false }
+}
+function vramTotal(st, info) { return vramTotalInfo(st, info).mib }
+
+// A VRAM size in whole GiB within 0.1 GiB of one ("8 GiB" for the 8128 MiB
+// an 8 GB card reports after its reserved memory), else fmtVram's.
+function fmtVramTotal(mib) {
+  var n = num(mib)
+  if (n === null) return ""
+  return n >= 1024 && Math.abs(n / 1024 - Math.round(n / 1024)) <= 0.1 ? Math.round(n / 1024) + " GiB" : fmtVram(n)
+}
+
+// The clients' one column caption over the VRAM figures and their bars:
+// "VRAM · share of 8 GiB" (the card's total), "VRAM · share of 7.6 GiB in
+// use" (only the resident VRAM is known), "VRAM · share" (neither).
+// `words`: {vram, share: "share", of: "share of %1", ofUsed: "share of %1 in use"}.
+function clientsCaption(st, info, words) {
+  var w = words || {}
+  var t = vramTotalInfo(st, info)
+  var share = t.mib === null ? (w.share || "share")
+    : String(t.card ? (w.of || "share of %1") : (w.ofUsed || "share of %1 in use")).replace("%1", fmtVramTotal(t.mib))
+  return (w.vram || "VRAM") + " · " + share
 }
 
 // The client rows: name | VRAM | share bar | engine %. The bar is the
@@ -347,7 +372,7 @@ function chartSeries(st, colors, labels, hold) {
   var mv = r ? num(r.voltage_mv) : null
   var mvText = mv !== null && mv > 0 ? " · " + fmt(mv, 0, " mV") : ""
   // The memory temperature as the Temp band's extra line under the core's:
-  // "56 · VRAM 64 °C".
+  // "56 °C · VRAM 64 °C" (every number carries its unit).
   var vram = series(st, "gpu_vram_temp")
   var hasVram = vram.some(function(v) { return isFinite(v) })
   var vramWord = l.vram || "VRAM"
@@ -362,7 +387,7 @@ function chartSeries(st, colors, labels, hold) {
     // The temperature line is named for what it is, like the other two:
     // "hot 90 °C", where the page starts drawing the GPU as hot.
     { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
-      value: lastVram !== null && lastTemp !== null ? fmt(lastTemp, 0) + " · " + vramWord + " " + fmt(lastVram, 0, " °C") : fmt(lastTemp, 0, " °C"),
+      value: lastVram !== null && lastTemp !== null ? fmt(lastTemp, 0, " °C") + " · " + vramWord + " " + fmt(lastVram, 0, " °C") : fmt(lastTemp, 0, " °C"),
       min: 0, max: TEMP_MAX_C, fill: true,
       extra: hasVram ? { values: vram, color: c.temp || "#e8c26a", label: vramWord } : null,
       limit: (l.hot || "hot") + " " + fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot, unit: " °C", digits: 0 },
@@ -535,7 +560,7 @@ function throttleTip(st) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
+    CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, clockSet: clockSet, clockNote: clockNote,
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,
     isHot: isHot, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,

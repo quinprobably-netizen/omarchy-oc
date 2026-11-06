@@ -54,8 +54,14 @@ Rectangle {
     if (p.y < 0 || p.y > sparkRow.height) return -1
     return ChartLib.indexAt(p.x, 0, sparkRow.width, n)
   }
+  // A second, dimmer line on the sparkline's scale (the CPU's fastest
+  // core): its values, same length as `values`, or [] for none. Its
+  // sample is handed to `formatSample` as a second argument.
+  property var extraValues: []
   readonly property string hoverCaption: hoverIndex >= 0 && values && hoverIndex < values.length
-    ? ChartLib.sampleCaption(values, hoverIndex, tick, formatSample) : ""
+    ? ChartLib.sampleCaption(values, hoverIndex, tick, formatSample === null ? null : function(v) {
+        return tile.formatSample(v, tile.extraValues && tile.hoverIndex < tile.extraValues.length ? tile.extraValues[tile.hoverIndex] : undefined)
+      }) : ""
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property bool hot: clickable && mouseArea.containsMouse
 
@@ -180,6 +186,8 @@ Rectangle {
         min: tile.min
         max: tile.max
         color: tile.dataColor
+        extra: tile.extraValues && tile.extraValues.length === (tile.values ? tile.values.length : 0) && tile.extraValues.length > 0
+          ? { values: tile.extraValues, color: String(tile.dataColor) } : null
       }
       // The hairline at the hovered sample, over the plot (starting under
       // the ceiling row's text, so it never cuts a label).

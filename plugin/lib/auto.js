@@ -335,6 +335,14 @@ function healthCounts(st) {
   return { mce: n(h.mce), gpu: n(h.gpu_hangs) }
 }
 
+// The "On errors" row's counts: only a count above 0 is shown (urgent);
+// with none (or no health block) null, and the row keeps its plain hint
+// ("MCE or GPU reset under an overclock"). {mce, gpu}, either may be 0.
+function errorCountsShown(health) {
+  if (!health || (!(health.mce > 0) && !(health.gpu > 0))) return null
+  return { mce: health.mce > 0 ? health.mce : 0, gpu: health.gpu > 0 ? health.gpu : 0 }
+}
+
 // The Rules section hint: "off" when rules exist but Auto is off (they
 // will not run: the page draws that urgent), "" otherwise (the plain
 // "first match wins" hint).
@@ -355,6 +363,6 @@ if (typeof module !== "undefined") {
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     rulesHint: rulesHint, neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,
-    fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts
+    fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts, errorCountsShown: errorCountsShown
   }
 }

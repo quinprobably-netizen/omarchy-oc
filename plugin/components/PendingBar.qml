@@ -25,6 +25,8 @@ Item {
 
   signal keep()
   signal revert()
+  // The pinned strip's question was clicked: bring the full bar back.
+  signal reveal()
 
   readonly property var info: Model.pendingInfo(root.status)
   readonly property bool shown: info !== null && allowed
@@ -64,15 +66,55 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(8)
 
-      Text {
+      // The question. On the pinned strip it is also a door back to the
+      // full bar at the top of the page (a click scrolls there; "›" says
+      // it goes somewhere), with the Tile hover fill behind it.
+      Item {
         width: parent.width - keepButton.width - revertButton.width - parent.spacing * 2
+        height: question.implicitHeight + (bar.compact ? Style.space(4) : 0)
         anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: bar.info ? bar.root.strings.t(bar.compact ? "pending.short" : "pending.bar").arg(bar.info.label).arg(bar.info.remaining) : ""
-        color: bar.fg
-        font.family: bar.fontFamily
-        font.pixelSize: Style.font.bodySmall
+
+        Rectangle {
+          visible: bar.compact
+          anchors.fill: parent
+          anchors.leftMargin: -Style.space(4)
+          radius: Style.cornerRadius
+          color: doorMouse.containsMouse ? bar.root.hoverFill : "transparent"
+          Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+        }
+        Text {
+          id: question
+          anchors.left: parent.left
+          anchors.right: doorChevron.visible ? doorChevron.left : parent.right
+          anchors.rightMargin: doorChevron.visible ? Style.space(4) : 0
+          anchors.verticalCenter: parent.verticalCenter
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: bar.info ? bar.root.strings.t(bar.compact ? "pending.short" : "pending.bar").arg(bar.info.label).arg(bar.info.remaining) : ""
+          color: bar.fg
+          font.family: bar.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
+        Text {
+          id: doorChevron
+          visible: bar.compact
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(2)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: "›"
+          color: doorMouse.containsMouse ? bar.fg : bar.root.dim
+          font.family: bar.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
+        MouseArea {
+          id: doorMouse
+          enabled: bar.compact
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: bar.reveal()
+        }
       }
       ActionButton {
         id: keepButton
@@ -82,9 +124,7 @@ Item {
         foreground: bar.fg
         accent: bar.accent
         fontFamily: bar.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(10)
-        verticalPadding: Style.space(3)
+        compact: true
         onClicked: bar.keep()
       }
       ActionButton {
@@ -96,15 +136,14 @@ Item {
         foreground: bar.fg
         accent: bar.accent
         fontFamily: bar.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(10)
-        verticalPadding: Style.space(3)
+        compact: true
         onClicked: bar.revert()
       }
     }
 
     // The time left as a 2 px rule along the bottom edge, shrinking to
-    // the left as the window runs out (Model.pendingFraction).
+    // the left as the window runs out (Model.pendingFraction); the pinned
+    // compact strip keeps it too.
     Rectangle {
       id: countdown
       visible: bar.fraction !== null

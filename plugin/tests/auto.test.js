@@ -317,6 +317,14 @@ test("healthCounts: the kernel's MCE and GPU reset counts, null without a health
   assert.equal(A.healthCounts(null), null)
 })
 
+test("errorCountsShown: zero counts stay out of the On errors row; a count above 0 shows", () => {
+  assert.equal(A.errorCountsShown(null), null)
+  assert.equal(A.errorCountsShown({ mce: 0, gpu: 0 }), null)
+  assert.deepEqual(A.errorCountsShown({ mce: 2, gpu: 0 }), { mce: 2, gpu: 0 })
+  assert.deepEqual(A.errorCountsShown({ mce: 0, gpu: 1 }), { mce: 0, gpu: 1 })
+  assert.deepEqual(A.errorCountsShown(A.healthCounts({ health: { mce: 1, gpu_hangs: 3 } })), { mce: 1, gpu: 3 })
+})
+
 test("round 11 copy: the split trip captions stay one line, the counts pluralise", () => {
   const strings = require("../i18n/en.json")
   // One line each in the ~59-character control column.
@@ -324,8 +332,12 @@ test("round 11 copy: the split trip captions stay one line, the counts pluralise
     const s = strings[k].replace("%1", "95")
     assert.ok(s.length <= 56, k + " is " + s.length + " characters: " + s)
   }
-  assert.equal(strings["auto.watchdog.errors.hint.short"] + " · " + strings["auto.health.mce"].replace("%1", 0) + " · " + strings["auto.health.gpu"].other.replace("%1", 0),
-    "under an overclock · 0 MCE · 0 GPU resets")
+  assert.equal(strings["auto.watchdog.errors.hint.short"] + " · " + strings["auto.health.mce"].replace("%1", 2) + " · " + strings["auto.health.gpu"].other.replace("%1", 3),
+    "under an overclock · 2 MCE · 3 GPU resets")
+  // The fallback note runs as one wide line from the label column: no
+  // hard break in it.
+  assert.ok(!strings["auto.watchdog.fallback.hint"].includes("\n"))
+  assert.ok(strings["auto.watchdog.fallback.hint"].length <= 80)
   assert.equal(strings["auto.health.gpu"].one.replace("%1", 1), "1 GPU reset")
   assert.equal(strings["auto.rule.neverkept"], "Never kept: rules won't apply it until it is")
   assert.equal(strings["auto.add.more"].replace("%1", 118), "+118 more · type to filter")
