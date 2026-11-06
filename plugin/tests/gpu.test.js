@@ -295,6 +295,11 @@ test("isHot / the temperature colour: urgent only when throttling or at 90 °C",
   assert.ok(G.isHot(null, [95, NaN]))
   // No tempHot given: the hot line falls back to the temp colour, then the default.
   assert.equal(G.chartSeries({ history: { series: { gpu_temp: [95] } } }, { temp: "#aaa" })[1].color, "#aaa")
+  // The page passes one data colour: the temperature (until hot) and the
+  // power lines share the clock's.
+  const one = G.chartSeries({ history: { series: { gpu_temp: [40] } } }, { clock: "#c", tempHot: "#f00" })
+  assert.deepEqual(one.map(x => x.color), ["#c", "#c", "#c"])
+  assert.equal(G.chartSeries({ history: { series: { gpu_temp: [95] } } }, { clock: "#c", tempHot: "#f00" })[1].color, "#f00")
   assert.equal(G.TEMP_HOT_C, 90)
   assert.equal(G.TEMP_MAX_C, 100)
   // The chart's band shares: equal, each no smaller than 40 px of a

@@ -517,10 +517,11 @@ var CPU_TEMP_MAX_C = 100
 // [{key, values, color, label, value, min, max, fill, limit, limitAt, hot,
 // unit, digits}] for components/Chart.qml, each limit line inside its band
 // (the scale tops are 1.2 × the line, so its tag clears the header row).
-// `colors` {clock, temp, tempHot,
-// power}; `labels` {clock, temp, power, max: "max", tctl: "Tctl limit",
-// ppt: "PPT", spec: "%1 spec", cores: "cores"}. The temperature turns
-// `tempHot` within 5 °C of the Tctl limit (the page header's rule).
+// `colors` {clock, tempHot; temp and power default to `clock`, one data
+// colour for the three readings}; `labels` {clock, temp, power, max:
+// "max", tctl: "Tctl limit", ppt: "PPT", spec: "%1 spec", cores:
+// "cores"}. The temperature turns `tempHot` within 5 °C of the Tctl
+// limit (the page header's rule).
 // Without a PPT figure the power band scales to its data and says its top
 // in the tag. The Power band's value is the package draw with the core
 // share after it ("21 W · cores 1.3 W", live only: cpuCoreWatts).
@@ -561,11 +562,11 @@ function cpuChartSeries(st, tune, colors, labels) {
       min: 0, max: Math.round(clockTop * CPU_CHART_RATIO), fill: true,
       extra: hasPeak ? { values: peakMhz, color: c.clock || "#b57bff", label: peakWord } : null,
       limit: (l.max || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop, unit: " MHz", digits: 0 },
-    { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
+    { key: "temp", values: temp, color: hot ? (c.tempHot || "#ff6b8b") : (c.temp || c.clock || "#b57bff"), label: l.temp || "Temp",
       value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.ceil(refs.tctl * CPU_CHART_RATIO / 10) * 10 : CPU_TEMP_MAX_C, fill: true,
       limit: refs.tctl !== null ? (l.tctl || "Tctl limit") + " " + fmt(refs.tctl, 0, " °C") : "",
       limitAt: refs.tctl, hot: hot, unit: " °C", digits: 0 },
-    { key: "power", values: w, color: c.power || "#ff6b8b",
+    { key: "power", values: w, color: c.power || c.clock || "#b57bff",
       label: pptText !== "" ? (l.power || "Power") : (l.power || "Power") + " · " + fmt(powerTop, 0, " W"),
       value: powerValue, min: 0, max: powerTop, fill: true,
       limit: pptText, limitAt: refs.ppt, unit: " W", digits: 0 }
@@ -1022,9 +1023,10 @@ function cpuModel(st) {
 }
 
 // The page header: caption "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c", the
-// temperature as the corner figure ("51 °C") and one word for what it is
-// (the "Tctl" sensor). The package and core power live in the Live chart's
-// Power band, not here. `urgent` within 5 °C of Tjmax (95 °C when the
+// temperature as the corner figure ("51 °C") over the panel's one word
+// for it ("CPU", every page's); that it is the Tctl sensor is a tooltip's
+// business (the page's cpu.temp.tip). The package and core power live in
+// the History chart's Power band, not here. `urgent` within 5 °C of Tjmax (95 °C when the
 // part is not in CPU_SPECS). `peak`: the session's peak temperature and
 // clock (cpuPeakLine), "" when the daemon reports none.
 function cpuHeadline(st) {
@@ -1045,7 +1047,7 @@ function cpuHeadline(st) {
   var temp = r ? num(r.temp) : null
   var spec = cpuSpec(st)
   var tjmax = spec && spec.tjmax ? spec.tjmax : 95
-  return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: "Tctl", urgent: temp !== null && temp >= tjmax - 5,
+  return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: "CPU", urgent: temp !== null && temp >= tjmax - 5,
     peak: cpuPeakLine(st) }
 }
 
@@ -1111,24 +1113,26 @@ function cpuHeaderLine(st) {
   return [cpuVcore(st).text, cpuPeakLine(st)].filter(function(s) { return s !== "" }).join(" · ")
 }
 
-// The CPU page's open "Live" heading: the two figures the chart's bands
-// do not carry, the session's peak clock (status.peaks, a newer daemon)
-// and the board's Vcore, "session peak 5147 MHz · Vcore 0.86 V" (a
-// missing one left out; "" with neither). The clock, temperature and
-// package power are the bands' own values; collapsed, the heading says
-// only "Live". `tip` says where each comes from ("" without them).
+// The CPU page's "History" heading. Open, its hint is the one figure the
+// chart's bands do not carry, the session's peak clock (status.peaks, a
+// newer daemon): `text` "session peak 5147 MHz" ("" without it), `tip`
+// where it comes from. Collapsed, the hint is the board's Vcore, the one
+// reading shown nowhere else on the page: `vcore` "Vcore 0.86 V" ("" when
+// the board has no such sensor; the bar then reads "History" alone),
+// `vcoreTip` its provenance. The clock, temperature and package power are
+// the bands' own values, never repeated here.
 function cpuLiveHeading(st) {
   var pk = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
   var peakX = pk ? pk.cpu_mhz_max : null
   var peak = peakX !== null && typeof peakX === "object" ? num(peakX.value) : num(peakX)
+  var has = peak !== null && peak > 0
   var vc = cpuVcore(st)
-  var parts = []
-  if (peak !== null && peak > 0) parts.push("session peak " + fmt(peak, 0, " MHz"))
-  if (vc.text !== "") parts.push(vc.text)
-  var tips = []
-  if (peak !== null && peak > 0) tips.push("Peak: the fastest core clock since the daemon started")
-  if (vc.tip !== "") tips.push(vc.tip)
-  return { text: parts.join(" · "), tip: tips.join("\n") }
+  return {
+    text: has ? "session peak " + fmt(peak, 0, " MHz") : "",
+    tip: has ? "Peak: the fastest core clock since the daemon started" : "",
+    vcore: vc.text,
+    vcoreTip: vc.tip
+  }
 }
 
 // The CPU "Live" section opens by itself while a CPU stress test runs or
@@ -1294,9 +1298,10 @@ function limitReadout(view, unit, words) {
 
 // A CPU clock slider's two readout lines, in limitReadout's shape. Line 1
 // is the clock in force ("5273 MHz"; with none known, the stock clock, or
-// "—"). Line 2 is AMD's rated clock ("5000 MHz spec", Max Zen 4c "3700
-// MHz spec"), Min untouched "driver default", a part without a spec
-// "stock". At the driver's ceiling `tip` (for a tooltip on line 2) says
+// "—"). Line 2 is AMD's rated clock ("5000 MHz spec"), Min untouched
+// "driver default", a part without a spec or a clock sitting on its own
+// rating (Max Zen 4c at 3700 MHz) "stock". At the driver's ceiling `tip`
+// (for a tooltip on line 2) says
 // whose 5273 MHz is ("5273 MHz is the driver's maximum; AMD rates 5000").
 // A set or moved clock keeps the rating, else the stock clock ("2394 MHz
 // stock"), for reference. `view` from cpuClockView; `words`: {stock,
@@ -1312,11 +1317,13 @@ function clockReadout(view, words) {
   var untouched = !view.set && !view.staged && stock !== null && v === stock
   if (untouched) {
     // Min has no rating: the driver's own default floor, named as such
-    // ("driver default", the GPU page's word too).
-    if (specText === "") return { readout: readout, note: view.which === "min" && words.driverDefault ? words.driverDefault : words.stock, tip: "" }
-    // Both maxima sit at the driver's shared ceiling: the note keeps to
-    // the rating, and a tooltip on it says whose the readout is ("5273
-    // MHz is the driver's maximum; AMD rates 5000").
+    // ("driver default", the GPU page's word too). A clock that is the
+    // rating itself (Max Zen 4c at 3700 MHz) is "stock": the number is
+    // not printed twice.
+    if (specText === "" || v === spec) return { readout: readout, note: view.which === "min" && words.driverDefault ? words.driverDefault : words.stock, tip: "" }
+    // Max sits at the driver's ceiling: the note keeps to the rating,
+    // and a tooltip on it says whose the readout is ("5273 MHz is the
+    // driver's maximum; AMD rates 5000").
     var tip = view.which !== "min" && words.driverMaxTip
       ? words.driverMaxTip.replace("%1", fmt(v, 0)).replace("%2", fmt(spec, 0)) : ""
     return { readout: readout, note: specText, tip: tip }
@@ -1492,6 +1499,13 @@ function pendingEdit(map, key) {
 // rows, the lowest non-linear clock amd-pstate starts its floor at (else
 // cpuinfo_min) for Min. The value is the edit still in the live batch,
 // then one in flight, a staged one, the profile's, then what sysfs reads.
+// Max Zen 4c: amd-pstate reports the Zen 4 ceiling (5273 MHz) as every
+// core's cpuinfo_max_freq, but the dense cores top out at AMD's rating
+// for them (fmax_dense, 3700 MHz), so that row's track ends there, its
+// stock sits there, and a limit above it (an unset dense max follows
+// max_mhz) shows as the ceiling those cores can actually reach. With no
+// rating under the hardware top the row's track is the Max row's, and
+// the page shows one Max row (`max` equal on both views).
 //   {key, value, stock, min, max, set, staged}
 function cpuClockView(st, which, tune, liveChanges, inflight, stagedChanges) {
   var c = CPU_CLOCKS[which] || CPU_CLOCKS.max
@@ -1514,6 +1528,11 @@ function cpuClockView(st, which, tune, liveChanges, inflight, stagedChanges) {
   var hi = hwMax !== null ? hwMax : CPU_MHZ_FALLBACK
   var cs = cpuSpec(st)
   var spec = !cs || which === "min" ? null : num(which === "max_dense" ? cs.fmax_dense : cs.fmax)
+  if (which === "max_dense" && spec !== null && spec < hi) {
+    hi = spec
+    stock = spec
+    if (value !== null) value = Math.min(value, spec)
+  }
   return {
     key: c.key,
     which: CPU_CLOCKS[which] ? which : "max",

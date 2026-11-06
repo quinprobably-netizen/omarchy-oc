@@ -5,14 +5,16 @@ import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/tokens.js" as Tokens
 
-// One limit: label, a track with the stock value as a tick and the live
-// draw as a strip underneath, and the value readout. With no value (left
-// to firmware) there is no knob: just the track, the stock tick and the
-// readout's emptyText; a press or wheel sets a value and the knob appears.
+// One limit: label, a track filled to the value with the stock value as a
+// tick, and the value readout. Every row reads the same way: the fill
+// runs to the value in force, or to stock when nothing is set; the knob
+// is solid for a value and hollow (sitting on the stock tick) for a limit
+// left to firmware, and a press or wheel then sets one. State never
+// changes the track: set or stock is the knob and the readout's second
+// line; staged is the accent (fill, readout) until Apply.
 //
-//   value           the limit in force (null: unknown, knob hidden)
-//   stock           gold tick (null hides it)
-//   use             green strip, in the slider's units (null hides it)
+//   value           the limit in force (null: left to firmware, hollow knob)
+//   stock           the tick (null hides it, and the hollow knob with it)
 //   disabledReason  non-empty dims the control, refuses input and shows
 //                   the reason as a tooltip
 //
@@ -29,7 +31,6 @@ Item {
   property string label: ""
   property var value: null
   property var stock: null
-  property var use: null
   property real from: 0
   property real to: 100
   property real step: 1
@@ -40,7 +41,6 @@ Item {
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color stockColor: foreground
-  property color useColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.5)
   // The filled part of the track: a data colour, not the state accent.
   property color fillColor: Qt.tint(foreground, Qt.rgba(accent.r, accent.g, accent.b, 0.55))
   // A small "reset" link on the readout's second line while a value is
@@ -79,7 +79,7 @@ Item {
 
   readonly property bool active: disabledReason === "" && enabled
   readonly property color dim: Qt.darker(foreground, 1.4)
-  // The fainter print (range ends, "via Apply"): root.dim2 in Panel.qml.
+  // The fainter print (range ends): root.dim2 in Panel.qml.
   property color dim2: Qt.rgba(dim.r, dim.g, dim.b, 0.78)
   property bool dragging: false
   property real liveValue: 0
@@ -119,28 +119,21 @@ Item {
 
   Timer { id: keyHold; interval: 1500; onTriggered: slider.keyValue = null }
 
-  readonly property bool hasUse: Model.num(use) !== null
-  // Where an unset limit's hollow knob sits: on the stock tick, else the
-  // start of the track.
+  // Where an unset limit's hollow knob sits, and how far the track fills
+  // then: the stock tick, else the start of the track (no fill).
   readonly property real ghostValue: Model.num(stock) !== null ? Number(stock) : from
   // Values above this go to the stage, not live: the fill turns accent
-  // during a drag as soon as the value passes it, so a staged edit shows
-  // before release. null: nothing on this row stages.
+  // during a drag as soon as the value passes it, and the readout's
+  // second line says `stagedText`, so a staged edit shows before release.
+  // null: nothing on this row stages.
   property var stagedFrom: null
-  // The caption under the label of a staging row ("via Apply", or "above
-  // stock: Apply" where only part of the range stages). "" hides it.
-  // The page passes it (i18n). `applyAlways`: shown at rest (a row that is
-  // part live, part staged, like GPU PL1); otherwise only while the row is
-  // hovered, focused or dragged, since its section hint already says it.
-  property string applyText: ""
-  property bool applyAlways: false
   readonly property bool stagingNow: dragging && Model.num(stagedFrom) !== null && Number(liveValue) > Number(stagedFrom) - (Number(stagedFrom) === from ? 1 : 0)
+  readonly property bool stagedNow: staged || stagingNow
   // Values above this (a spec or rated limit) tint the track's tail.
   property var warnFrom: null
   property color warnColor: Commons.Color.urgent
-  // Range ends sit under the live-use strip when there is one.
-  readonly property real rangeY: Style.space(7) + Style.space(6) + (hasUse ? Style.space(11) : Style.space(5))
-  implicitHeight: showRange ? (hasUse ? Style.space(40) : Style.space(34)) : Style.space(30)
+  readonly property real rangeY: Style.space(7) + Style.space(6) + Style.space(5)
+  implicitHeight: showRange ? Style.space(34) : Style.space(30)
   opacity: active ? 1 : Tokens.DISABLED_OPACITY
 
   Text {
@@ -154,20 +147,6 @@ Item {
     color: slider.dim
     font.family: slider.fontFamily
     font.pixelSize: Style.font.bodySmall
-  }
-  // Rows whose edits wait for Apply say so under the label, so the row is
-  // known to stage before it is touched (the section hint says it too).
-  Text {
-    visible: slider.applyText !== "" && Model.num(slider.stagedFrom) !== null && (slider.applyAlways || slider.engaged)
-    anchors.left: labelText.left
-    anchors.top: labelText.bottom
-    width: slider.labelWidth
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    text: slider.applyText
-    color: slider.dim2
-    font.family: slider.fontFamily
-    font.pixelSize: Style.font.caption
   }
 
   Item {
@@ -192,7 +171,7 @@ Item {
       y: Style.space(7)
       height: Style.space(6)
       radius: height / 2
-      color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, slider.hasValue ? 0.1 : 0.06)
+      color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, 0.1)
 
       // Past spec: the tail of the track beyond `warnFrom`. Hidden at rest
       // (nothing is wrong at stock), faint while hovering or dragging, and
@@ -207,6 +186,7 @@ Item {
         color: Qt.rgba(slider.warnColor.r, slider.warnColor.g, slider.warnColor.b, past ? 0.22 : slider.dragging || mouse.containsMouse ? Tokens.REST_FILL : 0)
       }
 
+      // To the value in force, else to stock (the hollow knob's seat).
       Rectangle {
         id: fill
         anchors.left: parent.left
@@ -214,8 +194,8 @@ Item {
         height: parent.height
         radius: parent.radius
         z: 0
-        width: slider.hasValue ? parent.width * slider.frac(slider.shownValue) : 0
-        color: slider.staged || slider.stagingNow ? slider.accent
+        width: parent.width * slider.frac(slider.hasValue ? slider.shownValue : slider.ghostValue)
+        color: slider.stagedNow ? slider.accent
           : Model.num(slider.warnFrom) !== null && slider.hasValue && Number(slider.shownValue) > Number(slider.warnFrom) ? slider.warnColor
           : slider.fillColor
         Behavior on width {
@@ -250,12 +230,12 @@ Item {
       }
     }
 
-    // Unset: a faint hollow knob on the stock/spec tick says "an input
-    // sitting at stock"; it strengthens on hover. With no reference value
-    // there is no knob at all (a knob at the track's end would claim a value).
+    // Unset: a hollow knob on the stock/spec tick says "an input sitting
+    // at stock"; it strengthens on hover. With no reference value there is
+    // no knob at all (a knob at the track's end would claim a value).
     Rectangle {
       visible: !slider.hasValue && slider.active && (Model.num(slider.stock) !== null || mouse.containsMouse || slider.hasCursor)
-      opacity: mouse.containsMouse || slider.hasCursor ? 1 : 0.45
+      opacity: mouse.containsMouse || slider.hasCursor ? 1 : 0.7
       width: slider.knobSize
       height: slider.knobSize
       radius: width / 2
@@ -283,27 +263,6 @@ Item {
         NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }
       }
       Behavior on scale { NumberAnimation { duration: Style.duration(110); easing.type: Easing.OutCubic } }
-    }
-
-    // Live draw against the limit.
-    Rectangle {
-      id: useTrack
-      visible: Model.num(slider.use) !== null
-      anchors.left: track.left
-      anchors.right: track.right
-      y: track.y + track.height + Style.space(3)
-      height: Style.space(4)
-      radius: height / 2
-      color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, Tokens.REST_FILL)
-
-      Rectangle {
-        anchors.left: parent.left
-        height: parent.height
-        radius: parent.radius
-        width: parent.width * slider.frac(slider.use)
-        color: slider.useColor
-        Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-      }
     }
 
     // Range ends, only while engaged.
@@ -401,15 +360,15 @@ Item {
       // Line 1 is always the figure in force (a passed readout prints the
       // stock figure for an unset limit): foreground, like any reading;
       // only the bare emptyText is dim.
-      color: slider.staged ? slider.accent : slider.hasValue || slider.readout !== "" ? slider.foreground : slider.dim
+      color: slider.stagedNow ? slider.accent : slider.hasValue || slider.readout !== "" ? slider.foreground : slider.dim
       font.family: slider.fontFamily
       font.pixelSize: Style.font.bodySmall
-      font.bold: slider.staged
+      font.bold: slider.stagedNow
     }
     // Second line: a dim note ("88 W spec", "43 W now") and, while a value
     // is set, a "reset" link after it.
     Row {
-      visible: !slider.staged && (noteText.visible || resetLink.visible)
+      visible: !slider.stagedNow && (noteText.visible || resetLink.visible)
       anchors.right: parent.right
       spacing: Style.space(6)
       Text {
@@ -444,8 +403,10 @@ Item {
         }
       }
     }
+    // The staged word ("staged", the GPU's "needs Apply"), from the moment
+    // a drag passes `stagedFrom`.
     Text {
-      visible: slider.staged
+      visible: slider.stagedNow
       width: parent.width
       horizontalAlignment: Text.AlignRight
       textFormat: Text.PlainText
