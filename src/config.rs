@@ -31,12 +31,14 @@ pub struct Watchdog {
 }
 
 impl Default for Watchdog {
-    /// The CPU trip sits at the throttle point (Tjmax, 95 °C on the 8500G):
-    /// a point above it can never fire, since the CPU holds itself there.
-    /// The 30 s hold lets a stress test sit at Tjmax without tripping.
-    /// Fresh configs only; a stored config keeps its own values.
+    /// The CPU trip sits ABOVE the firmware temp limit (95 °C on the
+    /// 8500G): Zen 4 holds itself at that limit under any sustained
+    /// all-core load, so a trip at the limit would revert every overclock
+    /// mid-load. Above it, the trip fires only when the limit stops
+    /// holding (a raised limit, a failing cooler), which is the case the
+    /// watchdog exists for. A stored config keeps its own values.
     fn default() -> Self {
-        Watchdog { enabled: true, cpu_max_c: 95.0, gpu_max_c: 100.0, seconds: 30, on_errors: true, fallback: "stock".into(), last_trip: None }
+        Watchdog { enabled: true, cpu_max_c: 98.0, gpu_max_c: 100.0, seconds: 5, on_errors: true, fallback: "stock".into(), last_trip: None }
     }
 }
 
@@ -214,25 +216,7 @@ impl Config {
         if !c.profile_exists(&c.base) {
             c.base = "stock".into();
         }
-        if c.migrate_watchdog() {
-            if let Err(e) = c.save(path) {
-                eprintln!("omarchy-ocd: {}: watchdog trip moved to 95 °C / 30 s but could not be saved: {e}", path.display());
-            }
-        }
         c
-    }
-
-    /// The old untouched default, 98 °C for 5 s, can never fire on a CPU
-    /// that holds itself at 95 °C: exactly that pair becomes the current
-    /// default (95 °C for 30 s). Any other pair is the user's and stands.
-    /// True when something changed (the caller persists it).
-    fn migrate_watchdog(&mut self) -> bool {
-        if self.watchdog.cpu_max_c == 98.0 && self.watchdog.seconds == 5 {
-            self.watchdog.cpu_max_c = 95.0;
-            self.watchdog.seconds = 30;
-            return true;
-        }
-        false
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -361,12 +345,9 @@ mod tests {
     }
 
     #[test]
-    fn watchdog_default_can_fire_on_a_cpu_that_holds_tjmax() {
+    fn watchdog_default_trips_above_the_firmware_limit() {
         let w = Watchdog::default();
-        assert_eq!((w.cpu_max_c, w.seconds), (95.0, 30), "at Tjmax, with a hold a stress test survives");
-        // Parsing keeps a stored config's own values; `load` is what migrates.
-        let kept: Config = serde_json::from_str(r#"{"version":1,"watchdog":{"cpu_max_c":98,"seconds":5}}"#).unwrap();
-        assert_eq!((kept.watchdog.cpu_max_c, kept.watchdog.seconds), (98.0, 5));
+        assert_eq!((w.cpu_max_c, w.seconds), (98.0, 5), "above the 95 °C limit the CPU holds under load");
     }
 
     /// A config file with the given watchdog trip, loaded; returns what
@@ -386,14 +367,6 @@ mod tests {
     }
 
     #[test]
-    fn old_watchdog_default_migrates_and_is_persisted() {
-        let (loaded, stored, rewritten) = load_watchdog("old", "98.0", 5);
-        assert_eq!(loaded, (95.0, 30), "the untouched old default can never fire at Tjmax");
-        assert_eq!(stored, (95.0, 30), "persisted, so the next load does not do it again");
-        assert!(rewritten);
-    }
-
-    #[test]
     fn custom_watchdog_trip_is_left_alone() {
         let (loaded, stored, rewritten) = load_watchdog("custom", "97", 10);
         assert_eq!(loaded, (97.0, 10));
@@ -405,11 +378,12 @@ mod tests {
     }
 
     #[test]
-    fn current_watchdog_default_is_left_alone() {
-        let (loaded, stored, rewritten) = load_watchdog("new", "95.0", 30);
-        assert_eq!(loaded, (95.0, 30));
-        assert_eq!(stored, (95.0, 30));
-        assert!(!rewritten);
+    fn stored_watchdog_trips_are_never_rewritten() {
+        for (tag, c, secs) in [("old", "98.0", 5), ("tjmax", "95.0", 30)] {
+            let (loaded, stored, rewritten) = load_watchdog(tag, c, secs);
+            let want = (c.parse::<f64>().unwrap(), secs);
+            assert_eq!((loaded, stored, rewritten), (want, want, false), "{tag}");
+        }
     }
 
     #[test]

@@ -124,13 +124,13 @@ test("profileOptions with icons: a built-in gets the Overview chip's glyph in fr
   assert.deepEqual(fb, [{ value: "stock", label: M.profileIcon("stock") + " Stock", warn: false }], "the fallback picker carries the glyphs too")
 })
 
-test("the watchdog's strings: the broken CPU trip line, its fix, and what an error is", () => {
+test("the watchdog's strings: why the CPU trip sits above the limit, and what an error is", () => {
   const strings = require("../i18n/en.json")
-  assert.equal(strings["auto.watchdog.cpu.cant"].replace("%1", A.CPU_TJMAX_C), "Can't fire: the CPU holds 95 °C")
-  assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C · 30 s")
-  // What Set does: in the Safety "?" while the line shows, not beside the button.
-  assert.match(strings["auto.watchdog.cpu.at"], /^Set puts the trip at %1 °C/)
-  assert.match(strings["auto.watchdog.cpu.at"], /30 s hold/)
+  // Zen 4 holds its limit under any sustained load: a trip at the limit would
+  // revert every overclock mid-load, so there is no "can't fire" advice or Set fix.
+  assert.equal(strings["auto.watchdog.cpu.cant"], undefined)
+  assert.equal(strings["auto.watchdog.cpu.set"], undefined)
+  assert.match(strings["auto.watchdog.cpu.at"], /above the %1 °C limit.*only if that limit stops holding/)
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
   // Said on hover (the "?" after the toggle), not on screen.
   assert.match(strings["auto.watchdog.errors.info"], /MCE or a GPU reset/)
@@ -139,15 +139,10 @@ test("the watchdog's strings: the broken CPU trip line, its fix, and what an err
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
 })
 
-test("the broken CPU trip is config advice, not a fault: a dim line, the value in the normal colour", () => {
+test("no can't-fire line: a trip above the throttle point is the intended setting", () => {
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
-  const row = page.slice(page.indexOf('t("auto.watchdog.cpu.cant")') - 400, page.indexOf('t("auto.watchdog.cpu.cant")'))
-  assert.ok(!/color: page\.urgent/.test(row), "the can't-fire line is not urgent")
-  assert.ok(!/highlight: page\.cpuTripAbove/.test(page), "the stepper value keeps its normal colour")
-  assert.ok(!/accent: page\.cpuTripAbove \? page\.urgent/.test(page))
-  // The line exists only for a trip above the limit, and carries no "?" of its own.
-  assert.match(row, /visible: page\.alive && page\.cpuTripAbove/)
-  assert.ok(!/id: tripTip/.test(page), "the Set button's explanation moved into the section's ?")
+  assert.ok(!/cpuTripAbove|setTripButton|auto\.watchdog\.cpu\.cant/.test(page))
+  assert.ok(!/highlight: page\.cpuTrip/.test(page), "the stepper value keeps its normal colour")
 })
 
 test("one '?' per section, in the heading: no InfoTip beside a row or a button", () => {
@@ -160,19 +155,17 @@ test("one '?' per section, in the heading: no InfoTip beside a row or a button",
   assert.equal((page.match(/^\s+info: /gm) || []).length, 2, "Rules and Safety: one info each")
 })
 
-test("safetyInfo: the Safety heading's ?, one line per row, the watchdog line only while the can't-fire line shows", () => {
+test("safetyInfo: the Safety heading's ?, one line per row", () => {
   const strings = require("../i18n/en.json")
   const t = k => strings[k]
   const stuck = { caps: { smu: true, pm_table: false }, smu: { stock: null } }
-  const lines = A.safetyInfo(t, stuck, false, 95).split("\n")
-  assert.deepEqual(lines.map(l => l.split(":")[0]), ["Apply at boot", "On errors", "Fall back to", "Keep/Revert"])
+  const lines = A.safetyInfo(t, stuck, 95).split("\n")
+  assert.deepEqual(lines.map(l => l.split(":")[0]), ["Apply at boot", "Watchdog", "On errors", "Fall back to", "Keep/Revert"])
   assert.equal(lines[0], "Apply at boot: kept profiles only. Kept: survived a Keep/Revert window, not a stress test.")
-  assert.match(lines[2], /trip or an error.*power limits stay until reboot/, "what a fallback cannot undo, on this machine")
-  assert.match(lines[3], /risky profile/)
-  const withSet = A.safetyInfo(t, stuck, true, 95).split("\n")
-  assert.equal(withSet.length, 5)
-  assert.equal(withSet[1], "Watchdog: set puts the trip at 95 °C, where full load sits, with a 30 s hold so tests run.")
-  const restores = A.safetyInfo(t, { caps: { smu: true, pm_table: true }, smu: { stock: {} } }, false, 95)
+  assert.equal(lines[1], "Watchdog: the CPU trip sits above the 95 °C limit the CPU holds under load, so it fires only if that limit stops holding.")
+  assert.match(lines[3], /trip or an error.*power limits stay until reboot/, "what a fallback cannot undo, on this machine")
+  assert.match(lines[4], /risky profile/)
+  const restores = A.safetyInfo(t, { caps: { smu: true, pm_table: true }, smu: { stock: {} } }, 95)
   assert.ok(!/power limits stay/.test(restores), "stock limits known: nothing sticks")
 })
 
@@ -262,19 +255,9 @@ test("cpuThrottleC reads the Tctl limit, else the applied one, else Tjmax", () =
   assert.equal(A.cpuThrottleC({ smu: { limits: { tctl_limit: 0 } } }), 95, "a zero limit is unknown")
 })
 
-test("cpuTripMax caps the CPU stepper at the throttle point, within the daemon's bounds", () => {
-  assert.equal(A.cpuTripMax(null), 95, "the 8500G's Tjmax by default")
-  assert.equal(A.cpuTripMax({ smu: { limits: { tctl_limit: 90 } } }), 90)
-  assert.equal(A.cpuTripMax({ smu: { limits: { tctl_limit: 120 } } }), 105, "never past the daemon's clamp")
-  assert.equal(A.cpuTripMax({ smu: { limits: { tctl_limit: 40 } } }), 60, "never under it")
-})
-
-test("cpuTripAbove: only a trip point strictly above the throttle point gets the note", () => {
-  assert.equal(A.cpuTripAbove(98, 95), true, "an older daemon's 98 °C default can never fire")
-  assert.equal(A.cpuTripAbove(95, 95), false, "at the throttle point it trips on sustained throttling")
-  assert.equal(A.cpuTripAbove(90, 95), false)
-  assert.equal(A.cpuTripAbove(NaN, 95), false)
-  assert.equal(A.cpuTripAbove(98, null), false)
+test("cpuTripMax: the CPU stepper reaches the daemon's bound, above the throttle point", () => {
+  assert.equal(A.cpuTripMax(null), 105)
+  assert.equal(A.cpuTripMax({ smu: { limits: { tctl_limit: 90 } } }), 105)
 })
 
 test("fmtTempC spells a trip point with its unit", () => {

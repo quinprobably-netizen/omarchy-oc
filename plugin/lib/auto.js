@@ -17,7 +17,6 @@ var CONFIRM_OPTIONS = [
 var WATCHDOG_BOUNDS = { cpu_max_c: [60, 105], gpu_max_c: [60, 110], seconds: [1, 120] }
 // The hold the one-click watchdog fix sets with a trip at Tjmax: long
 // enough that a stress test running at the throttle point doesn't trip it.
-var SAFE_HOLD_S = 30
 
 var BUILTIN_MATCHERS = [
   { matcher: "steam-game", label: "Any Steam game" },
@@ -149,19 +148,12 @@ function cpuTripMoot(cpuMaxC, throttleC) {
   return isFinite(trip) && isFinite(t) && t > 0 && trip >= t
 }
 
-// The CPU stepper's top: the throttle point, within the daemon's bounds. A
-// trip point above it can never fire (the CPU holds its temperature
-// there); one at it fires on sustained throttling.
+// The CPU stepper's top: the daemon's bound. The trip belongs ABOVE the
+// throttle point: Zen 4 holds itself at its limit under any sustained
+// all-core load, so a trip at the limit would revert an overclock mid-load;
+// above it, the trip fires only when the limit stops holding.
 function cpuTripMax(st) {
-  var b = WATCHDOG_BOUNDS.cpu_max_c
-  return Math.max(b[0], Math.min(b[1], cpuThrottleC(st)))
-}
-
-// A stored trip point strictly above the throttle point: the stepper shows
-// it as it is, with a note saying it cannot trip.
-function cpuTripAbove(cpuMaxC, throttleC) {
-  var trip = Number(cpuMaxC), t = Number(throttleC)
-  return isFinite(trip) && isFinite(t) && t > 0 && trip > t
+  return WATCHDOG_BOUNDS.cpu_max_c[1]
 }
 
 // "98 °C"; "—" when unknown.
@@ -184,15 +176,14 @@ function limitsStickOnFallback(st) {
 // The Safety heading's "?": the section's one place for help prose, one
 // line per row with the row's label in front ("Apply at boot: kept
 // profiles only. …"). `t` is the page's translator (strings.t). The
-// watchdog line is there only while the page shows the can't-fire line
-// (a stored CPU trip above the throttle point): it says what Set does.
-function safetyInfo(t, st, cpuTripAbove, throttleC) {
+// watchdog line says why the CPU trip sits above the throttle point.
+function safetyInfo(t, st, throttleC) {
   function line(labelKey, text) {
     var s = String(text)
     return t(labelKey) + ": " + s.charAt(0).toLowerCase() + s.substring(1)
   }
   var lines = [line("auto.boot", t("auto.boot.info"))]
-  if (cpuTripAbove) lines.push(line("auto.watchdog", String(t("auto.watchdog.cpu.at")).replace("%1", String(throttleC))))
+  lines.push(line("auto.watchdog", String(t("auto.watchdog.cpu.at")).replace("%1", String(throttleC))))
   lines.push(line("auto.watchdog.errors", t("auto.watchdog.errors.info")))
   lines.push(line("auto.watchdog.fallback", t("auto.watchdog.fallback.info") + (limitsStickOnFallback(st) ? " " + t("auto.watchdog.fallback.hint") : "")))
   lines.push(line("auto.confirm", t("auto.confirm.info")))
@@ -371,12 +362,11 @@ function rulesHint(st) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    SAFE_HOLD_S: SAFE_HOLD_S,
     NAME_MAX: NAME_MAX, CONFIRM_OPTIONS: CONFIRM_OPTIONS, WATCHDOG_BOUNDS: WATCHDOG_BOUNDS, BUILTIN_MATCHERS: BUILTIN_MATCHERS,
     ruleLabel: ruleLabel, ruleRows: ruleRows, matcherOptions: matcherOptions, listChanged: listChanged,
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
-    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax, cpuTripAbove: cpuTripAbove,
+    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, safetyInfo: safetyInfo,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     rulesHint: rulesHint, neverKept: neverKept, optionWarn: optionWarn,

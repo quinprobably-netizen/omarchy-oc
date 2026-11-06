@@ -39,7 +39,6 @@ Column {
   // A CPU trip point above the throttle point can never fire: the CPU
   // holds its own temperature there. Config advice (one dim line with the
   // fix), not a fault. At or under the limit there is nothing to say.
-  readonly property bool cpuTripAbove: Auto.cpuTripAbove(wdCpuC, cpuThrottleC)
   // The watchdog's last intervention ({state: "" | "never" | "trip"}) and
   // the kernel's error counts ({mce, gpu} or null): newer daemons only.
   readonly property var lastTrip: Auto.lastTrip(wd, st ? st.time : null, Model.profileLabel)
@@ -219,7 +218,7 @@ Column {
   property int cursor: -1
   readonly property var focusables: [
     autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
-    bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, setTripButton, errorsToggle,
+    bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, errorsToggle,
     fallbackPick, confirmSeg
   ]
   readonly property var focused: Focus.current(focusables, cursor)
@@ -605,7 +604,7 @@ Column {
     width: parent.width
     text: page.strings.t("auto.safety")
     hint: page.strings.t("auto.instant")
-    info: Auto.safetyInfo(page.strings.t, page.st, page.cpuTripAbove, page.cpuThrottleC)
+    info: Auto.safetyInfo(page.strings.t, page.st, page.cpuThrottleC)
   }
 
   SettingRow {
@@ -701,44 +700,6 @@ Column {
         enabled: page.wdOn
         foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
         onChanged: function(v) { page.stepWatchdog("seconds", v) }
-      }
-    }
-  }
-
-  // A stored CPU trip point above the throttle point (a user's own value:
-  // the daemon migrates its old 98 °C default away, and the stepper stops
-  // at the limit): it can never fire. Config advice, not a fault, so one
-  // quiet dim line with the one-click fix at its end; what the fix means
-  // is in the section's "?" while the line shows (the GPU trip's note is
-  // its stepper's tooltip). At or under the limit the line does not exist.
-  Row {
-    visible: page.alive && page.cpuTripAbove
-    x: page.controlX
-    width: parent.width - x
-    spacing: Style.space(8)
-    opacity: page.wdOn ? 1 : page.root.disabledOpacity
-
-    Hint {
-      width: Math.min(implicitWidth, parent.width - setTripButton.width - parent.spacing)
-      text: page.strings.t("auto.watchdog.cpu.cant").arg(page.cpuThrottleC)
-    }
-    ActionButton {
-      id: setTripButton
-      primary: false
-      compact: true
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === setTripButton
-      text: page.strings.t("auto.watchdog.cpu.set").arg(page.cpuThrottleC)
-      foreground: page.fg
-      accent: page.accent
-      fontFamily: page.fontFamily
-      enabled: page.wdOn
-      // One click sets the whole fix: the trip at the throttle point and a
-      // hold long enough that a stress test at Tjmax doesn't trip it.
-      onClicked: {
-        page.stepWatchdog("cpu_max_c", page.cpuThrottleC)
-        if (Number(Auto.watchdogShown(page.wdEdits, page.wd, "seconds")) < Auto.SAFE_HOLD_S)
-          page.stepWatchdog("seconds", Auto.SAFE_HOLD_S)
       }
     }
   }
