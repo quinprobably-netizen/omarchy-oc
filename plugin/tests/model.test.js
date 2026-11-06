@@ -867,18 +867,18 @@ test("the CPU page is wired into the rail", () => {
   assert.equal(M.pageSource("cpu"), "pages/Cpu.qml")
 })
 
-test("Zen 4 / Zen 4c clocks: each core type's, in GHz, on the CPU page header and the Home readout", () => {
-  const hybrid = { ...status, cpu: { ...status.cpu, reading: { ...status.cpu.reading, tier_mhz: { fast: 5087, dense: 3712 } } } }
-  const parts = [["Zen 4", "w"], ["5.1", "n"], ["·", "w"], ["Zen 4c", "w"], ["3.7", "n"], ["GHz", "w"]]
+test("Zen 4 / Zen 4c clocks: each core type's, in MHz, on the CPU page header and the Home readout", () => {
+  const hybrid = { ...status, cpu: { ...status.cpu, reading: { ...status.cpu.reading, tier_mhz: { fast: 5087, dense: 3712.4 } } } }
+  const parts = [["Zen 4", "w"], ["5087", "n"], ["·", "w"], ["Zen 4c", "w"], ["3712", "n"], ["MHz", "w"]]
   assert.deepEqual(M.cpuTierClocks(hybrid), parts)
   // A tier with no reading is left out; an older daemon or no reading: none.
   const one = { ...hybrid, cpu: { ...hybrid.cpu, reading: { ...hybrid.cpu.reading, tier_mhz: { fast: 4960, dense: null } } } }
-  assert.deepEqual(M.cpuTierClocks(one), [["Zen 4", "w"], ["5.0", "n"], ["GHz", "w"]])
+  assert.deepEqual(M.cpuTierClocks(one), [["Zen 4", "w"], ["4960", "n"], ["MHz", "w"]])
   assert.deepEqual(M.cpuTierClocks(status), [], "no tier_mhz")
   assert.deepEqual(M.cpuTierClocks({ ...status, cpu: { ...status.cpu, reading: null } }), [])
   assert.deepEqual(M.cpuTierClocks(null), [])
-  // Home: temperature and power, the clocks on a line under them.
-  assert.deepEqual(M.homeCpu(hybrid), { figure: "71", unit: "°C", detail: [["  38", "n"], ["W", "w"]], sub: parts })
+  // Home: temperature and the draw against the PPT limit, the clocks on a line under them.
+  assert.deepEqual(M.homeCpu(hybrid), { figure: "71", unit: "°C", detail: [["  38", "n"], ["/", "w"], ["120", "n"], ["W", "w"]], sub: parts })
   // The CPU page puts them under its corner figure.
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
   assert.match(page, /valueLabelParts: Model\.cpuTierClocks\(page\.st\)/)
@@ -886,18 +886,29 @@ test("Zen 4 / Zen 4c clocks: each core type's, in GHz, on the CPU page header an
 
 test("Home readouts: a large figure, then mono figures and dim units", () => {
   const cpu = M.homeCpu(status)
-  assert.deepEqual(cpu, { figure: "71", unit: "°C", detail: [["  38", "n"], ["W", "w"], ["  5100", "n"], ["MHz", "w"]] },
-    "the busiest core from the reading without a cpu_mhz_max series")
+  assert.deepEqual(cpu, { figure: "71", unit: "°C", detail: [["  38", "n"], ["/", "w"], ["120", "n"], ["W", "w"], ["  5100", "n"], ["MHz", "w"]] },
+    "the draw against the PPT the SMU reports; the busiest core from the reading without a cpu_mhz_max series")
   const withMax = { ...status, history: { t: [1, 2, 3], series: { cpu_mhz: [4000, 4100, 4200], cpu_mhz_max: [5000, 5147, null] } } }
-  assert.equal(M.homeCpu(withMax).detail[2][0], "  5147", "the newest finite busiest-core sample")
+  assert.equal(M.homeCpu(withMax).detail[4][0], "  5147", "the newest finite busiest-core sample")
   assert.deepEqual(M.homeCpu({ ...status, cpu: { ...status.cpu, reading: null } }), { figure: "—", unit: "", detail: [] })
+  // The PPT in force: the active profile's own limit wins; with no SMU
+  // reading, the 8500G's spec figure; on an unknown part, the draw alone.
+  const own = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? { ...p, tune: { smu: { fast_w: 95 } } } : p) }
+  assert.deepEqual(M.homeCpu(own).detail.slice(0, 4), [["  38", "n"], ["/", "w"], ["95", "n"], ["W", "w"]])
+  const noSmu = { ...status, smu: { limits: null, stock: null, applied: {}, needs_reboot: [] } }
+  assert.deepEqual(M.homeCpu(noSmu).detail.slice(0, 4), [["  38", "n"], ["/", "w"], ["88", "n"], ["W", "w"]], "AMD's spec PPT")
+  const unknown = { ...noSmu, cpu: { ...noSmu.cpu, model: "Some CPU" } }
+  assert.deepEqual(M.homeCpu(unknown).detail.slice(0, 2), [["  38", "n"], ["W", "w"]], "no PPT figure: the draw alone")
   const gpu = M.homeGpu(status, "idle")
   assert.equal(gpu.label, "GPU · Arc A580")
-  assert.deepEqual([gpu.figure, gpu.unit, gpu.detail], ["52", "°C", [["  141", "n"], ["W", "w"], ["  2400", "n"], ["MHz", "w"]]])
-  const rc6 = { ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, act_mhz: 0 } } }
-  assert.deepEqual(M.homeGpu(rc6, "idle").detail, [["  141", "n"], ["W", "w"], ["  idle", "w"]], "rc6: idle, not 0 MHz")
-  assert.equal(M.homeGpu(rc6).detail[2][0], "  idle", "the default word")
-  assert.deepEqual(M.homeGpu({ ...status, gpu: null }), { figure: "—", unit: "", detail: [], label: "GPU" })
+  assert.deepEqual([gpu.figure, gpu.unit, gpu.detail, gpu.sub], ["52", "°C", [["  141", "n"], ["W", "w"]], [["2400", "n"], ["MHz", "w"]]],
+    "the clock on the line under; no vram_temp, no VRAM part")
+  const hot = { ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, vram_temp: 52.4 } } }
+  assert.deepEqual(M.homeGpu(hot).sub, [["2400", "n"], ["MHz", "w"], ["·", "w"], ["VRAM", "w"], ["52", "n"], ["°C", "w"]])
+  const rc6 = { ...hot, gpu: { ...hot.gpu, reading: { ...hot.gpu.reading, act_mhz: 0 } } }
+  assert.deepEqual(M.homeGpu(rc6, "idle").sub, [["idle", "w"], ["·", "w"], ["VRAM", "w"], ["52", "n"], ["°C", "w"]], "rc6: idle, not 0 MHz")
+  assert.equal(M.homeGpu(rc6).sub[0][0], "idle", "the default word")
+  assert.deepEqual(M.homeGpu({ ...status, gpu: null }), { figure: "—", unit: "", detail: [], sub: [], label: "GPU" })
   assert.equal(M.homeGpu({ ...status, gpu: { ...status.gpu, name: "<b>" } }).label, "GPU · ‹b›", "neutralised")
   const mem = M.homeMemory(status)
   assert.deepEqual(mem.map(r => r.label), ["RAM", "VRAM"])
@@ -1002,13 +1013,14 @@ test("fitItems: as many of a tile's changes as fit, then an ellipsis", () => {
   assert.equal(M.fitItems(null, 10, len), "")
 })
 
-test("tile verdicts: only earned ones; crashed, failed, unproven outrank tested", () => {
+test("tile verdicts: only earned ones; crashed, failed, not kept outrank tested", () => {
   const pass = { passed: true, errors: 0, seconds: 120, time: 900 }
   const fail = { passed: false, errors: 3, seconds: 120, time: 900 }
   const v = p => M.tileVerdict(p).text
   assert.equal(v({ builtin: true, risky: true, confirmed: false, crashes: 2 }), "crashed")
   assert.equal(v({ builtin: false, risky: true, confirmed: true, cpu_test: fail }), "failed test")
-  assert.equal(v({ builtin: true, risky: true, confirmed: false }), "unproven", "risky and never kept")
+  assert.equal(v({ builtin: true, risky: true, confirmed: false }), "not kept", "risky and never kept")
+  assert.equal(M.tileVerdict({ builtin: true, risky: true, confirmed: false }).kind, "notkept")
   assert.equal(v({ builtin: false, risky: true, confirmed: true, cpu_test: pass, gpu_test: pass }), "kept and tested")
   assert.equal(v({ builtin: true, risky: false, gpu_test: pass, tune: { gpu: { power_w: 100 } } }), "tested 2 min", "the run's length")
   assert.equal(v({ builtin: true, risky: false, cpu_test: { ...pass, seconds: 1800 }, gpu_test: pass }), "tested 30 min", "the longest passed run")
@@ -1043,7 +1055,7 @@ test("Curve Optimizer: tested only once a per-core run passed", () => {
   // A failed per-core run kept apart under a later all-core pass: failed.
   assert.equal(v({ ...co, cpu_test: pass, cpu_per_core_test: { ...pc, passed: false, errors: 2, time: 800 } }).text, "failed test")
   // The stronger verdicts still outrank it.
-  assert.equal(v({ ...co, confirmed: false, cpu_test: pass }).text, "unproven")
+  assert.equal(v({ ...co, confirmed: false, cpu_test: pass }).text, "not kept")
   assert.equal(v({ ...co, crashes: 1, cpu_test: pass }).text, "crashed")
   // A built-in that sets CO (Max) and a safe profile tested all-core.
   assert.equal(v({ builtin: true, risky: true, confirmed: true, tune: { smu: { co_all: -10 } }, cpu_test: pass }).text, "per-core untested")

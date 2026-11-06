@@ -13,11 +13,12 @@ import "../components"
 // the profile grid dominates. Built-ins on one row (icon, name, a verdict
 // the profile earned, if any), the user's own under them, larger, with
 // what they change; a click applies, the active one is filled and outlined
-// in accent with a ✓. Under the grid the active profile's test record and
-// a Test action (the Test page): only once there is a record, or for a
-// profile that sets risky values; then four compact readouts (CPU, GPU,
-// CPU fan, Memory), each a door to its page, and the Safety line, a door
-// to Safety in that page's words ("Watchdog on · Auto off").
+// in accent, its icon in accent. Under the grid the active profile's test
+// record and a Test action (the Test page): only once there is a record,
+// or for a profile that sets risky values; then four compact readouts
+// (CPU, GPU, CPU fan, Memory), each a door to its page; the Safety line, a
+// door to Safety in that page's words ("Watchdog on · Auto off"); and the
+// Stability test line, a door to the Test page.
 //
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
@@ -105,10 +106,10 @@ Column {
     return true
   }
 
-  // A readout's page: the rail pages directly, Memory as a sub-page
-  // (its header offers "‹ Home").
+  // A readout's page: the rail pages directly, Memory and Test as
+  // sub-pages (their header offers "‹ Home").
   function openRow(door) {
-    if (door === "memory") root.openPage("memory")
+    if (door === "memory" || door === "test") root.openPage(door)
     else root.showPage(door)
   }
   function openTest() { root.openPage("test", { kind: page.testKind }) }
@@ -119,7 +120,7 @@ Column {
   // The grid is one stop (←/→ walk the tiles in reading order, starting on
   // the active one); every other door is a stop of its own.
   property int cursor: -1
-  readonly property var focusables: [heldLine, grid, testButton, cpuRow, gpuRow, fansRow, memRow, safetyRow]
+  readonly property var focusables: [heldLine, grid, testButton, cpuRow, gpuRow, fansRow, memRow, safetyRow, testRow]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -224,9 +225,10 @@ Column {
     }
   }
 
-  // The big figure and its small detail on one baseline: "52 °C  19 W  5273 MHz".
+  // The big figure and its small detail on one baseline: "52 °C  17 / 88 W".
   // A word in the figure's place (a resting fan's "off") is in the sans.
-  // A reading's `sub` (the CPU's clock per core type) is a small line under it.
+  // A reading's `sub` (the CPU's clock per core type, the GPU's clock and
+  // VRAM temperature) is a small line under it.
   component Figure: Item {
     property var reading: null
     readonly property string figureText: reading ? String(reading.figure) : "—"
@@ -519,8 +521,6 @@ Column {
       tooltipText: page.strings.t("home.test.tip")
       foreground: page.fg
       accent: page.accent
-      fontFamily: page.root.sansFamily
-      fontSize: page.root.typeSmall
       onClicked: page.openTest()
     }
   }
@@ -557,7 +557,8 @@ Column {
       door: "gpu"
       tip: Model.tilePeaks(page.st, "gpu").tip
       hasCursor: page.focused === gpuRow
-      Figure { width: parent.width; reading: page.gpu }
+      implicitHeight: Style.space(58) + gpuFigure.subHeight
+      Figure { id: gpuFigure; width: parent.width; reading: page.gpu }
     }
     Readout {
       id: fansRow
@@ -574,16 +575,32 @@ Column {
       label: page.strings.t("home.memory")
       door: "memory"
       hasCursor: page.focused === memRow
+      // One geometry for both rows: a name column, the track, then a
+      // figure column as wide as the widest figure as drawn, each figure
+      // right aligned in it, so the RAM and VRAM tracks end on one edge.
       Column {
+        id: memRows
+        readonly property real figureWidth: {
+          var w = 0
+          for (var i = 0; i < memRepeater.count; i++) {
+            var line = memRepeater.itemAt(i)
+            if (line) w = Math.max(w, line.figureWidth)
+          }
+          return Math.ceil(w)
+        }
+        readonly property real trackX: Style.space(46)
+        readonly property real trackWidth: Math.max(0, width - trackX - figureWidth - Style.space(10))
         width: parent.width
         y: Style.space(2)
         spacing: Style.space(7)
         Repeater {
+          id: memRepeater
           model: page.mem
           Item {
             id: memLine
             required property var modelData
             required property int index
+            readonly property real figureWidth: memFig.implicitWidth
             width: parent.width
             height: memLabel.implicitHeight
             Text {
@@ -596,9 +613,9 @@ Column {
             }
             Rectangle {
               visible: memLine.modelData.frac !== null
-              x: Style.space(46)
+              x: memRows.trackX
               anchors.verticalCenter: parent.verticalCenter
-              width: Math.max(0, memFig.x - x - Style.space(10))
+              width: memRows.trackWidth
               height: Math.max(3, Style.space(4))
               radius: height / 2
               color: page.root.restFill
@@ -638,5 +655,16 @@ Column {
     door: "safety"
     tip: page.safetyTip
     hasCursor: page.focused === safetyRow
+  }
+
+  // ---- Stability test (a door to the Test page, as a sub-page) ----
+  DoorLine {
+    id: testRow
+    visible: page.alive
+    width: parent.width
+    name: page.strings.t("home.stability")
+    door: "test"
+    tip: page.strings.t("home.stability.tip")
+    hasCursor: page.focused === testRow
   }
 }

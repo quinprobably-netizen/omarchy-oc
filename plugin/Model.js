@@ -429,13 +429,14 @@ function perCoreUntested(p) {
 // else nothing ({kind: "", text: ""}). By weight:
 //   crashed   active during an unclean shutdown (`crashes`)
 //   failed    a recorded stability test failed ("failed test")
-//   unproven  risky (sets SMU values) and never kept through its Keep/Revert window
+//   notkept   risky (sets SMU values) and never kept through its Keep/Revert
+//             window: "not kept" (one word per idea: "untested" is no test)
 //   partial   sets Curve Optimizer and its tests passed, but no per-core
 //             run did (perCoreUntested): "per-core untested"
 //   tested    a recorded test passed: "tested 2 min" (the longest passed
 //             run), or "kept and tested" when also kept
-// crashed and failed are drawn in urgent (real faults); unproven dim with
-// its ring in fg (the ring carries the warning); partial dim with no
+// crashed and failed are drawn in urgent with a ✗ (real faults); notkept
+// in fg with no mark (the words carry the warning); partial dim with no
 // mark; tested dim with a ✓ (components/ProfileTile.qml).
 function tileVerdict(p) {
   var none = { kind: "", text: "" }
@@ -444,7 +445,7 @@ function tileVerdict(p) {
   var failed = tests.some(function(t) { return !t.passed })
   if ((num(p.crashes) || 0) > 0) return { kind: "crashed", text: "crashed" }
   if (failed) return { kind: "failed", text: "failed test" }
-  if (!!p.risky && !p.confirmed) return { kind: "unproven", text: "unproven" }
+  if (!!p.risky && !p.confirmed) return { kind: "notkept", text: "not kept" }
   if (tests.length === 0) return none
   if (perCoreUntested(p)) return { kind: "partial", text: "per-core untested" }
   if (!!p.risky && !!p.confirmed) return { kind: "tested", text: "kept and tested" }
@@ -770,6 +771,8 @@ function lastSample(st, name) {
 // detail small on its baseline: `detail` is Segments parts ([text, kind]:
 // figures "n" in mono, words "w" in the dim sans), each group led by two
 // spaces so the groups read apart from the unit and each other ("°C  19 W  5273 MHz").
+// A group is a word, or [figure, unit]; the unit may be [limit, unit]
+// for a figure against its limit ("17 / 88 W").
 function readout(figure, unit, groups) {
   var f = num(figure)
   var detail = []
@@ -780,15 +783,17 @@ function readout(figure, unit, groups) {
     var n = num(g[0])
     if (n === null) continue
     detail.push([lead + fmt(n, 0), "n"])
-    detail.push([g[1], "w"])
+    if (Array.isArray(g[1])) detail.push(["/", "w"], [fmt(g[1][0], 0), "n"], [g[1][1], "w"])
+    else detail.push([g[1], "w"])
   }
   return { figure: f === null ? "—" : fmt(f, 0), unit: f === null ? "" : unit, detail: detail }
 }
 
 // Each core type's clock now on a hybrid part (cpu.reading.tier_mhz, a
-// newer daemon: each tier's fastest thread), Zen 4 first, in GHz with
-// the unit once: [["Zen 4","w"],["5.1","n"],["·","w"],["Zen 4c","w"],
-// ["3.7","n"],["GHz","w"]] (Segments parts: words sans, figures mono). A
+// newer daemon: each tier's fastest thread), Zen 4 first, in MHz (the
+// panel's one clock unit) with the unit once: [["Zen 4","w"],["5087","n"],
+// ["·","w"],["Zen 4c","w"],["3712","n"],["MHz","w"]] (Segments parts:
+// words sans, figures mono). A
 // tier without a reading is left out; [] on a uniform part, an older
 // daemon or without a reading.
 function cpuTierClocks(st) {
@@ -801,39 +806,57 @@ function cpuTierClocks(st) {
     var v = num(m[tiers[i]])
     if (v === null || v <= 0) continue
     if (out.length) out.push(["·", "w"])
-    out.push([tierLabel(tiers[i], true), "w"], [(v / 1000).toFixed(1), "n"])
+    out.push([tierLabel(tiers[i], true), "w"], [fmt(v, 0), "n"])
   }
-  if (out.length) out.push(["GHz", "w"])
+  if (out.length) out.push(["MHz", "w"])
   return out
 }
 
-// CPU: the package temperature, then its draw and the clock. On a hybrid
+// CPU: the package temperature, then its draw against the PPT limit in
+// force, "17 / 88 W" (cpuChartRefs, the CPU chart's PPT line: the active
+// profile's limit, else what the SMU reports, else the stock or AMD's
+// spec figure; the draw alone without one), then the clock. On a hybrid
 // part each core type's clock is a line of its own under the figure
-// (`sub`, cpuTierClocks: "52 °C  19 W" over "Zen 4 5.1 · Zen 4c 3.7 GHz";
-// on one line it would not fit the readout); else the busiest core's
-// (the newest cpu_mhz_max sample, else the reading's mhz_max: the CPU
-// page's "busiest core"), "52 °C  19 W  5273 MHz", `sub` [].
+// (`sub`, cpuTierClocks: "52 °C  17 / 88 W" over "Zen 4 5087 · Zen 4c
+// 3712 MHz"; on one line it would not fit the readout); else the busiest
+// core's (the newest cpu_mhz_max sample, else the reading's mhz_max: the
+// CPU page's "busiest core"), "52 °C  17 / 88 W  5273 MHz", `sub` [].
 function homeCpu(st) {
   var r = reading(st, "cpu")
+  var p = r ? profileEntry(st, st.active) : null
+  var ppt = r ? cpuChartRefs(st, p ? p.tune : null).ppt : null
+  var draw = [r ? r.package_w : null, ppt !== null && ppt > 0 ? [ppt, "W"] : "W"]
   var tiers = cpuTierClocks(st)
   if (tiers.length) {
-    var out = readout(r ? r.temp : null, "°C", [[r ? r.package_w : null, "W"]])
+    var out = readout(r ? r.temp : null, "°C", [draw])
     out.sub = tiers
     return out
   }
   var busiest = lastSample(st, "cpu_mhz_max")
   if (busiest === null && r) busiest = num(r.mhz_max)
-  return readout(r ? r.temp : null, "°C", [[r ? r.package_w : null, "W"], [busiest, "MHz"]])
+  return readout(r ? r.temp : null, "°C", [draw, [busiest, "MHz"]])
 }
 
-// GPU: temperature, board power and the clock; xe reports act_mhz 0 while
-// the GT sleeps in rc6, which reads `idleText` ("idle") instead of a
-// clock. `label` names the card ("GPU · Arc A580").
+// GPU: temperature and board power, and under them (`sub`, as the CPU's
+// clocks) the clock and the VRAM's temperature: "51 °C  43 W" over
+// "700 MHz · VRAM 52 °C". xe reports act_mhz 0 while the GT sleeps in
+// rc6, which reads `idleText` ("idle") instead of a clock; a reading
+// without vram_temp leaves the VRAM part out. `label` names the card
+// ("GPU · Arc A580").
 function homeGpu(st, idleText) {
   var g = st ? st.gpu : null
   var r = g ? g.reading : null
   var mhz = r ? num(r.act_mhz) : null
-  var out = readout(r ? r.temp : null, "°C", [[r ? r.power_w : null, "W"], mhz === 0 ? (idleText || "idle") : [mhz, "MHz"]])
+  var vram = r ? num(r.vram_temp) : null
+  var out = readout(r ? r.temp : null, "°C", [[r ? r.power_w : null, "W"]])
+  var sub = []
+  if (mhz === 0) sub.push([idleText || "idle", "w"])
+  else if (mhz !== null) sub.push([fmt(mhz, 0), "n"], ["MHz", "w"])
+  if (vram !== null) {
+    if (sub.length) sub.push(["·", "w"])
+    sub.push(["VRAM", "w"], [fmt(vram, 0), "n"], ["°C", "w"])
+  }
+  out.sub = sub
   out.label = "GPU" + (g && g.name ? " · " + plain(g.name) : "")
   return out
 }

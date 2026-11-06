@@ -17,12 +17,21 @@
 // Type (root.sansFamily, root.typeTitle / typeBody / typeSmall): a
 // proportional sans for titles, names, labels and prose; the bar's mono
 // (root.fontFamily) only for numbers, units next to them, and values.
-// Three sizes, all derived from the shell's Style.font so `[font]
-// base-size` scales them:
-//   typeTitle  round(Style.font.body × TITLE_SCALE)  page title (20 at 12)
-//   typeBody   round(Style.font.body × BODY_SCALE)   names, rows    (15)
-//   typeSmall  Style.font.subtitle                    secondary, dim (13)
+// Four sizes and no others (20 / 15 / 13 / 11 at the default 12 px base),
+// all derived from the shell's Style.font so `[font] base-size` scales
+// them (typeSizes(body) gives all four):
+//   typeTitle    round(body × TITLE_SCALE)    page title, Home's big figures (20)
+//   typeBody     round(body × BODY_SCALE)     names, rows, tile names        (15)
+//   typeSmall    round(body × SMALL_SCALE)    secondary, dim; button labels  (13)
+//                (= Style.font.subtitle)
+//   typeCaption  round(body × CAPTION_SCALE)  the smallest: marks, chart tags (11)
+//                (= Style.font.bodySmall)
+// No derived sizes (typeBody − 1, typeSmall × 0.85): pick one of the four.
 // The sizes of the approved A+B mockups (scratchpad/mockups/T.js).
+//
+// Buttons (components/ActionButton.qml): one height for both styles,
+// BUTTON_HEIGHT (28 px at the default spacing), label typeSmall, side
+// padding BUTTON_PAD (12), a glyph BUTTON_GAP (5) before the label.
 
 var REST_FILL = 0.06
 var HOVER_FILL = 0.12
@@ -35,14 +44,33 @@ var LINE_ALPHA = 0.11
 var SANS_FAMILY = "Adwaita Sans"
 var TITLE_SCALE = 1.667
 var BODY_SCALE = 1.25
+var SMALL_SCALE = 1.083    // Style.font.subtitle's
+var CAPTION_SCALE = 0.917  // Style.font.bodySmall's
+
+var BUTTON_HEIGHT = 28
+var BUTTON_PAD = 12
+var BUTTON_GAP = 5
 
 // The fill alpha for a surface: hover wins over rest.
 function fillAlpha(hot) { return hot ? HOVER_FILL : REST_FILL }
 
-// The page title size for a body size (Style.font.body).
-function titleSize(body) {
+function typeSize(body, scale) {
   var b = Number(body)
-  return Math.max(1, Math.round((isFinite(b) && b > 0 ? b : 12) * TITLE_SCALE))
+  return Math.max(1, Math.round((isFinite(b) && b > 0 ? b : 12) * scale))
+}
+
+// The page title size for a body size (Style.font.body).
+function titleSize(body) { return typeSize(body, TITLE_SCALE) }
+
+// The four sizes for a body size (Style.font.body): {title, body, small,
+// caption}, 20 / 15 / 13 / 11 at 12.
+function typeSizes(body) {
+  return {
+    title: typeSize(body, TITLE_SCALE),
+    body: typeSize(body, BODY_SCALE),
+    small: typeSize(body, SMALL_SCALE),
+    caption: typeSize(body, CAPTION_SCALE)
+  }
 }
 
 // ---- mixed text: words in sans, numbers in mono ---------------------------
@@ -140,8 +168,10 @@ if (typeof module !== "undefined") {
   module.exports = {
     REST_FILL: REST_FILL, HOVER_FILL: HOVER_FILL, PRESS_SCALE: PRESS_SCALE,
     DISABLED_OPACITY: DISABLED_OPACITY, WELL_FILL: WELL_FILL, LINE_ALPHA: LINE_ALPHA,
-    SANS_FAMILY: SANS_FAMILY, TITLE_SCALE: TITLE_SCALE, BODY_SCALE: BODY_SCALE, KINDS: KINDS,
-    fillAlpha: fillAlpha, titleSize: titleSize, isNumber: isNumber, part: part, partMono: partMono,
+    SANS_FAMILY: SANS_FAMILY, TITLE_SCALE: TITLE_SCALE, BODY_SCALE: BODY_SCALE,
+    SMALL_SCALE: SMALL_SCALE, CAPTION_SCALE: CAPTION_SCALE,
+    BUTTON_HEIGHT: BUTTON_HEIGHT, BUTTON_PAD: BUTTON_PAD, BUTTON_GAP: BUTTON_GAP, KINDS: KINDS,
+    fillAlpha: fillAlpha, titleSize: titleSize, typeSizes: typeSizes, isNumber: isNumber, part: part, partMono: partMono,
     normalize: normalize, parts: parts, summaryParts: summaryParts
   }
 }

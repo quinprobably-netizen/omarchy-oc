@@ -10,17 +10,20 @@ import "../lib/tokens.js" as Tokens
 // earned, if any; a tile of the user's own also says what it changes ("CO
 // all −5", as many of its changes as fit) on that line, right of the
 // verdict or in its place. The one
-// box on Home besides an open section's well.
+// box on Home besides an open section's well. One name size (typeBody)
+// and one verdict size (typeSmall) for the built-ins' narrow tiles and
+// the user's wide ones.
 //
-//   active   the profile in force: an accent fill and outline, a ✓ top
-//            right; a click on it does nothing (the page ignores it), so
-//            it offers none
+//   active   the profile in force: an accent fill and outline, the icon in
+//            accent (no other mark); a click on it does nothing (the page
+//            ignores it), so it offers none
 //   armed    waiting for the second click of a two-click apply: an urgent
 //            outline (the page's line under the grid says why)
-//   verdictKind  Model.tileVerdict's kind. crashed (a ring) and failed (✗)
-//            are real faults: urgent. unproven: its ring in fg carries the
-//            warning (risky and never kept is not broken), the word dim
-//            like every other subtitle. tested (✓) dim; "" draws nothing.
+//   verdictKind  Model.tileVerdict's kind. crashed and failed are real
+//            faults: a ✗ and the word in urgent. notkept ("not kept"): no
+//            mark, the words in fg carry the warning (risky and never kept
+//            is not broken). partial ("per-core untested") dim, no mark.
+//            tested: a dim ✓ and the words dim. "" draws nothing.
 //   hasCursor    the page's keyboard cursor is on this tile
 Rectangle {
   id: tile
@@ -40,16 +43,13 @@ Rectangle {
   signal clicked()
 
   readonly property bool hot: mouse.containsMouse && !active
-  // A built-in on the five-across row: a little tighter, so "○ unproven"
-  // fits whole.
+  // A built-in on the five-across row: tighter padding (the type stays).
   readonly property bool narrow: width < Style.space(100)
   readonly property real pad: narrow ? Style.space(10) : Style.space(12)
   readonly property bool fault: verdictKind === "crashed" || verdictKind === "failed"
-  readonly property color verdictColor: fault ? root.urgent : root.dim
-  readonly property color markColor: fault ? root.urgent : verdictKind === "unproven" ? root.fg : root.dim
-  // 󰝦 ring (unproven, crashed) · 󰅖 cross (failed) · 󰄬 check (tested)
-  readonly property string verdictMark: verdictKind === "crashed" || verdictKind === "unproven" ? String.fromCodePoint(0xF0766)
-    : verdictKind === "failed" ? String.fromCodePoint(0xF0156)
+  readonly property color verdictColor: fault ? root.urgent : verdictKind === "notkept" ? root.fg : root.dim
+  // ✗ (crashed, failed: the panel's one failure mark) · 󰄬 check (tested)
+  readonly property string verdictMark: fault ? "✗"
     : verdictKind === "tested" ? String.fromCodePoint(0xF012C) : ""
 
   implicitHeight: Style.space(84)
@@ -73,18 +73,6 @@ Rectangle {
     text: tile.icon
     color: tile.active ? tile.root.accent : Qt.rgba(tile.root.fg.r, tile.root.fg.g, tile.root.fg.b, 0.72)
     font.family: tile.root.fontFamily
-    font.pixelSize: Math.round(tile.root.typeBody * 1.13)
-  }
-
-  Text {
-    visible: tile.active
-    anchors.right: parent.right
-    anchors.rightMargin: Style.space(10)
-    y: Style.space(12)
-    textFormat: Text.PlainText
-    text: String.fromCodePoint(0xF012C)
-    color: tile.root.accent
-    font.family: tile.root.fontFamily
     font.pixelSize: tile.root.typeBody
   }
 
@@ -92,13 +80,13 @@ Rectangle {
     id: nameText
     x: tile.pad
     y: Style.space(38)
-    width: tile.width - tile.pad - Style.space(6)
+    width: tile.width - tile.pad - Style.space(4)
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: tile.label
     color: tile.root.fg
     font.family: tile.root.sansFamily
-    font.pixelSize: tile.narrow ? tile.root.typeBody - 1 : tile.root.typeBody
+    font.pixelSize: tile.root.typeBody
     font.weight: Font.DemiBold
   }
 
@@ -111,23 +99,26 @@ Rectangle {
     spacing: Style.space(4)
     visible: tile.verdictText !== ""
     Text {
+      id: verdictGlyph
       visible: tile.verdictMark !== ""
-      anchors.verticalCenter: parent.verticalCenter
+      anchors.baseline: verdictLabel.baseline
       textFormat: Text.PlainText
       text: tile.verdictMark
-      color: tile.markColor
-      font.family: tile.root.fontFamily
-      font.pixelSize: Math.round(tile.root.typeSmall * 0.85)
+      color: tile.verdictColor
+      // ✗ in the sans, as the label; the ✓ glyph from the icon font.
+      font.family: tile.fault ? tile.root.sansFamily : tile.root.fontFamily
+      font.pixelSize: tile.root.typeSmall
+      font.weight: tile.fault ? Font.DemiBold : Font.Normal
     }
     Text {
       id: verdictLabel
-      width: Math.min(implicitWidth, tile.width - tile.pad - Style.space(6) - (verdictRow.children[0].visible ? verdictRow.children[0].width + verdictRow.spacing : 0))
+      width: Math.min(implicitWidth, tile.width - tile.pad - Style.space(4) - (verdictGlyph.visible ? verdictGlyph.width + verdictRow.spacing : 0))
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: tile.verdictText
       color: tile.verdictColor
       font.family: tile.root.sansFamily
-      font.pixelSize: tile.narrow ? tile.root.typeSmall - 1 : tile.root.typeSmall
+      font.pixelSize: tile.root.typeSmall
       font.weight: tile.fault ? Font.Medium : Font.Normal
     }
   }

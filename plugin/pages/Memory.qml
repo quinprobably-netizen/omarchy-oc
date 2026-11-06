@@ -338,7 +338,7 @@ Column {
     // untested), and Test, which opens the Test page's Memory tab.
     Item {
       width: parent.width
-      implicitHeight: Math.max(memTestText.implicitHeight, memTestButton.implicitHeight) + Style.space(6)
+      implicitHeight: Math.max(memTestText.implicitHeight, memTestButton.implicitHeight) + Style.space(8)
       Text {
         id: memTestGlyph
         visible: page.memTest.state !== ""
@@ -367,12 +367,10 @@ Column {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         primary: false
-        compact: true
         hasCursor: page.focused === memTestButton
         text: page.strings.t("memory.test.run")
         foreground: page.fg
         accent: page.root.accent
-        fontFamily: page.sans
         onClicked: page.root.openPage("test", { kind: "mem" })
       }
     }

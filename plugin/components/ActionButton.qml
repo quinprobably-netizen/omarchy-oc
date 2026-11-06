@@ -4,16 +4,22 @@ import qs.Commons
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
-// The panel's buttons: exactly two styles, nothing else.
+// The panel's buttons: exactly two styles and one size, nothing else.
 //
 //   primary    (primary: true) accent fill, bold label in the background
 //              colour; lighter on hover, darker while pressed. A page's ONE
 //              main action (Start test, Apply, Keep): at most one per page.
-//   neutral    (primary: false) the outlined button for every other action
-//              (Stop, Revert, Discard, Set, Add a rule, Cancel): no fill at
+//   secondary  (primary: false) the outlined button for every other action
+//              (Stop, Revert, Discard, Test, Add a rule, Cancel): no fill at
 //              rest, a thin foreground outline and a foreground label, the
 //              hover fill under the pointer. Never accent: give it the
 //              page's fg as `foreground`.
+//
+// One size for both, wherever the button sits (a page, a card, a bar):
+// Tokens.BUTTON_HEIGHT (28 px at the default spacing) tall, the label in
+// the sans at the panel's small size (13 px; Tokens.typeSizes), 12 px
+// either side. A glyph before the label (`iconText`) is drawn in the
+// shell's font, which carries the icon glyphs.
 //
 // Both shrink to the press scale while pressed. `hasCursor` rings it as
 // the keyboard cursor (a page's or the top bars'); Enter then sends
@@ -28,26 +34,31 @@ Rectangle {
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color background: Commons.Color.background
-  property string fontFamily: Style.font.family
-  // One size rule: a standalone page button (Add a rule, Calibrate fans,
-  // Start test) is bodySmall with 6 px vertical padding; a button inside
-  // a card or bar (Keep, Revert, Apply, Discard, Clear, Copy, the pinned
-  // strips) sets `compact`: caption size, 3 px.
-  property bool compact: false
-  property real fontSize: compact ? Style.font.caption : Style.font.bodySmall
-  property real horizontalPadding: compact ? Style.space(10) : Style.space(12)
-  property real verticalPadding: compact ? Style.space(3) : Style.space(6)
   // An optional glyph before the label ("󰑓"), turning while `iconSpinning`
   // (a calibration in progress).
   property string iconText: ""
   property bool iconSpinning: false
 
+  // The one size, for call sites that lay out around it (read only).
+  readonly property real labelSize: Tokens.typeSizes(Style.font.body).small
+  readonly property real buttonHeight: Style.space(Tokens.BUTTON_HEIGHT)
+  readonly property real pad: Style.space(Tokens.BUTTON_PAD)
+
+  // Accepted and ignored, so older call sites still compile: the size,
+  // padding and face are fixed above (labels are words: always the sans).
+  // `horizontalPadding` reads back the one padding.
+  property bool compact: false
+  property real fontSize: labelSize
+  property string fontFamily: Tokens.SANS_FAMILY
+  property real horizontalPadding: pad
+  property real verticalPadding: 0
+
   signal clicked()
 
   readonly property bool hot: actionArea.containsMouse
 
-  implicitWidth: content.implicitWidth + horizontalPadding * 2
-  implicitHeight: content.implicitHeight + verticalPadding * 2
+  implicitWidth: Math.ceil(content.implicitWidth) + pad * 2
+  implicitHeight: buttonHeight
   radius: Style.cornerRadius
   color: !primary ? (hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.HOVER_FILL) : Qt.rgba(foreground.r, foreground.g, foreground.b, 0))
     : actionArea.pressed ? Qt.darker(accent, 1.2)
@@ -65,7 +76,7 @@ Rectangle {
   Row {
     id: content
     anchors.centerIn: parent
-    spacing: Style.space(5)
+    spacing: Style.space(Tokens.BUTTON_GAP)
 
     Text {
       id: actionIcon
@@ -74,8 +85,8 @@ Rectangle {
       textFormat: Text.PlainText
       text: action.iconText
       color: actionLabel.color
-      font.family: action.fontFamily
-      font.pixelSize: action.fontSize
+      font.family: Style.font.family
+      font.pixelSize: action.labelSize
       transformOrigin: Item.Center
       RotationAnimation on rotation {
         from: 0
@@ -92,9 +103,9 @@ Rectangle {
       textFormat: Text.PlainText
       text: action.text
       color: action.primary ? action.background : action.foreground
-      font.family: action.fontFamily
-      font.pixelSize: action.fontSize
-      font.bold: action.primary
+      font.family: Tokens.SANS_FAMILY
+      font.pixelSize: action.labelSize
+      font.weight: action.primary ? Font.DemiBold : Font.Normal
     }
   }
 
@@ -114,8 +125,8 @@ Rectangle {
       textFormat: Text.PlainText
       text: action.tooltipText
       color: Commons.Color.tooltip.text
-      font.family: action.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      font.family: Tokens.SANS_FAMILY
+      font.pixelSize: action.labelSize
     }
     background: Rectangle {
       color: Commons.Color.tooltip.background
