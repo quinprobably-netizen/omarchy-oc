@@ -7,10 +7,16 @@
 // "failed" | "stopped", profile ("auto-co"), from, options, current:
 // {phase: "search" | "confirm" | "final", core, offset, seconds, started,
 // elapsed} | null, cores: [{core, start, state: "waiting" | "testing" |
-// "search" | "confirm" | "done" | "failed", offset, best, trials: [{offset,
-// phase, passed, errors, crashed?}]}], final: {attempts, trials}, result:
-// {core: offset} | null, eta, message, started, finished, loaded,
+// "search" | "confirm" | "done" | "failed", offset, best, deepest, trials:
+// [{offset, phase, passed, errors, crashed?}]}], final: {attempts, trials},
+// result: {core: offset} | null, eta, message, started, finished, loaded,
 // estimate, available}. An older daemon sends no `optimize`.
+//
+// The result is a set of CANDIDATE offsets, not a verdict: each core's
+// value is backed off from the deepest one that passed (`deepest`) by the
+// job's margin (options.margin steps, one by default), and the daemon
+// records only the all-core check on auto-co, so the profile reads
+// "per-core untested" until a normal per-core test passes on it.
 
 // The Test page's view key (the tab next to the test kinds).
 var VIEW = "optimize"
@@ -84,22 +90,28 @@ function lastTrial(c) {
   return t.length ? t[t.length - 1] : null
 }
 
-// "−10 ✗" for a trial; "" for none.
-function trialText(t) {
+// A trial under a tile: "−10 ✓" for a pass, "failed −15" for a failure
+// (`failedAt` "failed %1": the tile's sub line is dim, and a ✗ on this
+// page is always urgent, so a failure is a word here); "" for none.
+function trialText(t, failedAt) {
   if (!t) return ""
-  return fmtCo(t.offset) + " " + (t.passed ? "✓" : "✗")
+  if (t.passed) return fmtCo(t.offset) + " ✓"
+  return String(failedAt || "failed %1").replace("%1", fmtCo(t.offset))
 }
 
 // Model.coreTiles output with the search on top, for a results-only
 // CoreGrid (showClock false, verdictLines 2): the big figure is the offset
 // under test or found, `test` "run" (the core under test), "pass" (done),
 // "fail" (failed) or null; `verdictText` the state word ("testing", "✓",
-// "✗", `words.waiting`); `verdictSub` the trial that bounds it (a done
-// core's failure, the last pass of the core under test), so the margin
-// reads at a glance. A core outside the search keeps its tile's value and
-// `words.skipped`.
+// "✗", `words.waiting`); `verdictSub` what bounds it: a done core's
+// deepest pass when the result was backed off from it ("passed −25",
+// `words.deepest`), else its failure; the last pass of the core under
+// test; a failure as `words.failedAt` ("failed −15"). A core outside the
+// search keeps its tile's value and `words.skipped`.
 function tiles(coreTiles, j, words) {
   var w = words || {}
+  var deepestTpl = w.deepest !== undefined ? String(w.deepest) : "passed %1"
+  var failedAt = w.failedAt !== undefined ? String(w.failedAt) : "failed %1"
   var testing = w.testing !== undefined ? String(w.testing) : "testing"
   var waiting = w.waiting !== undefined ? String(w.waiting) : "waiting"
   var skipped = w.skipped !== undefined ? String(w.skipped) : "—"
@@ -125,18 +137,20 @@ function tiles(coreTiles, j, words) {
     var over = !!j && (j.state === "failed" || j.state === "stopped")
     out.verdictText = s === "testing" ? testing : s === "done" ? "✓" : s === "failed" ? "✗" : over ? skipped : waiting
     if (s === "done") {
-      // The failure just under the result, else the last run.
+      // Backed off from a deeper pass: that pass. Else the failure just
+      // under the result, else the last run.
+      var deepest = num(c.deepest)
       var trials = c.trials || []
       var bound = null
       for (var i = trials.length - 1; i >= 0; i--) if (!trials[i].passed) { bound = trials[i]; break }
-      out.verdictSub = trialText(bound || last)
+      out.verdictSub = deepest !== null && off !== null && deepest !== off ? deepestTpl.replace("%1", fmtCo(deepest)) : trialText(bound || last, failedAt)
     } else if (s === "testing") {
       var best = num(c.best)
       out.verdictSub = best !== null ? fmtCo(best) + " ✓" : ""
     } else {
-      out.verdictSub = trialText(last)
+      out.verdictSub = trialText(last, failedAt)
     }
-    if (last && last.crashed && s !== "done") out.verdictSub = fmtCo(last.offset) + " ✗"
+    if (last && last.crashed && s !== "done") out.verdictSub = failedAt.replace("%1", fmtCo(last.offset))
     return out
   })
 }
@@ -191,11 +205,11 @@ function stepLeft(j) {
 }
 
 // The CPU page's line under the Curve Optimizer grid: {text, button,
-// active}. Idle or over: "Find the best offsets automatically · ~2 h" (the
+// active}. Idle or over: "Search for candidate offsets · ~2 h" (the
 // daemon's estimate for the defaults on this profile); running: "Searching
-// · core 3 at −20"; paused: the word. `words`: {find, searching,
-// searchingAt ("Searching · core %1 at %2"), paused, done}. null when the
-// daemon has no optimizer.
+// · core 3 at −20"; paused: the word; done: "Candidate offsets in auto-co".
+// `words`: {find, searching, searchingAt ("Searching · core %1 at %2"),
+// paused, done}. null when the daemon has no optimizer.
 function cpuLine(st, words) {
   var w = words || {}
   var j = job(st)
@@ -209,7 +223,7 @@ function cpuLine(st, words) {
   }
   if (s === "paused") return { text: w.paused || "Search paused", active: true }
   var about = fmtAbout(j.estimate)
-  var base = s === "done" ? (w.done || "Offsets found; see the result") : (w.find || "Find the best offsets automatically")
+  var base = s === "done" ? (w.done || "Candidate offsets in auto-co") : (w.find || "Search for candidate offsets")
   return { text: s === "done" ? base : base + (about !== "" ? " · " + about : ""), active: false }
 }
 

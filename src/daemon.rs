@@ -21,7 +21,7 @@ use crate::history::{History, SERIES, SessionPeaks};
 use crate::mem::Mem;
 use crate::platform::Platform;
 use crate::smu::{PmLimits, Smu, SmuIo};
-use crate::testrun::{LoadWindow, TestRun};
+use crate::testrun::{self, LoadWindow, TestRun};
 use crate::tune::{SmuTune, Tune, key_is_risky, value_text};
 use crate::util::{Sys, now, round1, write_atomic};
 use serde_json::{Value, json};
@@ -81,8 +81,11 @@ struct StressState {
     kind: String,
     started: f64,
     profile: String,
-    /// Requested length, when known (the daemon's own runs).
+    /// Requested length, when known (the daemon's own runs); for a
+    /// per-core run, its all-core phase.
     seconds: Option<u32>,
+    /// A per-core run's per-core phase, when known.
+    core_seconds: Option<u32>,
     /// The CLI's process, when it said (`stress-begin` with `pid`): a run
     /// whose process is gone (killed with -9) is dropped on the next tick.
     pid: Option<u32>,
@@ -846,9 +849,10 @@ impl Core {
                        "stock_power_w": self.stock_gpu_w(), "stock": g.stock_knobs(&|p| self.applier.stock(p)),
                        "throttle_last": throttle_last, "throttle_counts": throttle_counts, "throttle_seconds": throttle_seconds})
             }),
-            // `test`: the last memory test (any profile) with the speed it
-            // ran at; `mts`: the speed now. Equal speeds: the verdict holds.
-            "mem": {"reading": self.mem.reading(), "test": self.cfg.mem_test, "mts": self.mem.configured_mts()},
+            // `test`: the last memory test (any profile) with the speed and
+            // modules it ran on; `mts` / `parts`: the speed and modules now.
+            // Both equal: the verdict holds.
+            "mem": {"reading": self.mem.reading(), "test": self.cfg.mem_test, "mts": self.mem.configured_mts(), "parts": self.mem.part_numbers()},
             "platform": {"reading": self.platform.reading, "knobs": self.platform.knobs()},
             "fans": self.fans.summary(),
             "profiles": profiles,
@@ -857,7 +861,7 @@ impl Core {
             "metrics": {"http": self.cfg.metrics.http, "listen": self.cfg.metrics.listen, "serving": self.metrics_serving},
             "confirm_seconds": self.cfg.confirm_seconds,
             "optimize": self.opt_status(),
-            "stress": self.stress.as_ref().map(|s| json!({"kind": s.kind, "started": s.started, "profile": s.profile, "seconds": s.seconds})),
+            "stress": self.stress.as_ref().map(|s| json!({"kind": s.kind, "started": s.started, "profile": s.profile, "seconds": s.seconds, "core_seconds": s.core_seconds})),
             "health": {"mce": mce, "gpu_hangs": hangs, "recent": self.health.last.lock().map(|v| v.clone()).unwrap_or_default(),
                        "recent_events": self.health.recent_events()},
             "peaks": self.peaks.json(),
@@ -921,6 +925,7 @@ impl Core {
             started: now(),
             profile: self.active.clone(),
             seconds,
+            core_seconds: None,
             pid,
             load: LoadWindow::default(),
             clocks: Vec::new(),
@@ -973,7 +978,16 @@ impl Core {
             }
         }
         if recorded && kind == "mem" {
-            self.cfg.mem_test = Some(MemTestRecord { result: res.clone(), profile: st.profile.clone(), mts: self.mem.configured_mts() });
+            // Keyed on the speed and the modules; with what it covered.
+            let total = self.mem.reading()["total_mib"].as_u64().filter(|t| *t > 0);
+            self.cfg.mem_test = Some(MemTestRecord {
+                result: res.clone(),
+                profile: st.profile.clone(),
+                mts: self.mem.configured_mts(),
+                parts: self.mem.part_numbers(),
+                mib: r.get("mib").and_then(Value::as_u64).filter(|m| *m > 0),
+                total_mib: total,
+            });
         }
         self.clear_dirty();
         self.save_cfg();
@@ -1041,8 +1055,9 @@ impl Core {
             }
         });
         // `exit` and the per-core counts are for the Curve Optimizer search.
+        // `mib`: the memory test's buffer, for its coverage.
         let r = json!({"passed": passed, "errors": errors, "seconds": fin["t"], "detail": detail, "completed": completed,
-                       "exit": exit, "cores": fin["cores"]});
+                       "exit": exit, "cores": fin["cores"], "mib": fin["mib"]});
         self.finish_test(&kind, r, interrupted);
     }
 
@@ -1381,6 +1396,15 @@ impl Core {
                     crate::memtest::size_mib(mib("total_mib"), mib("available_mib"), None)?;
                 }
                 let seconds = req.get("seconds").and_then(Value::as_u64).unwrap_or(120).clamp(5, 86_400) as u32;
+                // A per-core run asked for by its per-core length (the
+                // panel): a short all-core warm-up, then each core alone
+                // for `core_seconds`. Without it, `seconds` is the whole
+                // all-core phase and each core gets seconds / cores.
+                let core_seconds = req
+                    .get("core_seconds")
+                    .and_then(Value::as_u64)
+                    .filter(|_| kind == "cpu-per-core")
+                    .map(|v| v.clamp(testrun::MIN_CORE_SECONDS as u64, testrun::MAX_CORE_SECONDS as u64) as u32);
                 // Ours, or a CLI run that reported in with stress-begin.
                 if self.test.is_some() || self.stress.is_some() {
                     return Err("a test is already running".into());
@@ -1389,11 +1413,19 @@ impl Core {
                     return Err("confirm or revert the pending settings first".into());
                 }
                 let cores = self.cpu.threads.iter().map(|t| t.core).collect::<std::collections::BTreeSet<_>>().len();
-                let run = TestRun::start(&kind, seconds, cores, &self.paths.bin_dir).map_err(|e| format!("cannot start the {kind} test: {e}"))?;
+                let (seconds, run) = match core_seconds {
+                    Some(cs) => (testrun::PER_CORE_ALL_SECONDS, TestRun::spawn(&kind, testrun::per_core_command(cs, &self.paths.bin_dir))),
+                    None => (seconds, TestRun::start(&kind, seconds, cores, &self.paths.bin_dir)),
+                };
+                let run = run.map_err(|e| format!("cannot start the {kind} test: {e}"))?;
                 let r = self.begin_test(&kind, Some(seconds), None)?;
+                let core_seconds = (kind == "cpu-per-core").then(|| core_seconds.unwrap_or_else(|| testrun::core_seconds_for(seconds, cores)));
+                if let Some(st) = self.stress.as_mut() {
+                    st.core_seconds = core_seconds;
+                }
                 self.test = Some(run);
                 self.message = format!("Running the {kind} stability test on \"{}\"", self.active);
-                Ok(json!({"kind": kind, "seconds": seconds, "profile": r["profile"]}))
+                Ok(json!({"kind": kind, "seconds": seconds, "core_seconds": core_seconds, "profile": r["profile"]}))
             }
             "test-stop" => {
                 let t = self.test.as_mut().ok_or("no test running")?;

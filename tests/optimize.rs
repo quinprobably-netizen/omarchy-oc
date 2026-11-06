@@ -94,7 +94,7 @@ fn start(c: &mut Core) -> Value {
 }
 
 #[test]
-fn search_finds_each_core_and_records_a_per_core_result() {
+fn search_finds_candidate_offsets_one_step_back_and_leaves_them_per_core_untested() {
     let (f, mut c, smu) = setup("opt-search");
     call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
     let idle = opt(&c);
@@ -102,15 +102,18 @@ fn search_finds_each_core_and_records_a_per_core_result() {
     assert_eq!(idle["available"], json!(true));
     // Default options on 2 cores: 2 × (7 search steps + a confirmation) + the final run.
     assert_eq!(idle["estimate"], json!(2.0 * (7.0 * 125.0 + 305.0) + 605.0), "{idle}");
-    // Core 0: 0 ✓ −5 ✓ −10 ✗ → confirm −5 ✓. Core 1: down to the floor,
-    // confirm −10 ✓. Then all cores together ✓.
+    // Core 0: 0 ✓ −5 ✓ −10 ✗ → confirm −5 ✓ → candidate 0 (one step back).
+    // Core 1: down to the floor, confirm −10 ✓ → candidate −5. Then all
+    // cores together at the candidates ✓.
     plan(&f, &["pass", "pass", "fail", "pass", "pass", "pass", "pass", "pass", "pass"]);
     let r = start(&mut c);
     assert_eq!(r["state"], json!("running"), "{r}");
     assert_eq!(r["from"], json!("balanced"));
     let st = tick_until(&mut c, "the end of the search", |st| st["optimize"]["state"] == json!("done") && st["stress"].is_null() && st["active"] == json!("balanced"));
     let o = &st["optimize"];
-    assert_eq!(o["result"], json!({"0": -5, "1": -10}), "{o}");
+    assert_eq!(o["result"], json!({"0": 0, "1": -5}), "one step back from the deepest pass: {o}");
+    assert_eq!((o["cores"][0]["deepest"].clone(), o["cores"][1]["deepest"].clone()), (json!(-5), json!(-10)));
+    assert_eq!(o["options"]["margin"], json!(1));
     assert_eq!(trials(o, 0), [(0, true), (-5, true), (-10, false), (-5, true)]);
     assert_eq!(trials(o, 1), [(0, true), (-5, true), (-10, true), (-10, true)]);
     assert_eq!(o["final"]["attempts"], json!(0));
@@ -122,16 +125,20 @@ fn search_finds_each_core_and_records_a_per_core_result() {
     assert_eq!(calls[3], "stress cpu --json --seconds 0 --per-core --core-seconds 12 --cores 0", "the longer confirmation");
     assert_eq!(calls[4], "stress cpu --json --seconds 0 --per-core --core-seconds 10 --cores 1");
     assert_eq!(calls[8], "stress cpu --json --seconds 30");
-    // The result profile: a per-core value for every core, recorded as
-    // passed by the search; never the base, never kept by itself.
+    // The result profile: a per-core value for every core, its all-core
+    // check recorded as passed by the search; never the base, never kept
+    // by itself, and never a per-core pass (the steps were a few minutes,
+    // one step deeper).
     let t = &c.cfg.profiles["auto-co"];
     assert_eq!(t.smu.co_all, None);
-    assert_eq!(t.smu.co_cores.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>(), [(0, -5), (1, -10)]);
+    assert_eq!(t.smu.co_cores.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>(), [(0, 0), (1, -5)]);
     assert_eq!(t.cpu.governor.as_deref(), Some("powersave"), "the rest comes from the pre-job profile (balanced)");
     let p = st["profiles"].as_array().unwrap().iter().find(|p| p["name"] == "auto-co").unwrap().clone();
     assert_eq!(p["cpu_test"]["passed"], json!(true), "{p}");
     assert!(p["cpu_test"]["detail"].as_str().unwrap().contains("Curve Optimizer search"), "{p}");
     assert_eq!(p["cpu_test"]["seconds"], json!(18.0), "the load of every step (9 × 2 s), not just the final run's");
+    assert_eq!(p["cpu_test"]["kind"], json!("cpu"), "an all-core result, not a per-core one: {p}");
+    assert_eq!(p["cpu_per_core_test"], Value::Null, "per-core untested until a per-core test passes on it: {p}");
     assert_eq!(p["confirmed"], json!(false));
     assert_eq!(c.cfg.base, "balanced");
     assert!(!f.dir.join("state/dirty").exists());
@@ -140,8 +147,8 @@ fn search_finds_each_core_and_records_a_per_core_result() {
     let r = call(&mut c, json!({"cmd": "apply", "profile": "auto-co"})).unwrap();
     assert_eq!(r["pending"], json!(true), "{r}");
     let sent: Vec<(u32, u32)> = smu.state().sent[sent_before..].to_vec();
-    assert!(sent.contains(&(cmd::CO_PER_CORE, co_core_arg(0, -5))), "{sent:?}");
-    assert!(sent.contains(&(cmd::CO_PER_CORE, co_core_arg(1, -10))), "{sent:?}");
+    assert!(sent.contains(&(cmd::CO_PER_CORE, co_core_arg(0, 0))), "{sent:?}");
+    assert!(sent.contains(&(cmd::CO_PER_CORE, co_core_arg(1, -5))), "{sent:?}");
     call(&mut c, json!({"cmd": "confirm"})).unwrap();
     let p = c.status(1)["profiles"].as_array().unwrap().iter().find(|p| p["name"] == "auto-co").unwrap().clone();
     assert_eq!(p["confirmed"], json!(true));
@@ -231,6 +238,10 @@ fn stop_restores_the_pre_job_profile_and_guards_hold_while_running() {
     assert_eq!(st["optimize"]["state"], json!("stopped"));
     assert_eq!(trials(&st["optimize"], 0), [(0, true)], "a stopped step is not a verdict");
     assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores[&0], 0, "the untested −5 left the profile");
+    // The passing 0 step had exactly these settings, but one core loaded
+    // alone for a few seconds is no test of the profile.
+    let p = st["profiles"].as_array().unwrap().iter().find(|p| p["name"] == "auto-co").unwrap().clone();
+    assert_eq!((p["cpu_test"].clone(), p["cpu_per_core_test"].clone()), (Value::Null, Value::Null), "{p}");
     assert!(!f.dir.join("state/dirty").exists());
     // Over: everything is allowed again, and a new search can start.
     call(&mut c, json!({"cmd": "apply", "profile": "eco"})).unwrap();

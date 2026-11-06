@@ -9,8 +9,9 @@ import "../lib/tokens.js" as Tokens
 // (status.optimize, lib/optimize.js) in the run card's well.
 //
 //   idle / stopped   what it does in one paragraph (each core alone, deeper
-//                    and deeper; then all together; hours; a crash is
-//                    handled), "Result saves to auto-co" and Start
+//                    and deeper; one step back; then all together; hours; a
+//                    crash is handled; the result is a candidate), "Candidate
+//                    offsets save to auto-co" and Start
 //   running          the headline ("Core 3 at −20", the step's time left at
 //                    the right), the whole search's progress (elapsed | up
 //                    to … left), the core tiles (offset under test or found,
@@ -18,9 +19,13 @@ import "../lib/tokens.js" as Tokens
 //                    and Stop
 //   paused           the daemon's reason (a crash, the watchdog) over the
 //                    tiles, Stop and Resume
-//   done             "✓ Offsets found · all-core check passed", the tiles
-//                    with the result and Use auto-co (the normal Keep/Revert
-//                    apply), Search again
+//   done             "✓ Candidate offsets · all-core check passed", the tiles
+//                    with each core's candidate (one step back from its
+//                    deepest pass, "passed −25" under it), "per-core
+//                    untested" and Use auto-co (the normal Keep/Revert
+//                    apply), Search again. The search never counts as the
+//                    per-core test: its steps are minutes long and one step
+//                    deeper than the result.
 //   failed           the reason in urgent, the tiles, Search again
 //
 // The page sends the requests (the signals); `cursor` is the page's
@@ -52,7 +57,8 @@ Item {
     starting: strings.t("opt.starting"), done: strings.t("opt.done"), failed: strings.t("opt.failed"), paused: strings.t("opt.paused"),
     stopped: strings.t("opt.stopped") })
   readonly property var tiles: Opt.tiles(coreTiles, job,
-    { testing: strings.t("opt.testing"), waiting: strings.t("opt.waiting"), skipped: "—" })
+    { testing: strings.t("opt.testing"), waiting: strings.t("opt.waiting"), skipped: "—",
+      deepest: strings.t("opt.deepest"), failedAt: strings.t("opt.failed_at") })
   readonly property real pad: Style.space(12)
   readonly property var focusItems: [startButton, stopButton, resumeButton, againButton, useButton]
 

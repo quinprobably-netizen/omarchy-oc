@@ -458,14 +458,34 @@ fn test_gpu_and_per_core_commands() {
     assert_eq!(p["gpu_test"]["passed"], json!(true), "{p}");
     assert_eq!(p["cpu_test"], Value::Null);
 
-    // Two cores in the fake tree: 30 s / 2 = 15 s per core; never below 10.
+    // The old request, by the whole all-core length: two cores in the fake
+    // tree, 30 s / 2 = 15 s per core; never below 10.
     c.send(json!({"id": 3, "cmd": "test-start", "kind": "cpu-per-core", "seconds": 30}));
-    c.recv_ok();
+    let r = c.recv_ok();
+    assert_eq!(r["result"]["core_seconds"], json!(15), "{r}");
     let done = d.events_until(&mut c, "test-done", Duration::from_secs(10)).pop().unwrap();
     assert_eq!(done["kind"], json!("cpu-per-core"), "{done}");
     assert_eq!(std::fs::read_to_string(d.fake.dir.join("args")).unwrap().trim(), "stress cpu --json --seconds 30 --per-core --core-seconds 15");
     let p = d.profile("stock");
     assert_eq!(p["cpu_test"]["passed"], json!(true), "{p}");
+
+    // The panel's request, by the per-core length: the short all-core
+    // warm-up, then each core alone for that long; the status says both.
+    c.send(json!({"id": 5, "cmd": "test-start", "kind": "cpu-per-core", "core_seconds": 600}));
+    let r = c.recv_ok();
+    assert_eq!((r["result"]["seconds"].clone(), r["result"]["core_seconds"].clone()), (json!(120), json!(600)), "{r}");
+    let st = d.core.lock().unwrap().status(1)["stress"].clone();
+    if !st.is_null() {
+        assert_eq!((st["seconds"].clone(), st["core_seconds"].clone()), (json!(120), json!(600)), "{st}");
+    }
+    d.events_until(&mut c, "test-done", Duration::from_secs(10));
+    assert_eq!(std::fs::read_to_string(d.fake.dir.join("args")).unwrap().trim(), "stress cpu --json --seconds 120 --per-core --core-seconds 600");
+    // `core_seconds` means nothing to an all-core run.
+    c.send(json!({"id": 6, "cmd": "test-start", "kind": "cpu", "seconds": 30, "core_seconds": 600}));
+    let r = c.recv_ok();
+    assert_eq!((r["result"]["seconds"].clone(), r["result"]["core_seconds"].clone()), (json!(30), Value::Null), "{r}");
+    d.events_until(&mut c, "test-done", Duration::from_secs(10));
+    assert_eq!(std::fs::read_to_string(d.fake.dir.join("args")).unwrap().trim(), "stress cpu --json --seconds 30");
 
     c.send(json!({"id": 4, "cmd": "test-start", "kind": "disk", "seconds": 30}));
     let r = c.recv().unwrap();
@@ -589,6 +609,12 @@ fn test_mem_runs_and_records() {
     assert_eq!(st["mem"]["test"]["passed"], json!(true), "{}", st["mem"]);
     assert_eq!(st["mem"]["test"]["profile"], json!("stock"));
     assert_eq!(st["mem"]["test"]["mts"], Value::Null);
+    // What it covered: the buffer against the memory the OS sees; no
+    // module part numbers in the fake tree (none kept, none now).
+    assert_eq!(st["mem"]["test"]["mib"], json!(5131), "{}", st["mem"]);
+    assert_eq!(st["mem"]["test"]["total_mib"], json!(15591));
+    assert_eq!(st["mem"]["test"].get("parts"), None);
+    assert_eq!(st["mem"]["parts"], json!([]));
     assert!(!d.dirty());
 }
 

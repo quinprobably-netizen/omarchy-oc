@@ -17,8 +17,14 @@
 //!   start value or 0, whichever is higher, and test again);
 //! * **confirm** the candidate with a longer run (`confirm_seconds`); an
 //!   error there backs it off by `step` and confirms again;
+//! * the core's result is then **backed off** from that deepest confirmed
+//!   offset by a safety margin, `margin` steps towards 0 (default one
+//!   step: −25 confirmed gives −20), never past 0 or the ceiling. A few
+//!   minutes without an error at an offset is not proof it is stable, so
+//!   the result is a *candidate* for the per-core test, not a verdict;
+//!   the deepest confirmed value is kept beside it (`deepest`);
 //! * once every core has a result, a **final** all-core run at all of them
-//!   (`final_seconds`). Errors there back off the cores they were seen on
+//!   (`final_seconds`), at the backed-off values. Errors there back off the cores they were seen on
 //!   (every core when nobody is blamed: a machine check, the watchdog, a
 //!   crash) and the final run repeats, at most [`MAX_FINAL_ATTEMPTS`] times.
 //!
@@ -51,6 +57,8 @@ pub const MAX_FINAL_ATTEMPTS: u32 = 3;
 pub const STEP_OVERHEAD: u32 = 5;
 /// Shortest step, as `testrun::MIN_CORE_SECONDS`.
 pub const MIN_SECONDS: u32 = 10;
+/// Largest safety margin, in steps.
+pub const MAX_MARGIN: u32 = 3;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -67,11 +75,14 @@ pub struct Options {
     pub final_seconds: u32,
     /// Physical cores to tune; empty: every core.
     pub cores: Vec<u32>,
+    /// Steps each result backs off from the deepest confirmed offset,
+    /// towards 0 (see [`CoreJob::candidate`]); 0 keeps the deepest.
+    pub margin: u32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { floor: -30, step: 5, seconds: 120, confirm_seconds: 300, final_seconds: 600, cores: Vec::new() }
+        Options { floor: -30, step: 5, seconds: 120, confirm_seconds: 300, final_seconds: 600, cores: Vec::new(), margin: 1 }
     }
 }
 
@@ -90,6 +101,9 @@ impl Options {
         }
         if !(MIN_SECONDS..=7200).contains(&self.confirm_seconds) {
             return Err(format!("confirm_seconds {} is outside {MIN_SECONDS}..7200", self.confirm_seconds));
+        }
+        if self.margin > MAX_MARGIN {
+            return Err(format!("margin {} is outside 0..{MAX_MARGIN} steps", self.margin));
         }
         if !(30..=14_400).contains(&self.final_seconds) {
             return Err(format!("final_seconds {} is outside 30..14400", self.final_seconds));
@@ -163,6 +177,10 @@ pub struct CoreJob {
     /// The highest offset that failed.
     pub failed_at: Option<i32>,
     pub trials: Vec<Trial>,
+    /// The deepest offset that passed its confirmation run; the result
+    /// (`Done`) is this backed off by the margin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deepest: Option<i32>,
     /// Its clock during its confirmation run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peak: Option<CorePeak>,
@@ -171,7 +189,7 @@ pub struct CoreJob {
 impl CoreJob {
     fn new(core: u32, value: i32, floor: i32) -> CoreJob {
         let start = value.max(floor);
-        CoreJob { core, start, ceiling: start.max(0), state: CoreState::Search { offset: start }, best: None, failed_at: None, trials: Vec::new(), peak: None }
+        CoreJob { core, start, ceiling: start.max(0), state: CoreState::Search { offset: start }, best: None, failed_at: None, trials: Vec::new(), deepest: None, peak: None }
     }
 
     /// One step up from `o`, never past the ceiling; None at the ceiling.
@@ -201,9 +219,21 @@ impl CoreJob {
         }
     }
 
-    fn on_confirm(&mut self, o: i32, passed: bool, step: i32) {
+    /// The result for a deepest confirmed offset `o`: `margin` steps of
+    /// `step` back towards 0, never past 0 (a negative offset never turns
+    /// positive) nor the ceiling. An offset at or above 0 stays.
+    pub fn candidate(&self, o: i32, step: i32, margin: u32) -> i32 {
+        if o >= 0 {
+            return o;
+        }
+        let back = step.saturating_mul(margin.min(MAX_MARGIN) as i32);
+        o.saturating_add(back).min(0).min(self.ceiling)
+    }
+
+    fn on_confirm(&mut self, o: i32, passed: bool, step: i32, margin: u32) {
         if passed {
-            self.state = CoreState::Done { offset: o };
+            self.deepest = Some(o);
+            self.state = CoreState::Done { offset: self.candidate(o, step, margin) };
             return;
         }
         self.note_fail(o);
@@ -383,7 +413,7 @@ impl Job {
     /// `step` is under way (save the job right after, before applying).
     pub fn begin(&mut self, step: Step) {
         self.message = match (step.phase, step.core, step.offset) {
-            (Phase::Final, ..) => "All cores together at the offsets found".into(),
+            (Phase::Final, ..) => "All cores together at the candidate offsets".into(),
             (Phase::Confirm, Some(c), Some(o)) => format!("Confirming core {c} at {}", fmt_co(o)),
             (_, Some(c), Some(o)) => format!("Core {c} at {}", fmt_co(o)),
             _ => String::new(),
@@ -424,7 +454,7 @@ impl Job {
     pub fn record(&mut self, v: &Verdict, now: f64) {
         let Some(step) = self.current.take() else { return };
         self.loaded += v.seconds.max(0.0);
-        let (step_size, floor) = (self.options.step, self.options.floor);
+        let (step_size, floor, margin) = (self.options.step, self.options.floor, self.options.margin);
         let trial = |offset: i32| Trial { offset, phase: step.phase, passed: v.passed, errors: v.errors, crashed: v.crashed };
         match (step.phase, step.core, step.offset) {
             (Phase::Search | Phase::Confirm, Some(core), Some(o)) => {
@@ -433,7 +463,7 @@ impl Job {
                 if step.phase == Phase::Search {
                     c.on_search(o, v.passed, step_size, floor);
                 } else {
-                    c.on_confirm(o, v.passed, step_size);
+                    c.on_confirm(o, v.passed, step_size, margin);
                     if v.passed {
                         c.peak = v.peak.clone();
                     }
@@ -449,7 +479,13 @@ impl Job {
                 self.final_trials.push(trial(0));
                 if v.passed {
                     let n = self.cores.len();
-                    self.end(State::Done, format!("Found offsets for {n} core{} and passed the all-core check", if n == 1 { "" } else { "s" }), now);
+                    let back = match self.options.margin {
+                        0 => "at the deepest that passed".to_string(),
+                        1 => "one step back from the deepest that passed".to_string(),
+                        m => format!("{m} steps back from the deepest that passed"),
+                    };
+                    let msg = format!("Candidate offsets for {n} core{} ({back}) passed the all-core check; per-core untested", if n == 1 { "" } else { "s" });
+                    self.end(State::Done, msg, now);
                     return;
                 }
                 self.final_attempts += 1;
@@ -608,7 +644,7 @@ impl Job {
                     CoreState::Confirm { offset } => ("confirm", offset),
                     CoreState::Search { .. } => ("search", c.settled()),
                 };
-                json!({"core": c.core, "start": c.start, "state": state, "offset": offset, "best": c.best, "trials": c.trials})
+                json!({"core": c.core, "start": c.start, "state": state, "offset": offset, "best": c.best, "deepest": c.deepest, "trials": c.trials})
             })
             .collect();
         json!({
@@ -635,8 +671,10 @@ mod tests {
 
     const ALL: [u32; 3] = [0, 1, 2];
 
+    /// No safety margin: the search's own steps (the margin has its own
+    /// tests below).
     fn opts() -> Options {
-        Options { floor: -15, step: 5, seconds: 60, confirm_seconds: 120, final_seconds: 300, cores: vec![] }
+        Options { floor: -15, step: 5, seconds: 60, confirm_seconds: 120, final_seconds: 300, cores: vec![], margin: 0 }
     }
 
     fn job() -> Job {
@@ -671,6 +709,9 @@ mod tests {
         assert!(Options { step: 0, ..opts() }.validate(&ALL).is_err());
         assert!(Options { seconds: 5, ..opts() }.validate(&ALL).is_err());
         assert!(Options { cores: vec![7], ..opts() }.validate(&ALL).is_err());
+        assert!(Options { margin: MAX_MARGIN, ..opts() }.validate(&ALL).is_ok());
+        assert!(Options { margin: MAX_MARGIN + 1, ..opts() }.validate(&ALL).is_err());
+        assert_eq!(Options::default().margin, 1, "one step back by default");
         assert!(Job::new(Options { step: 0, ..opts() }, "x", &Tune::default(), &ALL, 0.0).is_err());
     }
 
@@ -959,5 +1000,67 @@ mod tests {
         assert_eq!(v["result"], Value::Null);
         assert!(v["eta"].as_f64().unwrap() > 0.0);
         assert_eq!(v["options"]["floor"], json!(-15));
+    }
+    #[test]
+    fn result_backs_off_one_step_from_the_deepest_pass_by_default() {
+        let mut j = Job::new(Options { margin: 1, ..opts() }, "balanced", &Tune::default(), &ALL, 0.0).unwrap();
+        // Core 0: 0 ✓ −5 ✓ −10 ✓ −15 ✓ (the floor) → confirm −15 ✓.
+        for _ in 0..5 {
+            run(&mut j, pass());
+        }
+        let c = &j.cores[0];
+        assert_eq!(c.deepest, Some(-15), "the deepest confirmed value is kept");
+        assert_eq!(c.state, CoreState::Done { offset: -10 }, "one step (5) back towards 0");
+        // Core 1 holds core 0's candidate, not its deepest pass.
+        let s = j.next_step(0.0).unwrap();
+        assert_eq!(j.tune_for(Some(&s)).smu.co_cores[&0], -10);
+        // The rest pass: the final run tests the candidates, and they are the result.
+        while j.next_step(0.0).is_some_and(|s| s.phase != Phase::Final) {
+            run(&mut j, pass());
+        }
+        assert_eq!(j.tune_for(j.next_step(0.0).as_ref()).smu.co_cores, BTreeMap::from([(0, -10), (1, -10), (2, -10)]));
+        run(&mut j, pass());
+        assert_eq!(j.state, State::Done);
+        assert_eq!(j.result().unwrap(), BTreeMap::from([(0, -10), (1, -10), (2, -10)]));
+        assert!(j.message.contains("Candidate offsets") && j.message.contains("one step back"), "{}", j.message);
+        let v = j.json(0.0);
+        assert_eq!(v["cores"][0]["deepest"], json!(-15));
+        assert_eq!(v["cores"][0]["offset"], json!(-10));
+        assert_eq!(v["options"]["margin"], json!(1));
+    }
+
+    #[test]
+    fn margin_is_configurable_and_never_crosses_zero() {
+        let c = CoreJob::new(0, 0, -30);
+        assert_eq!(c.candidate(-25, 5, 0), -25, "no margin: the deepest pass");
+        assert_eq!(c.candidate(-25, 5, 1), -20);
+        assert_eq!(c.candidate(-25, 5, 2), -15);
+        assert_eq!(c.candidate(-25, 3, 3), -16, "margin × step");
+        assert_eq!(c.candidate(-5, 5, 2), 0, "never past 0");
+        assert_eq!(c.candidate(-3, 5, 1), 0);
+        assert_eq!(c.candidate(0, 5, 1), 0, "nothing to back off at 0");
+        assert_eq!(c.candidate(-10, 5, 99), 0, "the margin is capped at MAX_MARGIN steps");
+        // A positive start: the ceiling is the start; a result at or above 0 stays.
+        let pos = CoreJob::new(1, 5, -30);
+        assert_eq!(pos.ceiling, 5);
+        assert_eq!(pos.candidate(5, 5, 1), 5);
+        assert_eq!(pos.candidate(-5, 5, 1), 0);
+        // Margin 2 through a whole job: −15 confirmed → −5.
+        let mut j = Job::new(Options { margin: 2, cores: vec![2], ..opts() }, "x", &Tune::default(), &ALL, 0.0).unwrap();
+        while j.state == State::Running {
+            run(&mut j, pass());
+        }
+        assert_eq!(j.result().unwrap()[&2], -5);
+        assert_eq!(j.cores[0].deepest, Some(-15));
+        assert!(j.message.contains("2 steps back"), "{}", j.message);
+    }
+
+    #[test]
+    fn a_job_saved_before_the_margin_loads_with_the_default() {
+        let mut v = serde_json::to_value(job()).unwrap();
+        v["options"].as_object_mut().unwrap().remove("margin");
+        let back: Job = serde_json::from_value(v).unwrap();
+        assert_eq!(back.options.margin, 1);
+        assert_eq!(back.cores[0].deepest, None);
     }
 }

@@ -17,6 +17,12 @@ use std::time::{Duration, Instant};
 
 /// Shortest per-core phase of a `cpu-per-core` test, seconds.
 pub const MIN_CORE_SECONDS: u32 = 10;
+/// Longest per-core phase a request may ask for, seconds.
+pub const MAX_CORE_SECONDS: u32 = 7200;
+/// The all-core phase that opens a per-core test asked for by its
+/// per-core length ([`per_core_command`]): a short warm-up that catches a
+/// gross fault before the long single-core phases, seconds.
+pub const PER_CORE_ALL_SECONDS: u32 = 120;
 /// How long after the child's exit to wait for the end of its output
 /// before giving up on it (something else may hold the pipe open).
 const EOF_GRACE: Duration = Duration::from_secs(2);
@@ -43,8 +49,7 @@ pub fn command(kind: &str, seconds: u32, cores: usize, bin_dir: &Path) -> io::Re
             let mut c = Command::new(bin_dir.join("omarchy-oc"));
             c.args(["stress", "cpu", "--json", "--seconds"]).arg(seconds.to_string());
             if kind == "cpu-per-core" {
-                let per_core = (seconds / cores.max(1) as u32).max(MIN_CORE_SECONDS);
-                c.arg("--per-core").arg("--core-seconds").arg(per_core.to_string());
+                c.arg("--per-core").arg("--core-seconds").arg(core_seconds_for(seconds, cores).to_string());
             }
             c
         }
@@ -61,6 +66,28 @@ pub fn command(kind: &str, seconds: u32, cores: usize, bin_dir: &Path) -> io::Re
         other => return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("test kind must be cpu, cpu-per-core, gpu or mem, not \"{other}\""))),
     };
     Ok(child_env(cmd))
+}
+
+/// The per-core phase of a `cpu-per-core` run asked for by its whole
+/// length (`seconds`, the CLI's and older panels' request): the all-core
+/// phase is `seconds` and each of `cores` gets `seconds / cores`, never
+/// under [`MIN_CORE_SECONDS`].
+pub fn core_seconds_for(seconds: u32, cores: usize) -> u32 {
+    (seconds / cores.max(1) as u32).max(MIN_CORE_SECONDS)
+}
+
+/// A `cpu-per-core` run asked for by its per-core length: the
+/// [`PER_CORE_ALL_SECONDS`] all-core warm-up, then each physical core
+/// alone for `core_seconds` (clamped to [`MIN_CORE_SECONDS`]..
+/// [`MAX_CORE_SECONDS`]). The whole run takes `PER_CORE_ALL_SECONDS +
+/// cores × core_seconds`.
+pub fn per_core_command(core_seconds: u32, bin_dir: &Path) -> Command {
+    let mut c = Command::new(bin_dir.join("omarchy-oc"));
+    c.args(["stress", "cpu", "--json", "--seconds"])
+        .arg(PER_CORE_ALL_SECONDS.to_string())
+        .args(["--per-core", "--core-seconds"])
+        .arg(core_seconds.clamp(MIN_CORE_SECONDS, MAX_CORE_SECONDS).to_string());
+    child_env(c)
 }
 
 fn child_env(mut cmd: Command) -> Command {
@@ -284,6 +311,16 @@ mod tests {
         assert_eq!(argv(&c), ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "0", "--per-core", "--core-seconds", "120", "--cores", "3"]);
         assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));
         assert_eq!(argv(&core_command(0, 1, bin))[8], "10");
+        // A per-core run asked for by its per-core length: the short
+        // all-core warm-up, then each core alone for that long.
+        let c = per_core_command(600, bin);
+        assert_eq!(argv(&c), ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "120", "--per-core", "--core-seconds", "600"]);
+        assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));
+        assert_eq!(argv(&per_core_command(1, bin))[8], "10", "never under MIN_CORE_SECONDS");
+        assert_eq!(argv(&per_core_command(99_999, bin))[8], "7200");
+        assert_eq!(core_seconds_for(240, 8), 30);
+        assert_eq!(core_seconds_for(30, 8), 10);
+        assert_eq!(core_seconds_for(60, 0), 60);
     }
 
     #[test]

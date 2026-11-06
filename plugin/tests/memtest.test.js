@@ -68,11 +68,27 @@ test("resultsTable: the memory result in its own column, counted for the newest"
 })
 
 test("memTestLine: the memory's own verdict at the speed it runs now", () => {
-  const w = { pass: strings["memory.test.pass"], fail: strings["memory.test.fail"], none: strings["memory.test.none"], noneBare: strings["memory.test.none.bare"] }
-  const at = (test, mts) => ({ time: 20000, mem: { reading: {}, test: test, mts: mts } })
+  const w = { pass: strings["memory.test.pass"], fail: strings["memory.test.fail"], coverage: strings["memory.test.coverage"], when: strings["memory.test.when"],
+    none: strings["memory.test.none"], noneBare: strings["memory.test.none.bare"] }
+  const at = (test, mts, parts) => ({ time: 20000, mem: { reading: {}, test: test, mts: mts, parts: parts } })
   const pass = { passed: true, errors: 0, seconds: 1800, time: 20000 - 7200, mts: 6400, profile: "stock" }
-  assert.deepEqual(T.memTestLine(at(pass, 6400), w), { state: "pass", text: "Memory test passed 30 min, 2 h ago" })
-  assert.deepEqual(T.memTestLine(at({ ...pass, passed: false, errors: 4, seconds: 120 }, 6400), w), { state: "fail", text: "Memory test failed 2 min, 2 h ago" })
+  assert.deepEqual(T.memTestLine(at(pass, 6400), w), { state: "pass", text: "Memory test passed · 30 min, 2 h ago" })
+  assert.deepEqual(T.memTestLine(at({ ...pass, passed: false, errors: 4, seconds: 120 }, 6400), w), { state: "fail", text: "Memory test failed · 2 min, 2 h ago" })
+  // What it covered, when the daemon kept it: the buffer of the memory the OS sees.
+  assert.deepEqual(T.memTestLine(at({ ...pass, mib: 5131, total_mib: 15591 }, 6400), w),
+    { state: "pass", text: "Memory test passed · 5.0 of 15.2 GiB · 30 min, 2 h ago" })
+  assert.equal(T.coverage(5222, 15591), "5.1 of 15.2 GiB")
+  assert.equal(T.coverage(5131, null), "", "both figures or none")
+  // Keyed on the modules too: another DIMM (or another set) is untested.
+  const kf = ["KF560C36-32", "KF560C36-32"]
+  assert.equal(T.memTestLine(at({ ...pass, parts: kf }, 6400, kf), w).state, "pass")
+  assert.deepEqual(T.memTestLine(at({ ...pass, parts: kf }, 6400, ["KF560C36-32", "CMK32GX5M2B5600C36"]), w), { state: "", text: "Memory untested at 6400 MT/s" })
+  assert.equal(T.memTestLine(at({ ...pass, parts: kf }, 6400, ["KF560C36-32"]), w).state, "", "a module taken out")
+  // Unknown on either side (no SMBIOS, a record from before): the speed alone keys it.
+  assert.equal(T.memTestLine(at(pass, 6400, kf), w).state, "pass")
+  assert.equal(T.memTestLine(at({ ...pass, parts: kf }, 6400, []), w).state, "pass")
+  // Timings are not tracked: the page says so in its info text.
+  assert.match(strings["memory.test.timings"], /timings are not tracked/)
   // Tested at another speed: says nothing about this one.
   assert.deepEqual(T.memTestLine(at({ ...pass, mts: 6000 }, 6400), w), { state: "", text: "Memory untested at 6400 MT/s" })
   assert.deepEqual(T.memTestLine(at(null, 6400), w), { state: "", text: "Memory untested at 6400 MT/s" })
