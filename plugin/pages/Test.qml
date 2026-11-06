@@ -834,9 +834,9 @@ Column {
             font.pixelSize: page.root.typeSmall
           }
         }
-        ResultCell { x: resultsHead.cpuX; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
-        ResultCell { x: resultsHead.gpuX; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
-        ResultCell { x: resultsHead.memX; anchors.verticalCenter: parent.verticalCenter; result: resultRow.mem }
+        ResultCell { x: resultsHead.cpuX; width: resultsHead.gpuX - resultsHead.cpuX - Style.space(6); clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
+        ResultCell { x: resultsHead.gpuX; width: resultsHead.gpuX - resultsHead.cpuX - Style.space(6); clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
+        ResultCell { x: resultsHead.memX; width: resultsHead.gpuX - resultsHead.cpuX - Style.space(6); clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.mem }
         Text {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter

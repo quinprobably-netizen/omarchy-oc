@@ -342,7 +342,7 @@ test("profileResults: the profile's CPU then GPU result, tagged short, with the 
 
 test("Results on a CO profile: the CPU run's kind, an all-core pass dim until a per-core run passed", () => {
   const [cpu, gpu] = T.profileResults(resultsStatus, "co-test")
-  assert.deepEqual([cpu.cell, cpu.coUntested, cpu.coHint], ["all-core 2 min", true, true])
+  assert.deepEqual([cpu.cell, cpu.coUntested, cpu.coHint], ["2 min", true, true])
   assert.deepEqual([gpu.cell, gpu.coUntested, gpu.coHint], ["1 min", false, false], "a GPU run is just its length")
   const co = resultsStatus.profiles[1]
   const with_ = (p) => ({ ...resultsStatus, profiles: [{ ...co, ...p }] })
@@ -351,10 +351,10 @@ test("Results on a CO profile: the CPU run's kind, an all-core pass dim until a 
   // The per-core pass: named, ✓ in okColor, no hint.
   const pc = { ...co.cpu_test, kind: "cpu-per-core", seconds: 1800 }
   const r = T.profileResults(with_({ cpu_test: pc }), "co-test")[0]
-  assert.deepEqual([r.cell, r.coUntested, r.coHint], ["per-core 30 min", false, false])
+  assert.deepEqual([r.cell, r.coUntested, r.coHint], ["30 min", false, false])
   // Kept apart under a later all-core pass: the all-core cell is no longer dim.
   const apart = T.profileResults(with_({ cpu_per_core_test: { ...pc, time: 1 } }), "co-test")[0]
-  assert.deepEqual([apart.cell, apart.coUntested, apart.coHint], ["all-core 2 min", false, false])
+  assert.deepEqual([apart.cell, apart.coUntested, apart.coHint], ["2 min", false, false])
   // A failed per-core run kept apart: the all-core pass stays dim, no "untested" hint.
   const bad = T.profileResults(with_({ cpu_per_core_test: { ...pc, passed: false, time: 1 } }), "co-test")[0]
   assert.deepEqual([bad.coUntested, bad.coHint], [true, false])

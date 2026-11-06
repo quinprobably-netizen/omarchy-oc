@@ -549,7 +549,9 @@ function resultRow(p, kind, r, now, labelFn) {
     // (not when the per-core run kept apart failed: "untested" would be wrong)
     coHint: untested && !(p.cpu_per_core_test && p.cpu_per_core_test.passed === false),
     coUntested: untested,
-    cell: co ? (isPerCoreRun(r) ? "per-core " : "all-core ") + fmtLength(r.seconds) : fmtLength(r.seconds),
+    // The cell is the length alone: its column is narrow, and the dim ✓
+    // plus the "per-core untested" hint already say an all-core run.
+    cell: fmtLength(r.seconds),
     peaks: peaksLine(pk, kind),
     peakPart: peaksParts(pk, kind).peak,
     clockPart: peaksParts(pk, kind).clock,
