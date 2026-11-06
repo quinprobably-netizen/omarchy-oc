@@ -8,7 +8,9 @@ import qs.Commons as Commons
 //
 // `min`/`max` pin the sparkline's scale so the line's height means
 // magnitude (Sparkline falls back to the data's range without them).
-// `hasCursor` rings it as the page's keyboard cursor.
+// The sparkline is a data mark, drawn in `dataColor` (the panel's tinted
+// accent); `accent` is only the cursor ring. `hasCursor` rings it as the
+// page's keyboard cursor.
 Rectangle {
   id: tile
 
@@ -23,6 +25,7 @@ Rectangle {
   property bool hasCursor: false
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
+  property color dataColor: accent
   property string fontFamily: Style.font.family
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property bool hot: clickable && mouseArea.containsMouse
@@ -97,7 +100,7 @@ Rectangle {
       values: tile.values
       min: tile.min
       max: tile.max
-      color: tile.accent
+      color: tile.dataColor
     }
   }
 

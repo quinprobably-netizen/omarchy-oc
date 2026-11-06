@@ -10,7 +10,10 @@ import qs.Commons as Commons
 // Built-ins carry an icon and a filled pill; a user profile (`user`) has
 // no icon and an outlined pill, so the two kinds never look alike. The
 // padding is compact so all chips fit one row at the panel's width.
-// `hasCursor` rings it as the page's keyboard cursor.
+// `armed` is a chip waiting for its second click (the page changed the
+// text to say so): it keeps its kind's fill and gets an urgent outline,
+// never the active chip's accent, which stays for state. `hasCursor`
+// rings it as the page's keyboard cursor.
 Rectangle {
   id: chip
 
@@ -19,6 +22,7 @@ Rectangle {
   property bool on: false
   property bool warn: false
   property bool user: false
+  property bool armed: false
   property string tooltipText: ""
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
@@ -38,8 +42,9 @@ Rectangle {
     : user ? (hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.08) : "transparent")
     : hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
     : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
-  border.width: user && !on ? 1 : 0
-  border.color: Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.45 : 0.3)
+  border.width: (user || armed) && !on ? 1 : 0
+  border.color: armed ? Qt.rgba(urgent.r, urgent.g, urgent.b, 0.8)
+    : Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.45 : 0.3)
 
   Behavior on color { ColorAnimation { duration: Style.duration(120) } }
   scale: mouseArea.pressed ? 0.97 : 1
@@ -55,7 +60,7 @@ Rectangle {
     x: Style.space(6)
     textFormat: Text.PlainText
     text: (chip.icon !== "" ? chip.icon + " " : "") + chip.text
-    color: chip.on ? Commons.Color.background : chip.foreground
+    color: chip.on ? Commons.Color.background : chip.armed ? chip.urgent : chip.foreground
     font.family: chip.fontFamily
     font.pixelSize: Style.font.bodySmall
     font.bold: chip.on

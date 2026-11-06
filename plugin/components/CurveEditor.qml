@@ -24,7 +24,10 @@ Item {
   property real stopEnd: NaN
   property string stopLabel: ""
   property color foreground: Color.foreground
+  // `accent` is state (the handle under the cursor); the curve itself is a
+  // data mark in `dataColor` (the panel's tinted accent).
   property color accent: Color.accent
+  property color dataColor: accent
   property string fontFamily: Style.font.family
   property bool editable: true
 
@@ -37,12 +40,14 @@ Item {
 
   signal edited(var points)
 
-  implicitHeight: Style.space(176)
+  implicitHeight: Style.space(192)
 
-  // Room for "100 %" left of the plot.
+  // Room for "100 %" left of the plot, half of "100 °C" right of it, and a
+  // band above it for the readout box, so the live "63 °C → 17 %" never
+  // sits on the 100 % line or covers a handle.
   readonly property real padL: Style.space(38)
-  readonly property real padR: Style.space(16)
-  readonly property real padT: Style.space(10)
+  readonly property real padR: Style.space(20)
+  readonly property real padT: readout.height + Style.space(4)
   readonly property real padB: Style.space(20)
   readonly property real plotW: Math.max(1, width - padL - padR)
   readonly property real plotH: Math.max(1, height - padT - padB)
@@ -75,8 +80,10 @@ Item {
   onStopLabelChanged: canvas.requestPaint()
   onForegroundChanged: canvas.requestPaint()
   onAccentChanged: canvas.requestPaint()
+  onDataColorChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
   onHeightChanged: canvas.requestPaint()
+  onPadTChanged: canvas.requestPaint()
 
   // Never leave a stale draft on screen if the daemon rejected the edit.
   Timer {
@@ -92,7 +99,7 @@ Item {
     onPaint: {
       var ctx = getContext("2d")
       ctx.reset()
-      var fg = root.foreground, ac = root.accent
+      var fg = root.foreground, ac = root.dataColor
       var pts = root.shown
       ctx.font = Math.round(Style.font.caption) + "px '" + root.fontFamily + "'"
 
@@ -113,7 +120,7 @@ Item {
       for (var t = Fans.T_MIN; t <= Fans.T_MAX; t += 10) {
         var gx = Math.round(root.xOf(t)) + 0.5
         ctx.beginPath(); ctx.moveTo(gx, root.padT); ctx.lineTo(gx, root.padT + root.plotH); ctx.stroke()
-        if ((t - Fans.T_MIN) % 20 === 0) ctx.fillText(t + "°", gx, root.padT + root.plotH + Style.space(4))
+        if ((t - Fans.T_MIN) % 20 === 0) ctx.fillText(t + " °C", gx, root.padT + root.plotH + Style.space(4))
       }
       ctx.textAlign = "right"
       ctx.textBaseline = "middle"
@@ -189,7 +196,7 @@ Item {
       radius: width / 2
       color: hot ? root.accent : Color.popups.background
       border.width: Math.max(2, Style.space(2))
-      border.color: root.accent
+      border.color: hot ? root.accent : root.dataColor
       visible: root.editable || hot
     }
   }
@@ -197,7 +204,9 @@ Item {
   // Value readout: the point under the cursor (or being dragged) above its
   // handle; with nothing hovered, the live operating point at the top of
   // its dashed line ("57 °C → 12 %": the sensor now, and what the curve
-  // commands for it).
+  // commands for it). It lives in the band above the plot (padT reserves
+  // its height), so even a point at 100 % keeps it clear of the handle.
+  // Its size is kept while hidden: padT depends on it.
   Rectangle {
     id: readout
     readonly property int idx: root.dragIndex >= 0 ? root.dragIndex : root.hoverIndex
@@ -220,8 +229,10 @@ Item {
       id: readoutText
       anchors.centerIn: parent
       textFormat: Text.PlainText
+      // A placeholder of the real shape while nothing is shown keeps the
+      // band's height steady.
       text: readout.has ? Fans.readoutText(readout.pt[0], readout.pt[1])
-        : readout.live ? Fans.readoutText(root.currentTemp, readout.liveP) : ""
+        : readout.live ? Fans.readoutText(root.currentTemp, readout.liveP) : Fans.readoutText(0, 0)
       color: Color.tooltip.text
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
