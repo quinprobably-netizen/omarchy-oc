@@ -4,19 +4,17 @@ import qs.Commons
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
-// A profile pill. `on` is the active profile; `warn` marks a profile that
+// A profile pill, one style for every profile: a filled pill, the active
+// one in accent. `on` is the active profile; `warn` marks a profile that
 // is unproven: risky and never kept through its Keep/Revert window, or one
-// that crashed at boot. It is drawn as a small ring after the name (not as
-// error colour: unproven is not broken).
-//
-// Built-ins carry an icon and a filled pill; a user profile (`user`) has
-// no icon and an outlined pill, so the two kinds never look alike. The
-// padding is compact so all chips fit one row at the panel's width.
-// `armed` is a chip waiting for its second click: it keeps its kind's
-// fill and its label (so the row never reflows) and gets an urgent
-// outline, never the active chip's accent, which stays for state; the
-// page's section hint says what the second click does. `hasCursor` rings
-// it as the page's keyboard cursor.
+// that crashed at boot. It is drawn as a small dim ring after the name
+// (not as error colour: unproven is not broken). Built-ins carry an icon
+// before the name; the padding is compact so all chips fit one row at the
+// panel's width.
+// `armed` is a chip waiting for its second click: it keeps its fill and
+// its label (so the row never reflows) and gets an outline, the only
+// outline a chip ever has; the page's caption under the row says what the
+// second click does. `hasCursor` rings it as the page's keyboard cursor.
 Rectangle {
   id: chip
 
@@ -24,7 +22,6 @@ Rectangle {
   property string text: ""
   property bool on: false
   property bool warn: false
-  property bool user: false
   property bool armed: false
   property string tooltipText: ""
   property color foreground: Commons.Color.foreground
@@ -36,18 +33,16 @@ Rectangle {
   signal clicked()
 
   readonly property bool hot: mouseArea.containsMouse
-  readonly property color warnColor: urgent
+  readonly property color dim: Qt.darker(foreground, 1.4)
 
   implicitWidth: label.implicitWidth + Style.space(12) + (warn ? warnDot.width + Style.space(4) : 0)
   implicitHeight: label.implicitHeight + Style.space(6)
   radius: Style.cornerRadius > 0 ? height / 2 : 0
   color: on ? accent
-    : user ? (hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.HOVER_FILL) : "transparent")
     : hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.HOVER_FILL)
     : Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.REST_FILL)
-  border.width: (user || armed) && !on ? 1 : 0
-  border.color: armed ? Qt.rgba(urgent.r, urgent.g, urgent.b, 0.8)
-    : Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.45 : 0.3)
+  border.width: armed && !on ? 1 : 0
+  border.color: Qt.rgba(urgent.r, urgent.g, urgent.b, 0.8)
 
   Behavior on color { ColorAnimation { duration: Style.duration(120) } }
   scale: mouseArea.pressed ? Tokens.PRESS_SCALE : 1
@@ -78,10 +73,11 @@ Rectangle {
     anchors.verticalCenter: parent.verticalCenter
     anchors.left: label.right
     anchors.leftMargin: Style.space(4)
-    // Risky and never kept: a ring in the urgent colour (a mark, not a fill).
+    // Unproven (never kept, or crashed): a dim ring, a mark, not a fill
+    // and not a fault.
     color: "transparent"
     border.width: Math.max(1, Style.space(1.5))
-    border.color: chip.on ? Commons.Color.background : chip.warnColor
+    border.color: chip.on ? Commons.Color.background : chip.dim
   }
 
   ToolTip {

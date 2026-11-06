@@ -6,8 +6,7 @@ import QtQuick
 // a 68 % line sits at 68 % of the height, not wherever the last two
 // minutes' range puts it. Unset, it falls back to the data's own range.
 // Runs shorter than `minRun` samples draw as a dot, not a filled slat.
-// `midRule` draws a faint rule at half the scale, so a reader can place
-// the line against the ceiling the tile prints.
+// One series, one line: no reference rules or second lines.
 Canvas {
   id: canvas
 
@@ -16,15 +15,9 @@ Canvas {
   property var min: null
   property var max: null
   property int minRun: 4
-  property bool midRule: false
-  // An optional second line, {values, color}: drawn dimmer and without a
-  // fill, on the same scale (the CPU tile's fastest core under the average).
-  property var extra: null
-  onExtraChanged: requestPaint()
 
   onMinChanged: requestPaint()
   onMaxChanged: requestPaint()
-  onMidRuleChanged: requestPaint()
 
   onValuesChanged: requestPaint()
   onColorChanged: requestPaint()
@@ -45,14 +38,6 @@ Canvas {
       if (v < lo) lo = v
       if (v > hi) hi = v
     }
-    // The extra line shares the scale: an unpinned one stretches to it.
-    var xv = extra && extra.values ? extra.values : []
-    for (var e = 0; e < xv.length; e++) {
-      var ev = Number(xv[e])
-      if (!isFinite(ev)) continue
-      if (ev < lo) lo = ev
-      if (ev > hi) hi = ev
-    }
     if (finite < 1) return
     var pinned = min !== null && max !== null && isFinite(Number(min)) && isFinite(Number(max)) && Number(max) > Number(min)
     if (pinned) { lo = Number(min); hi = Number(max) }
@@ -65,34 +50,6 @@ Canvas {
       return height - pad - f * (height - pad * 2)
     }
     var baseline = height - pad
-
-    if (canvas.midRule) {
-      var my = Math.round(yOf(lo + span / 2)) + 0.5
-      ctx.strokeStyle = Qt.rgba(color.r, color.g, color.b, 0.22)
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(0, my)
-      ctx.lineTo(width, my)
-      ctx.stroke()
-    }
-
-    // The extra line first, under the main one: a thinner stroke at
-    // half strength, no fill; gaps break it.
-    if (xv.length === n) {
-      var xc = extra.color !== undefined ? Qt.lighter(extra.color, 1) : color
-      ctx.strokeStyle = Qt.rgba(xc.r, xc.g, xc.b, 0.5)
-      ctx.lineWidth = 1
-      ctx.lineJoin = "round"
-      var open = false
-      ctx.beginPath()
-      for (var q = 0; q < n; q++) {
-        var qv = Number(xv[q])
-        if (!isFinite(qv)) { open = false; continue }
-        if (!open) { ctx.moveTo(xOf(q), yOf(qv)); open = true }
-        else ctx.lineTo(xOf(q), yOf(qv))
-      }
-      ctx.stroke()
-    }
 
     // Fill each unbroken run down to the 0 baseline, then stroke the line.
     ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.10)

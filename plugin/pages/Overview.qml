@@ -4,24 +4,25 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
-import "../lib/auto.js" as Auto
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
 import "../lib/chart.js" as ChartLib
 import "../components"
 
-// Overview page: header with the CPU temperature, the
-// limits-held-until-reboot line, the automation line, live tiles with
-// pinned sparklines and the profile chips. The held line, the automation
-// line and every tile open a page, and each ends with a "›" to say so.
+// Overview page: is the machine healthy, and which profile is it on? The
+// header with the CPU temperature, the limits-held-until-reboot line, the
+// status strip ("Stock · Auto off", the health counts when there are
+// any), live tiles with pinned sparklines and the profile chips. The held
+// line, the strip and every tile open a page, and each ends with a "›"
+// to say so.
 //
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
 // until reboot and Keep/Revert cannot undo them. The first click arms the
-// chip (an urgent outline; a full-width urgent caption under the chip row
-// says why and asks for the second click, in a line kept for it so the
-// chips never move and their labels never change) for 6 s or until
-// another chip is clicked; the second applies.
+// chip (an outline; a full-width caption under the chip row says why and
+// asks for the second click, in a line kept for it so the chips never
+// move and their labels never change) for 6 s or until another chip is
+// clicked; the second applies.
 // Same pattern as Calibrate fans on the Fans page, so Enter needs two
 // presses too.
 Column {
@@ -62,12 +63,12 @@ Column {
   readonly property var cpuTemp: st ? Model.cpuTemp(st) : null
   readonly property var cpuMax: st && st.watchdog ? Model.num(st.watchdog.cpu_max_c) : null
   readonly property string span: Model.historySpan(st)
-  // The automation line, with a watchdog that cannot fire split off so it
-  // can be drawn in urgent.
-  readonly property var autoParts: Model.automationParts(st, Auto.cpuThrottleC(st))
-  // Its health segment ("1 MCE · 0 GPU resets", urgent), only once either
-  // count is above 0; the tooltip has the counts at 0 and the kernel
-  // reports behind them.
+  // The status strip: the base profile and the auto switch. A watchdog
+  // that cannot fire is the Auto page's to say.
+  readonly property string autoLineText: Model.automationLine(st)
+  // Its health segment ("1 MCE · 0 GPU resets"), the only urgent thing on
+  // the strip, and only once either count is above 0; the tooltip has the
+  // counts at 0 and the kernel reports behind them.
   readonly property var health: Model.healthParts(st)
   readonly property string healthTip: Model.healthTip(st)
 
@@ -212,11 +213,10 @@ Column {
     }
   }
 
-  // ---- automation line (a door to the Auto page) ----
-  // Three Texts: the line, a fault segment in urgent ("watchdog can't
-  // fire"), then the health counts in urgent (only while one is above 0;
-  // at 0 they stay in the tooltip); the last two keep their width while
-  // the line elides.
+  // ---- status strip (a door to the Auto page) ----
+  // Two Texts: the line, then the health counts in urgent (only while one
+  // is above 0; at 0 they stay in the tooltip); the counts keep their
+  // width while the line elides.
   Rectangle {
     id: autoLine
     visible: page.alive
@@ -242,8 +242,7 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       color: page.st && page.st.auto_switch ? page.accent : page.dim
     }
-    // The line and, when the watchdog is broken, its fault in urgent,
-    // laid out as one run of text that elides the neutral part first.
+    // One run of text that elides the neutral part first.
     Row {
       id: autoRow
       anchors.left: autoDot.right
@@ -254,20 +253,11 @@ Column {
       spacing: 0
       Text {
         id: autoText
-        width: Math.min(implicitWidth, autoRow.width - autoFault.implicitWidth - (autoHealth.visible ? autoHealth.implicitWidth : 0))
+        width: Math.min(implicitWidth, autoRow.width - (autoHealth.visible ? autoHealth.implicitWidth : 0))
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: page.autoParts.text
+        text: page.autoLineText
         color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
-      Text {
-        id: autoFault
-        visible: text !== ""
-        textFormat: Text.PlainText
-        text: page.autoParts.fault
-        color: page.urgent
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
@@ -302,7 +292,9 @@ Column {
 
   // ---- tiles ----
   // One label for all four: the window (the samples the pushed status
-  // carries, one per second). Each tile prints its own ceiling.
+  // carries, one per second). Each sparkline is one plain line on a
+  // pinned scale (Model: 0 to the part's ceiling); the scale is not
+  // printed.
   SectionLabel {
     visible: page.alive
     root: page.root
@@ -333,11 +325,8 @@ Column {
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
       subExtra: page.cpuPeaks.sub; tooltip: page.cpuPeaks.tip
       values: Model.tileSeries(page.st, page.cpu)
-      // The fastest core, a dimmer line under the average: "−32 s · 2.9 ·
-      // peak 5.1 GHz" on hover.
-      extraValues: Model.tileExtraSeries(page.st, page.cpu)
-      min: page.cpu.min; max: page.cpu.max; ceiling: page.cpu.ceiling
-      tick: page.tick; formatSample: function(v, x) { return Model.tileSampleText(page.cpu, v, page.strings.t("gpu.idle"), x) }
+      min: page.cpu.min; max: page.cpu.max
+      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.cpu, v, page.strings.t("gpu.idle")) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 0
       onClicked: page.root.showPage("cpu")
@@ -348,7 +337,7 @@ Column {
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
       subExtra: page.gpuPeaks.sub; tooltip: page.gpuPeaks.tip
       values: Model.tileSeries(page.st, page.gpu)
-      min: page.gpu.min; max: page.gpu.max; ceiling: page.gpu.ceiling
+      min: page.gpu.min; max: page.gpu.max
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.gpu, v, page.strings.t("gpu.idle")) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 1
@@ -359,7 +348,7 @@ Column {
       sparkHeight: Style.space(40)
       title: page.mem.title; value: page.mem.value; sub: page.mem.sub
       values: Model.tileSeries(page.st, page.mem)
-      min: page.mem.min; max: page.mem.max; ceiling: page.mem.ceiling
+      min: page.mem.min; max: page.mem.max
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.mem, v, page.strings.t("gpu.idle")) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 2
@@ -371,7 +360,7 @@ Column {
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
       subExtra: page.fansPeaks.sub; tooltip: page.fansPeaks.tip
       values: Model.tileSeries(page.st, page.fans)
-      min: page.fans.min; max: page.fans.max; ceiling: page.fans.ceiling
+      min: page.fans.min; max: page.fans.max
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.fans, v, page.strings.t("gpu.idle")) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 3
@@ -385,8 +374,7 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("overview.profiles")
-    hint: page.strings.t("overview.profiles.hint")
-    legend: page.strings.t("overview.profiles.legend")
+    info: page.strings.t("overview.profiles.info")
   }
 
   Flow {
@@ -422,7 +410,6 @@ Column {
         text: modelData.label
         on: modelData.on
         warn: modelData.warn
-        user: !modelData.builtin
         armed: isArmed
         foreground: page.fg
         accent: page.accent

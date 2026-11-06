@@ -10,9 +10,8 @@ import "../lib/tokens.js" as Tokens
 // with a dim "›" so it reads as a door, not a static card.
 //
 // `min`/`max` pin the sparkline's scale so the line's height means
-// magnitude (Sparkline falls back to the data's range without them), and
-// `ceiling` prints that scale's top ("5.0 GHz") in the sparkline's corner
-// so the reader knows what full height means, on a faint rule at the top.
+// magnitude (Sparkline falls back to the data's range without them). The
+// scale is not printed: the tile is one plain line, read for its shape.
 // The sparkline is a data mark, drawn in `dataColor` (the panel's tinted
 // accent); `accent` is only the cursor ring. `hasCursor` rings it as the
 // page's keyboard cursor.
@@ -31,7 +30,6 @@ Rectangle {
   property real sparkHeight: Style.space(30)
   property var min: null
   property var max: null
-  property string ceiling: ""
   property bool clickable: true
   property bool hasCursor: false
   property color foreground: Commons.Color.foreground
@@ -39,9 +37,9 @@ Rectangle {
   property color dataColor: accent
   property string fontFamily: Style.font.family
   // Hovering the sparkline reads a past sample: a 1 px hairline at it and
-  // "−32 s · 3.1 GHz" at the left end of the ceiling rule (`formatSample`
-  // turns a value into its text, `tick` is seconds per sample). The big
-  // value stays live, and the click still opens the page.
+  // "−32 s · 3.1 GHz" in the plot's top-left corner (`formatSample` turns a
+  // value into its text, `tick` is seconds per sample). The big value
+  // stays live, and the click still opens the page.
   property var formatSample: null
   property real tick: 1
   // The sample under the pointer while it is over the sparkline row, else
@@ -54,14 +52,8 @@ Rectangle {
     if (p.y < 0 || p.y > sparkRow.height) return -1
     return ChartLib.indexAt(p.x, 0, sparkRow.width, n)
   }
-  // A second, dimmer line on the sparkline's scale (the CPU's fastest
-  // core): its values, same length as `values`, or [] for none. Its
-  // sample is handed to `formatSample` as a second argument.
-  property var extraValues: []
   readonly property string hoverCaption: hoverIndex >= 0 && values && hoverIndex < values.length
-    ? ChartLib.sampleCaption(values, hoverIndex, tick, formatSample === null ? null : function(v) {
-        return tile.formatSample(v, tile.extraValues && tile.hoverIndex < tile.extraValues.length ? tile.extraValues[tile.hoverIndex] : undefined)
-      }) : ""
+    ? ChartLib.sampleCaption(values, hoverIndex, tick, formatSample) : ""
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property bool hot: clickable && mouseArea.containsMouse
 
@@ -136,82 +128,49 @@ Rectangle {
       font.family: tile.fontFamily
       font.pixelSize: Style.font.caption
     }
-    // The ceiling sits in its own row above the plot, at the right end of
-    // a faint rule marking the scale top, so data never crosses the label.
     Item {
       id: sparkRow
       width: parent.width
       height: tile.sparkHeight
 
-      // The hovered sample, in the ceiling row's left end.
+      Sparkline {
+        id: spark
+        anchors.fill: parent
+        values: tile.values
+        min: tile.min
+        max: tile.max
+        color: tile.dataColor
+      }
+      // The hairline at the hovered sample, over the plot.
+      Rectangle {
+        visible: tile.hoverIndex >= 0
+        x: Math.round(ChartLib.xAt(tile.hoverIndex, 0, sparkRow.width, tile.values ? tile.values.length : 0))
+        y: 0
+        width: 1
+        height: sparkRow.height
+        color: Qt.rgba(tile.foreground.r, tile.foreground.g, tile.foreground.b, 0.5)
+      }
+      // The hovered sample, in the plot's top-left corner on a backing so
+      // the line passes behind it.
+      Rectangle {
+        visible: hoverText.visible
+        x: hoverText.x - Style.space(2)
+        y: hoverText.y
+        width: hoverText.implicitWidth + Style.space(4)
+        height: hoverText.implicitHeight
+        radius: Style.cornerRadius
+        color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 0.8)
+      }
       Text {
         id: hoverText
         visible: tile.hoverCaption !== ""
-        anchors.left: parent.left
-        anchors.verticalCenter: ceilingText.verticalCenter
+        x: Style.space(2)
+        y: 0
         textFormat: Text.PlainText
         text: tile.hoverCaption
         color: tile.dim
         font.family: tile.fontFamily
         font.pixelSize: Style.font.caption
-      }
-      // A backing like the chart's limit tags, so a line at the scale top
-      // (a boosting core on the peak-core line) passes behind the label.
-      Rectangle {
-        visible: ceilingText.visible
-        z: 1
-        x: ceilingText.x - Style.space(2)
-        y: ceilingText.y
-        width: ceilingText.implicitWidth + Style.space(2)
-        height: ceilingText.implicitHeight
-        radius: Style.cornerRadius
-        color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 0.8)
-      }
-      Text {
-        id: ceilingText
-        z: 2
-        visible: tile.ceiling !== ""
-        anchors.right: parent.right
-        anchors.top: parent.top
-        textFormat: Text.PlainText
-        text: tile.ceiling
-        color: tile.dim
-        font.family: tile.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Rectangle {
-        visible: tile.ceiling !== ""
-        anchors.left: hoverText.visible ? hoverText.right : parent.left
-        anchors.leftMargin: hoverText.visible ? Style.space(4) : 0
-        anchors.right: ceilingText.left
-        anchors.rightMargin: Style.space(4)
-        anchors.verticalCenter: ceilingText.verticalCenter
-        height: 1
-        color: Qt.rgba(tile.foreground.r, tile.foreground.g, tile.foreground.b, 0.1)
-      }
-      Sparkline {
-        id: spark
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.top: tile.ceiling !== "" ? ceilingText.verticalCenter : parent.top
-        values: tile.values
-        min: tile.min
-        max: tile.max
-        color: tile.dataColor
-        extra: tile.extraValues && tile.extraValues.length === (tile.values ? tile.values.length : 0) && tile.extraValues.length > 0
-          ? { values: tile.extraValues, color: String(tile.dataColor) } : null
-      }
-      // The hairline at the hovered sample, over the plot (starting under
-      // the ceiling row's text, so it never cuts a label).
-      Rectangle {
-        readonly property real lineTop: tile.ceiling !== "" ? ceilingText.y + ceilingText.height : spark.y
-        visible: tile.hoverIndex >= 0
-        x: Math.round(ChartLib.xAt(tile.hoverIndex, 0, sparkRow.width, tile.values ? tile.values.length : 0))
-        y: lineTop
-        width: 1
-        height: Math.max(0, sparkRow.height - lineTop)
-        color: Qt.rgba(tile.foreground.r, tile.foreground.g, tile.foreground.b, 0.5)
       }
     }
   }

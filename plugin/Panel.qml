@@ -468,8 +468,10 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(540))
-    // Pages take their own height (a low floor keeps an offline page sane).
-    contentHeight: panel.fittedContentHeight(Math.max(body.implicitHeight, Style.space(360)))
+    // One height for every page, so a rail click never reflows the card:
+    // a taller page scrolls inside (the Flickable), a shorter one leaves
+    // room at the bottom. The shell still caps it at the screen.
+    contentHeight: panel.fittedContentHeight(Style.space(650))
 
     PanelKeyCatcher {
       id: keyCatcher
