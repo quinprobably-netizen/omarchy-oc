@@ -28,6 +28,7 @@ Column {
 
   readonly property var knobs: st && st.gpu && st.gpu.knobs ? st.gpu.knobs : null
   readonly property bool hasGpu: !!(st && st.caps && st.caps.gpu && knobs)
+  readonly property bool shown: alive && hasGpu
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var gpuTune: profile && profile.tune && profile.tune.gpu ? profile.tune.gpu : null
   readonly property var stagedChanges: root.staged ? root.staged.changes : null
@@ -44,7 +45,7 @@ Column {
   readonly property var shownMin: Gpu.shownClock("min", liveChanges, gpuTune, knobs, inflight)
   readonly property var clients: Gpu.gpuClients(st)
   readonly property string throttle: Gpu.throttleText(st)
-  readonly property var chartSeries: Gpu.chartSeries(st, { clock: String(accent), temp: "#e8c26a", power: "#ff6b8b" }, strings.t("gpu.idle"))
+  readonly property var chartSeries: Gpu.chartSeries(st, { clock: String(root.clockColor), temp: String(root.tempColor), power: String(root.powerColor) }, strings.t("gpu.idle"))
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
@@ -60,71 +61,15 @@ Column {
 
   spacing: Style.space(8)
 
-  component Section: Text {
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-    font.bold: true
-    font.letterSpacing: 1.2
-    topPadding: Style.space(4)
-  }
-
-  component RowLabel: Text {
-    width: Style.space(52)
-    anchors.verticalCenter: parent.verticalCenter
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
-
   // ---- header ----
-  Item {
+  PageHeader {
+    root: page.root
     width: parent.width
-    implicitHeight: Math.max(headLabels.implicitHeight, headRight.implicitHeight)
-
-    Column {
-      id: headLabels
-      anchors.left: parent.left
-      anchors.right: headRight.left
-      anchors.rightMargin: Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: page.strings.t("page.gpu")
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.title
-        font.bold: true
-      }
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        elide: Text.ElideRight
-        text: (page.st ? page.head.caption : page.strings.t("overview.offline")).toUpperCase()
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-      }
-    }
-
-    Text {
-      id: headRight
-      textFormat: Text.PlainText
-      text: page.head.right
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-    }
+    title: page.strings.t("page.gpu")
+    caption: page.st ? page.head.caption : page.strings.t("overview.offline")
+    value: page.shown ? page.head.value : ""
+    valueLabel: page.head.valueLabel
+    valueUrgent: page.throttle !== ""
   }
 
   // ---- offline / no GPU ----
@@ -152,26 +97,32 @@ Column {
 
   // ---- chart ----
   Chart {
-    visible: page.alive && page.hasGpu
+    visible: page.shown
     width: parent.width
     height: Style.space(96)
     series: page.chartSeries
+    note: page.strings.t("gpu.chart.window")
     foreground: page.fg
     fontFamily: page.fontFamily
   }
 
   // ---- limits ----
-  Section {
-    visible: page.alive && page.hasGpu
+  SectionLabel {
+    visible: page.shown
+    root: page.root
     width: parent.width
-    text: (page.strings.t("gpu.limits") + " · " + page.strings.t("gpu.limits.hint")).toUpperCase()
+    text: page.strings.t("gpu.limits")
+    // Above stock the PL1 is staged; with no stock figure every change is.
+    hint: page.powerRow.stock !== null ? page.strings.t("gpu.limits.hint") : page.strings.t("gpu.limits.hint.nostock")
   }
 
   LimitSlider {
-    visible: page.alive && page.hasGpu
+    visible: page.shown
     width: parent.width
     label: page.strings.t("gpu.power")
     value: Model.shownLimit(page.stagedChanges, "gpu.power_w", page.gpuTune ? page.gpuTune.power_w : null, page.powerRow.value)
+    staged: Model.stagedHas(page.stagedChanges, "gpu.power_w")
+    stagedText: page.strings.t("gpu.staged")
     stock: page.powerRow.stock
     use: page.powerRow.use
     from: page.powerRow.min
@@ -179,11 +130,15 @@ Column {
     unit: " W"
     emptyText: page.strings.t("gpu.stock")
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+    labelWidth: page.root.labelWidth
+    // The use strip is the same colour as the chart's power line.
+    useColor: page.root.powerColor
+    stockColor: page.root.stockColor
     onMoved: function(v) { page.edit("gpu.power_w", Math.round(v)) }
   }
 
   LimitSlider {
-    visible: page.alive && page.hasGpu
+    visible: page.shown
     width: parent.width
     label: page.strings.t("gpu.max_clock")
     value: page.shownMax
@@ -193,11 +148,13 @@ Column {
     step: 50
     unit: " MHz"
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+    labelWidth: page.root.labelWidth
+    stockColor: page.root.stockColor
     onMoved: function(v) { page.edit("gpu.max_mhz", Gpu.clampClockEdit("max", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
   }
 
   LimitSlider {
-    visible: page.alive && page.hasGpu
+    visible: page.shown
     width: parent.width
     label: page.strings.t("gpu.min_clock")
     value: page.shownMin
@@ -207,12 +164,14 @@ Column {
     step: 50
     unit: " MHz"
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+    labelWidth: page.root.labelWidth
+    stockColor: page.root.stockColor
     onMoved: function(v) { page.edit("gpu.min_mhz", Gpu.clampClockEdit("min", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
   }
 
   // ---- power profile + throttle state ----
   Item {
-    visible: page.alive && page.hasGpu
+    visible: page.shown
     width: parent.width
     implicitHeight: profileRow.implicitHeight
 
@@ -220,7 +179,11 @@ Column {
       id: profileRow
       anchors.left: parent.left
       spacing: Style.space(8)
-      RowLabel { text: page.strings.t("gpu.profile") }
+      RowLabel {
+        root: page.root
+        anchors.verticalCenter: parent.verticalCenter
+        text: page.strings.t("gpu.profile")
+      }
       Segmented {
         anchors.verticalCenter: parent.verticalCenter
         options: Gpu.profileOptions(page.knobs)
@@ -246,14 +209,16 @@ Column {
   }
 
   // ---- clients ----
-  Section {
-    visible: page.alive && page.hasGpu
+  SectionLabel {
+    visible: page.shown
+    root: page.root
     width: parent.width
-    text: (page.strings.t("gpu.clients") + " · " + page.strings.t("gpu.clients.hint")).toUpperCase()
+    text: page.strings.t("gpu.clients")
+    hint: page.clients.length > 0 ? page.strings.t("gpu.clients.hint") : ""
   }
 
   Text {
-    visible: page.alive && page.hasGpu && page.clients.length === 0
+    visible: page.shown && page.clients.length === 0
     width: parent.width
     textFormat: Text.PlainText
     text: page.strings.t("gpu.clients.none")
@@ -263,24 +228,33 @@ Column {
   }
 
   Repeater {
-    model: page.alive && page.hasGpu ? page.clients : []
+    model: page.shown ? page.clients : []
 
     Item {
       id: client
       required property var modelData
       width: parent.width
-      implicitHeight: clientName.implicitHeight + Style.space(4)
+      implicitHeight: clientName.implicitHeight + Style.space(6)
 
-      // Engine time as a faint strip under the row.
+      // Engine time as a bar under the row: a faint track on every row so
+      // the filled part reads as a share of it.
       Rectangle {
         anchors.left: parent.left
+        anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Math.max(1, Style.space(2))
-        width: parent.width * Math.max(0, Math.min(1, Number(client.modelData.busy) / 100))
         radius: height / 2
-        color: page.accent
-        opacity: 0.7
-        Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.08)
+
+        Rectangle {
+          anchors.left: parent.left
+          height: parent.height
+          radius: parent.radius
+          width: parent.width * Math.max(0, Math.min(1, Number(client.modelData.busy) / 100))
+          color: page.accent
+          opacity: 0.8
+          Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+        }
       }
 
       Text {
@@ -288,7 +262,7 @@ Column {
         anchors.left: parent.left
         anchors.right: clientVram.left
         anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.top: parent.top
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: String(client.modelData.name)
@@ -300,7 +274,7 @@ Column {
         id: clientVram
         anchors.right: clientBusy.left
         anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.top: parent.top
         width: Style.space(64)
         horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
@@ -312,7 +286,7 @@ Column {
       Text {
         id: clientBusy
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.top: parent.top
         width: Style.space(44)
         horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
@@ -323,5 +297,4 @@ Column {
       }
     }
   }
-
 }

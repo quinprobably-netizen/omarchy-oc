@@ -5,10 +5,10 @@ import "../Model.js" as Model
 import "../lib/memory.js" as Mem
 import "../components"
 
-// Memory page: RAM, swap and VRAM usage with the usage history, the DIMM
-// table (SMBIOS, root only) and SPD profiles when the daemon can read them,
-// and the daemon's note that timings are the BIOS's. Nothing here is
-// tunable; the page reads `info` once and the status stream after that.
+// Memory page: RAM, swap and VRAM usage, the DIMM table (SMBIOS, root
+// only) and SPD profiles when the daemon can read them, and one line
+// saying timings are the BIOS's. Nothing here is tunable; the page reads
+// `info` once and the status stream after that.
 Column {
   id: page
 
@@ -28,27 +28,20 @@ Column {
   property bool infoFailed: false
 
   readonly property var usage: Mem.usageRows(st, info)
+  readonly property var head: Mem.memHeadline(st, strings.t("memory.ram"))
   readonly property var dimms: Mem.dimmRows(info)
   readonly property string dimmHint: Mem.dimmHint(info)
   readonly property var spd: Mem.spdRows(info)
-  readonly property string note: Mem.memNote(info)
   readonly property string caption: Mem.memCaption(info)
-  readonly property var memReading: st && st.mem && st.mem.reading ? st.mem.reading : null
-  readonly property var chartSeries: [{
-    values: Model.series(st, "mem_used_pct"),
-    color: String(accent),
-    label: Model.fmt(memReading ? memReading.used_pct : null, 0, " %"),
-    min: 0,
-    max: 100
-  }]
 
   readonly property var columns: [
-    { key: "slot", label: strings.t("memory.dimm.slot"), width: Style.space(70) },
-    { key: "size", label: strings.t("memory.dimm.size"), width: Style.space(54) },
-    { key: "type", label: strings.t("memory.dimm.type"), width: Style.space(44) },
-    { key: "speed", label: strings.t("memory.dimm.speed"), width: Style.space(108) },
+    { key: "slot", label: strings.t("memory.dimm.slot"), width: Style.space(124) },
+    { key: "size", label: strings.t("memory.dimm.size"), width: Style.space(46) },
+    { key: "type", label: strings.t("memory.dimm.type"), width: Style.space(36) },
+    { key: "speed", label: strings.t("memory.dimm.speed"), width: Style.space(100) },
     { key: "part", label: strings.t("memory.dimm.part"), width: 0 }
   ]
+  readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width + Style.space(6) }, 0)
 
   function fetchInfo() {
     root.client.request("info", null, function(ok, r) {
@@ -61,24 +54,21 @@ Column {
   Component.onCompleted: if (alive) fetchInfo()
   onAliveChanged: if (alive && info === null) fetchInfo()
 
+  // An empty slot is one dim line: its name and "empty".
   function cell(row, key) {
-    if (key !== "part") return String(row[key] || "")
-    if (!row.populated) return page.strings.t("memory.dimm.empty")
-    return (String(row.vendor || "") + " " + String(row.part || "")).trim()
+    if (!row.populated) return key === "slot" ? String(row.slot) : key === "size" ? page.strings.t("memory.dimm.empty") : ""
+    if (key === "part") return (String(row.vendor || "") + " " + String(row.part || "")).trim()
+    if (key === "speed") return String(row.speed) + (row.oc ? " " + page.strings.t("memory.dimm.oc") : "")
+    return String(row[key] || "")
+  }
+
+  function cellColor(row, key) {
+    if (!row.populated || key === "slot") return page.dim
+    if (key === "speed" && row.oc) return page.accent
+    return page.fg
   }
 
   spacing: Style.space(8)
-
-  component Section: Text {
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-    font.bold: true
-    font.letterSpacing: 1.2
-    topPadding: Style.space(4)
-  }
 
   component Body: Text {
     width: parent.width
@@ -90,49 +80,14 @@ Column {
   }
 
   // ---- header ----
-  Item {
+  PageHeader {
+    root: page.root
     width: parent.width
-    implicitHeight: Math.max(headLabels.implicitHeight, headRight.implicitHeight)
-
-    Column {
-      id: headLabels
-      anchors.left: parent.left
-      anchors.right: headRight.left
-      anchors.rightMargin: Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: page.strings.t("page.memory")
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.title
-        font.bold: true
-      }
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        elide: Text.ElideRight
-        text: (page.st ? page.caption : page.strings.t("overview.offline")).toUpperCase()
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-      }
-    }
-
-    Text {
-      id: headRight
-      textFormat: Text.PlainText
-      text: page.usage.length > 0 ? page.usage[0].text : "—"
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-    }
+    title: page.strings.t("page.memory")
+    caption: page.st ? page.caption : page.strings.t("overview.offline")
+    value: page.alive ? page.head.value : ""
+    valueLabel: page.head.valueLabel
+    valueUrgent: page.head.urgent
   }
 
   // ---- offline ----
@@ -142,10 +97,11 @@ Column {
   }
 
   // ---- usage ----
-  Section {
+  SectionLabel {
     visible: page.alive
+    root: page.root
     width: parent.width
-    text: page.strings.t("memory.usage").toUpperCase()
+    text: page.strings.t("memory.usage")
   }
 
   Repeater {
@@ -157,17 +113,12 @@ Column {
       width: parent.width
       implicitHeight: Style.space(18)
 
-      Text {
+      RowLabel {
         id: usageLabel
-        width: Style.space(52)
+        root: page.root
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
         text: page.strings.t("memory." + usageRow.modelData.key)
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
       }
 
       Rectangle {
@@ -187,7 +138,7 @@ Column {
           height: parent.height
           radius: parent.radius
           width: parent.width * frac
-          color: frac > 0.9 ? page.urgent : page.accent
+          color: usageRow.modelData.urgent ? page.urgent : page.accent
           Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         }
       }
@@ -205,6 +156,8 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
+      // The percent carries the meaning: above 90 % it turns urgent with
+      // the bar, so the number and the colour say the same thing.
       Text {
         id: usageValue
         anchors.right: parent.right
@@ -213,27 +166,21 @@ Column {
         horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
         text: String(usageRow.modelData.value)
-        color: page.fg
+        color: usageRow.modelData.urgent ? page.urgent : page.fg
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
+        font.bold: usageRow.modelData.urgent
       }
     }
   }
 
-  Chart {
-    visible: page.alive
-    width: parent.width
-    height: Style.space(56)
-    series: page.chartSeries
-    foreground: page.fg
-    fontFamily: page.fontFamily
-  }
-
   // ---- DIMM table ----
-  Section {
+  SectionLabel {
     visible: page.alive
+    root: page.root
     width: parent.width
-    text: page.strings.t("memory.dimms").toUpperCase()
+    text: page.strings.t("memory.dimms")
+    hint: page.dimms.length > 0 ? page.strings.t("memory.dimms.hint") : ""
   }
 
   Body {
@@ -249,7 +196,7 @@ Column {
   Column {
     visible: page.alive && page.dimms.length > 0
     width: parent.width
-    spacing: Style.space(2)
+    spacing: Style.space(3)
 
     // Header.
     Row {
@@ -259,7 +206,7 @@ Column {
         model: page.columns
         Text {
           required property var modelData
-          width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.columns.reduce(function(a, c) { return a + c.width + Style.space(6) }, 0))
+          width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.fixedColumns)
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: String(modelData.label)
@@ -277,16 +224,16 @@ Column {
         required property var modelData
         width: parent.width
         spacing: Style.space(6)
-        opacity: modelData.populated ? 1 : 0.5
+        opacity: modelData.populated ? 1 : 0.6
         Repeater {
           model: page.columns
           Text {
             required property var modelData
-            width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.columns.reduce(function(a, c) { return a + c.width + Style.space(6) }, 0))
+            width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.fixedColumns)
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: page.cell(dimmRow.modelData, modelData.key)
-            color: modelData.key === "slot" ? page.dim : page.fg
+            color: page.cellColor(dimmRow.modelData, modelData.key)
             font.family: page.fontFamily
             font.pixelSize: Style.font.bodySmall
           }
@@ -296,10 +243,11 @@ Column {
   }
 
   // ---- SPD: EXPO / XMP ----
-  Section {
+  SectionLabel {
     visible: page.alive && page.spd.length > 0
+    root: page.root
     width: parent.width
-    text: page.strings.t("memory.spd").toUpperCase()
+    text: page.strings.t("memory.spd")
   }
 
   Repeater {
@@ -317,16 +265,11 @@ Column {
     }
   }
 
-  // ---- note ----
-  Section {
-    visible: page.alive && page.note !== ""
-    width: parent.width
-    text: page.strings.t("memory.note").toUpperCase()
-  }
-
+  // ---- timings: one line, nothing to set here ----
   Body {
-    visible: page.alive && page.note !== ""
-    text: page.note
+    visible: page.alive
+    topPadding: Style.space(4)
+    text: page.strings.t("memory.timings")
+    font.pixelSize: Style.font.caption
   }
-
 }

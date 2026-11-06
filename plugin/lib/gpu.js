@@ -142,9 +142,10 @@ function pcieGen(speed) {
   return gens[gts] || (m[1] + " GT/s")
 }
 
-// "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB" and "38° · 42 W". The
-// caption needs info.json (vendor, link, ReBAR); the status alone gives the
-// name.
+// The page header: caption "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB",
+// the headline figure "38 °C" and its label "GPU · 42 W" (the sensor and
+// the live draw). The caption needs info.json (vendor, link, ReBAR); the
+// status alone gives the name.
 function gpuHeadline(st, info) {
   var g = gpu(st)
   var ig = info && info.gpu ? info.gpu : null
@@ -163,9 +164,10 @@ function gpuHeadline(st, info) {
     parts.push("ReBAR" + (bar !== null ? " " + (bar % 1 === 0 ? bar : bar.toFixed(1)) + " GiB" : ""))
   }
   var r = reading(st)
-  var right = r ? fmt(r.temp, 0, "°") : "—"
-  if (r && num(r.power_w) !== null) right += " · " + fmt(r.power_w, 0, " W")
-  return { caption: parts.join(" · "), right: right }
+  var value = r && num(r.temp) !== null ? fmt(r.temp, 0, " °C") : "—"
+  var label = "GPU"
+  if (r && num(r.power_w) !== null) label += " · " + fmt(r.power_w, 0, " W")
+  return { caption: parts.join(" · "), value: value, valueLabel: label }
 }
 
 // ---- chart ----------------------------------------------------------------
@@ -181,21 +183,30 @@ function last(vals) {
   return null
 }
 
+// "700 / 2400 MHz": the latest sample over the series' scale top, so each
+// line's height can be read. `now` is the latest value or a word ("idle").
+function legend(now, top, unit) {
+  return now + " / " + fmt(top, 0) + unit
+}
+
 // Clock, temperature and power, each on its own scale (0..rp0, 0..100 °C,
-// 0..the PL1 slider's top) so the three lines share one box. xe reports
-// act_mhz 0 while the GT sleeps in rc6: those samples are gaps, and the
-// legend reads `idleText` when the latest one is such a sample.
+// 0..the PL1 slider's top) so the three lines share one box; every label
+// carries its scale top. xe reports act_mhz 0 while the GT sleeps in rc6:
+// that is plotted as 0 (the floor of the clock scale), and the legend
+// reads `idleText` while the latest sample is one. `colors` come from the
+// panel's roles (clockColor, tempColor, powerColor).
 function chartSeries(st, colors, idleText) {
   var k = knobs(st)
   var c = colors || {}
-  var raw = series(st, "gpu_mhz"), temp = series(st, "gpu_temp"), w = series(st, "gpu_w")
-  var mhz = raw.map(function(v) { return v === 0 ? NaN : v })
-  var idle = raw.length > 0 && raw[raw.length - 1] === 0
+  var mhz = series(st, "gpu_mhz"), temp = series(st, "gpu_temp"), w = series(st, "gpu_w")
+  var idle = mhz.length > 0 && mhz[mhz.length - 1] === 0
   var rp0 = k ? num(k.rp0_mhz) : null
+  var clockTop = rp0 !== null ? rp0 : CLOCK_BOUNDS[1]
+  var powerTop = powerRow(st).max
   return [
-    { values: mhz, color: c.clock || "#b57bff", label: idle ? (idleText || "idle") : fmt(last(mhz), 0, " MHz"), min: 0, max: rp0 !== null ? rp0 : CLOCK_BOUNDS[1] },
-    { values: temp, color: c.temp || "#e8c26a", label: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C },
-    { values: w, color: c.power || "#ff6b8b", label: fmt(last(w), 0, " W"), min: 0, max: powerRow(st).max }
+    { values: mhz, color: c.clock || "#b57bff", label: legend(idle ? (idleText || "idle") : fmt(last(mhz), 0), clockTop, " MHz"), min: 0, max: clockTop },
+    { values: temp, color: c.temp || "#e8c26a", label: legend(fmt(last(temp), 0), TEMP_MAX_C, " °C"), min: 0, max: TEMP_MAX_C },
+    { values: w, color: c.power || "#ff6b8b", label: legend(fmt(last(w), 0), powerTop, " W"), min: 0, max: powerTop }
   ]
 }
 

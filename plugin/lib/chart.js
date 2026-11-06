@@ -42,6 +42,27 @@ function sampleCount(list) {
   return n
 }
 
+// The unbroken runs of finite samples: [{start, end, dots}] with both ends
+// inclusive. A run shorter than `minRun` samples is marked `dots`: the
+// chart draws it as a dot per sample and never fills it, so a line that is
+// mostly gaps shows where it sits without turning into a row of slats.
+function segments(vals, minRun) {
+  var list = vals || []
+  var need = Math.max(1, Number(minRun) || 1)
+  var out = []
+  var start = -1
+  for (var j = 0; j <= list.length; j++) {
+    var ok = j < list.length && finite(list[j]) !== null
+    if (ok && start < 0) start = j
+    if (!ok && start >= 0) {
+      var end = j - 1
+      out.push({ start: start, end: end, dots: end - start + 1 < need })
+      start = -1
+    }
+  }
+  return out
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { scaleOf: scaleOf, sampleCount: sampleCount }
+  module.exports = { scaleOf: scaleOf, sampleCount: sampleCount, segments: segments }
 }
