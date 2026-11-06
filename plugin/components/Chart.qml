@@ -5,20 +5,25 @@ import "../lib/chart.js" as ChartLib
 
 // Several series in one box, each line on its own scale so a clock in MHz,
 // a temperature and a power draw can share the chart. A legend swatch per
-// series sits in the top-left corner.
+// series sits in the top-left corner, with `note` (the time window) after
+// the last one.
 //
 //   series   [{values, color, label, min, max}]: `min`/`max` fix the
 //            series' scale; a missing one falls back to minY/maxY, then to
-//            the data (lib/chart.js scaleOf). Gaps (NaN) break the line;
-//            a single sample between gaps is drawn as a dot.
+//            the data (lib/chart.js scaleOf). Gaps (NaN) break the line.
+//            A run shorter than `minRun` samples is drawn as dots and never
+//            filled, so a line that is mostly gaps is not a row of slats.
 //   minY     the chart's default scale (null: from the data)
 //   maxY
+//   note     dim text at the end of the legend ("last 3 min")
 Rectangle {
   id: chart
 
   property var series: []
   property var minY: null
   property var maxY: null
+  property string note: ""
+  property int minRun: 4
   property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   property int gridLines: 3
@@ -46,6 +51,7 @@ Rectangle {
       function onForegroundChanged() { canvas.requestPaint() }
       function onMinYChanged() { canvas.requestPaint() }
       function onMaxYChanged() { canvas.requestPaint() }
+      function onMinRunChanged() { canvas.requestPaint() }
     }
 
     onPaint: {
@@ -83,50 +89,44 @@ Rectangle {
           return height - padY - f * (height - padY * 2)
         }
 
-        ctx.strokeStyle = color
-        ctx.lineWidth = si === 0 ? 2 : 1.5
-        ctx.lineJoin = "round"
         var c = Qt.color(color)
-        if (si === 0) ctx.fillStyle = Qt.rgba(c.r, c.g, c.b, 0.12)
-
-        var runStart = -1
-        for (var j = 0; j <= vals.length; j++) {
-          var ok = j < vals.length && isFinite(Number(vals[j]))
-          if (ok && runStart < 0) runStart = j
-          if (!ok && runStart >= 0) {
-            var end = j - 1
-            if (end === runStart) {
-              // A lone sample between gaps: a dot, so a line that is
-              // mostly gaps (an idle clock) still shows where it sits.
-              ctx.save()
-              ctx.fillStyle = color
+        var lineWidth = si === 0 ? 2 : 1.5
+        var fillStyle = Qt.rgba(c.r, c.g, c.b, 0.12)
+        var segs = ChartLib.segments(vals, chart.minRun)
+        for (var r = 0; r < segs.length; r++) {
+          var seg = segs[r]
+          if (seg.dots) {
+            ctx.fillStyle = color
+            for (var d = seg.start; d <= seg.end; d++) {
               ctx.beginPath()
-              ctx.arc(xOf(end), yOf(Number(vals[end])), ctx.lineWidth * 0.8, 0, Math.PI * 2)
+              ctx.arc(xOf(d), yOf(Number(vals[d])), lineWidth * 0.8, 0, Math.PI * 2)
               ctx.fill()
-              ctx.restore()
-            } else {
-              if (si === 0) {
-                ctx.beginPath()
-                ctx.moveTo(xOf(runStart), height)
-                for (var k = runStart; k <= end; k++) ctx.lineTo(xOf(k), yOf(Number(vals[k])))
-                ctx.lineTo(xOf(end), height)
-                ctx.closePath()
-                ctx.fill()
-              }
-              ctx.beginPath()
-              ctx.moveTo(xOf(runStart), yOf(Number(vals[runStart])))
-              for (var m = runStart + 1; m <= end; m++) ctx.lineTo(xOf(m), yOf(Number(vals[m])))
-              ctx.stroke()
             }
-            runStart = -1
+            continue
           }
+          if (si === 0) {
+            ctx.fillStyle = fillStyle
+            ctx.beginPath()
+            ctx.moveTo(xOf(seg.start), height)
+            for (var k = seg.start; k <= seg.end; k++) ctx.lineTo(xOf(k), yOf(Number(vals[k])))
+            ctx.lineTo(xOf(seg.end), height)
+            ctx.closePath()
+            ctx.fill()
+          }
+          ctx.strokeStyle = color
+          ctx.lineWidth = lineWidth
+          ctx.lineJoin = "round"
+          ctx.beginPath()
+          ctx.moveTo(xOf(seg.start), yOf(Number(vals[seg.start])))
+          for (var m = seg.start + 1; m <= seg.end; m++) ctx.lineTo(xOf(m), yOf(Number(vals[m])))
+          ctx.stroke()
         }
       }
     }
   }
 
-  // Legend: one swatch and label per series, on a pill so it stays
-  // readable where a line runs under it.
+  // Legend: one swatch and label per series, then the note, on a pill so
+  // it stays readable where a line runs under it.
   Rectangle {
     anchors.left: parent.left
     anchors.top: parent.top
@@ -163,11 +163,21 @@ Rectangle {
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: String(parent.modelData.label || "")
-          color: chart.dim
+          color: chart.foreground
           font.family: chart.fontFamily
           font.pixelSize: Style.font.caption
         }
       }
+    }
+
+    Text {
+      visible: chart.note !== ""
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: chart.note
+      color: chart.dim
+      font.family: chart.fontFamily
+      font.pixelSize: Style.font.caption
     }
   }
 }

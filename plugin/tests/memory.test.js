@@ -49,17 +49,73 @@ const status = {
   gpu: { reading: { vram_used_mib: 7733 } },
 }
 
+// This board (Gigabyte B650M, as root): SMBIOS reuses "DIMM 0" / "DIMM 1"
+// per channel, and the one kit runs above the speed in its part name.
+const boardInfo = {
+  mem: {
+    smbios_available: true, slots_total: 4, slots_populated: 1, total_installed_mib: 16384, meminfo_total_mib: 15591,
+    dimms: [
+      { bank_locator: "P0 CHANNEL A", handle: 20, locator: "DIMM 0", populated: false },
+      { bank_locator: "P0 CHANNEL A", handle: 22, locator: "DIMM 1", populated: true, size_mib: 16384,
+        memory_type: "DDR5", speed_mts: 6400, configured_speed_mts: 6400, configured_voltage_mv: 1100,
+        manufacturer: "TeamGroup", part_number: "UD5-6000", ranks: 1 },
+      { bank_locator: "P0 CHANNEL B", handle: 25, locator: "DIMM 0", populated: false },
+      { bank_locator: "P0 CHANNEL B", handle: 27, locator: "DIMM 1", populated: false },
+    ],
+    spd: [], temp_sensors: [],
+  },
+}
+
 test("dimmRows: empty without SMBIOS, one row per slot with SMBIOS", () => {
   assert.deepEqual(Mem.dimmRows(userInfo), [])
   assert.deepEqual(Mem.dimmRows(null), [])
   const rows = Mem.dimmRows(rootInfo)
   assert.equal(rows.length, 4)
-  assert.deepEqual(rows[0], { slot: "DIMM_A1", populated: false, size: "—", type: "", speed: "", part: "", vendor: "" })
+  assert.deepEqual(rows[0], { slot: "DIMM_A1", populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false })
+  // Configured / max as the BIOS reports them, no unit (the header has it).
   assert.deepEqual(rows[1], {
     slot: "DIMM_A2", populated: true, size: "16 GiB", type: "DDR5",
-    speed: "4800 / 6000 MT/s", part: "KF560C36-16", vendor: "Kingston",
+    speed: "4800 / 6000", part: "KF560C36-16", vendor: "Kingston", oc: false,
   })
   assert.equal(rows[3].vendor, "‹b›Kingston‹/b›")
+})
+
+test("dimmRows: repeated locators get the channel in front; a configured speed above the part's is OC", () => {
+  const rows = Mem.dimmRows(boardInfo)
+  assert.deepEqual(rows.map(r => r.slot), ["Channel A · DIMM 0", "Channel A · DIMM 1", "Channel B · DIMM 0", "Channel B · DIMM 1"])
+  assert.equal(rows[1].speed, "6400 / 6400")
+  assert.equal(rows[1].oc, true)
+  assert.equal(rows[0].oc, false)
+  // No channel anywhere but a bank locator: that goes in front instead.
+  const banks = { mem: { dimms: [
+    { bank_locator: "BANK 0", locator: "DIMM 0", populated: false },
+    { bank_locator: "BANK 1", locator: "DIMM 0", populated: false },
+  ] } }
+  assert.deepEqual(Mem.dimmRows(banks).map(r => r.slot), ["BANK 0 · DIMM 0", "BANK 1 · DIMM 0"])
+  // Nothing to tell them apart: the locator stays.
+  const bare = { mem: { dimms: [{ locator: "DIMM 0", populated: false }, { locator: "DIMM 0", populated: false }] } }
+  assert.deepEqual(Mem.dimmRows(bare).map(r => r.slot), ["DIMM 0", "DIMM 0"])
+})
+
+test("channelOf, slotNames, ratedFromPart, channelText, fmtVolts", () => {
+  assert.equal(Mem.channelOf({ bank_locator: "P0 CHANNEL B", locator: "DIMM 1" }), "B")
+  assert.equal(Mem.channelOf({ bank_locator: "BANK 1", locator: "DIMM_A2" }), "A")
+  assert.equal(Mem.channelOf({ bank_locator: "BANK 1", locator: "DIMM 1" }), "")
+  assert.equal(Mem.channelOf(null), "")
+  assert.deepEqual(Mem.slotNames([]), [])
+  assert.equal(Mem.ratedFromPart("UD5-6000"), 6000)
+  assert.equal(Mem.ratedFromPart("CMK32GX5M2B5600C36"), 5600)
+  assert.equal(Mem.ratedFromPart("KF560C36-16"), null)
+  assert.equal(Mem.ratedFromPart("F5-6400J3239G16G"), 6400)
+  assert.equal(Mem.ratedFromPart(""), null)
+  assert.equal(Mem.ratedFromPart(null), null)
+  assert.equal(Mem.channelText(boardInfo.mem.dimms), "single channel")
+  assert.equal(Mem.channelText(rootInfo.mem.dimms), "dual channel")
+  assert.equal(Mem.channelText([]), "")
+  assert.equal(Mem.channelText([{ populated: true, locator: "DIMM 0" }]), "")
+  assert.equal(Mem.fmtVolts(1100), "1.1 V")
+  assert.equal(Mem.fmtVolts(1350), "1.35 V")
+  assert.equal(Mem.fmtVolts(null), "")
 })
 
 test("dimmHint: the Run-as-root note only without SMBIOS", () => {
@@ -89,25 +145,37 @@ test("memNote and memSummary pass the daemon's text through plain()", () => {
   assert.equal(Mem.memSummary(null), "")
 })
 
-test("memCaption: short enough for the header, from SMBIOS when present", () => {
+test("memCaption: sentence case, from SMBIOS when present: size, type-speed, slots, channels, voltage", () => {
   assert.equal(Mem.memCaption(userInfo), "15.2 GiB · 4 slots")
-  assert.equal(Mem.memCaption(rootInfo), "32 GiB · 2/4 slots · DDR5 4800 / 6000 MT/s")
+  assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · 2 of 4 slots · dual channel · 1.1 V")
+  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · 1 of 4 slots · single channel · 1.1 V")
   assert.equal(Mem.memCaption(null), "")
   assert.equal(Mem.memCaption({ mem: { meminfo_total_mib: 1024, slots_total: 0 } }), "1 GiB")
+  // No voltage, no channel, no type: each part is simply left out.
+  const bare = { mem: { total_installed_mib: 8192, slots_total: 2, slots_populated: 1,
+    dimms: [{ populated: true, locator: "DIMM 0", speed_mts: 3200 }] } }
+  assert.equal(Mem.memCaption(bare), "8 GiB · 3200 MT/s · 1 of 2 slots")
 })
 
-test("usageRows: RAM, swap and VRAM with fractions and text", () => {
+test("usageRows: RAM, swap and VRAM with fractions, text and the urgent flag above 90 %", () => {
   const u = Mem.usageRows(status, userInfo)
   assert.equal(u.length, 3)
-  assert.deepEqual(u[0], { key: "ram", frac: 0.767, value: "77 %", text: "11.7 / 15.2 GiB" })
-  assert.deepEqual(u[1], { key: "swap", frac: 4204 / 31182, value: "13 %", text: "4.1 / 30.5 GiB" })
-  assert.deepEqual(u[2], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB" })
+  assert.deepEqual(u[0], { key: "ram", frac: 0.767, value: "77 %", text: "11.7 / 15.2 GiB", urgent: false })
+  assert.deepEqual(u[1], { key: "swap", frac: 4204 / 31182, value: "13 %", text: "4.1 / 30.5 GiB", urgent: false })
+  assert.deepEqual(u[2], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB", urgent: true })
   // Without the VRAM size, the bar has no fraction but the text keeps the used figure.
   const noInfo = Mem.usageRows(status, null)
-  assert.deepEqual(noInfo[2], { key: "vram", frac: null, value: "—", text: "7.6 GiB" })
+  assert.deepEqual(noInfo[2], { key: "vram", frac: null, value: "—", text: "7.6 GiB", urgent: false })
   // No swap: the row is dropped. Nothing at all: RAM only, empty.
   const noSwap = Mem.usageRows({ mem: { reading: { used_pct: 10, used_mib: 1024, total_mib: 10240, swap_total_mib: 0 } } }, null)
   assert.deepEqual(noSwap.map(r => r.key), ["ram"])
   assert.deepEqual(Mem.usageRows(null, null).map(r => r.key), ["ram"])
-  assert.deepEqual(Mem.usageRows(null, null)[0], { key: "ram", frac: null, value: "—", text: "—" })
+  assert.deepEqual(Mem.usageRows(null, null)[0], { key: "ram", frac: null, value: "—", text: "—", urgent: false })
+})
+
+test("memHeadline: RAM percent as the figure, the absolute figures in its label", () => {
+  assert.deepEqual(Mem.memHeadline(status, "RAM"), { value: "77 %", valueLabel: "RAM · 11.7 / 15.2 GiB", urgent: false })
+  assert.deepEqual(Mem.memHeadline(null, "RAM"), { value: "—", valueLabel: "RAM", urgent: false })
+  const full = { mem: { reading: { used_pct: 95, used_mib: 14800, total_mib: 15591 } } }
+  assert.deepEqual(Mem.memHeadline(full, "RAM"), { value: "95 %", valueLabel: "RAM · 14.5 / 15.2 GiB", urgent: true })
 })

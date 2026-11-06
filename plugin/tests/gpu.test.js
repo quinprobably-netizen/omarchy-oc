@@ -117,40 +117,50 @@ test("clampClockEdit: the pair the daemon sees stays valid", () => {
   assert.equal(G.clampClockEdit("min", 700.4, null, null, null), 700)
 })
 
-test("gpuHeadline: vendor, PCIe generation, ReBAR; temp · W on the right", () => {
+test("gpuHeadline: vendor, PCIe generation, ReBAR; the temperature figure labelled with the sensor and draw", () => {
   const h = G.gpuHeadline(status, info)
   assert.equal(h.caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB")
-  assert.equal(h.right, "38° · 42 W")
+  assert.equal(h.value, "38 °C")
+  assert.equal(h.valueLabel, "GPU · 42 W")
   assert.equal(G.gpuHeadline(status, null).caption, "Arc A580")
   assert.equal(G.gpuHeadline(null, null).caption, "")
-  assert.equal(G.gpuHeadline(null, null).right, "—")
+  assert.equal(G.gpuHeadline(null, null).value, "—")
+  assert.equal(G.gpuHeadline(null, null).valueLabel, "GPU")
+  assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 51 } } }, null).valueLabel, "GPU")
   const evil = { gpu: { name: "<b>x</b>", pcie_link: { speed: "8.0 GT/s PCIe", width: 16 }, resizable_bar: false } }
   assert.equal(G.gpuHeadline(status, evil).caption, "‹b›x‹/b› · PCIe 3.0 ×16")
 })
 
-test("chartSeries: the three series with their own scales and latest-value labels", () => {
+test("chartSeries: the three series with their own scales, each label over its scale top", () => {
   const s = G.chartSeries(status, { clock: "#b57bff", temp: "#e8c26a", power: "#ff6b8b" })
   assert.equal(s.length, 3)
+  // A null sample is a gap; the clock scale is 0..rp0.
   assert.deepEqual(s[0].values, [600, 600, NaN, 2400])
   assert.equal(s[0].color, "#b57bff")
-  assert.equal(s[0].label, "2400 MHz")
-  // xe reports act_mhz 0 while the GT sleeps in rc6: a gap, not a drop to 0,
-  // and the legend says so when the latest sample is one.
+  assert.equal(s[0].label, "2400 / 2400 MHz")
+  assert.deepEqual([s[0].min, s[0].max], [0, 2400])
+  // xe reports act_mhz 0 while the GT sleeps in rc6: plotted as 0 (the
+  // floor), not a gap, and the legend says "idle" while the latest sample
+  // is one.
   const idle = { history: { series: { gpu_mhz: [600, 0, 600, 0] } } }
   const si = G.chartSeries(idle, {}, "idle")
-  assert.deepEqual(si[0].values, [600, NaN, 600, NaN])
-  assert.equal(si[0].label, "idle")
-  assert.equal(G.chartSeries(idle, {})[0].label, "idle")
-  assert.equal(G.chartSeries({ history: { series: { gpu_mhz: [0, 600] } } }, {})[0].label, "600 MHz")
-  assert.deepEqual([s[0].min, s[0].max], [0, 2400])
-  assert.equal(s[1].label, "40 °C")
+  assert.deepEqual(si[0].values, [600, 0, 600, 0])
+  assert.equal(si[0].label, "idle / 4000 MHz")
+  assert.equal(G.chartSeries(idle, {})[0].label, "idle / 4000 MHz")
+  assert.equal(G.chartSeries({ history: { series: { gpu_mhz: [0, 600] } } }, {})[0].label, "600 / 4000 MHz")
+  assert.equal(s[1].label, "40 / 100 °C")
   assert.deepEqual([s[1].min, s[1].max], [0, 100])
-  assert.equal(s[2].label, "120 W")
+  assert.equal(s[2].label, "120 / 250 W")
   assert.deepEqual([s[2].min, s[2].max], [0, 250])
+  // The power scale is the PL1 slider's top, so the line and the slider agree.
+  const big = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
+  assert.equal(G.chartSeries(big, {})[2].label, "10 / 390 W")
+  assert.equal(G.chartSeries(big, {})[2].max, 390)
   const empty = G.chartSeries(null, {})
   assert.equal(empty.length, 3)
   assert.deepEqual(empty[0].values, [])
-  assert.equal(empty[0].label, "— MHz")
+  assert.equal(empty[0].label, "— / 4000 MHz")
+  assert.equal(empty[1].label, "— / 100 °C")
 })
 
 test("profileOptions and throttleText", () => {
