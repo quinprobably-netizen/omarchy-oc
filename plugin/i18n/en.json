@@ -16,7 +16,7 @@
   "pending.revert": "Revert",
   "pending.short": "Keep \"%1\"? %2 s",
   "alert.clear": "Clear",
-  "keys.legend": "Tab controls · ←→ adjust · Enter activates · ↑↓ pages · Esc closes",
+  "keys.legend": "Tab controls · ←→ adjust · Enter activates · ? help · ↑↓ pages · Esc closes",
   "keys.legend.short": "↑↓ pages · Esc closes",
   "keys.legend.edit": "Tab next · Enter adds · Esc cancels",
   "offline.reason": "omarchy-ocd is not running (no daemon at %1).",

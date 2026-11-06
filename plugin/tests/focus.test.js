@@ -131,3 +131,57 @@ test("items lists a Repeater's delegates or one property of each", () => {
   assert.deepEqual(F.items(null), [])
   assert.deepEqual(F.items({ count: 0, itemAt: () => null }), [])
 })
+
+// ---- "?" help: the tip a focused control belongs to -----------------------
+
+const tip = (text, extra) => Object.assign({ isInfoTip: true, visible: true, text }, extra || {})
+const box = (kids, extra) => Object.assign({ visible: true, children: kids || [] }, extra || {})
+
+test("collectTips walks the tree in order, skipping hidden subtrees and empty tips", () => {
+  const a = tip("A"), b = tip("B"), hidden = tip("H", { visible: false }), empty = tip("")
+  const page = box([
+    box([a]),
+    box([box([hidden, empty])]),
+    box([b]),
+    box([tip("inside collapsed")], { visible: false }),
+    null,
+  ])
+  assert.deepEqual(F.collectTips(page), [a, b])
+  assert.deepEqual(F.collectTips(null), [])
+  // A tip is a leaf: nothing under it is walked.
+  const t = tip("T", { children: [tip("nested")] })
+  assert.deepEqual(F.collectTips(t), [t])
+  // A QML children list has `length` and indexes; anything else is empty.
+  assert.deepEqual(F.collectTips(box(null, { children: undefined })), [])
+})
+
+test("nearestTip takes the lowest tip still above the limit", () => {
+  const a = tip("A"), b = tip("B"), c = tip("C")
+  const entries = [{ tip: a, top: 0 }, { tip: b, top: 40 }, { tip: c, top: 90 }]
+  assert.equal(F.nearestTip(entries, 60), b)
+  assert.equal(F.nearestTip(entries, 100), c)
+  assert.equal(F.nearestTip(entries, 20), a)
+  // Nothing above: a control that sits before the first heading.
+  assert.equal(F.nearestTip(entries, 0), null)
+  assert.equal(F.nearestTip([], 50), null)
+  // A tip whose top is exactly at the limit is the next section's.
+  assert.equal(F.nearestTip(entries, 40), a)
+})
+
+test("helpFor maps page positions and picks the heading above the control", () => {
+  // Page: heading A (tip at y 0), control 1 at 20..40, heading B (tip at
+  // y 60), control 2 at 80..100 with a tip on its own row (y 85).
+  const tipA = tip("A"), tipB = tip("B"), rowTip = tip("row")
+  const ctl1 = { visible: true }, ctl2 = { visible: true }, before = { visible: true }
+  const pos = new Map([[tipA, 0], [ctl1, 20], [tipB, 60], [ctl2, 80], [rowTip, 85], [before, -10]])
+  const page = box([tipA, ctl1, tipB, box([ctl2, rowTip])])
+  const rect = (it) => (pos.has(it) ? { y: pos.get(it), height: it === ctl1 || it === ctl2 ? 20 : 10 } : null)
+  assert.equal(F.helpFor(page, ctl1, rect), tipA)
+  assert.equal(F.helpFor(page, ctl2, rect), rowTip)
+  assert.equal(F.helpFor(page, before, rect), null)
+  assert.equal(F.helpFor(page, null, rect), null)
+  assert.equal(F.helpFor(null, ctl1, rect), null)
+  assert.equal(F.helpFor(page, ctl1, null), null)
+  // A control with no position has no help.
+  assert.equal(F.helpFor(page, { visible: true }, rect), null)
+})

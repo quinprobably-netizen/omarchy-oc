@@ -21,7 +21,8 @@ import "components"
 //
 // In the panel: ↑/↓ walk the rail, Tab/Shift+Tab move inside a page,
 // ←/→ adjust the control under the cursor, Enter keeps pending settings or
-// activates that control, Esc cancels what a page has open, else closes.
+// activates that control, ? (or F1) opens the help of the section that
+// control is in, Esc cancels what a page has open, else closes.
 Panel {
   id: root
 
@@ -70,7 +71,7 @@ Panel {
   // close), and the field handles Tab, Enter and Esc itself. Cleared
   // whenever the page changes or the panel opens.
   property bool textEditing: false
-  onPageChanged: textEditing = false
+  onPageChanged: { textEditing = false; hideHelp() }
   // The keyboard back to the panel's key catcher (a field letting go).
   function restoreKeys() { keyCatcher.forceActiveFocus() }
 
@@ -276,6 +277,7 @@ Panel {
   Timer { id: legendTimer; interval: 4000; onTriggered: root.legendIntro = false }
 
   onOpenedChanged: {
+    hideHelp()
     if (!opened) return
     legendIntro = true
     legendTimer.restart()
@@ -398,11 +400,44 @@ Panel {
     if (p && typeof p.cursor === "number") p.cursor = -1
   }
 
-  // Esc first closes what the page has open (an armed chip, the add-rule
-  // card, a profile picker, an armed calibrate): a page may offer
-  // `cancel()`, true when it closed something. Only then does Esc close
-  // the panel.
+  // The "?" help of the focused control's section, for the keyboard: "?"
+  // (or F1) holds open the InfoTip nearest above the control (lib/focus.js
+  // helpFor walks the page, so pages need no wiring); pressing it again,
+  // Esc, or moving the cursor lets go. Nothing is drawn at rest.
+  property var helpTip: null
+  function toggleHelp() {
+    if (helpTip) { hideHelp(); return }
+    var p = pageLoader.item
+    var f = p ? p.focused : null
+    if (!f) return
+    var t = Focus.helpFor(p, f, function(it) {
+      if (!it || typeof it.mapToItem !== "function") return null
+      var pt = it.mapToItem(p, 0, 0)
+      return { y: pt.y, height: Number(it.height) || 0 }
+    })
+    if (!t) return
+    t.keyOpen = true
+    helpTip = t
+    ensureVisible(t)
+  }
+  function hideHelp() {
+    // A tip of a page that has since unloaded reads as null.
+    if (helpTip) helpTip.keyOpen = false
+    helpTip = null
+  }
+  // The cursor moved (Tab, the bars, a page change, a control that went
+  // away): the help follows the cursor, so it closes.
+  readonly property var focusedControl: pageLoader.item && pageLoader.item.focused !== undefined
+    ? pageLoader.item.focused : null
+  onFocusedControlChanged: hideHelp()
+  onBarCursorChanged: hideHelp()
+
+  // Esc first lets go of the keyboard help, then closes what the page has
+  // open (an armed chip, the add-rule card, a profile picker, an armed
+  // calibrate): a page may offer `cancel()`, true when it closed
+  // something. Only then does Esc close the panel.
   function escapeKey() {
+    if (helpTip) { hideHelp(); return }
     var p = pageLoader.item
     if (p && typeof p.cancel === "function" && p.cancel()) return
     close()
@@ -505,6 +540,14 @@ Panel {
       }
       onCloseRequested: root.escapeKey()
       onTabRequested: function(direction) { root.tabKey(direction) }
+      // "?" (and F1, which the catcher leaves unaccepted) open the help of
+      // the focused control's section; see toggleHelp.
+      onTextKey: function(t, modifiers) { if (t === "?") root.toggleHelp() }
+      Keys.onPressed: function(event) {
+        if (event.accepted || root.textEditing || event.key !== Qt.Key_F1) return
+        root.toggleHelp()
+        event.accepted = true
+      }
 
       // The body scrolls when a page is taller than the screen allows (the
       // shell caps the card at the available height). Keyboard focus and

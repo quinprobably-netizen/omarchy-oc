@@ -4,13 +4,19 @@ import qs.Commons
 import qs.Commons as Commons
 
 // The one place help prose lives: a small dim "?" that shows `text` on
-// hover. Pages put explanations here instead of on screen, so what is on
-// screen is data and controls. Renders nothing when `text` is empty.
+// hover, or while the panel holds it open for the keyboard ("?" on a
+// focused control; lib/focus.js helpFor picks the tip). Pages put
+// explanations here instead of on screen, so what is on screen is data
+// and controls. Renders nothing when `text` is empty.
 Item {
   id: tip
 
   required property var root
   property string text: ""
+  // Held open by the panel for the keyboard (Panel.toggleHelp).
+  property bool keyOpen: false
+  // The marker helpFor() walks a page for.
+  readonly property bool isInfoTip: true
 
   visible: text !== ""
   implicitWidth: visible ? glyph.implicitWidth + Style.space(4) : 0
@@ -21,7 +27,7 @@ Item {
     anchors.centerIn: parent
     textFormat: Text.PlainText
     text: "?"
-    color: area.containsMouse ? tip.root.fg : tip.root.dim2
+    color: area.containsMouse || tip.keyOpen ? tip.root.fg : tip.root.dim2
     font.family: tip.root.fontFamily
     font.pixelSize: Style.font.caption
     font.bold: true
@@ -36,8 +42,8 @@ Item {
   }
 
   ToolTip {
-    visible: tip.visible && area.containsMouse
-    delay: 250
+    visible: tip.visible && (area.containsMouse || tip.keyOpen)
+    delay: tip.keyOpen ? 0 : 250
     contentItem: Text {
       textFormat: Text.PlainText
       text: tip.text

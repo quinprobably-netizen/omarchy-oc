@@ -16,6 +16,10 @@
 //   keyStep(dx)              Left/Right, dx −1 or 1
 //   keyActivate()            Enter/Space; without it a `clicked` signal
 //   keyEnter()               called when the cursor lands on it
+//
+// "?" on a focused control opens the help of the section it belongs to:
+// helpFor() finds the InfoTip (an item with `isInfoTip`) nearest above
+// the control in the page, so pages need no wiring of their own.
 
 function usable(item) {
   if (!item) return false
@@ -112,9 +116,54 @@ function items(rep, key) {
   return out
 }
 
+// Every visible InfoTip with text under `item`, in tree order. A hidden
+// subtree (a collapsed section) is skipped whole.
+function collectTips(item, out) {
+  out = out || []
+  if (!item || item.visible === false) return out
+  if (item.isInfoTip === true) {
+    if (typeof item.text === "string" && item.text !== "") out.push(item)
+    return out
+  }
+  var kids = item.children
+  var n = kids && typeof kids.length === "number" ? kids.length : 0
+  for (var i = 0; i < n; i++) collectTips(kids[i], out)
+  return out
+}
+
+// Of `entries` ({tip, top}), the tip whose top is lowest on the page while
+// still above `limit`: the heading nearest above a control, or a tip on
+// the control's own row. Null when every tip is below.
+function nearestTip(entries, limit) {
+  var best = null
+  for (var i = 0; i < entries.length; i++) {
+    var e = entries[i]
+    if (!(e.top < limit)) continue
+    if (best === null || e.top > best.top) best = e
+  }
+  return best ? best.tip : null
+}
+
+// The help tip for `item` (a focused control) inside `page`: the InfoTip
+// nearest above the control's bottom edge. `rect(x)` gives an item's
+// {y, height} in page coordinates (mapToItem in QML).
+function helpFor(page, item, rect) {
+  if (!page || !item || typeof rect !== "function") return null
+  var r = rect(item)
+  if (!r) return null
+  var tips = collectTips(page)
+  var entries = []
+  for (var i = 0; i < tips.length; i++) {
+    var t = rect(tips[i])
+    if (t) entries.push({ tip: tips[i], top: t.y })
+  }
+  return nearestTip(entries, r.y + r.height)
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     usable: usable, next: next, current: current, step: step, activate: activate, enter: enter,
-    clamp: clamp, moveIndex: moveIndex, optionValues: optionValues, optionStep: optionStep, items: items
+    clamp: clamp, moveIndex: moveIndex, optionValues: optionValues, optionStep: optionStep, items: items,
+    collectTips: collectTips, nearestTip: nearestTip, helpFor: helpFor
   }
 }
