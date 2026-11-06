@@ -21,14 +21,26 @@ Item {
 
   signal toggled(bool checked)
 
+  // The state just asked for, shown at once until `checked` catches up
+  // (a live edit is echoed up to ~1 s later) or 1.5 s pass.
+  property var requested: null
+  readonly property bool shownChecked: requested !== null ? requested : checked
+  onCheckedChanged: if (checked === requested) requested = null
+  Timer { id: requestTimer; interval: 1500; onTriggered: toggle.requested = null }
+  function request(on) {
+    requested = on
+    requestTimer.restart()
+    toggled(on)
+  }
+
   readonly property color dim: Qt.darker(foreground, 1.4)
 
   implicitWidth: row.implicitWidth
   implicitHeight: row.implicitHeight
   opacity: enabled ? 1 : 0.45
 
-  function keyActivate() { toggled(!checked) }
-  function keyStep(dx) { if ((dx > 0) !== checked) toggled(dx > 0) }
+  function keyActivate() { request(!shownChecked) }
+  function keyStep(dx) { if ((dx > 0) !== shownChecked) request(dx > 0) }
 
   CursorRing { visible: toggle.hasCursor; foreground: toggle.foreground; accent: toggle.accent }
 
@@ -54,8 +66,8 @@ Item {
       width: Style.space(30)
       height: Style.space(16)
       radius: Style.cornerRadius > 0 ? height / 2 : 0
-      color: toggle.checked ? toggle.accent : "transparent"
-      border.width: toggle.checked ? 0 : 1
+      color: toggle.shownChecked ? toggle.accent : "transparent"
+      border.width: toggle.shownChecked ? 0 : 1
       border.color: Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, mouse.containsMouse ? 0.6 : 0.35)
       Behavior on color { ColorAnimation { duration: Style.duration(120) } }
 
@@ -64,8 +76,8 @@ Item {
         height: width
         radius: Style.cornerRadius > 0 ? width / 2 : 0
         anchors.verticalCenter: parent.verticalCenter
-        x: toggle.checked ? parent.width - width - Style.space(3) : Style.space(3)
-        color: toggle.checked ? Commons.Color.background : Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, 0.55)
+        x: toggle.shownChecked ? parent.width - width - Style.space(3) : Style.space(3)
+        color: toggle.shownChecked ? Commons.Color.background : Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, 0.55)
         Behavior on x { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
       }
     }
@@ -77,6 +89,6 @@ Item {
     enabled: toggle.enabled
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
-    onClicked: toggle.toggled(!toggle.checked)
+    onClicked: toggle.request(!toggle.shownChecked)
   }
 }

@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "lib/focus.js" as Focus
 import "components"
 
 // Overclock: bar widget + panel for the omarchy-ocd tuning daemon.
@@ -70,11 +71,15 @@ Panel {
   // Layout and colour roles shared by every page. Colours derive from the
   // theme so the panel follows it; each role means one thing everywhere.
   readonly property real labelWidth: Style.space(96)
-  readonly property color clockColor: accent                         // clocks, the main series
-  readonly property color tempColor: urgent                          // temperatures
-  readonly property color powerColor: Qt.tint(fg, Qt.rgba(accent.r, accent.g, accent.b, 0.35)) // live draw / use
-  readonly property color stockColor: fg                             // the stock tick on a track
-  readonly property color okColor: accent                            // passed, healthy
+  // Data marks (sparklines, bars, slider fills) are a tinted accent so the
+  // full accent stays for state: a toggle that is on, the active chip, the
+  // primary button. Temperature is neutral and only urgent when hot.
+  readonly property color dataColor: Qt.tint(fg, Qt.rgba(accent.r, accent.g, accent.b, 0.55))
+  readonly property color clockColor: dataColor                      // clocks, the main series
+  readonly property color tempColor: Qt.rgba(fg.r, fg.g, fg.b, 0.8)  // temperatures
+  readonly property color powerColor: Qt.rgba(fg.r, fg.g, fg.b, 0.5) // live draw / use
+  readonly property color stockColor: Qt.rgba(fg.r, fg.g, fg.b, 0.7) // the stock tick on a track
+  readonly property color okColor: fg                                // passed (with a ✓ glyph)
 
   // The footer line under every page: an error stays until the next request;
   // a daemon message ("Applied "stock"") shows for a few seconds after it
@@ -187,6 +192,7 @@ Panel {
   }
 
   function showPage(name) {
+    barCursor = -1
     page = String(name)
     railCursor = Model.pageIndex(page)
   }
@@ -220,12 +226,56 @@ Panel {
 
   // The page's own keyboard cursor (lib/focus.js): each page keeps
   // `cursor` (−1: none) over its `focusables`; a new page starts at −1.
+  // The Keep/Revert and Discard/Apply buttons under every page join the
+  // Tab ring after the page's own controls: barCursor indexes barKeys().
+  property int barCursor: -1
+  function barKeys() {
+    var k = []
+    if (pendingBar.shown) k.push("keep", "revert")
+    if (stageBar.shown) k.push("discard", "apply")
+    return k
+  }
+  readonly property string barCursorKey: {
+    var k = barKeys()
+    return barCursor >= 0 && barCursor < k.length ? k[barCursor] : ""
+  }
+  function pressBar(key) {
+    if (key === "keep") keep()
+    else if (key === "revert") revert()
+    else if (key === "discard") discardStaged()
+    else if (key === "apply") applyStaged()
+  }
+  // Tab through the page, then the bars, then back round to the page.
+  function tabAll(direction) {
+    var p = pageLoader.item
+    var keys = barKeys()
+    var pageItems = p && p.focusables ? p.focusables : []
+    var d = direction < 0 ? -1 : 1
+    if (barCursor >= 0) {
+      var nb = barCursor + d
+      if (nb >= 0 && nb < keys.length) { barCursor = nb; return }
+      barCursor = -1
+      if (p && typeof p.tabRequested === "function") { p.cursor = -1; p.tabRequested(d) }
+      return
+    }
+    var cur = p && typeof p.cursor === "number" ? p.cursor : -1
+    var nxt = Focus.next(pageItems, cur, d)
+    var wrapped = nxt < 0 || (cur >= 0 && (d > 0 ? nxt <= cur : nxt >= cur)) || (cur < 0 && d < 0)
+    if (keys.length > 0 && wrapped) {
+      clearPageCursor()
+      barCursor = d > 0 ? 0 : keys.length - 1
+      return
+    }
+    if (p && typeof p.tabRequested === "function") p.tabRequested(d)
+  }
+
   function pageHasCursor() {
     var p = pageLoader.item
     return !!p && typeof p.cursor === "number" && p.cursor >= 0
   }
 
   function clearPageCursor() {
+    barCursor = -1
     var p = pageLoader.item
     if (p && typeof p.cursor === "number") p.cursor = -1
   }
@@ -256,7 +306,7 @@ Panel {
     horizontalMargin: 6
     active: root.urgentState
     activeColor: root.urgent
-    tooltipText: Model.tooltip(root.status, root.alive)
+    tooltipText: Model.tooltip(root.status, root.alive, root.favourites)
     onPressed: function(b) { root.barPressed(b) }
   }
 
@@ -268,7 +318,7 @@ Panel {
     text: Model.profileIcon(root.active)
     active: root.urgentState
     activeColor: root.urgent
-    tooltipText: Model.tooltip(root.status, root.alive)
+    tooltipText: Model.tooltip(root.status, root.alive, root.favourites)
     onPressed: function(b) { root.barPressed(b) }
   }
 
@@ -282,8 +332,8 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(540))
-    // One frame for every page: short pages don't shrink the popover.
-    contentHeight: panel.fittedContentHeight(Math.max(body.implicitHeight, Style.space(560)))
+    // A floor so short pages keep a steady frame; tall pages grow past it.
+    contentHeight: panel.fittedContentHeight(Math.max(body.implicitHeight, Style.space(470)))
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -294,6 +344,11 @@ Panel {
       // settings, else activates the focused control. Esc closes.
       onMoveRequested: function(dx, dy) {
         var p = pageLoader.item
+        if (dy === 0 && root.barCursor >= 0) {
+          var n = root.barKeys().length
+          root.barCursor = Math.max(0, Math.min(n - 1, root.barCursor + dx))
+          return
+        }
         if (dy === 0 && root.pageHasCursor() && typeof p.stepFocused === "function") {
           p.stepFocused(dx)
           return
@@ -302,16 +357,17 @@ Panel {
         root.cursorActive = true
         root.moveRail(dy !== 0 ? dy : dx)
       }
+      // Enter acts on whatever has the cursor; with no cursor anywhere it
+      // keeps pending settings (never behind a focused control's back).
       onActivateRequested: {
-        if (root.pending) root.keep()
-        else if (pageLoader.item && typeof pageLoader.item.activate === "function") pageLoader.item.activate()
+        if (root.barCursorKey !== "") root.pressBar(root.barCursorKey)
+        else if (root.pageHasCursor() && typeof pageLoader.item.activate === "function") pageLoader.item.activate()
+        else if (root.pending) root.keep()
       }
       onCloseRequested: root.close()
       onTabRequested: function(direction) {
-        if (pageLoader.item && typeof pageLoader.item.tabRequested === "function") {
-          root.cursorActive = false
-          pageLoader.item.tabRequested(direction)
-        }
+        root.cursorActive = false
+        root.tabAll(direction)
       }
 
       Row {
@@ -348,14 +404,18 @@ Panel {
           }
 
           PendingBar {
+            id: pendingBar
             width: parent.width
+            cursorOn: root.barCursorKey === "keep" || root.barCursorKey === "revert" ? root.barCursorKey : ""
             root: root
             onKeep: root.keep()
             onRevert: root.revert()
           }
 
           StageBar {
+            id: stageBar
             width: parent.width
+            cursorOn: root.barCursorKey === "discard" || root.barCursorKey === "apply" ? root.barCursorKey : ""
             root: root
             onApply: root.applyStaged()
             onDiscard: root.discardStaged()

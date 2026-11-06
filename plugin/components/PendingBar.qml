@@ -15,6 +15,9 @@ Item {
 
   required property var root
 
+  // Keyboard cursor from Panel.qml: "" or one of the button keys.
+  property string cursorOn: ""
+
   signal keep()
   signal revert()
 
@@ -67,6 +70,7 @@ Item {
       }
       Button {
         id: keepButton
+        hasCursor: bar.cursorOn === "keep"
         anchors.verticalCenter: parent.verticalCenter
         text: bar.root.strings.t("pending.keep")
         fontSize: Style.font.caption
@@ -79,6 +83,7 @@ Item {
       }
       Button {
         id: revertButton
+        hasCursor: bar.cursorOn === "revert"
         anchors.verticalCenter: parent.verticalCenter
         text: bar.root.strings.t("pending.revert")
         fontSize: Style.font.caption

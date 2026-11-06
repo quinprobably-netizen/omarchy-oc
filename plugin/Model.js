@@ -892,7 +892,9 @@ function barLabel(st, alive, mode) {
 
 // Shown by the bar's shared tooltip, whose text format the plugin cannot
 // set, so every daemon-supplied string goes through plain().
-function tooltip(st, alive) {
+// `favourites` (optional, the csv setting) adds the right-click hint so
+// the gesture that changes the profile is never invisible.
+function tooltip(st, alive, favourites) {
   if (!st || !alive) return "omarchy-ocd is not running"
   var lines = []
   var head = profileLabel(st.active)
@@ -907,6 +909,8 @@ function tooltip(st, alive) {
   var g = st.gpu
   if (g && g.reading) lines.push(plain(g.name || "GPU") + " " + fmt(g.reading.act_mhz, 0, " MHz") + " · " + fmt(g.reading.temp, 0, " °C") + " · " + fmt(g.reading.power_w, 0, " W"))
   if (st.alert) lines.push("Alert: " + plain(st.alert))
+  var favs = String(favourites || "").split(",").map(function(x) { return x.trim() }).filter(function(x) { return x !== "" })
+  if (favs.length > 1) lines.push("Right-click: next of " + favs.map(function(n) { return plain(profileLabel(n)) }).join(" → "))
   return lines.join("\n")
 }
 
@@ -992,8 +996,14 @@ function settleInflight(inflight, st) {
 // to show.
 var DISCONNECTED = "disconnected"
 
+// A request can succeed while some writes in it fail: the apply report
+// lists them under `errors` ("fast_limit: SMU refused"). Those are shown
+// as the footer error so a partial apply is never silent.
 function requestError(ok, r) {
-  if (ok) return ""
+  if (ok) {
+    var errs = r && typeof r === "object" && r.report && r.report.errors ? r.report.errors : []
+    return errs.length > 0 ? "Not applied: " + errs.map(plain).join(" · ") : ""
+  }
   if (r === DISCONNECTED) return ""
   return r === null || r === undefined || r === "" ? "request failed" : String(r)
 }

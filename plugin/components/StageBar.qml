@@ -15,6 +15,9 @@ Item {
 
   required property var root
 
+  // Keyboard cursor from Panel.qml: "" or one of the button keys.
+  property string cursorOn: ""
+
   signal apply()
   signal discard()
 
@@ -69,6 +72,7 @@ Item {
       }
       Button {
         id: discardButton
+        hasCursor: bar.cursorOn === "discard"
         anchors.verticalCenter: parent.verticalCenter
         text: bar.root.strings.t("stage.discard")
         fontSize: Style.font.caption
@@ -79,6 +83,7 @@ Item {
       }
       Button {
         id: applyButton
+        hasCursor: bar.cursorOn === "apply"
         anchors.verticalCenter: parent.verticalCenter
         text: bar.root.strings.t("stage.apply")
         tooltipText: bar.profile !== "" ? bar.root.strings.t("stage.apply.to").arg(bar.profile) : ""

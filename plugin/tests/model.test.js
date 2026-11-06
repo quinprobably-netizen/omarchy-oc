@@ -875,3 +875,15 @@ test("tileSeries: GPU rc6 blips of 1-2 samples hold the clock; longer idle stays
   const st = { gpu: {}, history: { t: [1,2,3,4,5,6,7,8,9], series: { gpu_mhz: [800, 0, 0, 900, 0, 0, 0, 0, 700] } } }
   assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [800, 800, 800, 900, 0, 0, 0, 0, 700])
 })
+
+test("requestError: a successful apply with failed writes is reported", () => {
+  assert.equal(M.requestError(true, { report: { changed: ["epp"], errors: [], notes: [] } }), "")
+  assert.equal(M.requestError(true, { report: { errors: ["fast_limit: SMU refused", "co_all: busy"] } }), "Not applied: fast_limit: SMU refused · co_all: busy")
+  assert.equal(M.requestError(true, null), "")
+})
+
+test("tooltip: names the right-click favourites", () => {
+  const st = { active: "stock", profiles: [], cpu: {}, gpu: null }
+  assert.match(M.tooltip(st, true, "eco,balanced,performance"), /Right-click: next of Eco → Balanced → Perf/)
+  assert.doesNotMatch(M.tooltip(st, true, ""), /Right-click/)
+})

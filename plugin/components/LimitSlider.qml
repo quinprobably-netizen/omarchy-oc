@@ -39,7 +39,13 @@ Item {
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color stockColor: foreground
-  property color useColor: Qt.tint(foreground, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
+  property color useColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.5)
+  // The filled part of the track: a data colour, not the state accent.
+  property color fillColor: Qt.tint(foreground, Qt.rgba(accent.r, accent.g, accent.b, 0.55))
+  // A small "reset" link on the readout's second line while a value is
+  // set; reset() asks the caller to hand the limit back to stock.
+  property string resetText: ""
+  signal reset()
   // The shown value is staged (waits for Apply): the readout says so.
   property bool staged: false
   property string stagedText: "staged"
@@ -95,7 +101,10 @@ Item {
 
   Timer { id: keyHold; interval: 1500; onTriggered: slider.keyValue = null }
 
-  implicitHeight: showRange ? Style.space(34) : Style.space(30)
+  readonly property bool hasUse: Model.num(use) !== null
+  // Range ends sit under the live-use strip when there is one.
+  readonly property real rangeY: Style.space(7) + Style.space(6) + (hasUse ? Style.space(11) : Style.space(5))
+  implicitHeight: showRange ? (hasUse ? Style.space(40) : Style.space(34)) : Style.space(30)
   opacity: active ? 1 : 0.45
 
   CursorRing { visible: slider.hasCursor; foreground: slider.foreground; accent: slider.accent }
@@ -140,7 +149,7 @@ Item {
         height: parent.height
         radius: parent.radius
         width: slider.hasValue ? parent.width * slider.frac(slider.shownValue) : 0
-        color: slider.accent
+        color: slider.staged ? slider.accent : slider.fillColor
         Behavior on width {
           enabled: !slider.dragging
           NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }
@@ -204,7 +213,7 @@ Item {
     Text {
       visible: slider.showRange
       anchors.left: track.left
-      y: track.y + track.height + Style.space(6)
+      y: slider.rangeY
       textFormat: Text.PlainText
       text: Model.fmt(slider.from, 0) + slider.unit
       color: slider.dim
@@ -215,7 +224,7 @@ Item {
     Text {
       visible: slider.showRange
       anchors.right: track.right
-      y: track.y + track.height + Style.space(6)
+      y: slider.rangeY
       textFormat: Text.PlainText
       text: Model.fmt(slider.to, 0) + slider.unit
       color: slider.dim
@@ -290,6 +299,25 @@ Item {
       color: slider.dim
       font.family: slider.fontFamily
       font.pixelSize: Style.font.caption - 1
+    }
+    Text {
+      id: resetLink
+      visible: !slider.staged && slider.note === "" && slider.resetText !== "" && Model.num(slider.value) !== null && slider.active
+      anchors.right: parent.right
+      textFormat: Text.PlainText
+      text: slider.resetText
+      color: resetMouse.containsMouse ? slider.foreground : slider.dim
+      font.family: slider.fontFamily
+      font.pixelSize: Style.font.caption - 1
+      font.underline: resetMouse.containsMouse
+      MouseArea {
+        id: resetMouse
+        anchors.fill: parent
+        anchors.margins: -Style.space(3)
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: slider.reset()
+      }
     }
     Text {
       visible: slider.staged

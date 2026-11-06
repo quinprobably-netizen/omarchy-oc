@@ -23,6 +23,19 @@ Rectangle {
 
   signal changed(string value)
 
+  // The value just clicked, shown at once until `value` catches up (the
+  // daemon echoes a live edit up to ~1 s later) or 1.5 s pass, so a click
+  // never looks ignored.
+  property string requested: ""
+  readonly property string shownValue: requested !== "" ? requested : value
+  onValueChanged: if (value === requested) requested = ""
+  Timer { id: requestTimer; interval: 1500; onTriggered: seg.requested = "" }
+  function request(v) {
+    requested = v
+    requestTimer.restart()
+    changed(v)
+  }
+
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property int pad: Style.space(2)
 
@@ -30,8 +43,8 @@ Rectangle {
   function labelOf(o) { return o && typeof o === "object" && o.label !== undefined ? String(o.label) : String(o) }
 
   function keyStep(dx) {
-    var v = Focus.optionStep(Focus.optionValues(options), value, dx)
-    if (v !== null) changed(v)
+    var v = Focus.optionStep(Focus.optionValues(options), shownValue, dx)
+    if (v !== null) request(v)
   }
 
   implicitWidth: row.implicitWidth + pad * 2
@@ -55,7 +68,7 @@ Rectangle {
         id: cell
         required property var modelData
         readonly property string v: seg.valueOf(modelData)
-        readonly property bool on: v === seg.value
+        readonly property bool on: v === seg.shownValue
 
         implicitWidth: label.implicitWidth + Style.space(16)
         implicitHeight: label.implicitHeight + Style.space(6)
@@ -83,7 +96,7 @@ Rectangle {
           enabled: seg.enabled
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: if (!cell.on) seg.changed(cell.v)
+          onClicked: if (!cell.on) seg.request(cell.v)
         }
       }
     }
