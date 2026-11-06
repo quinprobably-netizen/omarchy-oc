@@ -393,12 +393,13 @@ test("the default run: 30 min (not short), per core when the profile sets Curve 
   assert.equal(strings["test.grid.preview"], undefined)
 })
 
-test("the profile is named once on the page: the header verdict, never the caption or the card heading", () => {
+test("the profile is named in the caption (\"On Stock\"); the verdict (non-Stock only) is bare; never the card heading", () => {
   const strings = require("../i18n/en.json")
-  assert.ok(!strings["test.profile"].includes("%1"), "the caption does not repeat the profile")
+  assert.equal(strings["test.profile"], "On %1")
   assert.equal(strings["test.last"], "Last result")
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
-  assert.ok(!/t\("test\.profile"\)\.arg/.test(page))
+  assert.ok(/t\("test\.profile"\)\.arg\(page\.shownProfileLabel\)/.test(page))
+  assert.ok(/page\.shownProfile !== "stock"/.test(page), "Stock is the baseline: no verdict")
   assert.ok(!/t\("test\.last"\)\.arg/.test(page))
   // What a run does is on the "?" in the controls' heading, the one "?"
   // of that section: never beside the Start button, never on screen.

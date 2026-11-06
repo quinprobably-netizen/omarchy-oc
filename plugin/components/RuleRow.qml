@@ -73,7 +73,7 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         implicitWidth: pillText.implicitWidth + Style.space(18) + (rule.warn ? warnRing.width + Style.space(4) : 0)
         implicitHeight: pillText.implicitHeight + Style.space(6)
-        radius: height / 2
+        radius: Style.cornerRadius
         color: rule.picking ? rule.accent
           : pillArea.containsMouse ? Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.4)
           : Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.25)

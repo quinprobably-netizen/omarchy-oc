@@ -271,16 +271,9 @@ Panel {
     function edit(key: string, value: string): void { root.edit(key, Model.ipcValue(value)) }
   }
 
-  // The key legend shows for a few seconds after the panel opens, so a
-  // mouse user learns the keys exist, then again whenever a cursor is in use.
-  property bool legendIntro: false
-  Timer { id: legendTimer; interval: 4000; onTriggered: root.legendIntro = false }
-
   onOpenedChanged: {
     hideHelp()
     if (!opened) return
-    legendIntro = true
-    legendTimer.restart()
     textEditing = false
     cursorActive = false
     railCursor = Model.pageIndex(page)
@@ -599,7 +592,7 @@ Panel {
           }
 
           // The cards (offline, alert, Keep/Revert, Apply) and the result
-          // line, then the page, then the key legend.
+          // line, then the page.
           Column {
             id: pageColumn
             width: body.width - rail.width - body.spacing
@@ -673,21 +666,6 @@ Panel {
               Component.onCompleted: load()
               function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
             }
-
-            // While a keyboard cursor is in use, say which keys do what; a
-            // page with nothing to Tab to (Memory) gets the short form.
-            // While a text field has the keys (the Auto page's Find field),
-            // the field's own keys.
-            Text {
-              visible: root.textEditing || root.legendIntro || root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
-              width: parent.width
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-              text: root.strings.t(root.textEditing ? "keys.legend.edit" : root.hasFocusables() ? "keys.legend" : "keys.legend.short")
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
           }
         }
       }
@@ -742,6 +720,33 @@ Panel {
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
+        }
+      }
+
+      // The key legend: only while a keyboard cursor is in use, pinned to
+      // the panel's foot (never inline with a page). A page with nothing
+      // to Tab to (Memory) gets the short form; while a text field has the
+      // keys (the Auto page's Find field), the field's own keys.
+      Rectangle {
+        id: keyLegend
+        x: pageColumn.x
+        width: pageColumn.width
+        anchors.bottom: parent.bottom
+        height: legendText.implicitHeight + Style.space(4)
+        visible: root.textEditing || root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
+        color: Commons.Color.popups.background
+        z: 3
+        Text {
+          id: legendText
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: root.strings.t(root.textEditing ? "keys.legend.edit" : root.hasFocusables() ? "keys.legend" : "keys.legend.short")
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
         }
       }
     }

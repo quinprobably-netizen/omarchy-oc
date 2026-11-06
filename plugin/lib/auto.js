@@ -173,6 +173,27 @@ function limitsStickOnFallback(st) {
   return !(st.smu && st.smu.stock)
 }
 
+// Whether the active profile sets any CPU SMU power limit (not just the
+// Curve Optimizer): the only thing a fallback cannot take back.
+function activeSetsSmuLimits(st) {
+  if (!st || !st.profiles || st.profiles.length === undefined) return false
+  var keys = ["fast_w", "slow_w", "stapm_w", "tctl_c", "tdc_a", "edc_a"]
+  for (var i = 0; i < st.profiles.length; i++) {
+    var p = st.profiles[i]
+    if (!p || p.name !== st.active) continue
+    var smu = p.tune && p.tune.smu ? p.tune.smu : null
+    if (!smu) return false
+    for (var j = 0; j < keys.length; j++) if (smu[keys[j]] !== null && smu[keys[j]] !== undefined) return true
+    return false
+  }
+  return false
+}
+
+// The one conditional note under "Fall back to".
+function limitsNoteShown(st) {
+  return limitsStickOnFallback(st) && activeSetsSmuLimits(st)
+}
+
 // The Safety heading's "?": the section's one place for help prose, one
 // line per row with the row's label in front ("Apply at boot: kept
 // profiles only. …", "Revert after: how long a risky profile runs …").
@@ -360,7 +381,7 @@ if (typeof module !== "undefined") {
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
-    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, safetyInfo: safetyInfo,
+    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown, safetyInfo: safetyInfo,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,

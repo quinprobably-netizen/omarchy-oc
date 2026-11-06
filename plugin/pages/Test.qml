@@ -108,8 +108,8 @@ Column {
   readonly property var lastResults: T.profileResults(st, shownProfile, Model.profileLabel)
   // Boots that went down with its settings live (profiles[i].crashes).
   readonly property int lastCrashes: T.profileCrashes(st, shownProfile)
-  // "Stock · untested", "Stock · ✓ passed 1 h ago", "Max · ✗ failed".
-  readonly property var verdictLine: T.verdictLine(st, shownProfile, shownProfileLabel, {
+  // "untested", "✓ passed 1 h ago", "✗ failed" (the caption names the profile).
+  readonly property var verdictLine: T.verdictLine(st, shownProfile, "", {
     pass: strings.t("test.result.pass"), fail: strings.t("test.result.fail"), none: strings.t("test.verdict.none")
   })
   // The active profile sets Curve Optimizer: the per-core test is the one
@@ -268,21 +268,20 @@ Column {
   // The corner figure is the elapsed clock while a test runs (the display
   // slot holds numbers only). Otherwise plain text carries the profile's
   // verdict, named like the other pages' figures (no pill: it is a reading,
-  // not a button): "Stock · untested" dim, "Stock · ✓ passed 1 h ago" in
-  // root.okColor, "Max · ✗ failed" urgent. Words and ✓/✗ only; the hollow
-  // ring is the Overview's never-kept mark. The verdict is the one place
-  // the page names the profile; the caption does not repeat it.
+  // not a button): "untested" dim, "✓ passed 1 h ago" in root.okColor,
+  // "✗ failed" urgent. Words and ✓/✗ only. Stock is the baseline: no
+  // verdict. The caption ("On Max") names the profile.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("test.title")
-    caption: page.st ? page.strings.t("test.profile") : page.strings.t("overview.offline")
+    caption: page.st ? page.strings.t("test.profile").arg(page.shownProfileLabel) : page.strings.t("overview.offline")
     value: page.st && page.running ? T.fmtClock(page.elapsed) : ""
     valueLabel: page.strings.t("test.elapsed")
 
     Text {
       id: verdictText
-      visible: !!page.st && !page.running
+      visible: !!page.st && !page.running && page.shownProfile !== "stock"
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: page.verdictLine.text

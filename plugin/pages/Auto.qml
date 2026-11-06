@@ -56,6 +56,9 @@ Column {
   property var fallbackProfiles: []
   property var matchers: []
   readonly property string base: st ? String(st.base || "") : ""
+  // The active profile sets CPU SMU limits and their stock values are
+  // unknown: a fallback leaves them in force until reboot.
+  readonly property bool limitsStick: Auto.limitsNoteShown(st)
   readonly property string fallback: wd ? String(wd.fallback || "") : ""
   // The rule whose profile picker is open (−1: none). Page state, not
   // delegate state, so it survives a rebuilt delegate.
@@ -217,7 +220,7 @@ Column {
   // Cancel) hands the cursor to the next one.
   property int cursor: -1
   readonly property var focusables: [
-    autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
+    autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton, otherwisePick,
     bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, errorsToggle,
     fallbackPick, confirmSeg
   ]
@@ -576,27 +579,30 @@ Column {
     }
   }
 
-  // The base profile: a setting, so a pick-one strip (the Overview's chips
-  // mean "apply"); picking one applies it at once, like everything here.
-  WrapRow {
+  // The base profile: a setting, so the same compact picker as the
+  // watchdog's fallback (the Overview's chips mean "apply"); picking one
+  // applies it at once, like everything here.
+  SettingRow {
     visible: page.alive
-    forceWrap: true
     label: page.strings.t("auto.otherwise")
-    Segmented {
-      id: otherwiseSeg
-      hasCursor: page.focused === otherwiseSeg
+    ProfilePick {
+      id: otherwisePick
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === otherwisePick
       options: page.profiles
+      live: page.base
       warnMarks: true
       urgent: page.dim
-      value: page.base
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.root.applyProfile(v) }
+      pressScale: page.root.pressScale
+      onPicked: function(v) { page.root.applyProfile(v) }
     }
   }
 
   // ---- safety ----
   // Every control here is a plain daemon request that takes effect at
-  // once (boot, watchdog, confirm-seconds), hence "instant". The section's
+  // once (boot, watchdog, confirm-seconds); "instant" is the default, so the
+  // heading carries no hint. The section's
   // one "?" explains its rows (what "kept" is, what an error is, where a
   // fallback lands and what it cannot undo, what Revert after counts).
   SectionLabel {
@@ -604,7 +610,6 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("auto.safety")
-    hint: page.strings.t("auto.instant")
     info: Auto.safetyInfo(page.strings.t, page.st, page.cpuThrottleC)
   }
 
@@ -742,76 +747,31 @@ Column {
   SettingRow {
     visible: page.alive
     label: page.strings.t("auto.watchdog.fallback")
-    Item {
-      id: fallbackPick
-      property bool picking: false
-      // The choice just made, shown at once until the status agrees (the
-      // daemon echoes it up to ~1 s later) or 1.5 s pass.
-      property string requested: ""
-      readonly property string shown: requested !== "" ? requested : page.fallback
-      readonly property bool keyEnabled: page.fallbackProfiles.length > 0
+    Row {
       anchors.verticalCenter: parent.verticalCenter
-      width: picking ? fallbackSeg.implicitWidth : fallbackPill.implicitWidth
-      height: Math.max(fallbackPill.implicitHeight, fallbackSeg.implicitHeight)
+      spacing: Style.space(10)
       enabled: page.wdOn
       opacity: enabled ? 1 : page.root.disabledOpacity
-
-      readonly property string live: page.fallback
-      onLiveChanged: if (live === requested) requested = ""
-      Timer { id: fallbackTimer; interval: 1500; onTriggered: fallbackPick.requested = "" }
-      function pick(v) {
-        picking = false
-        requested = v
-        fallbackTimer.restart()
-        page.request("watchdog", { fallback: v })
-      }
-      function keyActivate() { picking = !picking }
-      function keyStep(dx) {
-        var v = Focus.optionStep(Focus.optionValues(page.fallbackProfiles), shown, dx)
-        if (v !== null) pick(v)
-      }
-      HoverHandler { onHoveredChanged: if (!hovered) fallbackPick.picking = false }
-
-      Rectangle {
-        id: fallbackPill
-        visible: !fallbackPick.picking
-        anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: fallbackText.implicitWidth + Style.space(18)
-        implicitHeight: fallbackText.implicitHeight + Style.space(6)
-        radius: height / 2
-        color: fallbackArea.containsMouse ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4)
-          : Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.25)
-        Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-        scale: fallbackArea.pressed ? page.root.pressScale : 1
-        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-        CursorRing { visible: page.focused === fallbackPick; baseRadius: fallbackPill.radius; foreground: page.fg; accent: page.accent }
-        Text {
-          id: fallbackText
-          anchors.centerIn: parent
-          textFormat: Text.PlainText
-          text: Auto.optionLabel(page.fallbackProfiles, fallbackPick.shown)
-          color: page.fg
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: true
-        }
-        MouseArea {
-          id: fallbackArea
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: fallbackPick.picking = true
-        }
-      }
-      Segmented {
-        id: fallbackSeg
-        visible: fallbackPick.picking
+      ProfilePick {
+        id: fallbackPick
         anchors.verticalCenter: parent.verticalCenter
         hasCursor: page.focused === fallbackPick
         options: page.fallbackProfiles
-        value: fallbackPick.shown
+        live: page.fallback
         foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onChanged: function(v) { fallbackPick.pick(v) }
+        pressScale: page.root.pressScale
+        onPicked: function(v) { page.request("watchdog", { fallback: v }) }
+      }
+      // Only when the active profile sets CPU power limits whose stock
+      // values are unknown: a fallback cannot put them back.
+      Text {
+        visible: page.limitsStick
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: page.strings.t("auto.watchdog.fallback.note")
+        color: page.dim
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.caption
       }
     }
   }

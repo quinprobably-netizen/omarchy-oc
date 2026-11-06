@@ -9,7 +9,7 @@ var RISKY_PREFIXES = ["smu."]
 var RETRY_MS = 2000
 
 var PROFILE_ICONS = {
-  stock: "󰓦",        // 󰓦
+  stock: "󰋜",        // 󰋜 (home: the baseline; not Automation's ↻)
   eco: "󰌪",          // 󰌪
   balanced: "󰾅",     // 󰾅
   performance: "󰓅",  // 󰓅

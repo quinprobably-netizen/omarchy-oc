@@ -128,7 +128,7 @@ test("suggestCo moves 5 toward zero and never past it", () => {
 })
 
 test("profileIcon", () => {
-  assert.equal(M.profileIcon("stock"), "\u{F04E6}")
+  assert.equal(M.profileIcon("stock"), "\u{F02DC}")
   assert.equal(M.profileIcon("eco"), "\u{F032A}")
   assert.equal(M.profileIcon("balanced"), "\u{F0F85}")
   assert.equal(M.profileIcon("performance"), "\u{F04C5}")

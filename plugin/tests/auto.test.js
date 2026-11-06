@@ -160,9 +160,9 @@ test("safetyInfo: the Safety heading's ?, one line per row", () => {
   const t = k => strings[k]
   const stuck = { caps: { smu: true, pm_table: false }, smu: { stock: null } }
   const lines = A.safetyInfo(t, stuck, 95).split("\n")
-  assert.deepEqual(lines.map(l => l.split(":")[0]), ["Apply at boot", "Watchdog", "On errors", "Fall back to", "Revert after"])
+  assert.deepEqual(lines.map(l => l.split(":")[0]), ["Apply at boot", "Watchdog", "On MCE / GPU reset", "Fall back to", "Revert unkept after"])
   assert.equal(lines[0], "Apply at boot: kept profiles only. Kept: Keep pressed before its revert window ran out; a stress test does not count.")
-  assert.match(lines[4], /^Revert after: how long a risky profile runs before it reverts on its own, unless Keep is pressed/, "the row's explanation is in the ?")
+  assert.match(lines[4], /^Revert unkept after: how long a risky profile runs before it reverts on its own, unless Keep is pressed/, "the row's explanation is in the ?")
   assert.equal(lines[1], "Watchdog: the CPU trip sits above the 95 °C limit the CPU holds under load, so it fires only if that limit stops holding.")
   assert.match(lines[3], /trip or an error.*power limits stay until reboot/, "what a fallback cannot undo, on this machine")
   assert.match(lines[4], /risky profile/)
@@ -172,11 +172,9 @@ test("safetyInfo: the Safety heading's ?, one line per row", () => {
 
 test("hints are one short fact each (≤ 20 characters); explanations moved behind the '?'", () => {
   const strings = require("../i18n/en.json")
-  for (const k of ["auto.instant"]) {
-    assert.ok(strings[k].length <= 20, k + " is " + strings[k].length + " characters: " + strings[k])
-  }
-  // The commit-model hint: everything on the page takes effect at once.
-  assert.equal(strings["auto.instant"], "instant")
+  // "instant" is the default: no heading carries it.
+  assert.equal(strings["auto.instant"], undefined)
+  assert.ok(strings["auto.watchdog.fallback.note"].length <= 30)
   // Gone from the screen: on-screen explanations and the "applies now" variant.
   for (const k of ["auto.rules.hint", "auto.add.hint", "auto.boot.hint", "auto.boot.note", "auto.safety.hint", "auto.confirm.hint",
     "auto.otherwise.hint", "auto.watchdog.fallback.when"]) {
@@ -217,7 +215,7 @@ test("the Auto switch is the Rules heading's right side; the header's right slot
   assert.equal(strings["auto.caption.off"], "%1 · Auto off")
   assert.equal(strings["auto.caption.idle"], "%1 · Auto on")
   assert.equal(strings["auto.caption.on"], "Auto → %1")
-  assert.equal(strings["auto.confirm"], "Revert after")
+  assert.equal(strings["auto.confirm"], "Revert unkept after")
 })
 
 test("boot vocabulary: kept, never confirmed, with the info saying what kept means", () => {
@@ -391,4 +389,12 @@ test("round 11 copy: the split trip captions stay one line, the counts pluralise
   assert.equal(strings["auto.rule.neverkept"], "Never kept: rules won't apply it until it is")
   assert.equal(strings["auto.add.more"].replace("%1", 118), "+118 more · type to filter")
   assert.ok(strings["auto.add.neverkept"].length <= 30)
+})
+
+test("limitsNoteShown: only when the active profile sets SMU power limits and stock is unknown", () => {
+  const mk = (smu, stock) => ({ caps: { smu: true }, smu: { stock }, active: "max", profiles: [{ name: "max", tune: { smu } }] })
+  assert.equal(A.limitsNoteShown(mk({ fast_w: 90 }, null)), true)
+  assert.equal(A.limitsNoteShown(mk({ co_all: -10 }, null)), false, "Curve Optimizer reverts")
+  assert.equal(A.limitsNoteShown(mk({ fast_w: 90 }, { fast_w: 80 })), false)
+  assert.equal(A.limitsNoteShown(null), false)
 })

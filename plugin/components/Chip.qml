@@ -37,7 +37,7 @@ Rectangle {
 
   implicitWidth: label.implicitWidth + Style.space(12) + (warn ? warnDot.width + Style.space(4) : 0)
   implicitHeight: label.implicitHeight + Style.space(6)
-  radius: Style.cornerRadius > 0 ? height / 2 : 0
+  radius: Style.cornerRadius
   color: on ? accent
     : hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.HOVER_FILL)
     : Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.REST_FILL)
