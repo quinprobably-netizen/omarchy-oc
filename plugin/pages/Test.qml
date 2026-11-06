@@ -93,6 +93,10 @@ Column {
   // header figure while no test runs).
   readonly property var lastResults: T.profileResults(st, shownProfile)
   readonly property string verdict: T.profileVerdict(st, shownProfile)
+  readonly property string verdictAgo: T.verdictChip(st, shownProfile).ago
+  // The active profile sets Curve Optimizer: the per-core test is the one
+  // that checks it, so it is picked until the user picks another.
+  readonly property bool hasCo: T.hasCo(tune)
 
   // The suggestion stands while the profile still has the core deeper than
   // the suggested value; once that value is staged the button says so.
@@ -100,20 +104,22 @@ Column {
   readonly property string suggestionKey: suggestion ? "smu.co_cores." + suggestion.core : ""
   readonly property bool suggestionStaged: suggestion !== null && Model.stagedHas(stagedChanges, suggestionKey) && Model.num(stagedChanges[suggestionKey]) === suggestion.co
 
-  property string seconds: "600"
-  property string kind: "cpu"
+  property string seconds: String(T.DEFAULT_SECONDS)
+  // The user's pick; until there is one, the kind the profile calls for.
+  property string pickedKind: ""
+  readonly property string kind: pickedKind !== "" ? pickedKind : T.defaultKind(tune)
   property string startError: ""
   readonly property var kindOptions: T.KINDS.map(function(k) { return { value: k, label: strings.t("test.kind." + k) } })
   // What the pickers show: the running test's kind and length, else the
   // choice for the next one.
   readonly property string shownKind: running && run !== null ? run.kind : kind
-  readonly property real shownSeconds: running && run !== null && run.seconds !== null ? run.seconds : (Number(seconds) || 600)
+  readonly property real shownSeconds: running && run !== null && run.seconds !== null ? run.seconds : (Number(seconds) || T.DEFAULT_SECONDS)
   readonly property bool perCore: shownKind === "cpu-per-core"
 
   function start(kind) {
     startError = ""
-    page.kind = String(kind)
-    root.client.request("test-start", { kind: String(kind), seconds: Math.round(Number(seconds)) || 600 }, function(ok, r) {
+    page.pickedKind = String(kind)
+    root.client.request("test-start", { kind: String(kind), seconds: Math.round(Number(seconds)) || T.DEFAULT_SECONDS }, function(ok, r) {
       if (!ok) { page.startError = Model.requestError(ok, r); return }
       page.events = []
     })
@@ -163,8 +169,7 @@ Column {
   IpcHandler {
     target: "qqq.oc.test"
     function start(kind: string, minutes: string): void {
-      page.seconds = String(Math.round(Number(minutes) * 60) || 600)
-      page.kind = kind
+      page.seconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_SECONDS)
       page.start(kind)
     }
     function stop(): void { page.stop() }
@@ -267,8 +272,10 @@ Column {
   }
 
   // ---- header ----
-  // The corner figure: the elapsed clock while a test runs, else the
-  // profile's verdict ("✓ passed" / "untested") over its name.
+  // The corner figure is the elapsed clock while a test runs (the display
+  // slot holds numbers only). Otherwise a small chip carries the profile's
+  // verdict: "○ untested" dim, "✓ passed · 1 h ago" in root.okColor,
+  // "✗ failed" urgent.
   PageHeader {
     root: page.root
     width: parent.width
@@ -276,13 +283,33 @@ Column {
     caption: page.st
       ? page.strings.t("test.profile").arg(page.shownProfileLabel)
       : page.strings.t("overview.offline")
-    value: !page.st ? ""
-      : page.running ? T.fmtClock(page.elapsed)
-      : page.verdict === "pass" ? page.strings.t("test.result.pass")
-      : page.verdict === "fail" ? page.strings.t("test.result.fail")
-      : page.strings.t("test.verdict.none")
-    valueLabel: page.running ? page.strings.t("test.elapsed") : page.shownProfileLabel
-    valueUrgent: !page.running && page.verdict === "fail"
+    value: page.st && page.running ? T.fmtClock(page.elapsed) : ""
+    valueLabel: page.strings.t("test.elapsed")
+
+    Rectangle {
+      id: verdictChip
+      visible: !!page.st && !page.running
+      anchors.verticalCenter: parent.verticalCenter
+      implicitWidth: verdictText.implicitWidth + Style.space(12)
+      implicitHeight: verdictText.implicitHeight + Style.space(6)
+      radius: Style.cornerRadius > 0 ? height / 2 : 0
+      color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06)
+      border.width: 1
+      border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.2)
+
+      Text {
+        id: verdictText
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: page.verdict === "pass"
+          ? page.strings.t("test.result.pass") + (page.verdictAgo !== "" ? " · " + page.verdictAgo : "")
+          : page.verdict === "fail" ? page.strings.t("test.result.fail")
+          : page.strings.t("test.verdict.none")
+        color: page.verdict === "fail" ? page.urgent : page.verdict === "pass" ? page.okColor : page.dim
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+    }
   }
 
   // ---- offline ----
@@ -312,7 +339,7 @@ Column {
       value: page.shownKind
       enabled: page.alive && !page.running
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.kind = v }
+      onChanged: function(v) { page.pickedKind = v }
     }
   }
 
@@ -352,18 +379,21 @@ Column {
     hasCursor: page.focused === actionButton
     text: page.running
       ? page.strings.t("test.stop")
-      : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || 600))
+      : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
     primary: !page.running
     enabled: page.alive
     onClicked: page.running ? page.stop() : page.start(page.kind)
   }
 
-  // What the button does, under it in the control column.
+  // What the button does, under it in the control column; when the
+  // per-core test was picked for the profile, why.
   Caption {
     visible: page.alive && !page.showRun
     x: page.controlX
     width: parent.width - x
-    text: page.strings.t("test.idle")
+    text: page.hasCo && page.pickedKind === "" && page.perCore
+      ? page.strings.t("test.idle.co").arg(page.shownProfileLabel)
+      : page.strings.t("test.idle")
   }
 
   // test-start refusals (pending settings, a test already running) and a
@@ -384,9 +414,10 @@ Column {
   // The profile's recorded results while no test is shown: verdict, kind,
   // length, the tester's figure, when, and a "short" tag on a run under
   // 30 min. A short all-core pass on a Curve Optimizer profile points at
-  // the per-core test.
+  // the per-core test. An untested profile keeps the card, with what a
+  // run would check in place of the results.
   Rectangle {
-    visible: page.alive && !page.showRun && page.lastResults.length > 0
+    visible: page.alive && !page.showRun
     width: parent.width
     implicitHeight: lastBody.implicitHeight + Style.space(16)
     radius: Style.cornerRadius
@@ -407,6 +438,14 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
         font.bold: true
+      }
+
+      Caption {
+        visible: page.lastResults.length === 0
+        width: parent.width
+        text: page.strings.t(page.kind === "gpu" ? "test.last.none.gpu" : "test.last.none.cpu")
+          .arg(page.shownProfileLabel)
+          .arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
       }
 
       Repeater {
@@ -449,6 +488,25 @@ Column {
         }
       }
     }
+  }
+
+  // ---- the cores, before a run ----
+  // The same grid a per-core run fills in, in its untested state: the
+  // profile's Curve Optimizer per core and each core's clock now (no
+  // verdict strip until a per-core run reports one).
+  CoreGrid {
+    visible: page.alive && !page.showRun && page.tiles.length > 0
+    width: parent.width
+    tiles: page.tiles
+    hasDense: page.hasDense
+    okColor: page.okColor
+    foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
+  }
+
+  Caption {
+    visible: page.alive && !page.showRun && page.tiles.length > 0
+    width: parent.width
+    text: page.strings.t("test.grid.preview")
   }
 
   // ---- progress ----

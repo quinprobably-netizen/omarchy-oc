@@ -34,6 +34,9 @@ Column {
   readonly property bool wdOn: !!(wd && wd.enabled)
   readonly property int cpuThrottleC: Auto.cpuThrottleC(st)
   readonly property int wdCpuC: Auto.watchdogShown(wdEdits, wd, "cpu_max_c")
+  // A CPU trip point above the throttle point can never fire: the CPU
+  // holds its own temperature there. A broken safety state, drawn urgent.
+  readonly property bool cpuTripAbove: Auto.cpuTripAbove(wdCpuC, cpuThrottleC)
   // Repeater models. Every status tick is a new object, so these are
   // replaced only when their content changes (Auto.listChanged); otherwise
   // the Repeaters would rebuild their delegates every second.
@@ -69,9 +72,9 @@ Column {
       rules = nextRules
       pickingIndex = -1
     }
-    var nextProfiles = Auto.profileOptions(st, Model.profileLabel)
+    var nextProfiles = Auto.profileOptions(st, Model.profileLabel, Model.profileIcon)
     if (Auto.listChanged(profiles, nextProfiles)) profiles = nextProfiles
-    var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel)
+    var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel, Model.profileIcon)
     if (Auto.listChanged(fallbackProfiles, nextFallbacks)) fallbackProfiles = nextFallbacks
     refreshMatchers()
   }
@@ -147,7 +150,7 @@ Column {
   property int cursor: -1
   readonly property var focusables: [
     autoToggle, ruleRepeater, addButton, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
-    bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, errorsToggle,
+    bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, setTripButton, errorsToggle,
     fallbackSeg, confirmSeg
   ]
   readonly property var focused: Focus.current(focusables, cursor)
@@ -168,6 +171,33 @@ Column {
     width: parent.width
     spacing: Style.space(8)
     RowLabel { id: lbl; root: page.root; anchors.verticalCenter: parent.verticalCenter }
+  }
+
+  // A settings row whose control can outgrow the control column (a profile
+  // strip with seven names and their glyphs): then the control drops under
+  // the label and takes the row's full width instead of running past the
+  // edge. Otherwise it is a SettingRow.
+  component WrapRow: Item {
+    id: wrap
+    property alias label: wrapLabel.text
+    default property alias content: slot.data
+    readonly property real slotWidth: slot.childrenRect.width
+    readonly property real slotHeight: slot.childrenRect.height
+    readonly property bool wraps: slotWidth > width - page.controlX
+    width: parent.width
+    implicitHeight: wraps ? wrapLabel.implicitHeight + Style.space(6) + slotHeight : Math.max(wrapLabel.implicitHeight, slotHeight)
+    RowLabel {
+      id: wrapLabel
+      root: page.root
+      y: wrap.wraps ? 0 : Math.round((wrap.implicitHeight - implicitHeight) / 2)
+    }
+    Item {
+      id: slot
+      x: wrap.wraps ? 0 : page.controlX
+      y: wrap.wraps ? wrap.implicitHeight - wrap.slotHeight : Math.round((wrap.implicitHeight - wrap.slotHeight) / 2)
+      width: wrap.width - x
+      height: wrap.slotHeight
+    }
   }
 
   // A dim caption beside a control, vertically centred in its row.
@@ -303,7 +333,7 @@ Column {
       hasCursor: page.focused === ruleRepeater && ruleRepeater.keyAt === index
       label: modelData.label
       profile: modelData.profile
-      profileLabel: Model.profileLabel(modelData.profile)
+      profileLabel: Auto.optionLabel(page.profiles, modelData.profile)
       profiles: page.profiles
       removeTooltip: page.strings.t("auto.rule.remove")
       foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
@@ -353,11 +383,10 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(8)
 
-      SettingRow {
+      WrapRow {
         label: page.strings.t("auto.add.profile")
         Segmented {
           id: addProfileSeg
-          anchors.verticalCenter: parent.verticalCenter
           hasCursor: page.focused === addProfileSeg
           options: page.profiles
           value: page.addProfile
@@ -418,12 +447,11 @@ Column {
     }
   }
 
-  SettingRow {
+  WrapRow {
     visible: page.alive
     label: page.strings.t("auto.otherwise")
     Segmented {
       id: otherwiseSeg
-      anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === otherwiseSeg
       options: page.profiles
       value: page.st ? String(page.st.base || "") : ""
@@ -484,7 +512,9 @@ Column {
       spacing: Style.space(8)
       // Capped at the throttle point: above it the CPU holds its own
       // temperature and the trip can never fire. A stored value above the
-      // cap still shows (the note under the row says why it is moot).
+      // cap still shows, in urgent (the stepper's highlight colour is its
+      // accent, so the accent is the urgent colour while it is broken), and
+      // the line under the row says why and offers the fix.
       Stepper {
         id: cpuTripStepper
         hasCursor: page.focused === cpuTripStepper
@@ -496,7 +526,8 @@ Column {
         from: Auto.WATCHDOG_BOUNDS.cpu_max_c[0]
         to: Auto.cpuTripMax(page.st)
         enabled: page.wdOn
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+        highlight: page.cpuTripAbove
+        foreground: page.fg; accent: page.cpuTripAbove ? page.urgent : page.accent; fontFamily: page.fontFamily
         onChanged: function(v) { page.stepWatchdog("cpu_max_c", v) }
       }
       Stepper {
@@ -530,10 +561,44 @@ Column {
   }
 
   // A stored CPU trip point above the throttle point (the daemon's default
-  // is 98 °C; the 8500G throttles at 95 °C): it can never fire.
+  // is 98 °C; the 8500G throttles at 95 °C): it can never fire. One urgent
+  // line says so, with the one-click fix beside it; the dim line under it
+  // says what the fix means.
+  Row {
+    visible: page.alive && page.cpuTripAbove
+    x: page.controlX
+    width: parent.width - x
+    spacing: Style.space(8)
+    opacity: page.wdOn ? 1 : 0.45
+
+    Text {
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(implicitWidth, parent.width - setTripButton.width - parent.spacing)
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: page.strings.t("auto.watchdog.cpu.cant").arg(page.cpuThrottleC)
+      color: page.urgent
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    Button {
+      id: setTripButton
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === setTripButton
+      text: page.strings.t("auto.watchdog.cpu.set").arg(page.cpuThrottleC)
+      fontSize: Style.font.caption
+      foreground: page.fg
+      accent: page.accent
+      fontFamily: page.fontFamily
+      bordered: true
+      enabled: page.wdOn
+      onClicked: page.stepWatchdog("cpu_max_c", page.cpuThrottleC)
+    }
+  }
+
   Note {
-    visible: page.alive && Auto.cpuTripAbove(page.wdCpuC, page.cpuThrottleC)
-    text: page.strings.t("auto.watchdog.cpuhint").arg(page.cpuThrottleC)
+    visible: page.alive && page.cpuTripAbove
+    text: page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC)
     opacity: page.wdOn ? 1 : 0.45
   }
 
@@ -549,6 +614,9 @@ Column {
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onToggled: function(on) { page.request("watchdog", { on_errors: on }) }
     }
+    // What the daemon counts as an error (daemon.rs watchdog): a machine
+    // check or a GPU hang/reset, and only while a risky profile is active.
+    Hint { text: page.strings.t("auto.watchdog.errors.hint") }
   }
 
   SettingRow {

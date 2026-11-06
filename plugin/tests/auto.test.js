@@ -105,6 +105,35 @@ test("profileOptions lists the daemon's profiles with their short labels", () =>
   assert.deepEqual(A.profileOptions({ profiles: [{ name: "<i>" }] }, M.profileLabel), [{ value: "<i>", label: "‹i›" }])
 })
 
+test("profileOptions with icons: a built-in gets the Overview chip's glyph in front, a user profile none", () => {
+  const st = { profiles: [{ name: "stock", builtin: true }, { name: "max", builtin: true }, { name: "co-test", builtin: false }, { name: "custom" }] }
+  const opts = A.profileOptions(st, M.profileLabel, M.profileIcon)
+  assert.deepEqual(opts.map(o => o.value), ["stock", "max", "co-test", "custom"])
+  assert.equal(opts[0].label, M.profileIcon("stock") + " Stock")
+  assert.equal(opts[1].label, M.profileIcon("max") + " Max")
+  assert.equal(opts[2].label, "co-test", "no glyph on a user profile, as on the Overview chips")
+  assert.equal(opts[3].label, "custom")
+  assert.deepEqual(A.profileOptions(st, M.profileLabel).map(o => o.label), ["Stock", "Max", "co-test", "custom"], "no icon function: plain labels")
+  // The rule pill shows the same text as the pickers.
+  assert.equal(A.optionLabel(opts, "max"), M.profileIcon("max") + " Max")
+  assert.equal(A.optionLabel(opts, "co-test"), "co-test")
+  assert.equal(A.optionLabel(opts, "gone"), "gone", "an unknown value stands for itself")
+  assert.equal(A.optionLabel(null, "x"), "x")
+  assert.equal(A.optionLabel(opts, null), "")
+  const fb = A.fallbackOptions({ profiles: [{ name: "stock", builtin: true, risky: false }, { name: "max", builtin: true, risky: true }] }, M.profileLabel, M.profileIcon)
+  assert.deepEqual(fb, [{ value: "stock", label: M.profileIcon("stock") + " Stock" }], "the fallback picker carries the glyphs too")
+})
+
+test("the watchdog's strings: the broken CPU trip line, its fix, and what an error is", () => {
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["auto.watchdog.cpu.cant"].replace("%1", A.CPU_TJMAX_C), "CPU trip can't fire: the CPU holds 95 °C")
+  assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C")
+  assert.match(strings["auto.watchdog.cpu.at"], /^At %1 °C it trips on sustained full load/)
+  // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
+  assert.equal(strings["auto.watchdog.errors.hint"], "MCE or GPU reset on a risky profile")
+  assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
+})
+
 test("listChanged: a Repeater model is replaced only when its content differs", () => {
   const a = A.ruleRows(status)
   const b = A.ruleRows({ ...status, rules: status.rules.map(r => ({ ...r })) })

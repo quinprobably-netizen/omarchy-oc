@@ -193,26 +193,38 @@ function watchdogSettled(edits, wd) {
 
 // Options for a profile picker, in the daemon's order; `label` is
 // Model.profileLabel and the result is neutralised for any sink that is not
-// PlainText.
-function profileOptions(st, label) {
+// PlainText. With `icon` (Model.profileIcon) a built-in's label gets its
+// glyph in front, as the Overview chips draw it; a user profile has none
+// there either, so the two kinds look the same everywhere.
+function profileOptions(st, label, icon) {
   if (!st || !st.profiles || st.profiles.length === undefined) return []
   var out = []
   for (var i = 0; i < st.profiles.length; i++) {
-    var name = String(st.profiles[i].name || "")
+    var p = st.profiles[i] || {}
+    var name = String(p.name || "")
     if (name === "") continue
-    var l = label ? label(name) : name
-    out.push({ value: name, label: String(l).replace(/</g, "‹").replace(/>/g, "›") })
+    var l = String(label ? label(name) : name).replace(/</g, "‹").replace(/>/g, "›")
+    if (icon && p.builtin === true) l = String(icon(name)) + " " + l
+    out.push({ value: name, label: l })
   }
   return out
 }
 
+// The label an option list gives `value` (a rule's pill shows the same
+// text as the pickers); the value itself when the list has no such entry.
+function optionLabel(options, value) {
+  var list = options && options.length !== undefined ? options : []
+  for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].value) === String(value)) return String(list[i].label)
+  return value === null || value === undefined ? "" : String(value)
+}
+
 // The watchdog's fallback picker: only profiles without overclock settings
 // (the daemon refuses a risky fallback and would use stock instead).
-function fallbackOptions(st, label) {
+function fallbackOptions(st, label, icon) {
   if (!st || !st.profiles || st.profiles.length === undefined) return []
   var safe = {}
   for (var i = 0; i < st.profiles.length; i++) if (st.profiles[i].risky !== true) safe[String(st.profiles[i].name || "")] = true
-  return profileOptions(st, label).filter(function(o) { return safe[o.value] === true })
+  return profileOptions(st, label, icon).filter(function(o) { return safe[o.value] === true })
 }
 
 if (typeof module !== "undefined") {
@@ -223,6 +235,6 @@ if (typeof module !== "undefined") {
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax, cpuTripAbove: cpuTripAbove,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback,
-    profileOptions: profileOptions, fallbackOptions: fallbackOptions
+    profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions
   }
 }

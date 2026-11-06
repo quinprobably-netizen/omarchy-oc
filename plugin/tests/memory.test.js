@@ -75,7 +75,7 @@ test("dimmRows: empty without SMBIOS, one row per slot with SMBIOS", () => {
   // The configured speed, and the SMBIOS maximum when it is higher; no unit (the header has it).
   assert.deepEqual(rows[1], {
     slot: "DIMM_A2", short: "A2", populated: true, size: "16 GiB", type: "DDR5",
-    speed: "4800 · max 6000", part: "KF560C36-16", vendor: "Kingston", oc: false,
+    speed: "4800 (max 6000)", part: "KF560C36-16", vendor: "Kingston", oc: false,
   })
   assert.equal(rows[3].vendor, "‹b›Kingston‹/b›")
 })
@@ -84,7 +84,7 @@ test("dimmRows: repeated locators get the channel in front; a configured speed a
   const rows = Mem.dimmRows(boardInfo)
   assert.deepEqual(rows.map(r => r.slot), ["Channel A · DIMM 0", "Channel A · DIMM 1", "Channel B · DIMM 0", "Channel B · DIMM 1"])
   assert.deepEqual(rows.map(r => r.short), ["A0", "A1", "B0", "B1"])
-  assert.equal(rows[1].speed, "6400 · rated 6000", "above the part's rating: that is what it is measured against")
+  assert.equal(rows[1].speed, "6400 (rated 6000)", "above the part's rating: that is what it is measured against")
   assert.equal(rows[1].oc, true)
   assert.equal(rows[0].oc, false)
   assert.equal(Mem.emptySlotsText(rows), "3 empty slots: A0, B0, B1")
@@ -107,10 +107,10 @@ test("dimmRows: repeated locators get the channel in front; a configured speed a
 })
 
 test("speedText: configured first, then the rating it beats or the maximum it is under", () => {
-  assert.equal(Mem.speedText(6400, 6400, 6000), "6400 · rated 6000")
-  assert.equal(Mem.speedText(4800, 6000, null), "4800 · max 6000")
+  assert.equal(Mem.speedText(6400, 6400, 6000), "6400 (rated 6000)")
+  assert.equal(Mem.speedText(4800, 6000, null), "4800 (max 6000)")
   assert.equal(Mem.speedText(6000, 6000, 6000), "6000", "at its rating and maximum: the number alone")
-  assert.equal(Mem.speedText(4800, 6000, 6000), "4800 · max 6000", "below its rating is not OC; the max says it can go higher")
+  assert.equal(Mem.speedText(4800, 6000, 6000), "4800 (max 6000)", "below its rating is not OC; the max says it can go higher")
   assert.equal(Mem.speedText(null, 6000, null), "6000")
   assert.equal(Mem.speedText(4800, null, null), "4800")
   assert.equal(Mem.speedText(null, null, null), "")
@@ -204,14 +204,29 @@ test("memHeadline: RAM percent as the figure, the absolute figures in its label"
   assert.deepEqual(Mem.memHeadline(full, "RAM"), { value: "95 %", valueLabel: "RAM", urgent: true })
 })
 
-test("ramSeries and ramHistoryNote: the RAM sparkline and what it covers", () => {
-  const hist = { history: { series: { mem_used_pct: [50, null, 52.5] } } }
-  assert.deepEqual(Mem.ramSeries(hist), [50, NaN, 52.5])
+test("ramSeries: the RAM sparkline as percentages, NaN gaps for missing samples, clamped to the 0 to 100 band", () => {
+  const hist = { history: { series: { mem_used_pct: [50, null, 52.5, "57.4", "junk", 120, -3] } } }
+  assert.deepEqual(Mem.ramSeries(hist), [50, NaN, 52.5, 57.4, NaN, 100, 0])
   assert.deepEqual(Mem.ramSeries(status), [])
   assert.deepEqual(Mem.ramSeries(null), [])
-  assert.equal(Mem.ramHistoryNote(hist), "last 3 s · 0 to 100 %")
+  assert.deepEqual(Mem.ramSeries({ history: { series: { mem_used_pct: null } } }), [])
+  // The daemon's shape: one sample a second, every value a percent.
+  const live = Mem.ramSeries({ history: { series: { mem_used_pct: new Array(180).fill(57.4) } } })
+  assert.equal(live.length, 180)
+  assert.ok(live.every(v => v >= 0 && v <= 100))
+  assert.equal(Mem.ramHistoryNote(hist), "last 7 s · 0 to 100 %")
   assert.equal(Mem.ramHistoryNote({ history: { series: { mem_used_pct: new Array(120).fill(1) } } }), "last 2 min · 0 to 100 %")
-  assert.equal(Mem.ramHistoryNote({ history: { series: { mem_used_pct: new Array(90).fill(1) } } }), "last 1.5 min · 0 to 100 %")
   assert.equal(Mem.ramHistoryNote({ history: { series: { mem_used_pct: [1] } } }), "", "one sample draws nothing")
   assert.equal(Mem.ramHistoryNote(null), "")
+  assert.equal(strings["memory.history"], "History")
+  assert.equal(strings["memory.history.hint"].replace("%1", "2 min"), "last 2 min · 0 to 100 %")
+})
+
+test("singleChannel: exactly one channel populated gets the half-bandwidth line", () => {
+  assert.equal(Mem.singleChannel(boardInfo.mem.dimms), true, "this board: one DIMM on channel A")
+  assert.equal(Mem.singleChannel(rootInfo.mem.dimms), false, "a pair on A and B")
+  assert.equal(Mem.singleChannel([]), false)
+  assert.equal(Mem.singleChannel([{ populated: true, locator: "DIMM 0" }]), false, "no channel named: nothing to say")
+  assert.equal(Mem.singleChannel(Mem.dimmRows(boardInfo)), false, "rows, not SMBIOS entries: no locators to read")
+  assert.equal(strings["memory.single"], "Single channel: one DIMM runs at half the bandwidth of two")
 })

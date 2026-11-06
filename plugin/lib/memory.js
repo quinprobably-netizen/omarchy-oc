@@ -101,12 +101,12 @@ function ratedFromPart(part) {
 }
 
 // The speed cell: the configured speed first, then what it is measured
-// against. Above the part's rated speed: "6400 · rated 6000" (and `oc`);
-// below the SMBIOS maximum: "4800 · max 6000"; alone otherwise.
+// against in brackets. Above the part's rated speed: "6400 (rated 6000)"
+// (and `oc`); below the SMBIOS maximum: "4800 (max 6000)"; alone otherwise.
 function speedText(configured, max, rated) {
   if (configured === null) return max !== null ? String(max) : ""
-  if (rated !== null && configured > rated) return configured + " · rated " + rated
-  if (max !== null && max !== configured) return configured + " · max " + max
+  if (rated !== null && configured > rated) return configured + " (rated " + rated + ")"
+  if (max !== null && max !== configured) return configured + " (max " + max + ")"
   return String(configured)
 }
 
@@ -169,6 +169,13 @@ function channelText(dimms) {
   if (n === 0) return ""
   var words = { 1: "single", 2: "dual", 3: "triple", 4: "quad" }
   return words[n] ? words[n] + " channel" : n + " channels"
+}
+
+// Exactly one channel populated: one DIMM runs at half the bandwidth two
+// would, which the page says under the table. False when SMBIOS does not
+// name channels.
+function singleChannel(dimms) {
+  return channelText(dimms) === "single channel"
 }
 
 // The i18n key of the line under the (missing) DIMM table: the root hint
@@ -289,12 +296,19 @@ function memHeadline(st, label) {
 
 // ---- history --------------------------------------------------------------
 
-// RAM used (%) over the samples the pushed status carries, missing ones as
-// NaN gaps, for the sparkline under the usage bars.
+// RAM used (%) over the samples the pushed status carries, for the History
+// sparkline pinned 0 to 100. A missing sample (null) is a NaN gap, which
+// Sparkline breaks the line at; anything outside 0..100 is clamped so a
+// stray sample cannot run off the band.
 function ramSeries(st) {
   var h = st && st.history && st.history.series ? st.history.series.mem_used_pct : null
-  if (!h) return []
-  return h.map(function(v) { var n = num(v); return n === null ? NaN : n })
+  if (!h || h.length === undefined) return []
+  var out = []
+  for (var i = 0; i < h.length; i++) {
+    var n = num(h[i])
+    out.push(n === null ? NaN : Math.max(0, Math.min(100, n)))
+  }
+  return out
 }
 
 // What the sparkline covers: "last 2 min · 0 to 100 %". The window is the
@@ -310,7 +324,7 @@ function ramHistoryNote(st) {
 if (typeof module !== "undefined") {
   module.exports = {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
-    usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames,
+    usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, emptySlotsText: emptySlotsText, widestSlot: widestSlot, ramSeries: ramSeries, ramHistoryNote: ramHistoryNote
   }
