@@ -197,22 +197,25 @@ Column {
   }
 
   // ---- history ----
-  // RAM used over the samples the status carries, pinned 0 to 100 % like
+  // RAM used over the window the pushed status carries (Model.historySpan:
+  // 120 samples at one a second, "last 2 min"), pinned 0 to 100 % like
   // the Overview tile, so a creeping leak shows as a slope and a flat
-  // hour as a flat line. The daemon keeps no swap series, so RAM is the
-  // one band.
+  // hour as a flat line. The band is tall enough to read a slope, with a
+  // rule at 50 % and the 100 % ceiling named, so the height means
+  // magnitude. The daemon keeps no swap or VRAM series (history.rs), so
+  // RAM is the one band until it does (Mem.hasExtraSeries).
   SectionLabel {
     visible: page.alive && page.ramSeries.length > 1
     root: page.root
     width: parent.width
     text: page.strings.t("memory.history")
-    hint: page.strings.t("memory.history.hint").arg(Model.historySpan(page.st))
+    hint: Mem.ramHistoryHint(page.st, Model.historySpan(page.st))
   }
 
   Item {
     visible: page.alive && page.ramSeries.length > 1
     width: parent.width
-    implicitHeight: Style.space(40)
+    implicitHeight: Style.space(70)
 
     RowLabel {
       id: historyLabel
@@ -223,6 +226,7 @@ Column {
     }
 
     Rectangle {
+      id: historyBand
       anchors.left: historyLabel.right
       anchors.leftMargin: Style.space(8)
       anchors.right: parent.right
@@ -231,6 +235,15 @@ Column {
       radius: Style.cornerRadius
       color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.04)
 
+      // The 50 % rule, behind the line.
+      Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        height: 1
+        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.14)
+      }
+
       Sparkline {
         anchors.fill: parent
         anchors.margins: Style.space(2)
@@ -238,6 +251,29 @@ Column {
         min: 0
         max: 100
         color: page.root.dataColor
+      }
+
+      // The scale: the ceiling at the top, the rule's value beside it.
+      Text {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Style.space(3)
+        textFormat: Text.PlainText
+        text: page.strings.t("memory.history.ceiling")
+        color: page.dim
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.caption - 1
+      }
+      Text {
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(3)
+        anchors.bottom: parent.verticalCenter
+        anchors.bottomMargin: 1
+        textFormat: Text.PlainText
+        text: page.strings.t("memory.history.mid")
+        color: page.dim
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.caption - 1
       }
     }
   }

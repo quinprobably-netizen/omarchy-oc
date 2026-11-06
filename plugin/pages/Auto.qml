@@ -42,9 +42,13 @@ Column {
   // the Repeaters would rebuild their delegates every second.
   property var rules: []
   property var profiles: []
-  // The fallback picker leaves out profiles with overclock settings.
-  property var fallbackProfiles: []
+  // The "Otherwise use" and "Fall back to" chips (the same Chip as the
+  // Overview); the fallback row leaves out profiles with overclock settings.
+  property var chips: []
+  property var fallbackChips: []
   property var matchers: []
+  readonly property string base: st ? String(st.base || "") : ""
+  readonly property string fallback: wd ? String(wd.fallback || "") : ""
   // The rule whose profile picker is open (−1: none). Page state, not
   // delegate state, so it survives a rebuilt delegate.
   property int pickingIndex: -1
@@ -74,8 +78,10 @@ Column {
     }
     var nextProfiles = Auto.profileOptions(st, Model.profileLabel, Model.profileIcon)
     if (Auto.listChanged(profiles, nextProfiles)) profiles = nextProfiles
-    var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel, Model.profileIcon)
-    if (Auto.listChanged(fallbackProfiles, nextFallbacks)) fallbackProfiles = nextFallbacks
+    var nextChips = Auto.chipRows(st, Model.profileLabel, Model.profileIcon)
+    if (Auto.listChanged(chips, nextChips)) chips = nextChips
+    var nextFallbacks = Auto.fallbackChipRows(st, Model.profileLabel, Model.profileIcon)
+    if (Auto.listChanged(fallbackChips, nextFallbacks)) fallbackChips = nextFallbacks
     refreshMatchers()
   }
   Component.onCompleted: stChanged()
@@ -144,14 +150,14 @@ Column {
   spacing: Style.space(8)
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // The rules and the add-rule program pills are one stop each (←/→ move
-  // inside them). A control that hides itself when activated (Add a rule,
-  // Cancel) hands the cursor to the next one.
+  // The rules, the add-rule program pills and the two chip rows are one
+  // stop each (←/→ move inside them). A control that hides itself when
+  // activated (Add a rule, Cancel) hands the cursor to the next one.
   property int cursor: -1
   readonly property var focusables: [
-    autoToggle, ruleRepeater, addButton, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
+    autoToggle, ruleRepeater, addButton, addProfileSeg, pickFlow, cancelButton, otherwiseChips,
     bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, setTripButton, errorsToggle,
-    fallbackSeg, confirmSeg
+    fallbackChipFlow, confirmSeg
   ]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
@@ -222,6 +228,53 @@ Column {
     font.pixelSize: Style.font.caption
   }
 
+  // A row of profile chips in the control column, the Overview's Chip and
+  // Flow: a built-in filled with its glyph, a user profile outlined, the
+  // chosen one in accent. It wraps inside the column when the names do
+  // not fit one line. One keyboard stop: the cursor lands on the chosen
+  // chip, ←/→ walk the chips, Enter picks the focused one.
+  component ProfileChips: Flow {
+    id: chipRow
+    property var model: []
+    property string chosen: ""
+    property bool hasCursor: false
+    signal picked(string name)
+    width: parent.width - page.root.labelWidth - parent.spacing
+    spacing: Style.space(5)
+    opacity: enabled ? 1 : 0.45
+
+    property int keyIndex: 0
+    readonly property int keyCount: chipRepeater.count
+    readonly property bool keyEnabled: keyCount > 0
+    readonly property int keyAt: Focus.clamp(keyIndex, keyCount)
+    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, keyCount, dx) }
+    function keyActivate() { Focus.activate(chipRepeater.itemAt(keyAt)) }
+    function keyEnter() {
+      for (var i = 0; i < model.length; i++) if (model[i].name === chosen) keyIndex = i
+    }
+
+    Repeater {
+      id: chipRepeater
+      model: chipRow.model
+      Chip {
+        required property var modelData
+        required property int index
+        hasCursor: chipRow.hasCursor && chipRow.keyAt === index
+        icon: modelData.icon
+        text: modelData.label
+        on: modelData.name === chipRow.chosen
+        warn: modelData.warn
+        user: !modelData.builtin
+        foreground: page.fg
+        accent: page.accent
+        urgent: page.urgent
+        fontFamily: page.fontFamily
+        tooltipText: modelData.warn ? page.strings.t("profiles.unconfirmed") : ""
+        onClicked: if (!on) chipRow.picked(modelData.name)
+      }
+    }
+  }
+
   // A pill in the add-rule picker.
   component Pick: Rectangle {
     id: pick
@@ -284,12 +337,15 @@ Column {
   }
 
   // ---- rules ----
+  // With Auto off and rules on the list, the hint says they are not
+  // running, in urgent: the rules exist but nothing applies them.
   SectionLabel {
     visible: page.alive
     root: page.root
     width: parent.width
     text: page.strings.t("auto.rules")
-    hint: page.strings.t("auto.rules.hint")
+    hint: page.strings.t(Auto.rulesHint(page.st) === "off" ? "auto.rules.hint.off" : "auto.rules.hint")
+    hintColor: Auto.rulesHint(page.st) === "off" ? page.urgent : page.dim
   }
 
   Text {
@@ -447,16 +503,16 @@ Column {
     }
   }
 
-  WrapRow {
+  SettingRow {
     visible: page.alive
     label: page.strings.t("auto.otherwise")
-    Segmented {
-      id: otherwiseSeg
-      hasCursor: page.focused === otherwiseSeg
-      options: page.profiles
-      value: page.st ? String(page.st.base || "") : ""
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.root.applyProfile(v) }
+    ProfileChips {
+      id: otherwiseChips
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === otherwiseChips
+      model: page.chips
+      chosen: page.base
+      onPicked: function(name) { page.root.applyProfile(name) }
     }
   }
 
@@ -483,6 +539,12 @@ Column {
       onToggled: function(on) { page.request("boot", { enabled: on }) }
     }
     Hint { text: page.strings.t("auto.boot.hint") }
+  }
+
+  // What "kept" is (and is not), under the row it qualifies.
+  Note {
+    visible: page.alive
+    text: page.strings.t("auto.boot.note")
   }
 
   // The watchdog, written as the sentence it is: "Watchdog [on] · trips at
@@ -622,15 +684,14 @@ Column {
   SettingRow {
     visible: page.alive
     label: page.strings.t("auto.watchdog.fallback")
-    Segmented {
-      id: fallbackSeg
+    ProfileChips {
+      id: fallbackChipFlow
       anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === fallbackSeg
-      options: page.fallbackProfiles
-      value: page.wd ? String(page.wd.fallback || "") : ""
+      hasCursor: page.focused === fallbackChipFlow
+      model: page.fallbackChips
+      chosen: page.fallback
       enabled: page.wdOn
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.request("watchdog", { fallback: v }) }
+      onPicked: function(name) { page.request("watchdog", { fallback: name }) }
     }
   }
 

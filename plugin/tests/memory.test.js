@@ -214,12 +214,44 @@ test("ramSeries: the RAM sparkline as percentages, NaN gaps for missing samples,
   const live = Mem.ramSeries({ history: { series: { mem_used_pct: new Array(180).fill(57.4) } } })
   assert.equal(live.length, 180)
   assert.ok(live.every(v => v >= 0 && v <= 100))
-  assert.equal(Mem.ramHistoryNote(hist), "last 7 s · 0 to 100 %")
-  assert.equal(Mem.ramHistoryNote({ history: { series: { mem_used_pct: new Array(120).fill(1) } } }), "last 2 min · 0 to 100 %")
-  assert.equal(Mem.ramHistoryNote({ history: { series: { mem_used_pct: [1] } } }), "", "one sample draws nothing")
-  assert.equal(Mem.ramHistoryNote(null), "")
+})
+
+test("the History hint is the window alone; the scale is on the chart", () => {
+  const M = require("../Model.js")
+  // The pushed status carries 120 samples at one a second (server.rs PUSH_HISTORY).
+  const pushed = { history: { t: new Array(120).fill(0), series: { mem_used_pct: new Array(120).fill(1) } } }
+  assert.equal(M.historySpan(pushed), "2 min")
+  assert.equal(Mem.ramHistoryHint(pushed, M.historySpan(pushed)), "last 2 min")
+  const young = { history: { t: new Array(45).fill(0), series: { mem_used_pct: new Array(45).fill(1) } } }
+  assert.equal(Mem.ramHistoryHint(young, M.historySpan(young)), "last 45 s")
+  assert.equal(Mem.ramHistoryHint({ history: { series: { mem_used_pct: [1] } } }, "1 s"), "", "one sample draws nothing")
+  assert.equal(Mem.ramHistoryHint(null, ""), "")
   assert.equal(strings["memory.history"], "History")
-  assert.equal(strings["memory.history.hint"].replace("%1", "2 min"), "last 2 min · 0 to 100 %")
+  assert.equal(strings["memory.history.hint"].replace("%1", "2 min"), "last 2 min")
+  assert.ok(strings["memory.history.hint"].length <= 30, "a section hint is one short fact")
+  assert.equal(strings["memory.history.ceiling"], "100 %")
+  assert.equal(strings["memory.history.mid"], "50 %")
+})
+
+test("hasExtraSeries: the chart stays RAM-only until the daemon records swap or VRAM", () => {
+  assert.equal(Mem.hasExtraSeries({ history: { series: { mem_used_pct: [1, 2] } } }), false)
+  assert.equal(Mem.hasExtraSeries({ history: { series: { mem_used_pct: [1, 2], swap_used_pct: [1, 2] } } }), true)
+  assert.equal(Mem.hasExtraSeries({ history: { series: { vram_used_pct: [1] } } }), false, "one sample draws nothing")
+  assert.equal(Mem.hasExtraSeries(null), false)
+})
+
+test("the timings line says the BIOS sets them and the panel does not read them, no more", () => {
+  assert.equal(strings["memory.timings"], "Timings and memory clock are set in BIOS (EXPO/XMP); they aren't read here.")
+  assert.ok(!/can't read/.test(strings["memory.timings"]), "ZenTimings reads the UMC registers: 'the OS can't' would overstate it")
+})
+
+test("usage bars: urgent only above 90 %, so the fill is the data tint until then", () => {
+  assert.equal(Mem.URGENT_FRAC, 0.9)
+  const at90 = Mem.usageRows({ mem: { reading: { used_pct: 90, used_mib: 9000, total_mib: 10000 } } }, null)[0]
+  assert.equal(at90.urgent, false, "exactly 90 % is not yet urgent")
+  const vram = Mem.usageRows({ gpu: { reading: { vram_used_mib: 7400 } } }, { gpu: { vram_bar_gib: 8 } })
+  assert.equal(vram[1].key, "vram")
+  assert.equal(vram[1].urgent, true, "VRAM above 90 % is urgent")
 })
 
 test("singleChannel: exactly one channel populated gets the half-bandwidth line", () => {

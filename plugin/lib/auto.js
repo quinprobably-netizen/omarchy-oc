@@ -227,6 +227,46 @@ function fallbackOptions(st, label, icon) {
   return profileOptions(st, label, icon).filter(function(o) { return safe[o.value] === true })
 }
 
+// One chip per profile for the "Otherwise use" row, drawn like the
+// Overview chips (components/Chip): a built-in carries its glyph and a
+// filled pill, a user profile an outlined one; `warn` is the never-kept
+// ring on a risky profile. Which chip is on is the caller's (the base
+// profile here, the fallback below), so the list only changes with the
+// profiles themselves and the Repeater keeps its delegates.
+function chipRows(st, label, icon) {
+  if (!st || !st.profiles || st.profiles.length === undefined) return []
+  var out = []
+  for (var i = 0; i < st.profiles.length; i++) {
+    var p = st.profiles[i] || {}
+    var name = String(p.name || "")
+    if (name === "") continue
+    out.push({
+      name: name,
+      label: String(label ? label(name) : name).replace(/</g, "‹").replace(/>/g, "›"),
+      icon: p.builtin === true && icon ? String(icon(name)) : "",
+      builtin: p.builtin === true,
+      warn: p.risky === true && p.confirmed !== true
+    })
+  }
+  return out
+}
+
+// The fallback row's chips: the safe profiles only (fallbackOptions).
+function fallbackChipRows(st, label, icon) {
+  return chipRows(st, label, icon).filter(function(c) {
+    for (var i = 0; i < st.profiles.length; i++) if (String(st.profiles[i].name || "") === c.name) return st.profiles[i].risky !== true
+    return false
+  })
+}
+
+// The Rules section hint: "off" when rules exist but Auto is off (they
+// will not run: the page draws that urgent), "" otherwise (the plain
+// "first match wins" hint).
+function rulesHint(st) {
+  var rules = st && st.rules && st.rules.length !== undefined ? st.rules : []
+  return rules.length > 0 && !(st && st.auto_switch) ? "off" : ""
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     NAME_MAX: NAME_MAX, CONFIRM_OPTIONS: CONFIRM_OPTIONS, WATCHDOG_BOUNDS: WATCHDOG_BOUNDS, BUILTIN_MATCHERS: BUILTIN_MATCHERS,
@@ -235,6 +275,7 @@ if (typeof module !== "undefined") {
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax, cpuTripAbove: cpuTripAbove,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback,
-    profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions
+    profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
+    chipRows: chipRows, fallbackChipRows: fallbackChipRows, rulesHint: rulesHint
   }
 }

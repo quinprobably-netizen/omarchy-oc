@@ -20,12 +20,19 @@ import "../Model.js" as Model
 // count on a failed one ("3✗"). Tapping a tile emits `tapped(core)`;
 // `selected` outlines that core in the accent, as a staged or overridden
 // core is; every other tile has a faint foreground outline.
+//
+// A results-only grid (the Test page while a run shows): `showClock:
+// false` puts the tile's `verdictText` (the page's word for its state) on
+// the third line instead of the clock, and `interactive: false` drops the
+// hover fill, the pointer and the tap.
 Grid {
   id: grid
 
   property var tiles: []
   property int selected: -1
   property bool hasDense: true
+  property bool showClock: true
+  property bool interactive: true
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
@@ -60,7 +67,7 @@ Grid {
       implicitHeight: col.implicitHeight + Style.space(10)
       radius: Style.cornerRadius
       color: tile.on ? Style.selectedFillFor(grid.foreground, grid.accent)
-        : area.containsMouse ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
+        : area.containsMouse && grid.interactive ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
         : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.06)
       // Every tile has a faint outline. The accent is state: the selected
       // core in full, a staged or overridden one fainter, so the change
@@ -142,9 +149,10 @@ Grid {
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: {
-            var clock = Model.fmtGhz(tile.modelData.mhz)
             var n = tile.modelData.errors > 0 ? String(tile.modelData.errors) : ""
             var v = tile.modelData.test === "pass" ? "✓" : tile.modelData.test === "fail" ? n + "✗" : tile.modelData.test === "run" ? "…" : ""
+            if (!grid.showClock) return tile.modelData.verdictText !== undefined ? String(tile.modelData.verdictText) : v
+            var clock = Model.fmtGhz(tile.modelData.mhz)
             return [clock, v].filter(function(s) { return s !== "" }).join(" ")
           }
           color: tile.modelData.test === "fail" ? grid.urgent : grid.dim
@@ -165,9 +173,9 @@ Grid {
       MouseArea {
         id: area
         anchors.fill: parent
-        enabled: grid.enabled
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        enabled: grid.enabled && grid.interactive
+        hoverEnabled: grid.interactive
+        cursorShape: grid.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: grid.tapped(tile.modelData.core)
       }
     }
