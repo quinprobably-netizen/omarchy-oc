@@ -197,30 +197,40 @@ test("profile labels and tiles", () => {
   assert.deepEqual(M.profileTiles(null), { builtins: [], mine: [] })
 })
 
-test("Home's automation line: the rules and what boot applies; the switch as on/off", () => {
-  assert.deepEqual(M.homeAutomation(status), { summary: "1 rule, Balanced at boot", on: false })
-  const on = { ...status, auto_switch: true, auto_profile: "max", rules: [{}, {}, {}] }
-  assert.deepEqual(M.homeAutomation(on), { summary: "Rule chose Max, Balanced at boot", on: true }, "switched: the profile a rule chose")
-  const idle = { ...status, auto_switch: true, auto_profile: null, rules: [] }
-  assert.deepEqual(M.homeAutomation(idle), { summary: "No rules, Balanced at boot", on: true })
-  assert.equal(M.homeAutomation({ ...status, rules: [{}, {}] }).summary, "2 rules, Balanced at boot")
-  assert.equal(M.homeAutomation({ ...status, boot_apply: false }).summary, "1 rule, Stock at boot", "apply-at-boot off: the machine boots to stock")
-  assert.equal(M.homeAutomation({ ...status, base: "stock" }).summary, "1 rule, Stock at boot")
-  assert.equal(M.homeAutomation({ ...status, base: "<b>" }).summary, "1 rule, ‹b› at boot", "neutralised")
-  assert.deepEqual(M.homeAutomation(null), { summary: "", on: false })
+test("Home's Safety line: the Safety page's words, an urgent alert for errors or a recent trip", () => {
+  const strings = require("../i18n/en.json")
+  const t = k => strings[k]
+  const tn = (k, n) => { const v = strings[k]; return typeof v === "object" ? (n === 1 ? v.one : v.other) : v }
+  const wd = { enabled: true, cpu_max_c: 98, gpu_max_c: 100, last_trip: null }
+  assert.deepEqual(M.homeSafety({ ...status, watchdog: wd }, t, tn), { summary: "Watchdog on · Auto off", alert: "" })
+  assert.deepEqual(M.homeSafety({ ...status, watchdog: { ...wd, enabled: false }, auto_switch: true }, t, tn),
+    { summary: "Watchdog off · Auto on", alert: "" })
+  assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "max" }, t, tn).summary,
+    "Watchdog on · Auto → Max", "the profile a rule chose, by its label")
+  assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "<b>" }, t, tn).summary,
+    "Watchdog on · Auto → ‹b›", "neutralised")
+  const trip = { ...status, watchdog: { ...wd, last_trip: { time: 1000 - 7200, reason: "cpu_temp", value: 99, to: "stock" } } }
+  assert.deepEqual(M.homeSafety(trip, t, tn), { summary: "Watchdog on · Auto off", alert: "Tripped 2 h ago" })
+  const old = { ...trip, time: 1000 + 2 * 86400 }
+  assert.equal(M.homeSafety(old, t, tn).alert, "", "a trip more than a day ago is the tooltip's")
+  assert.equal(M.homeSafety({ ...trip, health: { mce: 1, gpu_hangs: 0 } }, t, tn).alert, "1 MCE", "a real fault outranks the trip; zero counts left out")
+  assert.equal(M.homeSafety({ ...trip, health: { mce: 2, gpu_hangs: 1 } }, t, tn).alert, "2 MCE · 1 GPU reset")
+  assert.equal(M.homeSafety({ ...trip, health: { mce: 0, gpu_hangs: 3 } }, t, tn).alert, "3 GPU resets")
+  assert.deepEqual(M.homeSafety({ ...status, watchdog: null }, t, tn), { summary: "Auto off", alert: "" }, "no watchdog block: no watchdog word")
+  assert.deepEqual(M.homeSafety(null, t, tn), { summary: "", alert: "" })
 })
 
-test("Home's watchdog line: error counts first (urgent), then the last trip", () => {
-  const wd = { enabled: true, cpu_max_c: 98, gpu_max_c: 100, last_trip: null }
-  assert.deepEqual(M.homeWatchdog({ ...status, watchdog: wd }), { summary: "Never tripped", urgent: false, on: true })
-  const trip = { ...status, watchdog: { ...wd, last_trip: { time: 1000 - 7200, reason: "cpu_temp", value: 99, to: "stock" } } }
-  assert.deepEqual(M.homeWatchdog(trip), { summary: "Tripped 2 h ago", urgent: false, on: true })
-  const old = { ...status, watchdog: { enabled: false } }
-  assert.deepEqual(M.homeWatchdog(old), { summary: "", urgent: false, on: false }, "a daemon without trip records: no summary")
-  const mce = { ...trip, health: { mce: 1, gpu_hangs: 0 } }
-  assert.deepEqual(M.homeWatchdog(mce), { summary: "1 MCE · 0 GPU resets", urgent: true, on: true }, "a real fault outranks the trip")
-  assert.deepEqual(M.homeWatchdog({ ...status, watchdog: null }), { summary: "", urgent: false, on: false })
-  assert.deepEqual(M.homeWatchdog(null), { summary: "", urgent: false, on: false })
+test("daemon messages name profiles by their label", () => {
+  const st = { ...status, profiles: [...status.profiles, { name: "co-test", builtin: false }] }
+  assert.equal(M.daemonMessage(st, 'Applied "performance"'), "Applied Perf")
+  assert.equal(M.daemonMessage(st, 'Reverted to "balanced" (timeout)'), "Reverted to Balanced (timeout)")
+  assert.equal(M.daemonMessage(st, 'Kept "co-test"'), "Kept co-test")
+  assert.equal(M.daemonMessage(st, 'Auto: back to "stock"'), "Auto: back to Stock")
+  assert.equal(M.daemonMessage(st, 'Applied "max" with 1 error(s): smu "fast" refused'), 'Applied Max with 1 error(s): smu "fast" refused', "other quoted text stays")
+  assert.equal(M.daemonMessage(null, 'Applied "eco"'), "Applied Eco", "built-ins without a status")
+  assert.equal(M.daemonMessage(st, "<b>"), "‹b›")
+  assert.equal(M.daemonMessage(st, ""), "")
+  assert.equal(M.daemonMessage(st, null), "")
 })
 
 test("historySpan: the sparkline window from the samples carried (one per second)", () => {
@@ -951,13 +961,13 @@ test("profile tiles carry an icon, a verdict, and for the user's own what they c
   assert.equal(t.builtins[0].icon, M.profileIcon("stock"))
   assert.equal(t.builtins[0].summary, "Everything at stock")
   assert.equal(t.builtins[0].change, "", "a built-in's icon and name say what it is")
-  assert.deepEqual(t.builtins[0].verdict, { kind: "baseline", text: "baseline" })
+  assert.deepEqual(t.builtins[0].verdict, { kind: "", text: "" }, "nothing earned, nothing said")
   assert.equal(t.mine[0].icon, M.profileIcon("co-test"), "the user's own get the generic icon")
   assert.equal(t.mine[0].change, "CO all −5")
   assert.equal(t.mine[0].label, "co-test")
-  assert.deepEqual(t.mine[0].verdict, { kind: "kept", text: "kept" })
+  assert.deepEqual(t.mine[0].verdict, { kind: "", text: "" })
   assert.equal(t.mine[1].change, "no changes yet")
-  assert.deepEqual(t.mine[1].verdict, { kind: "untested", text: "untested" })
+  assert.deepEqual(t.mine[1].verdict, { kind: "", text: "" })
   assert.equal(M.profileChange({ name: "x", builtin: false }), "", "no tune in the status: nothing to say")
   assert.deepEqual(t.mine[1].changeItems, ["no changes yet"])
   assert.deepEqual(M.profileChangeItems({ name: "x", builtin: false, tune: { smu: { fast_w: 88, slow_w: 80, co_all: -15 }, gpu: { power_w: 170 } } }),
@@ -975,7 +985,7 @@ test("fitItems: as many of a tile's changes as fit, then an ellipsis", () => {
   assert.equal(M.fitItems(null, 10, len), "")
 })
 
-test("tile verdicts: crashed, failed, unproven outrank tested, kept and the quiet words", () => {
+test("tile verdicts: only earned ones; crashed, failed, unproven outrank tested", () => {
   const pass = { passed: true, errors: 0, seconds: 120, time: 900 }
   const fail = { passed: false, errors: 3, seconds: 120, time: 900 }
   const v = p => M.tileVerdict(p).text
@@ -983,11 +993,15 @@ test("tile verdicts: crashed, failed, unproven outrank tested, kept and the quie
   assert.equal(v({ builtin: false, risky: true, confirmed: true, cpu_test: fail }), "failed test")
   assert.equal(v({ builtin: true, risky: true, confirmed: false }), "unproven", "risky and never kept")
   assert.equal(v({ builtin: false, risky: true, confirmed: true, cpu_test: pass, gpu_test: pass }), "kept and tested")
-  assert.equal(v({ builtin: true, risky: false, gpu_test: pass, tune: { gpu: { power_w: 100 } } }), "tested")
-  assert.equal(v({ builtin: false, risky: true, confirmed: true }), "kept")
-  assert.equal(v({ builtin: true, risky: false, tune: { cpu: { boost: false } } }), "safe")
-  assert.equal(v({ builtin: true, risky: false, tune: { cpu: {} } }), "baseline")
-  assert.equal(v({ builtin: false, risky: false, tune: { cpu: { boost: false } } }), "untested")
+  assert.equal(v({ builtin: true, risky: false, gpu_test: pass, tune: { gpu: { power_w: 100 } } }), "tested 2 min", "the run's length")
+  assert.equal(v({ builtin: true, risky: false, cpu_test: { ...pass, seconds: 1800 }, gpu_test: pass }), "tested 30 min", "the longest passed run")
+  assert.equal(v({ builtin: true, risky: false, cpu_test: { ...pass, seconds: null } }), "tested", "no length on record")
+  // Only earned verdicts: nothing for kept alone, a safe built-in, Stock or an untested profile of the user's.
+  assert.equal(v({ builtin: false, risky: true, confirmed: true }), "")
+  assert.equal(v({ builtin: true, risky: false, tune: { cpu: { boost: false } } }), "")
+  assert.equal(v({ builtin: true, risky: false, tune: { cpu: {} } }), "")
+  assert.equal(v({ builtin: false, risky: false, tune: { cpu: { boost: false } } }), "")
+  assert.deepEqual(M.tileVerdict({ builtin: true, risky: false }), { kind: "", text: "" })
   assert.deepEqual(M.tileVerdict(null), { kind: "", text: "" })
   assert.deepEqual(M.profileTests({ cpu_test: fail, gpu_test: null }), [{ kind: "cpu", passed: false, errors: 3, seconds: 120, time: 900 }])
 })
@@ -1006,7 +1020,8 @@ test("the active profile's test line: what ran, how long, when; a short CO run g
     text: "co-test failed CPU 2 min (3 errors) and passed GPU 1 min, 7 h ago", hint: "", state: "fail" })
   const one = { ...co, cpu_test: { ...co.cpu_test, passed: false, errors: 1 }, gpu_test: null }
   assert.equal(M.activeTestLine({ ...st, profiles: [one] }).text, "co-test failed CPU 2 min (1 error), 7 h ago")
-  assert.deepEqual(M.activeTestLine(status), { text: "Perf has no stability test yet", hint: "", state: "none" })
+  assert.deepEqual(M.activeTestLine(status), { text: "", hint: "", state: "none" }, "a profile that sets nothing risky: no line")
+  assert.deepEqual(M.activeTestLine({ ...status, active: "max" }), { text: "Max has no stability test yet", hint: "", state: "none" }, "risky: the line asks for a test")
   assert.deepEqual(M.activeTestLine({ ...status, active: "gone" }), { text: "", hint: "", state: "none" })
   assert.deepEqual(M.activeTestLine(null), { text: "", hint: "", state: "none" })
 })

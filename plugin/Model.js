@@ -385,34 +385,30 @@ function setsCo(p) {
   return false
 }
 
-// The verdict word under a tile's name, the one thing the grid says about
-// a profile besides its name: {kind, text}. By weight:
+// The verdict under a tile's name: only a verdict the profile earned,
+// else nothing ({kind: "", text: ""}). By weight:
 //   crashed   active during an unclean shutdown (`crashes`)
-//   failed    a recorded stability test failed
+//   failed    a recorded stability test failed ("failed test")
 //   unproven  risky (sets SMU values) and never kept through its Keep/Revert window
-//   tested    a recorded test passed; "kept and tested" when also kept
-//   kept      risky and kept through a Keep/Revert window
-//   baseline  a built-in that sets nothing (Stock)
-//   safe      any other built-in (nothing risky)
-//   untested  a profile of the user's with no test on record
-// crashed and failed are drawn in urgent (real faults), unproven with the
-// ring in fg (a mark, not a fault), tested with a ✓ in accent, the rest
-// dim (components/ProfileTile.qml).
+//   tested    a recorded test passed: "tested 2 min" (the longest passed
+//             run), or "kept and tested" when also kept
+// crashed and failed are drawn in urgent (real faults); unproven dim with
+// its ring in fg (the ring carries the warning); tested dim with a ✓
+// (components/ProfileTile.qml).
 function tileVerdict(p) {
-  if (!p) return { kind: "", text: "" }
+  var none = { kind: "", text: "" }
+  if (!p) return none
   var tests = profileTests(p)
   var failed = tests.some(function(t) { return !t.passed })
-  var kept = !!p.risky && !!p.confirmed
   if ((num(p.crashes) || 0) > 0) return { kind: "crashed", text: "crashed" }
   if (failed) return { kind: "failed", text: "failed test" }
   if (!!p.risky && !p.confirmed) return { kind: "unproven", text: "unproven" }
-  if (tests.length > 0) return { kind: "tested", text: kept ? "kept and tested" : "tested" }
-  if (kept) return { kind: "kept", text: "kept" }
-  if (p.builtin) {
-    var k = profileSummaryParts(p).length === 0 ? "baseline" : "safe"
-    return { kind: k, text: k }
-  }
-  return { kind: "untested", text: "untested" }
+  if (tests.length === 0) return none
+  if (!!p.risky && !!p.confirmed) return { kind: "tested", text: "kept and tested" }
+  var longest = null
+  tests.forEach(function(t) { if (t.seconds !== null && (longest === null || t.seconds > longest)) longest = t.seconds })
+  var d = fmtDuration(longest)
+  return { kind: "tested", text: "tested" + (d !== "" ? " " + d : "") }
 }
 
 // What a user profile changes, for its tile: profileSummary's parts, or
@@ -488,7 +484,8 @@ function profileTileTip(tile, arms, words) {
 // {text, hint, state: "none" | "pass" | "fail"}.
 //   "co-test passed CPU 2 min and GPU 1 min, 7 h ago"
 //   "co-test failed CPU 2 min (3 errors) and passed GPU 1 min, 7 h ago"
-//   "Perf has no stability test yet"
+//   "Max has no stability test yet"   (only a risky profile: one that
+//                                      sets SMU values; else "")
 // `hint` (dim, under it): a passed CPU run shorter than SHORT_TEST_SECONDS
 // on a profile that sets Curve Optimizer says little about its margins.
 var SHORT_TEST_SECONDS = 1800  // lib/test.js SHORT_SECONDS
@@ -498,7 +495,7 @@ function activeTestLine(st) {
   if (!p) return { text: "", hint: "", state: "none" }
   var label = plain(profileLabel(p.name))
   var tests = profileTests(p)
-  if (tests.length === 0) return { text: label + " has no stability test yet", hint: "", state: "none" }
+  if (tests.length === 0) return { text: p.risky ? label + " has no stability test yet" : "", hint: "", state: "none" }
   var run = function(t) {
     var d = fmtDuration(t.seconds)
     return TEST_KIND_WORDS[t.kind] + (d !== "" ? " " + d : "") + (!t.passed && t.errors > 0 ? " (" + t.errors + (t.errors === 1 ? " error)" : " errors)") : "")
@@ -641,38 +638,47 @@ function heldUntilReboot(st) {
   return list.map(rebootLabel).join(", ")
 }
 
-// Home's Automation line, a door to the Safety page: {summary, on}.
-// `summary` names the rules ("No rules", "2 rules", or the profile a rule
-// switched to) and what boot applies ("Perf at boot": the base profile
-// when apply-at-boot is on, else stock); `on` is the auto switch.
-function homeAutomation(st) {
-  if (!st) return { summary: "", on: false }
-  var n = Array.isArray(st.rules) ? st.rules.length : 0
-  var rules = st.auto_switch && st.auto_profile ? "Rule chose " + plain(profileLabel(st.auto_profile))
-    : n === 0 ? "No rules" : n + (n === 1 ? " rule" : " rules")
-  var base = st.boot_apply && st.base && st.base !== "stock" ? st.base : "stock"
-  return { summary: rules + ", " + plain(profileLabel(base)) + " at boot", on: !!st.auto_switch }
+// Home's Safety line, a door to the Safety page, in that page's own words
+// (`t`/`tn` are strings.t / strings.tn): {summary, alert}.
+//   summary  "Watchdog on · Auto off", "Watchdog off · Auto → Max"
+//            (safety.watchdog.on/off, safety.auto.on/off/to); the
+//            watchdog part only from a daemon that reports one
+//   alert    urgent, before the summary: the kernel's error counts above
+//            0 ("1 MCE · 2 GPU resets"), else a trip in the last day
+//            ("Tripped 2 h ago"); "" otherwise (an older trip is in the
+//            line's tooltip)
+var TRIP_RECENT_SECONDS = 86400
+function homeSafety(st, t, tn) {
+  if (!st) return { summary: "", alert: "" }
+  var wd = st.watchdog && typeof st.watchdog === "object" ? st.watchdog : null
+  var parts = []
+  if (wd) parts.push(String(t(wd.enabled ? "safety.watchdog.on" : "safety.watchdog.off")))
+  parts.push(!st.auto_switch ? String(t("safety.auto.off"))
+    : st.auto_profile ? String(t("safety.auto.to")).replace("%1", plain(profileLabel(st.auto_profile)))
+    : String(t("safety.auto.on")))
+  var alert = ""
+  var h = st.health ? st.health : null
+  var mce = h ? num(h.mce) || 0 : 0, gpu = h ? num(h.gpu_hangs) || 0 : 0
+  if (mce > 0 || gpu > 0) {
+    alert = [mce > 0 ? String(t("auto.health.mce")).replace("%1", mce) : "",
+      gpu > 0 ? String(tn("auto.health.gpu", gpu)).replace("%1", gpu) : ""].filter(function(x) { return x !== "" }).join(" · ")
+  } else if (wd && wd.last_trip && typeof wd.last_trip === "object") {
+    var tt = num(wd.last_trip.time), now = num(st.time)
+    if (tt !== null && now !== null && now - tt < TRIP_RECENT_SECONDS) alert = "Tripped " + ago(tt, now)
+  }
+  return { summary: parts.join(" · "), alert: alert }
 }
 
-// Home's Watchdog line, a door to the Safety page: {summary, urgent, on}.
-// The kernel's error counts when either is above 0 (urgent: a real
-// fault), else its last trip ("Tripped 2 h ago") or "Never tripped"; ""
-// from a daemon that does not report trips. `on` is watchdog.enabled.
-function homeWatchdog(st) {
-  var wd = st && st.watchdog ? st.watchdog : null
-  if (!wd) return { summary: "", urgent: false, on: false }
-  var health = healthParts(st)
-  if (health.urgent) return { summary: health.text, urgent: true, on: !!wd.enabled }
-  var summary = ""
-  if (Object.prototype.hasOwnProperty.call(wd, "last_trip")) {
-    var t = wd.last_trip
-    if (t === null || typeof t !== "object") summary = "Never tripped"
-    else {
-      var when = ago(t.time, st.time)
-      summary = "Tripped" + (when !== "" ? " " + when : "")
-    }
-  }
-  return { summary: summary, urgent: false, on: !!wd.enabled }
+// A daemon message ('Applied "performance"', 'Kept "max"', 'Auto: back to
+// "balanced"') with each quoted profile id as its display label, unquoted:
+// "Applied Perf". Quoted text that names no profile in the status stays.
+function daemonMessage(st, m) {
+  var text = plain(m)
+  if (text === "") return ""
+  var known = {}
+  if (st && Array.isArray(st.profiles)) st.profiles.forEach(function(p) { if (p && p.name) known[plain(p.name)] = true })
+  for (var k in PROFILE_LABELS) known[k] = true
+  return text.replace(/"([^"]*)"/g, function(all, id) { return known[id] ? plain(profileLabel(id)) : all })
 }
 
 function series(st, name) {
@@ -2000,7 +2006,7 @@ if (typeof module !== "undefined") {
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileTiles: profileTiles,
-    homeAutomation: homeAutomation, homeWatchdog: homeWatchdog, series: series, homeCpu: homeCpu, homeGpu: homeGpu, homeMemory: homeMemory,
+    homeSafety: homeSafety, TRIP_RECENT_SECONDS: TRIP_RECENT_SECONDS, daemonMessage: daemonMessage, series: series, homeCpu: homeCpu, homeGpu: homeGpu, homeMemory: homeMemory,
     homeFans: homeFans, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
     profileTileTip: profileTileTip, tileAction: tileAction, ago: ago, healthParts: healthParts, healthCounts: healthCounts, healthTip: healthTip, tilePeaks: tilePeaks,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,

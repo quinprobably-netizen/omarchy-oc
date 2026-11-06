@@ -6,21 +6,21 @@ import "../Model.js" as Model
 import "../lib/tokens.js" as Tokens
 
 // One profile on Home's grid (the A+B design's dominant element): the
-// profile's icon, its name in the sans, and a verdict word under it; a
-// tile of the user's own also says what it changes ("CO all −5", as many
-// of its changes as fit) right of the verdict. The one box on Home
-// besides an open section's well.
+// profile's icon, its name in the sans, and under it a verdict the profile
+// earned, if any; a tile of the user's own also says what it changes ("CO
+// all −5", as many of its changes as fit) on that line, right of the
+// verdict or in its place. The one
+// box on Home besides an open section's well.
 //
-//   active   the profile in force: an accent outline on an accent tint,
-//            a ✓ top right; a click on it does nothing (the page ignores
-//            it), so it offers none
+//   active   the profile in force: an accent fill and outline, a ✓ top
+//            right; a click on it does nothing (the page ignores it), so
+//            it offers none
 //   armed    waiting for the second click of a two-click apply: an urgent
 //            outline (the page's line under the grid says why)
-//   verdictKind  Model.tileVerdict's kind. crashed (a ring) and failed (✗) are
-//            real faults: urgent. unproven keeps the old chip's ring, a mark,
-//            not a fault (risky and never kept is not broken): fg, so it
-//            reads above the dim words without alarming. tested (✓) accent,
-//            the rest dim.
+//   verdictKind  Model.tileVerdict's kind. crashed (a ring) and failed (✗)
+//            are real faults: urgent. unproven: its ring in fg carries the
+//            warning (risky and never kept is not broken), the word dim
+//            like every other subtitle. tested (✓) dim; "" draws nothing.
 //   hasCursor    the page's keyboard cursor is on this tile
 Rectangle {
   id: tile
@@ -45,8 +45,8 @@ Rectangle {
   readonly property bool narrow: width < Style.space(100)
   readonly property real pad: narrow ? Style.space(10) : Style.space(12)
   readonly property bool fault: verdictKind === "crashed" || verdictKind === "failed"
-  readonly property bool warn: fault || verdictKind === "unproven"
-  readonly property color verdictColor: fault ? root.urgent : verdictKind === "unproven" ? root.fg : verdictKind === "tested" ? root.accent : root.dim
+  readonly property color verdictColor: fault ? root.urgent : root.dim
+  readonly property color markColor: fault ? root.urgent : verdictKind === "unproven" ? root.fg : root.dim
   // 󰝦 ring (unproven, crashed) · 󰅖 cross (failed) · 󰄬 check (tested)
   readonly property string verdictMark: verdictKind === "crashed" || verdictKind === "unproven" ? String.fromCodePoint(0xF0766)
     : verdictKind === "failed" ? String.fromCodePoint(0xF0156)
@@ -54,7 +54,7 @@ Rectangle {
 
   implicitHeight: Style.space(84)
   radius: Style.cornerRadius * 1.5
-  color: active ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.17)
+  color: active ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.26)
     : hot ? root.hoverFill : root.restFill
   border.width: active || armed ? Math.max(1, Style.space(1.5)) : 0
   border.color: active ? root.accent : Qt.rgba(root.urgent.r, root.urgent.g, root.urgent.b, 0.85)
@@ -115,7 +115,7 @@ Rectangle {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: tile.verdictMark
-      color: tile.verdictColor
+      color: tile.markColor
       font.family: tile.root.fontFamily
       font.pixelSize: Math.round(tile.root.typeSmall * 0.85)
     }
@@ -128,7 +128,7 @@ Rectangle {
       color: tile.verdictColor
       font.family: tile.root.sansFamily
       font.pixelSize: tile.narrow ? tile.root.typeSmall - 1 : tile.root.typeSmall
-      font.weight: tile.warn ? Font.Medium : Font.Normal
+      font.weight: tile.fault ? Font.Medium : Font.Normal
     }
   }
 
@@ -136,7 +136,7 @@ Rectangle {
   // them: figures in the mono (medium), words in the sans, a gap between.
   FontMetrics { id: monoMetrics; font.family: tile.root.fontFamily; font.pixelSize: tile.root.typeSmall; font.weight: Font.Medium }
   FontMetrics { id: sansMetrics; font.family: tile.root.sansFamily; font.pixelSize: tile.root.typeSmall }
-  readonly property real changeRoom: Math.max(0, tile.width - 2 * tile.pad - verdictRow.width - Style.space(12))
+  readonly property real changeRoom: Math.max(0, tile.width - 2 * tile.pad - (verdictRow.visible ? verdictRow.width + Style.space(12) : 0))
   function measureChange(s) {
     var parts = Tokens.parts(s)
     var w = Math.max(0, parts.length - 1) * Math.max(2, Math.round(tile.root.typeSmall * 0.33))
@@ -152,8 +152,8 @@ Rectangle {
     id: changeText
     visible: tile.changeShown !== ""
     root: tile.root
-    anchors.right: parent.right
-    anchors.rightMargin: tile.pad
+    // Right of the verdict; in its place when there is none.
+    x: verdictRow.visible ? tile.width - tile.pad - width : tile.pad
     y: verdictRow.y + verdictLabel.y + verdictLabel.baselineOffset - changeText.baselineOffset
     size: tile.root.typeSmall
     parts: Tokens.parts(tile.changeShown)

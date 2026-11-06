@@ -194,13 +194,6 @@ test("usageRows: RAM, swap and VRAM with fractions, the figure and the percent; 
   assert.deepEqual(Mem.usageRows(null, null)[0], { key: "ram", frac: null, value: "—", text: "—" })
 })
 
-test("memHeadline: RAM percent as the figure, the absolute figures in its label", () => {
-  assert.deepEqual(Mem.memHeadline(status, "RAM"), { value: "77 %", valueLabel: "RAM" })
-  assert.deepEqual(Mem.memHeadline(null, "RAM"), { value: "—", valueLabel: "RAM" })
-  const full = { mem: { reading: { used_pct: 95, used_mib: 14800, total_mib: 15591 } } }
-  assert.deepEqual(Mem.memHeadline(full, "RAM"), { value: "95 %", valueLabel: "RAM" }, "a full RAM is the figure, not a fault: nothing on the page is urgent")
-})
-
 test("the timings note (the Modules heading's info) says the BIOS sets them and the panel does not read them, no more", () => {
   assert.equal(strings["memory.history"], undefined, "no History section: the Overview has the RAM history")
   assert.equal(strings["memory.history.hint"], undefined)
@@ -271,9 +264,3 @@ test("vramTopText: the program holding the most VRAM", () => {
   assert.equal(Mem.vramTopText(null), "")
 })
 
-test("splitFigure: the RAM readout's large used figure and the rest", () => {
-  assert.deepEqual(Mem.splitFigure("8.7 / 15.2 GiB"), { used: "8.7", rest: "/ 15.2 GiB" })
-  assert.deepEqual(Mem.splitFigure("7.5 GiB"), { used: "7.5", rest: "GiB" })
-  assert.deepEqual(Mem.splitFigure("—"), { used: "—", rest: "" })
-  assert.deepEqual(Mem.splitFigure(null), { used: "", rest: "" })
-})

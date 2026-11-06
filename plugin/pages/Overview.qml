@@ -11,11 +11,13 @@ import "../components"
 
 // Home (the A+B design): the owner's daily task is switching profile, so
 // the profile grid dominates. Built-ins on one row (icon, name, a verdict
-// word), the user's own under them, larger, with what they change; a
-// click applies, the active one is outlined in accent with a ✓. Under the
-// grid the active profile's test record and a Test action (the Test
-// page); then four compact readouts (CPU, GPU, Fans, Memory), each a door
-// to its page, and the Automation and Watchdog lines, doors to Safety.
+// the profile earned, if any), the user's own under them, larger, with
+// what they change; a click applies, the active one is filled and outlined
+// in accent with a ✓. Under the grid the active profile's test record and
+// a Test action (the Test page): only once there is a record, or for a
+// profile that sets risky values; then four compact readouts (CPU, GPU,
+// CPU fan, Memory), each a door to its page, and the Safety line, a door
+// to Safety in that page's words ("Watchdog on · Auto off").
 //
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
@@ -61,14 +63,18 @@ Column {
   readonly property var fans: Model.homeFans(st, fanCurve)
   readonly property var mem: Model.homeMemory(st)
   readonly property string held: Model.heldUntilReboot(st)
-  readonly property var automation: Model.homeAutomation(st)
-  readonly property var watchdog: Model.homeWatchdog(st)
-  // The watchdog line's tooltip: its last trip in full ("2 h ago · CPU
-  // 99 °C → Stock") and the kernel's error reports.
-  readonly property string watchdogTip: {
+  readonly property var safety: Model.homeSafety(st, strings.t, strings.tn)
+  // The Safety line's tooltip: the watchdog's last trip in full ("Last
+  // tripped 2 h ago · CPU 99 °C → Stock"), the kernel's error reports,
+  // and what the page holds.
+  readonly property string safetyTip: {
     var trip = Auto.lastTrip(st ? st.watchdog : null, st ? st.time : null, Model.profileLabel)
-    return [trip.state === "trip" ? trip.text : "", Model.healthTip(st)].filter(function(s) { return s !== "" }).join("\n")
+    return [trip.state === "trip" ? strings.t("safety.watchdog.tripped").arg(trip.text) : "", Model.healthTip(st), strings.t("home.safety.tip")]
+      .filter(function(s) { return s !== "" }).join("\n")
   }
+  // The test line and its Test action: while a tile is armed (the line
+  // says why), and otherwise only when there is something to say.
+  readonly property bool proofShown: alive && (armed !== "" || testLine.text !== "")
 
   // The profile waiting for its second click ("" for none).
   property string armed: ""
@@ -103,7 +109,6 @@ Column {
   // (its header offers "‹ Home").
   function openRow(door) {
     if (door === "memory") root.openPage("memory")
-    else if (door === "automation") root.openPage("safety", { section: "automation" })
     else root.showPage(door)
   }
   function openTest() { root.openPage("test", { kind: page.testKind }) }
@@ -114,7 +119,7 @@ Column {
   // The grid is one stop (←/→ walk the tiles in reading order, starting on
   // the active one); every other door is a stop of its own.
   property int cursor: -1
-  readonly property var focusables: [heldLine, grid, testButton, cpuRow, gpuRow, fansRow, memRow, autoRow, watchdogRow]
+  readonly property var focusables: [heldLine, grid, testButton, cpuRow, gpuRow, fansRow, memRow, safetyRow]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -220,15 +225,17 @@ Column {
   }
 
   // The big figure and its small detail on one baseline: "52 °C  19 W  5273 MHz".
+  // A word in the figure's place (a resting fan's "off") is in the sans.
   component Figure: Item {
     property var reading: null
+    readonly property string figureText: reading ? String(reading.figure) : "—"
     implicitHeight: big.height
     Text {
       id: big
       textFormat: Text.PlainText
-      text: parent.reading ? parent.reading.figure : "—"
+      text: parent.figureText
       color: page.fg
-      font.family: page.root.fontFamily
+      font.family: /[A-Za-z]/.test(parent.figureText) ? page.root.sansFamily : page.root.fontFamily
       font.pixelSize: page.root.typeTitle
       font.weight: Font.DemiBold
     }
@@ -242,14 +249,13 @@ Column {
     }
   }
 
-  // A door to another page, one line between hairlines: name left, what
-  // it is set to and on/off right, a chevron.
+  // A door to another page, one line between hairlines: name left; on the
+  // right an urgent alert (if any), what it is set to, a chevron.
   component DoorLine: Item {
     id: dl
     property string name: ""
     property string summary: ""
-    property bool summaryUrgent: false
-    property bool on: false
+    property string alert: ""
     property string door: ""
     property string tip: ""
     property bool hasCursor: false
@@ -280,25 +286,33 @@ Column {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(10)
-      Text {
-        anchors.baseline: dlValue.baseline
-        width: Math.min(implicitWidth, dl.width - dlName.width - dlValue.width - dlChevron.width - Style.space(40))
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: dl.summary
-        color: dl.summaryUrgent ? page.urgent : dl.hot ? page.fg : page.dim
-        font.family: page.root.sansFamily
-        font.pixelSize: page.root.typeSmall
-      }
-      Text {
-        id: dlValue
+      // The alert keeps its room; the summary gives way (elides) first.
+      Row {
+        id: dlSummary
         anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: page.strings.t(dl.on ? "home.on" : "home.off")
-        color: dl.on ? page.accent : page.dim
-        font.family: page.root.fontFamily
-        font.pixelSize: page.root.typeSmall
-        font.weight: Font.Medium
+        spacing: Style.space(4)
+        readonly property real room: Math.max(0, dl.width - dlName.width - dlChevron.width - Style.space(40))
+        Text {
+          id: dlAlert
+          visible: dl.alert !== ""
+          width: Math.min(implicitWidth, dlSummary.room)
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: dl.alert
+          color: page.urgent
+          font.family: page.root.sansFamily
+          font.pixelSize: page.root.typeSmall
+        }
+        Text {
+          visible: dl.summary !== ""
+          width: Math.min(implicitWidth, Math.max(0, dlSummary.room - (dlAlert.visible ? dlAlert.width + dlSummary.spacing : 0)))
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: (dl.alert !== "" ? "· " : "") + dl.summary
+          color: dl.hot ? page.fg : page.dim
+          font.family: page.root.sansFamily
+          font.pixelSize: page.root.typeSmall
+        }
       }
       Chevron { id: dlChevron; anchors.verticalCenter: parent.verticalCenter; hot: dl.hot }
     }
@@ -437,13 +451,14 @@ Column {
     }
   }
 
-  Item { visible: page.alive; width: 1; height: Style.space(14) }
+  Item { visible: page.proofShown; width: 1; height: Style.space(14) }
 
   // ---- the active profile's test record, and the Test action ----
-  // While a tile is armed this line says what its second click does.
+  // While a tile is armed this line says what its second click does. A
+  // profile that sets nothing risky and has no record gets no line.
   Item {
     id: proof
-    visible: page.alive
+    visible: page.proofShown
     width: parent.width
     implicitHeight: Math.max(proofText.implicitHeight, testButton.height)
 
@@ -479,54 +494,22 @@ Column {
       }
     }
 
-    // An accent outline, not a fill: the grid holds the page's one
+    // The panel's outlined neutral button: the grid holds the page's one
     // primary action (switching), this one opens a page.
-    Rectangle {
+    ActionButton {
       id: testButton
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
-      width: testLabel.implicitWidth + Style.space(24)
-      height: testLabel.implicitHeight + Style.space(12)
-      radius: Style.cornerRadius
-      color: testMouse.containsMouse ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.12) : "transparent"
-      border.width: 1
-      border.color: Qt.rgba(page.accent.r, page.accent.g, page.accent.b, testMouse.containsMouse ? 0.9 : 0.6)
-      scale: testMouse.pressed ? page.root.pressScale : 1
-      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-      function keyActivate() { page.openTest() }
-
-      CursorRing { visible: page.focused === testButton; baseRadius: testButton.radius; foreground: page.fg; accent: page.accent }
-      Row {
-        id: testLabel
-        anchors.centerIn: parent
-        spacing: Style.space(6)
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: String.fromCodePoint(0xF0093)  // 󰂓 flask
-          color: page.accent
-          font.family: page.root.fontFamily
-          font.pixelSize: page.root.typeSmall
-        }
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: page.strings.t(page.testKind === "cpu-per-core" ? "home.test.percore" : "home.test")
-          color: page.accent
-          font.family: page.root.sansFamily
-          font.pixelSize: page.root.typeSmall
-        }
-      }
-      MouseArea {
-        id: testMouse
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: page.openTest()
-        Controls.ToolTip.visible: containsMouse
-        Controls.ToolTip.delay: 400
-        Controls.ToolTip.text: page.strings.t("home.test.tip")
-      }
+      primary: false
+      hasCursor: page.focused === testButton
+      iconText: String.fromCodePoint(0xF0093)  // 󰂓 flask
+      text: page.strings.t(page.testKind === "cpu-per-core" ? "home.test.percore" : "home.test")
+      tooltipText: page.strings.t("home.test.tip")
+      foreground: page.fg
+      accent: page.accent
+      fontFamily: page.root.sansFamily
+      fontSize: page.root.typeSmall
+      onClicked: page.openTest()
     }
   }
 
@@ -630,28 +613,16 @@ Column {
 
   Item { visible: page.alive; width: 1; height: Style.space(20) }
 
-  // ---- automation and watchdog (doors to Safety) ----
+  // ---- Safety (a door to the Safety page) ----
   DoorLine {
-    id: autoRow
+    id: safetyRow
     visible: page.alive
     width: parent.width
-    name: page.strings.t("home.automation")
-    summary: page.automation.summary
-    on: page.automation.on
-    door: "automation"
-    tip: page.strings.t("home.automation.tip")
-    hasCursor: page.focused === autoRow
-  }
-  DoorLine {
-    id: watchdogRow
-    visible: page.alive
-    width: parent.width
-    name: page.strings.t("home.watchdog")
-    summary: page.watchdog.summary
-    summaryUrgent: page.watchdog.urgent
-    on: page.watchdog.on
+    name: page.strings.t("home.safety")
+    summary: page.safety.summary
+    alert: page.safety.alert
     door: "safety"
-    tip: page.watchdogTip
-    hasCursor: page.focused === watchdogRow
+    tip: page.safetyTip
+    hasCursor: page.focused === safetyRow
   }
 }
