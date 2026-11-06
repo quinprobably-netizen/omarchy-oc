@@ -266,7 +266,7 @@ Panel {
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(540))
     // One frame for every page: short pages don't shrink the popover.
-    contentHeight: panel.fittedContentHeight(Math.max(body.implicitHeight, Style.space(440)))
+    contentHeight: panel.fittedContentHeight(Math.max(body.implicitHeight, Style.space(560)))
 
     PanelKeyCatcher {
       id: keyCatcher

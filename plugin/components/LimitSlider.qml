@@ -4,8 +4,10 @@ import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 
-// One limit: label, a track with the stock value as a gold tick and the
-// live draw as a green strip underneath, and the value readout.
+// One limit: label, a track with the stock value as a tick and the live
+// draw as a strip underneath, and the value readout. With no value (left
+// to firmware) there is no knob: just the track, the stock tick and the
+// readout's emptyText; a press or wheel sets a value and the knob appears.
 //
 //   value           the limit in force (null: unknown, knob hidden)
 //   stock           gold tick (null hides it)
@@ -115,11 +117,12 @@ Item {
         }
       }
 
-      // Stock value: a gold tick through the track.
+      // Stock / spec value: a tick through the track. With no value set it
+      // is the only mark on the track, so it is drawn taller.
       Rectangle {
         visible: Model.num(slider.stock) !== null
         width: Math.max(2, Style.space(2))
-        height: parent.height + Style.space(4)
+        height: parent.height + (slider.hasValue ? Style.space(4) : Style.space(8))
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width * slider.frac(slider.stock) - width / 2
         radius: 1
@@ -165,20 +168,6 @@ Item {
         color: slider.useColor
         Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
       }
-    }
-
-    // No value (limit unknown / left to firmware): a hollow knob parked at
-    // the stock tick or the left end, so the row still reads as an input.
-    Rectangle {
-      visible: !slider.hasValue && slider.active
-      width: slider.knobSize
-      height: slider.knobSize
-      radius: width / 2
-      anchors.verticalCenter: track.verticalCenter
-      x: track.x + track.width * (Model.num(slider.stock) !== null ? slider.frac(slider.stock) : 0) - width / 2
-      color: Commons.Color.popups.background
-      border.width: Math.max(1, Style.space(1.5))
-      border.color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, mouse.containsMouse ? 0.9 : 0.5)
     }
 
     // Range ends.

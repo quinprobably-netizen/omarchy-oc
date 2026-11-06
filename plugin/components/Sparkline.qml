@@ -50,7 +50,7 @@ Canvas {
     }
 
     // Fill each unbroken run down to the baseline, then stroke the line.
-    ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.18)
+    ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.10)
     ctx.strokeStyle = color
     ctx.lineWidth = 1.5
     ctx.lineJoin = "round"
@@ -68,7 +68,7 @@ Canvas {
             ctx.arc(xOf(d), yOf(Number(vals[d])), 1.2, 0, Math.PI * 2)
             ctx.fill()
           }
-          ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.18)
+          ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.10)
         } else {
           ctx.beginPath()
           ctx.moveTo(xOf(runStart), height)

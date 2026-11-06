@@ -31,7 +31,7 @@ Rectangle {
 
   implicitWidth: label.implicitWidth + Style.space(12) + (warn ? warnDot.width + Style.space(4) : 0)
   implicitHeight: label.implicitHeight + Style.space(6)
-  radius: height / 2
+  radius: Style.cornerRadius > 0 ? height / 2 : 0
   color: on ? accent
     : user ? (hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.08) : "transparent")
     : hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
@@ -66,7 +66,9 @@ Rectangle {
     anchors.verticalCenter: parent.verticalCenter
     anchors.left: label.right
     anchors.leftMargin: Style.space(4)
-    color: chip.on ? Commons.Color.background : chip.warnColor
+    color: "transparent"
+    border.width: 1
+    border.color: chip.on ? Commons.Color.background : Qt.darker(chip.foreground, 1.4)
   }
 
   ToolTip {

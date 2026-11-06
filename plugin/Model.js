@@ -320,6 +320,14 @@ function rebootLabel(field) {
 // "PPT fast, Temp limit": the limits still in force from an earlier
 // profile because the stock values could not be read back, or "" when
 // nothing is held. The panel says "Stock" otherwise, so this must show.
+// What an edit on a tuning page does to the active profile: a built-in is
+// forked into "custom" by the first edit, so pages say so up front.
+// Returns "" when edits land in the active profile itself.
+function editNote(st) {
+  var p = st ? profileEntry(st, activeProfile(st)) : null
+  return p && p.builtin ? "edits save to custom" : ""
+}
+
 function heldUntilReboot(st) {
   var list = st && st.smu && st.smu.needs_reboot ? st.smu.needs_reboot : []
   return list.map(rebootLabel).join(", ")
@@ -945,6 +953,6 @@ if (typeof module !== "undefined") {
     fmtGhz: fmtGhz, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
-    HELD_MARK: HELD_MARK
+    HELD_MARK: HELD_MARK, editNote: editNote
   }
 }

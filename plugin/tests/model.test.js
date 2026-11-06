@@ -828,3 +828,10 @@ test("stagedSummary lists what is staged in staging order", () => {
   assert.equal(M.stagedSummary(null), "")
   assert.equal(M.stagedSummary(M.unstage(s, "smu.co_cores.2")), "PPT fast 65 W · GPU power 190 W")
 })
+
+test("editNote: built-ins fork into custom, user profiles take edits", () => {
+  const st = { active: "stock", profiles: [{ name: "stock", builtin: true }, { name: "mine", builtin: false }] }
+  assert.equal(M.editNote(st), "edits save to custom")
+  assert.equal(M.editNote({ ...st, active: "mine" }), "")
+  assert.equal(M.editNote(null), "")
+})
