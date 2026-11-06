@@ -284,12 +284,47 @@ test("coreTiles: no CO at all is 0 (stock); status without cores gives []", () =
   assert.deepEqual(M.coreTiles({ cpu: {} }, null), [])
 })
 
-test("coreTiles: the profile's last CPU test marks every core", () => {
+test("coreTiles: verdicts come only from per-core results, never the all-core one", () => {
   const tune = { smu: { co_all: -10 } }
-  const pass = M.coreTiles(status6, tune, { time: 1, seconds: 120, passed: true, errors: 0, detail: "" })
-  assert.deepEqual(pass.map(t => t.test), ["pass", "pass", "pass", "pass", "pass", "pass"])
-  const fail = M.coreTiles(status6, tune, { passed: false, errors: 3 })
-  assert.equal(fail[2].test, "fail")
+  // No per-core runs: no core claims a verdict.
+  assert.deepEqual(M.coreTiles(status6, tune, null).map(t => t.test), [null, null, null, null, null, null])
+  const r = M.coreTiles(status6, tune, { "2": { passed: false, errors: 3 }, "4": { passed: true }, "5": true })
+  assert.deepEqual(r.map(t => t.test), [null, null, "fail", null, "pass", "pass"])
+  assert.deepEqual(r.map(t => t.errors), [0, 0, 3, 0, 0, 0])
+})
+
+test("coreTiles: each core's clock from the per-thread readings, null without them", () => {
+  const st = { ...status6, cpu: { ...status6.cpu, reading: { threads: [
+    { cpu: 0, mhz: 4957.046 }, { cpu: 1, mhz: 3343.5 }, { cpu: 2, mhz: null }, { cpu: 6, mhz: 5100 },
+  ] } } }
+  const t = M.coreTiles(st, null)
+  assert.deepEqual(t.map(x => x.mhz), [4957.046, 3343.5, null, null, null, null])
+  // SMT siblings listed: the fastest thread of the core.
+  const sib = { ...st, cpu: { ...st.cpu, cores: [{ core: 0, tier: "fast", cpu: 0, cpus: [0, 6] }] } }
+  assert.equal(M.coreTiles(sib, null)[0].mhz, 5100)
+  assert.deepEqual(M.coreTiles(status6, null).map(x => x.mhz), [null, null, null, null, null, null])
+})
+
+test("coreTiles: a staged per-core change is marked staged", () => {
+  const t = M.coreTiles(status6, { smu: { co_cores: { "1": -5 } } }, null, { "smu.co_cores.3": -12 })
+  assert.deepEqual(t.map(x => x.staged), [false, false, false, true, false, false])
+  assert.equal(t[1].staged, false, "a profile override is not staged")
+})
+
+test("fmtGhz and fmtDuration", () => {
+  assert.equal(M.fmtGhz(4957.046), "4.96 GHz")
+  assert.equal(M.fmtGhz(null), "")
+  assert.equal(M.fmtDuration(41.9), "42 s")
+  assert.equal(M.fmtDuration(600.4), "10 min")
+  assert.equal(M.fmtDuration(5400), "1.5 h")
+  assert.equal(M.fmtDuration(null), "")
+})
+
+test("cpuTestSummary: the profile's one all-core result", () => {
+  assert.deepEqual(M.cpuTestSummary({ time: 1, seconds: 600.4, passed: true, errors: 0, detail: "" }),
+    { state: "pass", duration: "10 min", errors: 0 })
+  assert.deepEqual(M.cpuTestSummary({ seconds: 41.9, passed: false, errors: 3 }), { state: "fail", duration: "42 s", errors: 3 })
+  assert.deepEqual(M.cpuTestSummary(null), { state: "", duration: "", errors: 0 })
 })
 
 test("coreTiles: staged changes overlay the profile", () => {
@@ -303,6 +338,89 @@ test("coreTiles: staged changes overlay the profile", () => {
   const t3 = M.coreTiles(status6, tune, null, { "smu.co_cores.2": null })
   assert.equal(t3[2].co, -10)
   assert.equal(t3[2].override, false)
+})
+
+// ---- limit sliders ----------------------------------------------------------
+
+const noTable = (smu, extra) => ({ ...status6, caps: { smu: true, pm_table: false }, smu: { limits: null, stock: null, applied: {}, needs_reboot: [], ...smu }, ...extra })
+
+test("cpuSpec matches the exact model name", () => {
+  assert.equal(M.cpuSpec(status6).tjmax, 95)
+  assert.equal(M.cpuSpec({ cpu: { model: "AMD Ryzen 5 8500GE w/ Radeon 740M Graphics" } }), null)
+  assert.equal(M.cpuSpec({ cpu: { model: "AMD Ryzen 7 7800X3D 8-Core Processor" } }), null)
+  assert.equal(M.cpuSpec(null), null)
+})
+
+test("limitView: no PM table draws the AMD spec tick and caps Tctl at Tjmax", () => {
+  const st = noTable()
+  const fast = M.limitView(st, "fast", "smu.fast_w", null, null)
+  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 10, max: 200, staged: false, held: false })
+  const tctl = M.limitView(st, "tctl", "smu.tctl_c", null, null)
+  assert.equal(tctl.stock, 95)
+  assert.equal(tctl.max, 95)
+  // No spec value for TDC: no tick.
+  assert.equal(M.limitView(st, "tdc", "smu.tdc_a", null, null).stock, null)
+  // An unknown part: no tick, the daemon's bound.
+  const other = noTable({}, { cpu: { ...status6.cpu, model: "AMD Ryzen 9 7950X 16-Core Processor" } })
+  const o = M.limitView(other, "tctl", "smu.tctl_c", null, null)
+  assert.equal(o.stock, null)
+  assert.equal(o.stockSpec, false)
+  assert.equal(o.max, 100)
+})
+
+test("limitView: the PM table's stock wins over the spec", () => {
+  const st = { ...status6, caps: { smu: true, pm_table: true }, smu: { ...smuLive, needs_reboot: [] } }
+  const v = M.limitView(st, "slow", "smu.slow_w", null, null)
+  assert.equal(v.stock, 75)
+  assert.equal(v.stockSpec, false)
+  assert.equal(v.value, 75)
+  assert.equal(v.use, 36)
+  assert.equal(v.held, false)
+})
+
+test("limitView: staged, profile and applied values", () => {
+  const st = noTable({ applied: { fast_w: 120 } })
+  const tune = { smu: { fast_w: 120 } }
+  const set = M.limitView(st, "fast", "smu.fast_w", tune, null)
+  assert.equal(set.value, 120)
+  assert.equal(set.held, false, "the profile asks for it")
+  assert.equal(set.staged, false)
+  const staged = M.limitView(st, "fast", "smu.fast_w", tune, { "smu.fast_w": 100 })
+  assert.equal(staged.value, 100)
+  assert.equal(staged.staged, true)
+})
+
+test("limitView: a value the SMU keeps until reboot is held", () => {
+  // Switched away from a profile that set it, stock unknown: the daemon
+  // lists the field and drops it from applied.
+  const gone = M.limitView(noTable({ needs_reboot: ["fast"] }), "fast", "smu.fast_w", { smu: {} }, null)
+  assert.equal(gone.held, true)
+  assert.equal(gone.value, null)
+  // Still recorded as applied (a failed restore): the held value shows.
+  const kept = M.limitView(noTable({ applied: { tctl_c: 85 } }), "tctl", "smu.tctl_c", null, null)
+  assert.equal(kept.held, true)
+  assert.equal(kept.value, 85)
+  // Staging a value over it is not "held" any more.
+  assert.equal(M.limitView(noTable({ needs_reboot: ["fast"] }), "fast", "smu.fast_w", null, { "smu.fast_w": 90 }).held, false)
+})
+
+test("limitReadout: value, TDC with EDC, held and not set", () => {
+  const w = { held: "%1 held", heldUnknown: "held", unset: "not set" }
+  assert.equal(M.limitReadout({ value: 88, held: false }, " W", null, w), "88 W")
+  assert.equal(M.limitReadout({ value: 60, held: false }, " A", 90, w), "60 / 90 A")
+  assert.equal(M.limitReadout({ value: 60, held: false }, " A", null, w), "60 A")
+  assert.equal(M.limitReadout({ value: 120, held: true }, " W", null, w), "120 W held")
+  assert.equal(M.limitReadout({ value: null, held: true }, " W", null, w), "held")
+  assert.equal(M.limitReadout({ value: null, held: false }, " W", null, w), "not set")
+  assert.equal(M.limitReadout(null, " W", null, w), "not set")
+})
+
+test("limitsHint is true to what the kernel gives", () => {
+  assert.equal(M.limitsHint(noTable()), "nolive")
+  assert.equal(M.limitsHint({ ...status6, caps: { smu: true, pm_table: true }, smu: smuLive }), "apply")
+  assert.equal(M.limitsHint({ ...status6, caps: { smu: true, pm_table: true }, smu: { limits: null } }), "nolive")
+  assert.equal(M.limitsHint(status6), "unavailable")
+  assert.equal(M.limitsHint(null), "unavailable")
 })
 
 test("coAll reads the all-core value with staged overlay", () => {
@@ -336,20 +454,28 @@ test("idleMax: the deepest enabled C-state, null when all are", () => {
 
 test("cpuHeadline", () => {
   const h = M.cpuHeadline(status6)
-  assert.equal(h.caption, "Ryzen 5 8500G · 2× Zen 4 + 4× Zen 4c")
-  assert.equal(h.right, "71° · 38 W")
+  assert.equal(h.caption, "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c")
+  assert.equal(h.value, "71 °C")
+  assert.equal(h.valueLabel, "Tctl · 38 W")
+  assert.equal(h.urgent, false)
   const noPower = { ...status6, cpu: { ...status6.cpu, reading: { temp: 40.2, package_w: null } } }
-  assert.equal(M.cpuHeadline(noPower).right, "40°")
+  assert.equal(M.cpuHeadline(noPower).value, "40 °C")
+  assert.equal(M.cpuHeadline(noPower).valueLabel, "Tctl")
+  const hot = { ...status6, cpu: { ...status6.cpu, reading: { temp: 91, package_w: 80 } } }
+  assert.equal(M.cpuHeadline(hot).urgent, true, "within 5 °C of the 8500G's Tjmax")
+  const noTemp = { ...status6, cpu: { ...status6.cpu, reading: { temp: null, package_w: 20 } } }
+  assert.equal(M.cpuHeadline(noTemp).value, "")
+  assert.equal(M.cpuHeadline(noTemp).valueLabel, "20 W")
   const plain = { ...status6, cpu: { ...status6.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor", knobs: { has_dense: false },
     cores: [{ core: 0, tier: "fast" }, { core: 1, tier: "fast" }] } }
   assert.equal(M.cpuHeadline(plain).caption, "Ryzen 7 7800X3D · 2 cores")
-  assert.deepEqual(M.cpuHeadline(null), { caption: "", right: "—" })
+  assert.deepEqual(M.cpuHeadline(null), { caption: "", value: "", valueLabel: "", urgent: false })
   assert.equal(M.cpuHeadline({ cpu: { model: "<b>x</b>" } }).caption.indexOf("<"), -1, "model is neutralised")
 })
 
 test("tierLabel", () => {
   assert.equal(M.tierLabel("fast", true), "Zen 4")
-  assert.equal(M.tierLabel("dense", true), "4c")
+  assert.equal(M.tierLabel("dense", true), "Zen 4c")
   assert.equal(M.tierLabel("fast", false), "")
   assert.equal(M.tierLabel("weird", true), "weird")
 })
@@ -543,6 +669,18 @@ test("smuStockNotice lists the fields only a reboot restores", () => {
   const st3 = { ...status, caps: { smu: true, pm_table: true }, smu: { ...status.smu, needs_reboot: ["<b>x"] } }
   assert.equal(M.smuStockNotice(st3).reboot.indexOf("<"), -1)
   assert.deepEqual(M.smuStockNotice({ ...status, caps: { smu: true, pm_table: true }, smu: null }), { noStock: false, reboot: "" })
+})
+
+test("smuStockNotice names reboot fields with the page's labels", () => {
+  const labels = { stapm: "STAPM", fast: "PPT fast", slow: "PPT slow", tctl: "Temp limit", tdc: "TDC", edc: "EDC",
+    co_all: "Curve Optimizer", co_core: "Curve Optimizer core %1" }
+  const st = { ...status, caps: { smu: true, pm_table: false }, smu: { ...status.smu, needs_reboot: ["fast", "tctl", "co_all", "co[3]", "edc_a", "weird"] } }
+  assert.equal(M.smuStockNotice(st, labels).reboot, "PPT fast, Temp limit, Curve Optimizer, Curve Optimizer core 3, EDC, weird")
+  // fast and fast_w name the same field once.
+  const dup = { ...st, smu: { ...st.smu, needs_reboot: ["fast", "fast_w"] } }
+  assert.equal(M.smuStockNotice(dup, labels).reboot, "PPT fast")
+  assert.equal(M.smuFieldLabel("slow_w", labels), "PPT slow")
+  assert.equal(M.smuFieldLabel("co[0]", {}), "co[0]")
 })
 
 // ---- Overview GPU tile at idle ---------------------------------------------

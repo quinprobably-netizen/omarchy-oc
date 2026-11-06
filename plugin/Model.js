@@ -379,32 +379,86 @@ function coAll(tune, stagedChanges) {
 }
 
 // One tile per physical core: its Curve Optimizer value (per-core override
-// over the all-core value, staged changes over the profile), tier and the
-// profile's last CPU test verdict. The daemon keeps one verdict per profile,
-// so every core carries it.
-function coreTiles(st, tune, cpuTest, stagedChanges) {
+// over the all-core value, staged changes over the profile), tier, current
+// clock and a test verdict. The daemon keeps one all-core CPU result per
+// profile, which says nothing about a single core, so a verdict comes only
+// from `coreResults`: per-core runs as {core: {passed, errors}} (or a bare
+// boolean). `mhz` is the core's clock (null when the status carries no
+// per-thread clocks); `staged` marks a staged per-core change.
+function coreTiles(st, tune, coreResults, stagedChanges) {
   var cores = st && st.cpu && st.cpu.cores ? st.cpu.cores : []
   var all = coAll(tune, stagedChanges)
   var perCore = tune && tune.smu && tune.smu.co_cores ? tune.smu.co_cores : {}
-  var verdict = cpuTest ? (cpuTest.passed ? "pass" : "fail") : null
+  var clocks = threadMhz(st)
   return cores.map(function(c) {
     var key = "smu.co_cores." + c.core
-    var own = stagedHas(stagedChanges, key) ? num(stagedChanges[key]) : num(perCore[String(c.core)])
+    var staged = stagedHas(stagedChanges, key)
+    var own = staged ? num(stagedChanges[key]) : num(perCore[String(c.core)])
+    var r = coreResults ? coreResults[String(c.core)] : undefined
+    var passed = r === undefined || r === null ? null : typeof r === "object" ? r.passed : r
     return {
       core: c.core,
       tier: String(c.tier || ""),
       co: own !== null ? own : all,
       override: own !== null,
-      test: verdict
+      staged: staged,
+      mhz: coreMhz(c, clocks),
+      test: passed === null || passed === undefined ? null : passed ? "pass" : "fail",
+      errors: r && typeof r === "object" ? (num(r.errors) || 0) : 0
     }
   })
+}
+
+// {cpu: MHz} from the status' per-thread readings.
+function threadMhz(st) {
+  var out = {}
+  var list = st && st.cpu && st.cpu.reading && st.cpu.reading.threads ? st.cpu.reading.threads : []
+  for (var i = 0; i < list.length; i++) {
+    var m = num(list[i].mhz)
+    if (m !== null && m > 0) out[String(list[i].cpu)] = m
+  }
+  return out
+}
+
+// A core's clock: its first thread, or the fastest of `cpus` when the
+// status lists the SMT siblings.
+function coreMhz(core, clocks) {
+  var ids = core && core.cpus && core.cpus.length ? core.cpus : [core ? core.cpu : null]
+  var best = null
+  for (var i = 0; i < ids.length; i++) {
+    var m = clocks[String(ids[i])]
+    if (m !== undefined && (best === null || m > best)) best = m
+  }
+  return best
+}
+
+// "4.98 GHz" from MHz, "" when unknown.
+function fmtGhz(mhz) {
+  var n = num(mhz)
+  return n === null ? "" : (n / 1000).toFixed(2) + " GHz"
+}
+
+// The profile's last CPU test as one line under the core grid:
+// {state: "pass"|"fail"|"", duration: "10 min", errors}. "" when untested.
+function cpuTestSummary(cpuTest) {
+  if (!cpuTest || typeof cpuTest !== "object") return { state: "", duration: "", errors: 0 }
+  return { state: cpuTest.passed ? "pass" : "fail", duration: fmtDuration(cpuTest.seconds), errors: num(cpuTest.errors) || 0 }
+}
+
+// "42 s", "10 min", "1.5 h"; "" when unknown.
+function fmtDuration(seconds) {
+  var s = num(seconds)
+  if (s === null || s < 0) return ""
+  if (s < 60) return Math.round(s) + " s"
+  if (s < 3600) return Math.round(s / 60) + " min"
+  return (Math.round(s / 360) / 10) + " h"
 }
 
 // Zen 4 / Zen 4c tiers; a part without dense cores has no tier to show.
 function tierLabel(tier, hasDense) {
   if (!hasDense) return ""
   if (tier === "fast") return "Zen 4"
-  if (tier === "dense") return "4c"
+  if (tier === "dense") return "Zen 4c"
   return String(tier || "")
 }
 
@@ -418,11 +472,21 @@ function idleMax(knobs) {
   return deepest === null || deepest === last.name ? null : String(deepest)
 }
 
-// "Ryzen 5 8500G · 2× Zen 4 + 4× Zen 4c" and "71° · 38 W".
+// The model name without the vendor and the iGPU / core-count suffixes.
+function cpuModel(st) {
+  var c = st ? st.cpu : null
+  if (!c) return ""
+  return plain(c.model || "").replace(/^AMD\s+/, "").replace(/\s+w\/.*$/, "").replace(/\s+\d+-Core Processor$/, "").trim()
+}
+
+// The page header: caption "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c", the
+// temperature as the corner figure ("51 °C") and what it is: the sensor
+// and the package power ("Tctl · 21 W"). `urgent` within 5 °C of Tjmax
+// (95 °C when the part is not in CPU_SPECS).
 function cpuHeadline(st) {
   var c = st ? st.cpu : null
-  if (!c) return { caption: "", right: "—" }
-  var model = plain(c.model || "").replace(/^AMD\s+/, "").replace(/\s+w\/.*$/, "").replace(/\s+\d+-Core Processor$/, "").trim()
+  if (!c) return { caption: "", value: "", valueLabel: "", urgent: false }
+  var model = cpuModel(st)
   var cores = c.cores || []
   var fast = 0, dense = 0
   for (var i = 0; i < cores.length; i++) {
@@ -430,13 +494,94 @@ function cpuHeadline(st) {
     else fast++
   }
   var topo = ""
-  if (c.knobs && c.knobs.has_dense && dense > 0) topo = fast + "× Zen 4 + " + dense + "× Zen 4c"
+  if (c.knobs && c.knobs.has_dense && dense > 0) topo = fast + " " + tierLabel("fast", true) + " + " + dense + " " + tierLabel("dense", true)
   else if (cores.length > 0) topo = cores.length + " cores"
   var caption = [model, topo].filter(function(s) { return s !== "" }).join(" · ")
   var r = c.reading
-  var right = r ? fmt(r.temp, 0, "°") : "—"
-  if (r && num(r.package_w) !== null) right += " · " + fmt(r.package_w, 0, " W")
-  return { caption: caption, right: right }
+  var temp = r ? num(r.temp) : null
+  var parts = []
+  if (temp !== null) parts.push("Tctl")
+  if (r && num(r.package_w) !== null) parts.push(fmt(r.package_w, 0, " W"))
+  var spec = cpuSpec(st)
+  var tjmax = spec && spec.tjmax ? spec.tjmax : 95
+  return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: parts.join(" · "), urgent: temp !== null && temp >= tjmax - 5 }
+}
+
+// AMD's published limits for parts whose stock table can't be read, so a
+// slider still has a stock tick. Matched on the exact model name
+// (cpuModel). Only values AMD states for the part; a missing one draws no
+// tick.
+var CPU_SPECS = [
+  { model: "Ryzen 5 8500G", limits: { fast: 88, slow: 88, tctl: 95 }, tjmax: 95 }
+]
+
+function cpuSpec(st) {
+  var m = cpuModel(st)
+  for (var i = 0; i < CPU_SPECS.length; i++) if (CPU_SPECS[i].model === m) return CPU_SPECS[i]
+  return null
+}
+
+// One limit slider's state. `stem` is the PM-table stem (fast, slow, tctl,
+// tdc), `key` the tune key (smu.fast_w ...).
+//   value      what the slider shows: staged, then the profile, then the
+//              PM table or what the daemon applied; null when nothing is set
+//   stock      the stock tick: the PM table's, else AMD spec (stockSpec)
+//   max        the bound, Tctl capped at the part's Tjmax
+//   staged     the shown value waits for Apply
+//   held       the SMU keeps a value no profile asks for (stock unknown or
+//              refused); only a reboot restores it
+function limitView(st, stem, key, tune, stagedChanges) {
+  var smu = st ? st.smu : null
+  var row = limitRow(smu, stem)
+  var spec = cpuSpec(st)
+  var field = key.substring(4)
+  var stock = row.stock
+  var stockSpec = false
+  if (stock === null && spec && num(spec.limits[stem]) !== null) {
+    stock = spec.limits[stem]
+    stockSpec = true
+  }
+  var max = row.max
+  if (stem === "tctl" && spec && spec.tjmax) max = Math.min(max, spec.tjmax)
+  var applied = smu && smu.applied ? num(smu.applied[field]) : null
+  var live = row.value !== null ? row.value : applied
+  var tuneV = tune && tune.smu ? num(tune.smu[field]) : null
+  var staged = stagedHas(stagedChanges, key)
+  var reboot = smu && smu.needs_reboot ? smu.needs_reboot : []
+  var held = !staged && tuneV === null && (reboot.indexOf(stem) >= 0 || reboot.indexOf(field) >= 0 || applied !== null)
+  return {
+    value: shownLimit(stagedChanges, key, tuneV, live),
+    stock: stock,
+    stockSpec: stockSpec,
+    use: row.use,
+    min: row.min,
+    max: max,
+    staged: staged,
+    held: held
+  }
+}
+
+// The readout right of a limit slider. `edc` is the EDC that follows TDC
+// on the paired row (null elsewhere). `words`: {held: "%1 held",
+// heldUnknown: "held", unset: "not set"}.
+function limitReadout(view, unit, edc, words) {
+  var v = view ? num(view.value) : null
+  var text = ""
+  if (v !== null) {
+    var e = num(edc)
+    text = e !== null ? fmt(v, 0) + " / " + fmt(e, 0) + unit : fmt(v, 0) + unit
+  }
+  if (view && view.held) return text !== "" ? words.held.replace("%1", text) : words.heldUnknown
+  return text !== "" ? text : words.unset
+}
+
+// The power-limits section hint: "unavailable" (no SMU), "nolive" (the SMU
+// answers but there is no PM table: no live use, no stock values) or
+// "apply" (set with Apply).
+function limitsHint(st) {
+  var caps = st && st.caps ? st.caps : null
+  if (!caps || !caps.smu) return "unavailable"
+  return caps.pm_table && st.smu && st.smu.limits ? "apply" : "nolive"
 }
 
 // Curve Optimizer value with a real minus sign.
@@ -487,13 +632,30 @@ function smuDisabledReason(st) {
 // PM table does not read (CONFIG_STRICT_DEVMEM blocks /dev/mem), so the
 // daemon has no stock STAPM/PPT/Tctl/TDC/EDC values and a changed limit
 // stays until a reboot (the Curve Optimizer is unaffected: stock is 0).
-// `reboot`: the fields the daemon could not put back, comma-joined, or "".
-function smuStockNotice(st) {
+// `reboot`: the fields the daemon could not put back, comma-joined, or "";
+// named with the page's labels when `labels` is given (smuFieldLabel).
+function smuStockNotice(st, labels) {
   var caps = st && st.caps ? st.caps : null
   var noStock = !!(caps && caps.smu && !caps.pm_table)
   var list = st && st.smu && st.smu.needs_reboot ? st.smu.needs_reboot : []
-  var reboot = list.map(function(f) { return plain(f) }).join(", ")
-  return { noStock: noStock, reboot: reboot }
+  var names = []
+  for (var i = 0; i < list.length; i++) {
+    var n = plain(labels ? smuFieldLabel(list[i], labels) : list[i])
+    if (names.indexOf(n) < 0) names.push(n)
+  }
+  return { noStock: noStock, reboot: names.join(", ") }
+}
+
+// A daemon SMU field name ("fast", "fast_w", "co_all", "co[3]") as the page
+// labels it. `labels`: {stapm, fast, slow, tctl, tdc, edc, soc_tdc,
+// soc_edc, co_all, co_core ("... %1")}. Unknown names pass through.
+function smuFieldLabel(name, labels) {
+  var s = String(name)
+  var m = /^co\[(\d+)\]$/.exec(s)
+  if (m) return labels.co_core ? labels.co_core.replace("%1", m[1]) : s
+  if (s === "co_all") return labels.co_all || s
+  var stem = s.replace(/_(w|a|c)$/, "")
+  return Object.prototype.hasOwnProperty.call(labels, stem) ? labels[stem] : s
 }
 
 // ---- bar ------------------------------------------------------------------
@@ -632,6 +794,8 @@ if (typeof module !== "undefined") {
     unstage: unstage, retarget: retarget, applyRequest: applyRequest, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, edcFor: edcFor, EPP_OPTIONS: EPP_OPTIONS,
-    ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries
+    ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
+    fmtGhz: fmtGhz, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
+    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, smuFieldLabel: smuFieldLabel
   }
 }

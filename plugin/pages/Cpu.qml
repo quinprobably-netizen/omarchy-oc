@@ -5,8 +5,8 @@ import "../Model.js" as Model
 import "../components"
 
 // CPU page: amd-pstate mode, EPP, boost, SMT and C-state controls (live),
-// SMU power limits with the stock tick and live draw (staged), and the
-// Curve Optimizer core grid (staged, except back to 0 which is stock).
+// SMU power limits with the stock tick (staged), and the Curve Optimizer
+// core grid (staged, except back to 0 which is stock).
 Column {
   id: page
 
@@ -24,17 +24,34 @@ Column {
   readonly property var knobs: st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var tune: profile && profile.tune ? profile.tune : null
-  readonly property var smuTune: tune && tune.smu ? tune.smu : null
   readonly property var stagedChanges: root.staged ? root.staged.changes : null
   readonly property var smu: st ? st.smu : null
   readonly property string smuReason: Model.smuDisabledReason(st)
   readonly property bool smuOk: smuReason === ""
-  readonly property var stockNotice: Model.smuStockNotice(st)
+  readonly property string limitsHint: Model.limitsHint(st)
+  readonly property var spec: Model.cpuSpec(st)
+  // The stock ticks come from AMD's spec table, not the PM table.
+  readonly property bool specTicks: spec !== null && Model.limitRow(smu, "fast").stock === null
+  // Daemon field names ("fast", "co[3]") as this page labels them.
+  readonly property var fieldLabels: ({
+    stapm: strings.t("cpu.stapm"), fast: strings.t("cpu.ppt_fast"), slow: strings.t("cpu.ppt_slow"),
+    tctl: strings.t("cpu.tctl"), tdc: strings.t("cpu.tdc"), edc: strings.t("cpu.edc"),
+    soc_tdc: strings.t("cpu.soc_tdc"), soc_edc: strings.t("cpu.soc_edc"),
+    co_all: strings.t("cpu.co"), co_core: strings.t("cpu.co.core_field")
+  })
+  readonly property var stockNotice: Model.smuStockNotice(st, fieldLabels)
   readonly property var head: Model.cpuHeadline(st)
-  readonly property var tiles: Model.coreTiles(st, tune, profile ? profile.cpu_test : null, stagedChanges)
+  // The daemon keeps one all-core result per profile: it goes on one line
+  // under the grid, not on every core.
+  readonly property var tiles: Model.coreTiles(st, tune, null, stagedChanges)
+  readonly property var testLine: Model.cpuTestSummary(profile ? profile.cpu_test : null)
   readonly property bool hasDense: !!(knobs && knobs.has_dense)
   readonly property var tdcRow: Model.limitRow(smu, "tdc")
   readonly property var edcRow: Model.limitRow(smu, "edc")
+  readonly property var edcView: Model.limitView(st, "edc", "smu.edc_a", tune, stagedChanges)
+  readonly property var readoutWords: ({
+    held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"), unset: strings.t("cpu.limit.unset")
+  })
 
   property int selectedCore: -1
   readonly property var selectedTile: {
@@ -44,10 +61,6 @@ Column {
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
-
-  function tuneLimit(key) {
-    return smuTune ? smuTune[key.substring(4)] : null
-  }
 
   readonly property var limitRows: [
     { stem: "fast", key: "smu.fast_w", label: strings.t("cpu.ppt_fast"), unit: " W" },
@@ -64,82 +77,30 @@ Column {
 
   spacing: Style.space(8)
 
-  component Section: Text {
-    elide: Text.ElideRight
+  component Caption: Text {
+    width: parent.width
+    wrapMode: Text.Wrap
     textFormat: Text.PlainText
     color: page.dim
     font.family: page.fontFamily
     font.pixelSize: Style.font.caption
-    font.bold: true
-    font.letterSpacing: 1.2
-    topPadding: Style.space(4)
-  }
-
-  component RowLabel: Text {
-    width: Style.space(52)
-    anchors.verticalCenter: parent.verticalCenter
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
   }
 
   // ---- header ----
-  Item {
+  PageHeader {
+    root: page.root
     width: parent.width
-    implicitHeight: Math.max(headLabels.implicitHeight, headRight.implicitHeight)
-
-    Column {
-      id: headLabels
-      anchors.left: parent.left
-      anchors.right: headRight.left
-      anchors.rightMargin: Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Text {
-        textFormat: Text.PlainText
-        text: page.strings.t("page.cpu")
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.title
-        font.bold: true
-      }
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        elide: Text.ElideRight
-        text: (page.st ? page.head.caption : page.strings.t("overview.offline")).toUpperCase()
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
-      }
-    }
-
-    Text {
-      id: headRight
-      textFormat: Text.PlainText
-      text: page.head.right
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-    }
+    title: page.strings.t("page.cpu")
+    caption: page.st ? page.head.caption : page.strings.t("overview.offline")
+    value: page.head.value
+    valueLabel: page.head.valueLabel
+    valueUrgent: page.head.urgent
   }
 
   // ---- offline ----
-  Text {
+  Caption {
     visible: !page.alive
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
     text: Model.offlineHint(page.root.socketPath)
-    color: page.dim
-    font.family: page.fontFamily
     font.pixelSize: Style.font.bodySmall
   }
 
@@ -148,7 +109,7 @@ Column {
     visible: page.alive
     width: parent.width
     spacing: Style.space(8)
-    RowLabel { text: page.strings.t("cpu.mode") }
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.mode") }
     Segmented {
       anchors.verticalCenter: parent.verticalCenter
       options: page.knobs && page.knobs.pstate_modes ? page.knobs.pstate_modes : []
@@ -163,7 +124,7 @@ Column {
     visible: page.alive
     width: parent.width
     spacing: Style.space(8)
-    RowLabel { text: page.strings.t("cpu.epp") }
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.epp") }
     Segmented {
       anchors.verticalCenter: parent.verticalCenter
       options: Model.EPP_OPTIONS
@@ -177,85 +138,94 @@ Column {
   Row {
     visible: page.alive
     width: parent.width
-    spacing: Style.space(14)
-    Toggle {
-      anchors.verticalCenter: parent.verticalCenter
-      label: page.strings.t("cpu.boost")
-      checked: !!(page.knobs && page.knobs.boost)
-      enabled: page.knobs !== null
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onToggled: function(on) { page.edit("cpu.boost", on) }
-    }
-    Toggle {
-      anchors.verticalCenter: parent.verticalCenter
-      label: page.strings.t("cpu.smt")
-      checked: !!(page.knobs && (page.knobs.smt_active === true || page.knobs.smt === "on"))
-      enabled: page.knobs !== null
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onToggled: function(on) { page.edit("cpu.smt", on) }
-    }
+    spacing: Style.space(8)
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.cores") }
     Row {
-      spacing: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
-      Text {
+      spacing: Style.space(14)
+      Toggle {
         anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: page.strings.t("cpu.cstates")
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Segmented {
-        anchors.verticalCenter: parent.verticalCenter
-        options: page.cstateOptions
-        value: Model.idleMax(page.knobs) || "all"
+        label: page.strings.t("cpu.boost")
+        checked: !!(page.knobs && page.knobs.boost)
         enabled: page.knobs !== null
         foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onChanged: function(v) { page.edit("cpu.idle_max", v === "all" ? null : v) }
+        onToggled: function(on) { page.edit("cpu.boost", on) }
+      }
+      Toggle {
+        anchors.verticalCenter: parent.verticalCenter
+        label: page.strings.t("cpu.smt")
+        checked: !!(page.knobs && (page.knobs.smt_active === true || page.knobs.smt === "on"))
+        enabled: page.knobs !== null
+        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+        onToggled: function(on) { page.edit("cpu.smt", on) }
+      }
+      Row {
+        spacing: Style.space(6)
+        anchors.verticalCenter: parent.verticalCenter
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: page.strings.t("cpu.cstates")
+          color: page.dim
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Segmented {
+          anchors.verticalCenter: parent.verticalCenter
+          options: page.cstateOptions
+          value: Model.idleMax(page.knobs) || "all"
+          enabled: page.knobs !== null
+          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+          onChanged: function(v) { page.edit("cpu.idle_max", v === "all" ? null : v) }
+        }
       }
     }
   }
 
   // ---- SMU limits ----
-  Section {
+  SectionLabel {
     visible: page.alive
+    root: page.root
     width: parent.width
-    text: (page.strings.t("cpu.limits") + " · " + page.strings.t(page.smuOk ? "cpu.limits.use" : "cpu.limits.unavailable")).toUpperCase()
+    text: page.strings.t("cpu.limits")
+    hint: page.strings.t("cpu.limits." + page.limitsHint)
   }
 
-  Text {
+  Caption {
     visible: page.alive && !page.smuOk
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
     text: page.smuReason
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
   }
 
   // The SMU answers but the PM table does not read: no stock values, so a
-  // changed limit stays until a reboot.
-  Text {
+  // changed limit stays until a reboot. A note, not an alarm.
+  Row {
     visible: page.alive && page.smuOk && page.stockNotice.noStock
     width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: page.strings.t("cpu.limits.nostock")
-    color: page.urgent
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
+    spacing: Style.space(5)
+    Text {
+      id: infoGlyph
+      textFormat: Text.PlainText
+      text: "󰋽"   // nf-md-information_outline
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    Text {
+      width: parent.width - infoGlyph.width - parent.spacing
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: page.strings.t("cpu.limits.nostock")
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+    }
   }
 
-  Text {
+  // The one alarm: values the SMU keeps until a reboot.
+  Caption {
     visible: page.alive && page.stockNotice.reboot !== ""
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
     text: page.strings.t("cpu.limits.reboot").arg(page.stockNotice.reboot)
     color: page.urgent
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
   }
 
   Repeater {
@@ -264,25 +234,29 @@ Column {
     LimitSlider {
       id: limit
       required property var modelData
-      readonly property var row: Model.limitRow(page.smu, modelData.stem)
-      readonly property var edc: modelData.pair
-        ? Model.shownLimit(page.stagedChanges, "smu.edc_a", page.tuneLimit("smu.edc_a"), page.edcRow.value)
-        : null
+      readonly property var view: Model.limitView(page.st, modelData.stem, modelData.key, page.tune, page.stagedChanges)
+      readonly property bool isStaged: view.staged || (modelData.pair === true && page.edcView.staged)
 
       width: parent.width
+      labelWidth: page.root.labelWidth
       label: modelData.label
-      value: Model.shownLimit(page.stagedChanges, modelData.key, page.tuneLimit(modelData.key), row.value)
-      stock: row.stock
-      use: row.use
-      from: row.min
-      to: row.max
+      value: view.value
+      stock: view.stock
+      use: view.use
+      from: view.min
+      to: view.max
       unit: modelData.unit
-      emptyText: page.smuOk ? page.strings.t("cpu.stock") : "—"
-      readout: modelData.pair && value !== null
-        ? Model.fmt(value, 0) + " / " + Model.fmt(edc, 0) + modelData.unit
-        : ""
+      showRange: true
+      readout: Model.limitReadout(view, modelData.unit, modelData.pair ? page.edcView.value : null, page.readoutWords)
+      // Held until reboot: the readout and fill go urgent, with the reason
+      // on the line under it (the slot a staged value uses).
+      staged: isStaged || view.held
+      stagedText: view.held && !isStaged ? page.strings.t("cpu.limit.until_reboot") : page.strings.t("cpu.limit.staged")
+      accent: view.held && !isStaged ? page.urgent : page.accent
+      stockColor: page.root.stockColor
+      useColor: page.root.powerColor
       disabledReason: page.smuReason
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      foreground: page.fg; fontFamily: page.fontFamily
       onMoved: function(v) {
         var n = Math.round(v)
         page.edit(modelData.key, n)
@@ -291,25 +265,34 @@ Column {
     }
   }
 
-  // ---- Curve Optimizer ----
-  Section {
+  // Where the stock ticks come from, and how the TDC row moves EDC.
+  Caption {
     visible: page.alive
+    text: (page.specTicks ? page.strings.t("cpu.limits.spec").arg(page.spec.model) + " " : "")
+      + page.strings.t("cpu.limits.edc")
+  }
+
+  // ---- Curve Optimizer ----
+  SectionLabel {
+    visible: page.alive
+    root: page.root
     width: parent.width
-    text: (page.strings.t("cpu.co") + " · " + page.strings.t("cpu.co.hint")).toUpperCase()
+    text: page.strings.t("cpu.co")
+    hint: page.smuOk ? page.strings.t("cpu.co.hint") : page.strings.t("cpu.limits.unavailable")
   }
 
   Row {
     visible: page.alive
     width: parent.width
     spacing: Style.space(8)
-
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.co.all") }
     Stepper {
       anchors.verticalCenter: parent.verticalCenter
-      label: page.strings.t("cpu.co.all")
       value: Model.coAll(page.tune, page.stagedChanges)
       from: -50
       to: 30
       clearText: page.strings.t("cpu.stock")
+      highlight: Model.stagedHas(page.stagedChanges, "smu.co_all")
       enabled: page.smuOk
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.edit("smu.co_all", v) }
@@ -324,28 +307,43 @@ Column {
     selected: page.selectedCore
     hasDense: page.hasDense
     enabled: page.smuOk
+    okColor: page.root.okColor
     foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
     onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
+  }
+
+  // The profile's one all-core test result.
+  Caption {
+    visible: page.alive && page.testLine.state !== ""
+    text: page.strings.t(page.testLine.state === "pass" ? "cpu.test.pass" : "cpu.test.fail")
+      .arg(page.testLine.duration).replace(/ · $/, "")
+    color: page.testLine.state === "fail" ? page.urgent : page.dim
   }
 
   Row {
     visible: page.alive && page.selectedTile !== null
     width: parent.width
     spacing: Style.space(8)
+    RowLabel {
+      root: page.root
+      anchors.verticalCenter: parent.verticalCenter
+      text: page.strings.t("cpu.co.core").arg(page.selectedCore)
+    }
     Stepper {
       anchors.verticalCenter: parent.verticalCenter
-      label: page.strings.t("cpu.co.core").arg(page.selectedCore)
       value: page.selectedTile ? page.selectedTile.co : 0
       from: -50
       to: 30
       clearText: page.strings.t("cpu.stock")
-      highlight: !!(page.selectedTile && page.selectedTile.override)
+      highlight: !!(page.selectedTile && (page.selectedTile.override || page.selectedTile.staged))
       enabled: page.smuOk
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.edit("smu.co_cores." + page.selectedCore, v) }
       onCleared: page.edit("smu.co_cores." + page.selectedCore, null)
     }
+    // Only a per-core run says anything about one core.
     Text {
+      visible: text !== ""
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: page.selectedTile && page.selectedTile.test !== null

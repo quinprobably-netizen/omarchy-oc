@@ -3,25 +3,30 @@ import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 
-// One tile per physical core: "C2 / −20 / 4c ✗". `tiles` is
-// Model.coreTiles() output ({core, tier, co, override, test}); a per-core
-// override draws its value in the accent, the last test verdict is a strip
-// along the bottom (green passed, urgent failed). A live test (the Test
-// page) sets `test` "run" for a core under load (accent strip, "…") and
-// `errors` for the count on a failed one ("3✗"). Tapping a tile emits
-// `tapped(core)`; `selected` outlines that core.
+// One tile per physical core:
+//
+//   C2      Zen 4c      core number, tier tag (hybrid parts only)
+//        −20            Curve Optimizer value (accent: per-core override
+//                       or staged)
+//     4.96 GHz ✓        the core's clock now, and a verdict when there is one
+//
+// `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
+// mhz, test, errors}); `mhz` may be null (the clock line is then empty). A
+// verdict comes only from a per-core result: a strip along the bottom
+// (okColor passed, urgent failed). A live test (the Test page) sets `test`
+// "run" for a core under load (accent strip, "…") and `errors` for the
+// count on a failed one ("3✗"). Tapping a tile emits `tapped(core)`;
+// `selected` outlines that core.
 Grid {
   id: grid
 
   property var tiles: []
   property int selected: -1
   property bool hasDense: true
-  property string passText: ""
-  property string failText: ""
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
-  property color okColor: "#8fd694"
+  property color okColor: accent
   property string fontFamily: Style.font.family
 
   signal tapped(int core)
@@ -43,16 +48,20 @@ Grid {
       id: tile
       required property var modelData
       readonly property bool on: modelData.core === grid.selected
+      readonly property bool marked: !!modelData.override || !!modelData.staged
       readonly property color verdict: modelData.test === "pass" ? grid.okColor : modelData.test === "run" ? grid.accent : grid.urgent
+      readonly property string tier: Model.tierLabel(modelData.tier, grid.hasDense)
 
       width: grid.cell
-      implicitHeight: col.implicitHeight + Style.space(12)
+      implicitHeight: col.implicitHeight + Style.space(10)
       radius: Style.cornerRadius
       color: tile.on ? Style.selectedFillFor(grid.foreground, grid.accent)
         : area.containsMouse ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
         : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.06)
-      border.width: tile.on ? 1 : 0
-      border.color: grid.accent
+      // Selected: a full outline. A staged value: a faint one, so the
+      // change shows at the core before Apply.
+      border.width: tile.on || tile.modelData.staged ? 1 : 0
+      border.color: tile.on ? grid.accent : Qt.rgba(grid.accent.r, grid.accent.g, grid.accent.b, 0.5)
       clip: true
 
       Behavior on color { ColorAnimation { duration: Style.duration(120) } }
@@ -62,38 +71,72 @@ Grid {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: Style.space(5)
-        spacing: 0
+        anchors.topMargin: Style.space(4)
+        anchors.leftMargin: Style.space(5)
+        anchors.rightMargin: Style.space(4)
+        spacing: Style.space(1)
+
+        Item {
+          width: parent.width
+          height: Math.max(coreText.implicitHeight, tag.height)
+
+          Text {
+            id: coreText
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: "C" + tile.modelData.core
+            color: grid.dim
+            font.family: grid.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+
+          // The tier as a small tag, not a headline.
+          Rectangle {
+            id: tag
+            visible: tile.tier !== ""
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(tagText.implicitWidth + Style.space(6), parent.width - coreText.implicitWidth - Style.space(3))
+            height: tagText.implicitHeight + Style.space(1)
+            radius: Style.space(3)
+            color: Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.08)
+
+            Text {
+              id: tagText
+              anchors.centerIn: parent
+              width: Math.min(implicitWidth, parent.width - Style.space(4))
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: tile.tier
+              color: grid.dim
+              font.family: grid.fontFamily
+              font.pixelSize: Style.font.caption - 1
+            }
+          }
+        }
 
         Text {
           width: parent.width
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
-          text: "C" + tile.modelData.core
-          color: grid.dim
-          font.family: grid.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-        Text {
-          width: parent.width
-          horizontalAlignment: Text.AlignHCenter
-          textFormat: Text.PlainText
           text: Model.fmtCo(tile.modelData.co)
-          color: tile.modelData.override ? grid.accent : grid.foreground
+          color: tile.marked ? grid.accent : grid.foreground
           font.family: grid.fontFamily
-          font.pixelSize: Style.font.title
+          font.pixelSize: Style.font.subtitle
           font.bold: true
         }
+
         Text {
           width: parent.width
           horizontalAlignment: Text.AlignHCenter
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: {
-            var t = Model.tierLabel(tile.modelData.tier, grid.hasDense)
+            var clock = Model.fmtGhz(tile.modelData.mhz)
             var n = tile.modelData.errors > 0 ? String(tile.modelData.errors) : ""
             var v = tile.modelData.test === "pass" ? "✓" : tile.modelData.test === "fail" ? n + "✗" : tile.modelData.test === "run" ? "…" : ""
-            return [t, v].filter(function(s) { return s !== "" }).join(" ")
+            return [clock, v].filter(function(s) { return s !== "" }).join(" ")
           }
           color: tile.modelData.test === "fail" ? grid.urgent : grid.dim
           font.family: grid.fontFamily
@@ -102,7 +145,7 @@ Grid {
       }
 
       Rectangle {
-        visible: tile.modelData.test !== null
+        visible: tile.modelData.test !== null && tile.modelData.test !== undefined
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

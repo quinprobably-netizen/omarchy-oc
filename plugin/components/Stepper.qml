@@ -6,7 +6,8 @@ import "../Model.js" as Model
 // An integer stepper: [label] [−] value [+] [clear]. Holding a step button
 // repeats. The caller owns the value: bind `value` and act on
 // `changed(v)` (clamped to from..to) and `cleared()` (the clear button,
-// shown when `clearText` is set).
+// shown when `clearText` is set). The value is body size; `highlight`
+// (an override, or a staged value) draws it bold in the accent.
 Row {
   id: stepper
 
@@ -90,8 +91,8 @@ Row {
     text: stepper.valueText
     color: stepper.highlight ? stepper.accent : stepper.foreground
     font.family: stepper.fontFamily
-    font.pixelSize: Style.font.subtitle
-    font.bold: true
+    font.pixelSize: Style.font.body
+    font.bold: stepper.highlight
   }
 
   StepButton { glyph: "+"; delta: 1; anchors.verticalCenter: parent.verticalCenter }
