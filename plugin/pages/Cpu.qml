@@ -51,16 +51,18 @@ Column {
     held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
     heldOwn: strings.t("cpu.limit.held_own"),
     stock: strings.t("cpu.stock"), spec: strings.t("cpu.limit.spec"), boot: strings.t("cpu.limit.stock"),
-    noSpec: strings.t("cpu.limit.no_spec"), driverMaxTip: strings.t("cpu.clock.driver_max_tip"),
-    driverDefault: strings.t("cpu.clock.driver_default")
+    driverMaxTip: strings.t("cpu.clock.driver_max_tip"),
+    driverDefault: strings.t("cpu.clock.driver_default"),
+    now: strings.t("cpu.limit.now"), specTip: strings.t("cpu.limit.spec_tip")
   })
   // One readout column for every slider on the page, the GPU page's width,
   // so the tracks of both pages end at the same x; the notes are kept short
   // to fit it ("5000 MHz spec", "driver default").
   readonly property real readoutWidth: Style.space(108)
   // A built-in profile forks into "custom" on the first live edit: the
-  // live section's hint says so.
+  // instant sections' help text ("?") says so.
   readonly property string editNote: Model.editNote(st)
+  readonly property string customInfo: editNote !== "" ? " " + strings.t("cpu.info.custom") : ""
   readonly property int coAllValue: Model.coAll(tune, stagedChanges)
   // Governor and/or EPP, by amd-pstate mode.
   readonly property var policy: Model.cpuPolicyView(knobs)
@@ -160,8 +162,8 @@ Column {
   }
 
   // ---- header ----
-  // One identity line, like every page; Vcore and the session peak sit in
-  // the Live heading below.
+  // One identity line, like every page, and the temperature over one word
+  // ("Tctl"); every other live figure lives in the Live section below.
   PageHeader {
     root: page.root
     width: parent.width
@@ -178,9 +180,10 @@ Column {
   // bands over the pushed history (Model.cpuChartSeries); the Clock band is
   // the average with the fastest core as a dimmer line under it.
   // A disclosure, collapsed by default (root.cpuLiveOpen, kept for the
-  // session): the heading row carries the readings in its hint slot
-  // ("2675 MHz avg · peak 5147 · 54 °C · 13 W · 0.86 V") and "▸"; a click,
-  // or Enter on it, opens the chart ("▾"). It opens by itself while a CPU
+  // session): collapsed it reads "Live ▸" and nothing else (the header
+  // has the temperature); open, the hint slot carries the two figures the
+  // bands do not ("session peak 5147 MHz · Vcore 0.86 V") and "▾". A
+  // click, or Enter on it, toggles it. It opens by itself while a CPU
   // test runs or a profile waits for Keep/Revert (Model.cpuLiveAuto), and
   // goes back to the user's choice after; a click meanwhile closes it for
   // that stretch.
@@ -214,8 +217,7 @@ Column {
       anchors.bottomMargin: Style.space(4)
       root: page.root
       text: page.strings.t("cpu.live")
-      hint: !liveToggle.open ? liveToggle.heading.text
-        : Model.historySpan(page.st) !== "" ? page.strings.t("cpu.live.hint").arg(Model.historySpan(page.st)) : ""
+      hint: liveToggle.open ? liveToggle.heading.text : ""
       hintColor: liveMouse.containsMouse ? page.fg : page.dim
     }
     Text {
@@ -235,8 +237,9 @@ Column {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: liveToggle.keyActivate()
-      // Where the Vcore figure comes from (the board sensor).
-      Controls.ToolTip.visible: containsMouse && !liveToggle.open && liveToggle.heading.tip !== ""
+      // Where the open heading's figures come from (the daemon's session
+      // peaks, the board's Vcore sensor).
+      Controls.ToolTip.visible: containsMouse && liveToggle.open && liveToggle.heading.tip !== ""
       Controls.ToolTip.delay: 600
       Controls.ToolTip.text: liveToggle.heading.tip
     }
@@ -253,13 +256,12 @@ Column {
       { clock: String(page.root.dataColor), temp: String(page.root.tempColor), tempHot: String(page.urgent), power: String(page.root.powerColor) },
       { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
         max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
-        spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core") })
+        spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core"), cores: page.strings.t("cpu.chart.cores") })
     weights: [1.3, 1, 1]
     tick: ChartLib.historyTick(page.st ? page.st.history : null)
     nowText: page.strings.t("gpu.chart.now")
-    // The section hint names the window, so the axis row's left end stays
-    // empty; "−1 min" and "now" still read the direction of time.
-    note: ""
+    // The axis row reads the window once: "last 2 min … now".
+    note: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.live.hint").arg(Model.historySpan(page.st)) : ""
     foreground: page.fg
     accent: page.accent
     fontFamily: page.fontFamily
@@ -271,7 +273,8 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("cpu.state")
-    hint: page.strings.t(page.editNote !== "" ? "cpu.state.hint.custom" : "cpu.state.hint")
+    hint: page.strings.t("cpu.state.hint")
+    info: page.strings.t("cpu.state.info") + page.customInfo
   }
 
   Row {
@@ -315,10 +318,12 @@ Column {
     }
   }
 
-  // EPP only acts in amd-pstate's active mode, and not while the
-  // performance governor pins it: off, with the reason after it.
+  // EPP only acts in amd-pstate's active mode; while the performance
+  // governor pins it the row is not shown at all (the governor row is
+  // the control then). Off, with the reason, only when no governor row
+  // can take its place.
   Row {
-    visible: page.alive && page.policy.showEpp
+    visible: page.alive && page.policy.showEpp && page.policy.eppHint !== "fixed"
     width: parent.width
     spacing: Style.space(8)
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.epp") }
@@ -420,8 +425,8 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("cpu.clocks")
-    hint: page.strings.t(page.clocksRisky ? "cpu.clocks.apply"
-      : page.editNote !== "" ? "cpu.clocks.live.custom" : "cpu.clocks.live")
+    hint: page.strings.t(page.clocksRisky ? "cpu.clocks.apply" : "cpu.clocks.live")
+    info: page.strings.t("cpu.clocks.info") + (page.clocksRisky ? "" : page.customInfo)
   }
 
   Repeater {
@@ -491,37 +496,17 @@ Column {
     width: parent.width
     text: page.strings.t("cpu.limits")
     hint: page.strings.t("cpu.limits." + page.limitsHint)
+    // What the caps are; that without a PM table there is no live readout
+    // and a changed limit stays until reboot; that STAPM is a mobile
+    // limit. Help, not alarms: behind the "?".
+    info: [page.strings.t("cpu.limits.info"),
+      page.smuOk && page.stockNotice.noStock ? page.strings.t("cpu.limits.nostock") : "",
+      page.strings.t("cpu.stapm.caption")].filter(function(s) { return s !== "" }).join(" ")
   }
 
   Caption {
     visible: page.alive && !page.smuOk
     text: page.smuReason
-  }
-
-  // The SMU answers but the PM table does not read: no live readout and no
-  // stock values, so a changed limit stays until reboot. A note, not an
-  // alarm (the section hint stays one fact: "set with Apply").
-  Row {
-    visible: page.alive && page.smuOk && page.stockNotice.noStock
-    width: parent.width
-    spacing: Style.space(5)
-    Text {
-      id: infoGlyph
-      textFormat: Text.PlainText
-      text: "󰋽"   // nf-md-information_outline
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Text {
-      width: parent.width - infoGlyph.width - parent.spacing
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: page.strings.t("cpu.limits.nostock")
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-    }
   }
 
   // The one alarm: values the SMU keeps until a reboot.
@@ -543,6 +528,9 @@ Column {
       required property var modelData
       readonly property Item slider: limit
       readonly property var view: Model.limitView(page.st, modelData.stem, modelData.key, page.tune, page.stagedChanges)
+      // STAPM is a mobile limit the desktop firmware may ignore, with no
+      // spec to show: the row only appears once a value is set (or held).
+      visible: modelData.stem !== "stapm" || Model.num(view.stock) !== null || Model.num(view.value) !== null || view.staged
       width: parent.width
       spacing: 0
 
@@ -554,7 +542,7 @@ Column {
         wheelScrolls: page.root.scrollable
         wheelHint: page.strings.t("slider.wheel")
         onWheelPassed: page.root.wheelPassed()
-        // "stock" over a dim "150 A spec"; "120 W" over "held until reboot".
+        // "88 W" over a dim "stock · 21 W now"; "120 W" over "held until reboot".
         readonly property var lines: Model.limitReadout(view, modelData.unit, page.readoutWords)
         // The last apply failed for this limit: "not applied" in urgent.
         readonly property bool failed: page.rowError(modelData.key) !== ""
@@ -570,15 +558,16 @@ Column {
         // A value outside the track pins the knob, the readout says the number.
         from: view.min
         to: view.max
-        // Every SMU limit stages: a drag fills in accent from the start.
+        // Every SMU limit stages: a drag fills in accent from the start
+        // (the section hint says "needs Apply").
         stagedFrom: from
-        applyText: page.strings.t("cpu.limit.via_apply")
         warnFrom: view.warnFrom
         warnColor: page.urgent
         unit: modelData.unit
         showRange: true
         readout: lines.readout
         note: lines.note
+        noteTip: lines.tip
         // A set limit has a way back to the firmware default: the link
         // clears the key, which is never risky, so it goes live at once.
         resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
@@ -601,20 +590,6 @@ Column {
         foreground: page.fg; fontFamily: page.fontFamily
         onMoved: function(v) { page.edit(modelData.key, Math.round(v)) }
       }
-
-      // STAPM is a mobile limit with no desktop spec: no tick, and the
-      // firmware may not honour it, so it never reads as a safe cap.
-      Text {
-        visible: limitRow.modelData.stem === "stapm" && Model.num(limitRow.view.stock) === null
-        x: page.root.labelWidth + Style.space(8)
-        width: parent.width - x
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: page.strings.t("cpu.stapm.caption")
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-      }
     }
   }
 
@@ -625,6 +600,12 @@ Column {
     width: parent.width
     text: page.strings.t("cpu.co")
     hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable") : page.strings.t("cpu.co.hint")
+    // How to reach a core's own offset, what a bold id means on a hybrid
+    // part (the header's "2 Zen 4 + 4 Zen 4c"), and what the ★ on a tile
+    // means (only when the status carries preferred-core rankings).
+    info: [page.strings.t("cpu.co.info"),
+      page.hasDense ? page.strings.t("cpu.co.tap") : "",
+      page.bestCores.length > 0 ? page.strings.t("cpu.co.best") : ""].filter(function(s) { return s !== "" }).join(" ")
   }
 
   Row {
@@ -689,20 +670,9 @@ Column {
       enabled: page.smuOk
       okColor: page.root.okColor
       dataColor: page.root.dataColor
-      ceilingMhz: Model.cpuChartRefs(page.st, page.tune).ceiling
       foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
       onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
     }
-  }
-
-  // How to reach a core's own offset, what a bold id means on a hybrid
-  // part (the header's "2 Zen 4 + 4 Zen 4c"), and what the ★ on a tile
-  // means (only when the status carries preferred-core rankings).
-  Caption {
-    visible: page.alive && page.tiles.length > 0
-    text: page.strings.t("cpu.co.tap")
-      + (page.hasDense ? " · " + page.strings.t("cpu.co.bold") : "")
-      + (page.bestCores.length > 0 ? " · " + page.strings.t("cpu.co.best") : "")
   }
 
   // The profile's test result (one all-core run per profile) under the

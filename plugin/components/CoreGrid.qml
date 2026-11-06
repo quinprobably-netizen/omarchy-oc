@@ -15,7 +15,6 @@ import "../lib/tokens.js" as Tokens
 //                       or staged; "±0" dimmed at stock; urgent past −30,
 //                       outside the BIOS range)
 //     4957 MHz ✓        the core's clock now, and a verdict when there is one
-//    [=====-----]       the clock as a meter over the driver ceiling
 //
 // `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
 // mhz, test, errors}); `mhz` may be null (the clock line is then empty). A
@@ -47,13 +46,10 @@ Grid {
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
   property color okColor: accent
-  // Data marks: the clock meter at each tile's foot (the core's
-  // clock over `ceilingMhz`, the driver ceiling; none without one or with
-  // `showClock` off) and the small centred Curve Optimizer bar under a
-  // non-zero offset (0 at the centre, −30 at the left end, +30 at the
-  // right; Model.coBar).
+  // Data mark: the small centred Curve Optimizer bar under a non-zero
+  // offset (0 at the centre, −30 at the left end, +30 at the right;
+  // Model.coBar). The clock is printed, never drawn as a meter.
   property color dataColor: accent
-  property var ceilingMhz: null
   // Lines the results-only grid keeps for each tile's verdict: 2 puts a
   // tile's `verdictSub` (the loaded core's clock) under its word, and
   // every tile reserves the line.
@@ -205,13 +201,6 @@ Grid {
           font.family: grid.fontFamily
           font.pixelSize: Style.font.caption
         }
-
-        // Room for the clock meter under the clock line.
-        Item {
-          visible: clockMeter.visible
-          width: 1
-          height: clockMeter.height + Style.space(1)
-        }
       }
 
       Rectangle {
@@ -222,31 +211,6 @@ Grid {
         anchors.bottom: parent.bottom
         height: Math.max(2, Style.space(2))
         color: tile.verdict
-      }
-
-      // The clock meter: the core's clock over the ceiling, a 3 px fill on
-      // a dim track inset 4 px from the tile's sides and bottom (the
-      // Memory usage row's anatomy), so it reads as a meter, not an
-      // underline; the verdict strip keeps the edge itself.
-      Rectangle {
-        id: clockMeter
-        readonly property var share: grid.showClock ? Model.coreClockShare(tile.modelData.mhz, grid.ceilingMhz) : null
-        visible: share !== null
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: Style.space(4)
-        height: Math.max(2, Style.space(3))
-        radius: height / 2
-        color: Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.1)
-
-        Rectangle {
-          anchors.left: parent.left
-          height: parent.height
-          radius: parent.radius
-          width: clockMeter.share !== null ? Math.max(height, Math.round(parent.width * clockMeter.share)) : 0
-          color: grid.dataColor
-        }
       }
 
       MouseArea {

@@ -52,9 +52,11 @@ Item {
   property string stagedText: "staged"
   // A dim second line under the readout ("88 W spec") when nothing is staged.
   property string note: ""
-  // Range ends printed small under the track so an unset limit still has
-  // a scale to aim at.
+  // Range ends printed small under the track while the row is hovered,
+  // focused or dragged, so a limit being moved has a scale to aim at; at
+  // rest the row is label, track and readout only.
   property bool showRange: false
+  readonly property bool engaged: mouse.containsMouse || hasCursor || dragging
   property string fontFamily: Style.font.family
   property real labelWidth: Style.space(96)
   property real readoutWidth: Style.space(70)
@@ -156,8 +158,7 @@ Item {
   // Rows whose edits wait for Apply say so under the label, so the row is
   // known to stage before it is touched (the section hint says it too).
   Text {
-    visible: slider.applyText !== "" && Model.num(slider.stagedFrom) !== null
-      && (slider.applyAlways || mouse.containsMouse || slider.hasCursor || slider.dragging)
+    visible: slider.applyText !== "" && Model.num(slider.stagedFrom) !== null && (slider.applyAlways || slider.engaged)
     anchors.left: labelText.left
     anchors.top: labelText.bottom
     width: slider.labelWidth
@@ -305,9 +306,9 @@ Item {
       }
     }
 
-    // Range ends.
+    // Range ends, only while engaged.
     Text {
-      visible: slider.showRange
+      visible: slider.showRange && slider.engaged
       anchors.left: track.left
       y: slider.rangeY
       textFormat: Text.PlainText
@@ -317,7 +318,7 @@ Item {
       font.pixelSize: Style.font.caption
     }
     Text {
-      visible: slider.showRange
+      visible: slider.showRange && slider.engaged
       anchors.right: track.right
       y: slider.rangeY
       textFormat: Text.PlainText
@@ -397,7 +398,10 @@ Item {
       text: slider.readout !== "" ? slider.readout
         : slider.hasValue ? Model.fmt(slider.shownValue, 0) + slider.unit
         : slider.emptyText
-      color: slider.staged ? slider.accent : slider.hasValue ? slider.foreground : slider.dim
+      // Line 1 is always the figure in force (a passed readout prints the
+      // stock figure for an unset limit): foreground, like any reading;
+      // only the bare emptyText is dim.
+      color: slider.staged ? slider.accent : slider.hasValue || slider.readout !== "" ? slider.foreground : slider.dim
       font.family: slider.fontFamily
       font.pixelSize: Style.font.bodySmall
       font.bold: slider.staged

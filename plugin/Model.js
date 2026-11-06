@@ -540,9 +540,11 @@ var CPU_TEMP_MAX_C = 100
 // (the scale tops are 1.2 × the line, so its tag clears the header row).
 // `colors` {clock, temp, tempHot,
 // power}; `labels` {clock, temp, power, max: "max", tctl: "Tctl limit",
-// ppt: "PPT", spec: "%1 spec"}. The temperature turns `tempHot` within
-// 5 °C of the Tctl limit (the page header's rule). Without a PPT figure the
-// power band scales to its data and says its top in the tag.
+// ppt: "PPT", spec: "%1 spec", cores: "cores"}. The temperature turns
+// `tempHot` within 5 °C of the Tctl limit (the page header's rule).
+// Without a PPT figure the power band scales to its data and says its top
+// in the tag. The Power band's value is the package draw with the core
+// share after it ("21 W · cores 1.3 W", live only: cpuCoreWatts).
 function cpuChartSeries(st, tune, colors, labels) {
   var c = colors || {}
   var l = labels || {}
@@ -571,6 +573,9 @@ function cpuChartSeries(st, tune, colors, labels) {
   var hasPeak = peakMhz.some(function(v) { return isFinite(v) })
   var lastPeak = lastOf(peakMhz)
   var peakWord = l.peakCore || "busiest core"
+  var coreW = cpuCoreWatts(st)
+  var lastW = lastOf(w)
+  var powerValue = fmt(lastW, 0, " W") + (coreW !== "" && lastW !== null ? " · " + (l.cores || "cores") + " " + coreW : "")
   return [
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
       value: lastPeak !== null && lastOf(mhz) !== null ? fmt(lastOf(mhz), 0, " MHz") + " · " + peakWord + " " + fmt(lastPeak, 0, " MHz") : fmt(lastOf(mhz), 0, " MHz"),
@@ -583,7 +588,7 @@ function cpuChartSeries(st, tune, colors, labels) {
       limitAt: refs.tctl, hot: hot, unit: " °C", digits: 0 },
     { key: "power", values: w, color: c.power || "#ff6b8b",
       label: pptText !== "" ? (l.power || "Power") : (l.power || "Power") + " · " + fmt(powerTop, 0, " W"),
-      value: fmt(lastOf(w), 0, " W"), min: 0, max: powerTop, fill: true,
+      value: powerValue, min: 0, max: powerTop, fill: true,
       limit: pptText, limitAt: refs.ppt, unit: " W", digits: 0 }
   ]
 }
@@ -1060,11 +1065,11 @@ function cpuModel(st) {
 }
 
 // The page header: caption "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c", the
-// temperature as the corner figure ("51 °C") and what it is: the sensor
-// and the RAPL package and core power ("Tctl · pkg 21 W · cores 9 W").
-// `urgent` within 5 °C of Tjmax (95 °C when the part is not in CPU_SPECS).
-// `peak`: the session's peak temperature and clock (cpuPeakLine), "" when
-// the daemon reports none.
+// temperature as the corner figure ("51 °C") and one word for what it is
+// (the "Tctl" sensor). The package and core power live in the Live chart's
+// Power band, not here. `urgent` within 5 °C of Tjmax (95 °C when the
+// part is not in CPU_SPECS). `peak`: the session's peak temperature and
+// clock (cpuPeakLine), "" when the daemon reports none.
 function cpuHeadline(st) {
   var c = st ? st.cpu : null
   if (!c) return { caption: "", value: "", valueLabel: "", urgent: false, peak: "" }
@@ -1081,16 +1086,20 @@ function cpuHeadline(st) {
   var caption = [model, topo].filter(function(s) { return s !== "" }).join(" · ")
   var r = c.reading
   var temp = r ? num(r.temp) : null
-  var parts = []
-  if (temp !== null) parts.push("Tctl")
-  if (r && num(r.package_w) !== null) parts.push("pkg " + fmt(r.package_w, 0, " W"))
-  // Core power idles below 1 W on this chip: one decimal under 10 W so
-  // it never reads "cores 0 W".
-  if (r && num(r.core_w) !== null) parts.push("cores " + fmt(r.core_w, num(r.core_w) < 10 ? 1 : 0, " W"))
   var spec = cpuSpec(st)
   var tjmax = spec && spec.tjmax ? spec.tjmax : 95
-  return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: parts.join(" · "), urgent: temp !== null && temp >= tjmax - 5,
+  return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: "Tctl", urgent: temp !== null && temp >= tjmax - 5,
     peak: cpuPeakLine(st) }
+}
+
+// The CPU's core power as the Live chart's Power band prints it after
+// the package figure ("cores 1.3 W"): one decimal under 10 W, since core
+// power idles below 1 W on this chip and must never read "cores 0 W".
+// "" without the reading.
+function cpuCoreWatts(st) {
+  var r = st && st.cpu ? st.cpu.reading : null
+  var w = r ? num(r.core_w) : null
+  return w === null ? "" : fmt(w, w < 10 ? 1 : 0, " W")
 }
 
 // The session's CPU peaks since the daemon started (status.peaks, a newer
@@ -1145,27 +1154,19 @@ function cpuHeaderLine(st) {
   return [cpuVcore(st).text, cpuPeakLine(st)].filter(function(s) { return s !== "" }).join(" · ")
 }
 
-// The CPU page's collapsed "Live" heading: the newest average clock, the
-// session's peak clock (status.peaks, a newer daemon), the temperature,
-// package power and the board's Vcore, "2675 MHz avg · peak 5147 · 54 °C
-// · 13 W · 0.86 V" (any missing part left out). `tip` says where Vcore
-// comes from ("" without it).
+// The CPU page's open "Live" heading: the two figures the chart's bands
+// do not carry, the session's peak clock (status.peaks, a newer daemon)
+// and the board's Vcore, "session peak 5147 MHz · Vcore 0.86 V" (a
+// missing one left out; "" with neither). The clock, temperature and
+// package power are the bands' own values; collapsed, the heading says
+// only "Live". `tip` says where each comes from ("" without them).
 function cpuLiveHeading(st) {
-  var last = function(name) {
-    var vals = series(st, name)
-    for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
-    return null
-  }
   var pk = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
   var peakX = pk ? pk.cpu_mhz_max : null
   var peak = peakX !== null && typeof peakX === "object" ? num(peakX.value) : num(peakX)
-  var mhz = last("cpu_mhz"), t = last("cpu_temp"), w = last("cpu_w")
   var vc = cpuVcore(st)
   var parts = []
-  if (mhz !== null) parts.push(fmt(mhz, 0, " MHz") + " avg")
   if (peak !== null && peak > 0) parts.push("session peak " + fmt(peak, 0, " MHz"))
-  if (t !== null) parts.push(fmt(t, 0, " °C"))
-  if (w !== null) parts.push(fmt(w, 0, " W"))
   if (vc.text !== "") parts.push(vc.text)
   var tips = []
   if (peak !== null && peak > 0) tips.push("Peak: the fastest core clock since the daemon started")
@@ -1258,6 +1259,10 @@ function limitRange(stem, stock, tjmax) {
 //   heldOwn    the active profile's own value, in force, with no stock to
 //              go back to (no PM table): deliberate, so not a fault, but
 //              it outlasts a profile switch until reboot
+//   now        the live draw the limit caps, for the readout's second
+//              line: the PM table's figure, else for the PPT rows the
+//              RAPL package power (status.cpu.reading.package_w); null
+//              without either
 function limitView(st, stem, key, tune, stagedChanges) {
   var smu = st ? st.smu : null
   var row = limitRow(smu, stem)
@@ -1278,6 +1283,7 @@ function limitView(st, stem, key, tune, stagedChanges) {
   var listed = reboot.indexOf(stem) >= 0 || reboot.indexOf(field) >= 0
   var held = !staged && tuneV === null && (listed || applied !== null)
   var heldOwn = !staged && tuneV !== null && row.stock === null && (applied !== null || listed)
+  var pkg = (stem === "fast" || stem === "slow") && st && st.cpu && st.cpu.reading ? num(st.cpu.reading.package_w) : null
   return {
     value: shownLimit(stagedChanges, key, tuneV, live),
     stock: stock,
@@ -1289,18 +1295,23 @@ function limitView(st, stem, key, tune, stagedChanges) {
     set: tuneV !== null,
     staged: staged,
     held: held,
-    heldOwn: heldOwn
+    heldOwn: heldOwn,
+    now: row.use !== null ? row.use : pkg
   }
 }
 
-// The two readout lines right of a limit slider: {readout, note}. Line 1
-// is the number in force with its unit, or the word "stock" when nothing
-// is set and the value is unknown; line 2 is state or provenance (state
-// never goes on line 1). `words`: {held: "held until reboot",
-// heldUnknown: "unknown", stock: "stock", spec: "%1 spec",
-// boot: "%1 stock", noSpec: "no spec"}.
-//   unset, unknown      "stock" / "88 W spec" ("75 W stock", "no spec")
-//   untouched at stock  "88 W"  / "stock"
+// The two readout lines right of a limit slider: {readout, note, tip}.
+// Line 1 is always a number: the value in force with its unit, or the
+// stock figure when nothing is set ("—" when that is unknown too); line 2
+// is state or provenance (state never goes on line 1), with the live draw
+// after it where the row has one ("stock · 21 W now"). `tip` is a tooltip
+// for line 2: that a stock figure is AMD's published one (words.specTip)
+// when the firmware's own could not be read. `words`: {held: "held until
+// reboot", heldUnknown: "unknown", stock: "stock", spec: "%1 spec", boot:
+// "%1 stock", now: "%1 now", specTip}.
+//   unset               "88 W"  / "stock · 21 W now"
+//   untouched at stock  "88 W"  / "stock · 21 W now"
+//   unset, no figure    "—"     / "stock"
 //   set, or moved       "120 W" / "88 W spec" (the reset link follows)
 //   held                "120 W" / "held until reboot" (the page draws it
 //                       urgent in the staged slot)
@@ -1310,29 +1321,36 @@ function limitReadout(view, unit, words) {
   var v = view ? num(view.value) : null
   var stock = view ? num(view.stock) : null
   var origin = stock === null ? "" : (view.stockSpec ? words.spec : words.boot).replace("%1", fmt(stock, 0) + unit)
-  if (view && view.held) return { readout: v !== null ? fmt(v, 0) + unit : words.heldUnknown, note: words.held }
-  if (view && view.heldOwn && v !== null && words.heldOwn) return { readout: fmt(v, 0) + unit, note: words.heldOwn }
-  if (v === null) return { readout: words.stock, note: stock === null ? (words.noSpec || "") : origin }
+  if (view && view.held) return { readout: v !== null ? fmt(v, 0) + unit : words.heldUnknown, note: words.held, tip: "" }
+  if (view && view.heldOwn && v !== null && words.heldOwn) return { readout: fmt(v, 0) + unit, note: words.heldOwn, tip: "" }
+  var now = view ? num(view.now) : null
+  var nowText = now !== null && words.now ? String(words.now).replace("%1", fmt(now, 0) + unit) : ""
+  var atStock = function(figure) {
+    return { readout: figure, note: [words.stock, nowText].filter(function(s) { return s !== "" }).join(" · "),
+      tip: stock !== null && view.stockSpec && words.specTip ? String(words.specTip).replace("%1", fmt(stock, 0) + unit) : "" }
+  }
+  if (v === null) return atStock(stock !== null ? fmt(stock, 0) + unit : "—")
   var untouched = !view.set && !view.staged && stock !== null && v === stock
-  return { readout: fmt(v, 0) + unit, note: untouched ? words.stock : origin }
+  if (untouched) return atStock(fmt(v, 0) + unit)
+  return { readout: fmt(v, 0) + unit, note: origin, tip: "" }
 }
 
 // A CPU clock slider's two readout lines, in limitReadout's shape. Line 1
-// is the clock in force ("5273 MHz"). Line 2 is AMD's rated clock
-// ("5000 MHz spec", Max Zen 4c "3700 MHz spec"), Min untouched "driver
-// default", a part without a spec "stock". At the driver's ceiling `tip`
-// (for a tooltip on line 2) says whose 5273 MHz is ("5273 MHz is the
-// driver's maximum; AMD rates 5000"). A set or moved clock keeps the
-// rating, else the stock clock ("2394 MHz stock"), for reference. `view`
-// from cpuClockView; `words`: {stock, spec: "%1 spec", boot: "%1 stock",
-// driverDefault, driverMaxTip: "%1 … %2"}.
+// is the clock in force ("5273 MHz"; with none known, the stock clock, or
+// "—"). Line 2 is AMD's rated clock ("5000 MHz spec", Max Zen 4c "3700
+// MHz spec"), Min untouched "driver default", a part without a spec
+// "stock". At the driver's ceiling `tip` (for a tooltip on line 2) says
+// whose 5273 MHz is ("5273 MHz is the driver's maximum; AMD rates 5000").
+// A set or moved clock keeps the rating, else the stock clock ("2394 MHz
+// stock"), for reference. `view` from cpuClockView; `words`: {stock,
+// spec: "%1 spec", boot: "%1 stock", driverDefault, driverMaxTip: "%1 … %2"}.
 function clockReadout(view, words) {
   var v = view ? num(view.value) : null
   var stock = view ? num(view.stock) : null
   var spec = view ? num(view.spec) : null
   // One unit per cell: the spec in MHz like the value above it.
   var specText = spec !== null ? words.spec.replace("%1", fmt(spec, 0) + " MHz") : ""
-  if (v === null) return { readout: words.stock, note: specText }
+  if (v === null) return { readout: stock !== null ? fmt(stock, 0) + " MHz" : "—", note: specText !== "" ? specText : words.stock, tip: "" }
   var readout = fmt(v, 0) + " MHz"
   var untouched = !view.set && !view.staged && stock !== null && v === stock
   if (untouched) {
@@ -1830,7 +1848,7 @@ if (typeof module !== "undefined") {
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
     unstage: unstage, retarget: retarget, applyRequest: applyRequest, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
-    coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline,
+    coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline, cpuCoreWatts: cpuCoreWatts,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
     fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuLiveSummary: cpuLiveSummary, cpuVcore: cpuVcore, cpuHeaderLine: cpuHeaderLine, cpuLiveHeading: cpuLiveHeading, cpuLiveAuto: cpuLiveAuto, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
