@@ -289,34 +289,38 @@ Item {
       font.pixelSize: Style.font.bodySmall
       font.bold: slider.staged
     }
-    Text {
-      visible: !slider.staged && slider.note !== ""
-      width: parent.width
-      horizontalAlignment: Text.AlignRight
-      elide: Text.ElideLeft
-      textFormat: Text.PlainText
-      text: slider.note
-      color: slider.dim
-      font.family: slider.fontFamily
-      font.pixelSize: Style.font.caption - 1
-    }
-    Text {
-      id: resetLink
-      visible: !slider.staged && slider.note === "" && slider.resetText !== "" && Model.num(slider.value) !== null && slider.active
+    // Second line: a dim note ("88 W spec", "43 W now") and, while a value
+    // is set, a "reset" link after it.
+    Row {
+      visible: !slider.staged && (noteText.visible || resetLink.visible)
       anchors.right: parent.right
-      textFormat: Text.PlainText
-      text: slider.resetText
-      color: resetMouse.containsMouse ? slider.foreground : slider.dim
-      font.family: slider.fontFamily
-      font.pixelSize: Style.font.caption - 1
-      font.underline: resetMouse.containsMouse
-      MouseArea {
-        id: resetMouse
-        anchors.fill: parent
-        anchors.margins: -Style.space(3)
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: slider.reset()
+      spacing: Style.space(6)
+      Text {
+        id: noteText
+        visible: slider.note !== ""
+        textFormat: Text.PlainText
+        text: slider.note
+        color: slider.dim
+        font.family: slider.fontFamily
+        font.pixelSize: Style.font.caption - 1
+      }
+      Text {
+        id: resetLink
+        visible: slider.resetText !== "" && Model.num(slider.value) !== null && slider.active
+        textFormat: Text.PlainText
+        text: slider.resetText
+        color: resetMouse.containsMouse ? slider.foreground : slider.dim
+        font.family: slider.fontFamily
+        font.pixelSize: Style.font.caption - 1
+        font.underline: true
+        MouseArea {
+          id: resetMouse
+          anchors.fill: parent
+          anchors.margins: -Style.space(3)
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: slider.reset()
+        }
       }
     }
     Text {
