@@ -7,7 +7,8 @@ import "../Model.js" as Model
 // repeats. The caller owns the value: bind `value` and act on
 // `changed(v)` (clamped to from..to) and `cleared()` (the clear button,
 // shown when `clearText` is set). The value is body size; `highlight`
-// (an override, or a staged value) draws it bold in the accent.
+// (an override, or a staged value) draws it bold in the accent, and 0
+// ("±0", stock) is dimmed.
 Row {
   id: stepper
 
@@ -89,7 +90,8 @@ Row {
     horizontalAlignment: Text.AlignHCenter
     textFormat: Text.PlainText
     text: stepper.valueText
-    color: stepper.highlight ? stepper.accent : stepper.foreground
+    // Stock ("±0") sits back like the core tiles do.
+    color: stepper.highlight ? stepper.accent : stepper.value === 0 ? stepper.dim : stepper.foreground
     font.family: stepper.fontFamily
     font.pixelSize: Style.font.body
     font.bold: stepper.highlight

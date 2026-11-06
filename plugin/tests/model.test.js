@@ -404,15 +404,37 @@ test("limitView: a value the SMU keeps until reboot is held", () => {
   assert.equal(M.limitView(noTable({ needs_reboot: ["fast"] }), "fast", "smu.fast_w", null, { "smu.fast_w": 90 }).held, false)
 })
 
-test("limitReadout: value, TDC with EDC, held and not set", () => {
-  const w = { held: "%1 held", heldUnknown: "held", unset: "not set" }
+test("limitReadout: value, TDC with EDC, held and auto with the tick's value", () => {
+  const w = { held: "%1 held", heldUnknown: "held", auto: "auto", spec: "%1 spec", stock: "%1 stock" }
   assert.equal(M.limitReadout({ value: 88, held: false }, " W", null, w), "88 W")
   assert.equal(M.limitReadout({ value: 60, held: false }, " A", 90, w), "60 / 90 A")
   assert.equal(M.limitReadout({ value: 60, held: false }, " A", null, w), "60 A")
   assert.equal(M.limitReadout({ value: 120, held: true }, " W", null, w), "120 W held")
   assert.equal(M.limitReadout({ value: null, held: true }, " W", null, w), "held")
-  assert.equal(M.limitReadout({ value: null, held: false }, " W", null, w), "not set")
-  assert.equal(M.limitReadout(null, " W", null, w), "not set")
+  // Unset: the firmware decides. The tick's value says what that is when known.
+  assert.equal(M.limitReadout({ value: null, held: false }, " W", null, w), "auto")
+  assert.equal(M.limitReadout({ value: null, held: false, stock: 88, stockSpec: true }, " W", null, w), "auto · 88 W spec")
+  assert.equal(M.limitReadout({ value: null, held: false, stock: 75, stockSpec: false }, " W", null, w), "auto · 75 W stock")
+  assert.equal(M.limitReadout(null, " W", null, w), "auto")
+  // The real thing: the 8500G without a PM table.
+  assert.equal(M.limitReadout(M.limitView(noTable(), "fast", "smu.fast_w", null, null), " W", null, w), "auto · 88 W spec")
+  assert.equal(M.limitReadout(M.limitView(noTable(), "tdc", "smu.tdc_a", null, null), " A", null, w), "auto")
+})
+
+test("edcAssumed: only while a TDC value shows and the stock ratio is unknown", () => {
+  assert.equal(M.edcAssumed({ value: 60 }, null, null), true)
+  assert.equal(M.edcAssumed({ value: 60 }, 60, null), true)
+  assert.equal(M.edcAssumed({ value: 60 }, 60, 90), false)
+  assert.equal(M.edcAssumed({ value: null }, null, null), false)
+  assert.equal(M.edcAssumed(null, null, null), false)
+})
+
+test("stagedSmu: any staged smu.* key", () => {
+  assert.equal(M.stagedSmu(null), false)
+  assert.equal(M.stagedSmu({}), false)
+  assert.equal(M.stagedSmu({ "cpu.epp": "power" }), false)
+  assert.equal(M.stagedSmu({ "smu.co_cores.2": -15 }), true)
+  assert.equal(M.stagedSmu({ "smu.fast_w": null }), true)
 })
 
 test("limitsHint is true to what the kernel gives", () => {
@@ -490,7 +512,7 @@ test("smuDisabledReason", () => {
 
 test("fmtCo writes a real minus and a plus", () => {
   assert.equal(M.fmtCo(-15), "−15")
-  assert.equal(M.fmtCo(0), "0")
+  assert.equal(M.fmtCo(0), "±0")
   assert.equal(M.fmtCo(5), "+5")
   assert.equal(M.fmtCo(null), "—")
 })
@@ -808,7 +830,7 @@ test("stagedLabel names every risky key with its unit", () => {
   assert.equal(M.stagedLabel("smu.soc_edc_a", 30), "SoC EDC 30 A")
   assert.equal(M.stagedLabel("smu.co_all", -15), "CO all cores −15")
   assert.equal(M.stagedLabel("smu.co_cores.2", -15), "Core 2 −15")
-  assert.equal(M.stagedLabel("smu.co_cores.0", 0), "Core 0 0")
+  assert.equal(M.stagedLabel("smu.co_cores.0", 0), "Core 0 ±0")
   assert.equal(M.stagedLabel("gpu.power_w", 190), "GPU power 190 W")
   assert.equal(M.stagedLabel("gpu.power_w", 190.25), "GPU power 190.3 W")
   assert.equal(M.stagedLabel("gpu.min_mhz", 1000), "GPU min 1000 MHz")

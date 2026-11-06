@@ -711,7 +711,9 @@ function limitView(st, stem, key, tune, stagedChanges) {
 
 // The readout right of a limit slider. `edc` is the EDC that follows TDC
 // on the paired row (null elsewhere). `words`: {held: "%1 held",
-// heldUnknown: "held", unset: "not set"}.
+// heldUnknown: "held", auto: "auto", spec: "%1 spec", stock: "%1 stock"}.
+// With nothing set the firmware decides ("auto"), and the tick's value
+// follows so the mark on the track has a number: "auto · 88 W spec".
 function limitReadout(view, unit, edc, words) {
   var v = view ? num(view.value) : null
   var text = ""
@@ -720,7 +722,27 @@ function limitReadout(view, unit, edc, words) {
     text = e !== null ? fmt(v, 0) + " / " + fmt(e, 0) + unit : fmt(v, 0) + unit
   }
   if (view && view.held) return text !== "" ? words.held.replace("%1", text) : words.heldUnknown
-  return text !== "" ? text : words.unset
+  if (text !== "") return text
+  var stock = view ? num(view.stock) : null
+  if (stock === null) return words.auto
+  return words.auto + " · " + (view.stockSpec ? words.spec : words.stock).replace("%1", fmt(stock, 0) + unit)
+}
+
+// True while the EDC the TDC row sets is a guess: a TDC value is shown and
+// the stock table gives no ratio, so edcFor fell back to 1.5 × TDC.
+function edcAssumed(tdcView, stockTdc, stockEdc) {
+  var v = tdcView ? num(tdcView.value) : null
+  if (v === null) return false
+  var t = num(stockTdc), e = num(stockEdc)
+  return t === null || e === null || t <= 0
+}
+
+// Any staged SMU change: the profile's test result predates what the
+// tiles and sliders show.
+function stagedSmu(stagedChanges) {
+  if (!stagedChanges) return false
+  for (var k in stagedChanges) if (Object.prototype.hasOwnProperty.call(stagedChanges, k) && k.indexOf("smu.") === 0) return true
+  return false
 }
 
 // The power-limits section hint: "unavailable" (no SMU), "nolive" (the SMU
@@ -732,12 +754,13 @@ function limitsHint(st) {
   return caps.pm_table && st.smu && st.smu.limits ? "apply" : "nolive"
 }
 
-// Curve Optimizer value with a real minus sign.
+// Curve Optimizer value with a real minus sign. Stock is "±0": a bare 0
+// reads as a missing value.
 function fmtCo(v) {
   var n = num(v)
   if (n === null) return "—"
   if (n < 0) return "−" + Math.abs(n)
-  return n > 0 ? "+" + n : "0"
+  return n > 0 ? "+" + n : "±0"
 }
 
 // The TDC/EDC row moves both limits: EDC follows TDC at the stock ratio
@@ -951,7 +974,7 @@ if (typeof module !== "undefined") {
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, edcFor: edcFor, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice, tileSeries: tileSeries,
     fmtGhz: fmtGhz, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
-    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, smuFieldLabel: smuFieldLabel,
+    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, edcAssumed: edcAssumed, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote
   }

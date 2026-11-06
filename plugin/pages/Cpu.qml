@@ -29,9 +29,6 @@ Column {
   readonly property string smuReason: Model.smuDisabledReason(st)
   readonly property bool smuOk: smuReason === ""
   readonly property string limitsHint: Model.limitsHint(st)
-  readonly property var spec: Model.cpuSpec(st)
-  // The stock ticks come from AMD's spec table, not the PM table.
-  readonly property bool specTicks: spec !== null && Model.limitRow(smu, "fast").stock === null
   // Daemon field names ("fast", "co[3]") as this page labels them.
   readonly property var fieldLabels: ({
     stapm: strings.t("cpu.stapm"), fast: strings.t("cpu.ppt_fast"), slow: strings.t("cpu.ppt_slow"),
@@ -49,9 +46,13 @@ Column {
   readonly property var tdcRow: Model.limitRow(smu, "tdc")
   readonly property var edcRow: Model.limitRow(smu, "edc")
   readonly property var edcView: Model.limitView(st, "edc", "smu.edc_a", tune, stagedChanges)
+  readonly property var tdcView: Model.limitView(st, "tdc", "smu.tdc_a", tune, stagedChanges)
   readonly property var readoutWords: ({
-    held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"), unset: strings.t("cpu.limit.unset")
+    held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
+    auto: strings.t("cpu.limit.auto"), spec: strings.t("cpu.limit.spec"), stock: strings.t("cpu.limit.stock")
   })
+  // A built-in profile forks into "custom" on the first edit: say so up front.
+  readonly property string editNote: Model.editNote(st)
 
   property int selectedCore: -1
   readonly property var selectedTile: {
@@ -91,7 +92,7 @@ Column {
     root: page.root
     width: parent.width
     title: page.strings.t("page.cpu")
-    caption: page.st ? page.head.caption : page.strings.t("overview.offline")
+    caption: page.st ? page.head.caption + (page.editNote !== "" ? " · " + page.editNote : "") : page.strings.t("overview.offline")
     value: page.head.value
     valueLabel: page.head.valueLabel
     valueUrgent: page.head.urgent
@@ -105,6 +106,14 @@ Column {
   }
 
   // ---- live knobs ----
+  SectionLabel {
+    visible: page.alive
+    root: page.root
+    width: parent.width
+    text: page.strings.t("cpu.state")
+    hint: page.strings.t("cpu.state.hint")
+  }
+
   Row {
     visible: page.alive
     width: parent.width
@@ -196,8 +205,9 @@ Column {
     text: page.smuReason
   }
 
-  // The SMU answers but the PM table does not read: no stock values, so a
-  // changed limit stays until a reboot. A note, not an alarm.
+  // The SMU answers but the PM table does not read: the section hint already
+  // says "no live readout", so this line carries only the consequence. A
+  // note, not an alarm.
   Row {
     visible: page.alive && page.smuOk && page.stockNotice.noStock
     width: parent.width
@@ -239,6 +249,8 @@ Column {
 
       width: parent.width
       labelWidth: page.root.labelWidth
+      // Room for "auto · 88 W spec" and "60 / 90 A held".
+      readoutWidth: Style.space(108)
       label: modelData.label
       value: view.value
       stock: view.stock
@@ -265,11 +277,12 @@ Column {
     }
   }
 
-  // Where the stock ticks come from, and how the TDC row moves EDC.
+  // The TDC row moves EDC too. Without a stock table the ratio is a guess:
+  // say so, under the row, only while a TDC value is set.
   Caption {
-    visible: page.alive
-    text: (page.specTicks ? page.strings.t("cpu.limits.spec").arg(page.spec.model) + " " : "")
-      + page.strings.t("cpu.limits.edc")
+    visible: page.alive && Model.edcAssumed(page.tdcView, page.tdcRow.stock, page.edcRow.stock)
+    leftPadding: page.root.labelWidth + Style.space(8)
+    text: page.strings.t("cpu.limits.edc_assumed")
   }
 
   // ---- Curve Optimizer ----
@@ -312,11 +325,19 @@ Column {
     onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
   }
 
-  // The profile's one all-core test result.
+  // What a tile shows, once, under the grid. The test result (one all-core
+  // run per profile) shares the line. The daemon drops a result when the
+  // profile's tune changes, so a shown result is current; only staged
+  // edits can run ahead of it.
   Caption {
-    visible: page.alive && page.testLine.state !== ""
-    text: page.strings.t(page.testLine.state === "pass" ? "cpu.test.pass" : "cpu.test.fail")
-      .arg(page.testLine.duration).replace(/ · $/, "")
+    id: gridLine
+    visible: page.alive && page.tiles.length > 0
+    readonly property string test: page.testLine.state === ""
+      ? ""
+      : page.strings.t(page.testLine.state === "pass" ? "cpu.test.pass" : "cpu.test.fail")
+          .arg(page.testLine.duration).replace(/ · $/, "")
+        + (Model.stagedSmu(page.stagedChanges) ? " · " + page.strings.t("cpu.test.staged") : "")
+    text: [page.strings.t("cpu.co.legend"), gridLine.test].filter(function(s) { return s !== "" }).join(" · ")
     color: page.testLine.state === "fail" ? page.urgent : page.dim
   }
 

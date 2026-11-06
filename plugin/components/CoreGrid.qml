@@ -6,8 +6,8 @@ import "../Model.js" as Model
 // One tile per physical core:
 //
 //   C2      Zen 4c      core number, tier tag (hybrid parts only)
-//        −20            Curve Optimizer value (accent: per-core override
-//                       or staged)
+//        −20            Curve Optimizer count (accent: per-core override
+//                       or staged; "±0" dimmed at stock)
 //     4.96 GHz ✓        the core's clock now, and a verdict when there is one
 //
 // `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
@@ -121,7 +121,8 @@ Grid {
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
           text: Model.fmtCo(tile.modelData.co)
-          color: tile.marked ? grid.accent : grid.foreground
+          // Stock ("±0") sits back; a set value stands out, a marked one in accent.
+          color: tile.marked ? grid.accent : Model.num(tile.modelData.co) === 0 ? grid.dim : grid.foreground
           font.family: grid.fontFamily
           font.pixelSize: Style.font.subtitle
           font.bold: true
