@@ -96,6 +96,19 @@ function bandY(v, sc, top, height, padTop, padBottom) {
   return top + height - padBottom - f * inner
 }
 
+// Where a series' limit line sits inside its band (the same frame as
+// bandY), or null for none: at `limitAt` when that is a value on the
+// scale, else at the top of the scale when the series names a `limit`
+// with no value (a ceiling that is the scale top). An unscaled band has
+// nowhere to draw it.
+function limitY(s, sc, top, height, padTop, padBottom) {
+  if (!s || !sc) return null
+  var at = finite(s.limitAt)
+  if (at !== null) return bandY(at, sc, top, height, padTop, padBottom)
+  if (s.limit && String(s.limit) !== "") return bandY(sc.hi, sc, top, height, padTop, padBottom)
+  return null
+}
+
 // The latest finite sample, or null: where a band's value text sits.
 function lastFinite(vals) {
   var list = vals || []
@@ -157,6 +170,6 @@ function bands(n, height, gap, weights) {
 if (typeof module !== "undefined") {
   module.exports = {
     scaleOf: scaleOf, sampleCount: sampleCount, segments: segments, bridge: bridge, bandY: bandY, bands: bands,
-    lastFinite: lastFinite, holdBlips: holdBlips
+    lastFinite: lastFinite, holdBlips: holdBlips, limitY: limitY
   }
 }
