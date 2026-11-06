@@ -28,8 +28,9 @@ Rectangle {
   readonly property var view: CpuLib.editStrip(root.status, root.active, {
     keptTested: strings.t("cpu.strip.kept_tested"),
     tested: strings.t("cpu.strip.tested"), failed: strings.t("cpu.strip.failed"),
-    kept: strings.t("cpu.strip.kept"), unkept: strings.t("cpu.strip.unkept"), untested: strings.t("cpu.strip.untested")
-  }, Model.profileLabel)
+    kept: strings.t("cpu.strip.kept"), unkept: strings.t("cpu.strip.unkept"), untested: strings.t("cpu.strip.untested"),
+    allCore: strings.t("cpu.strip.allcore"), perCoreUntested: strings.t("cpu.strip.percore_untested")
+  }, Model.profileLabel, Model.perCoreUntested)
   readonly property string verdictState: view ? view.state : ""
   readonly property color tone: verdictState === "pass" ? root.okColor : verdictState === "fail" ? root.urgent : root.dim
   readonly property int noteSize: Math.max(Style.font.caption, root.typeSmall - 1)

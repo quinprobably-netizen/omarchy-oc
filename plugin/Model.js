@@ -361,15 +361,22 @@ function profileEntry(st, name) {
 // what they change ("CO all −5"). A click applies (tileAction).
 
 // A profile's recorded stability tests (its cpu_test / gpu_test, one per
-// profile and kind): [{kind: "cpu"|"gpu", passed, errors, seconds, time}].
+// profile and kind): [{kind: "cpu"|"gpu", passed, errors, seconds, time,
+// perCore}]; `perCore` a CPU run that was the per-core one (isPerCoreRun).
+// The per-core run an all-core one came after (cpu_per_core_test, a newer
+// daemon) follows the CPU entry.
 function profileTests(p) {
   var out = []
   if (!p) return out
   var add = function(kind, r) {
     if (!r || typeof r !== "object") return
-    out.push({ kind: kind, passed: !!r.passed, errors: num(r.errors) || 0, seconds: num(r.seconds), time: num(r.time) })
+    out.push({ kind: kind, passed: !!r.passed, errors: num(r.errors) || 0, seconds: num(r.seconds), time: num(r.time),
+      perCore: kind === "cpu" && isPerCoreRun(r) })
   }
   add("cpu", p.cpu_test)
+  var pc = p.cpu_per_core_test
+  var cpuTime = p.cpu_test && typeof p.cpu_test === "object" ? num(p.cpu_test.time) : null
+  if (pc && typeof pc === "object" && num(pc.time) !== cpuTime) add("cpu", pc)
   add("gpu", p.gpu_test)
   return out
 }
@@ -385,16 +392,51 @@ function setsCo(p) {
   return false
 }
 
+// ---- Curve Optimizer needs the per-core test ---------------------------------
+// An all-core pass says little about Curve Optimizer: under all-core load
+// every core sits at a low clock, where an undervolt has margin to spare;
+// the faults show on one core boosting alone. So a profile that sets CO is
+// "tested" only once a per-core CPU run passed on its settings.
+// (lib/test.js and lib/cpu.js carry the same rule; QML's `.import` would
+// not load under node.)
+
+// Whether a recorded CPU result was a per-core run: its `kind` (a newer
+// daemon), else, from before results carried one, the per-core run's
+// marks in its peaks (each core's clock, the busiest-core series).
+function isPerCoreRun(r) {
+  if (!r || typeof r !== "object") return false
+  if (r.kind) return r.kind === "cpu-per-core"
+  var pk = r.peaks && typeof r.peaks === "object" ? r.peaks : null
+  return !!pk && ((Array.isArray(pk.cores) && pk.cores.length > 0) || pk.cpu_mhz_series === "cpu_mhz_max")
+}
+
+// The profile's per-core record: its cpu_per_core_test (kept when an
+// all-core run follows), else a cpu_test that was a per-core run; null.
+function perCoreResult(p) {
+  if (!p) return null
+  if (p.cpu_per_core_test && typeof p.cpu_per_core_test === "object") return p.cpu_per_core_test
+  return isPerCoreRun(p.cpu_test) ? p.cpu_test : null
+}
+
+// Sets Curve Optimizer and no per-core run passed on these settings.
+function perCoreUntested(p) {
+  if (!setsCo(p)) return false
+  var r = perCoreResult(p)
+  return !(r && r.passed === true)
+}
+
 // The verdict under a tile's name: only a verdict the profile earned,
 // else nothing ({kind: "", text: ""}). By weight:
 //   crashed   active during an unclean shutdown (`crashes`)
 //   failed    a recorded stability test failed ("failed test")
 //   unproven  risky (sets SMU values) and never kept through its Keep/Revert window
+//   partial   sets Curve Optimizer and its tests passed, but no per-core
+//             run did (perCoreUntested): "per-core untested"
 //   tested    a recorded test passed: "tested 2 min" (the longest passed
 //             run), or "kept and tested" when also kept
 // crashed and failed are drawn in urgent (real faults); unproven dim with
-// its ring in fg (the ring carries the warning); tested dim with a ✓
-// (components/ProfileTile.qml).
+// its ring in fg (the ring carries the warning); partial dim with no
+// mark; tested dim with a ✓ (components/ProfileTile.qml).
 function tileVerdict(p) {
   var none = { kind: "", text: "" }
   if (!p) return none
@@ -404,6 +446,7 @@ function tileVerdict(p) {
   if (failed) return { kind: "failed", text: "failed test" }
   if (!!p.risky && !p.confirmed) return { kind: "unproven", text: "unproven" }
   if (tests.length === 0) return none
+  if (perCoreUntested(p)) return { kind: "partial", text: "per-core untested" }
   if (!!p.risky && !!p.confirmed) return { kind: "tested", text: "kept and tested" }
   var longest = null
   tests.forEach(function(t) { if (t.seconds !== null && (longest === null || t.seconds > longest)) longest = t.seconds })
@@ -486,8 +529,11 @@ function profileTileTip(tile, arms, words) {
 //   "co-test failed CPU 2 min (3 errors) and passed GPU 1 min, 7 h ago"
 //   "Max has no stability test yet"   (only a risky profile: one that
 //                                      sets SMU values; else "")
-// `hint` (dim, under it): a passed CPU run shorter than SHORT_TEST_SECONDS
-// on a profile that sets Curve Optimizer says little about its margins.
+// A per-core CPU run on a profile that sets Curve Optimizer is named so
+// ("co-test passed per-core 30 min and GPU 1 min, 7 h ago").
+// `hint` (dim, under it): such a profile with no per-core pass is
+// "Per-core untested" (perCoreUntested); a passed CPU run shorter than
+// SHORT_TEST_SECONDS on it says little about its margins.
 var SHORT_TEST_SECONDS = 1800  // lib/test.js SHORT_SECONDS
 var TEST_KIND_WORDS = { cpu: "CPU", gpu: "GPU" }
 function activeTestLine(st) {
@@ -496,9 +542,11 @@ function activeTestLine(st) {
   var label = plain(profileLabel(p.name))
   var tests = profileTests(p)
   if (tests.length === 0) return { text: p.risky ? label + " has no stability test yet" : "", hint: "", state: "none" }
+  var co = setsCo(p)
   var run = function(t) {
     var d = fmtDuration(t.seconds)
-    return TEST_KIND_WORDS[t.kind] + (d !== "" ? " " + d : "") + (!t.passed && t.errors > 0 ? " (" + t.errors + (t.errors === 1 ? " error)" : " errors)") : "")
+    var word = co && t.kind === "cpu" ? (t.perCore ? "per-core" : "CPU") : TEST_KIND_WORDS[t.kind]
+    return word + (d !== "" ? " " + d : "") + (!t.passed && t.errors > 0 ? " (" + t.errors + (t.errors === 1 ? " error)" : " errors)") : "")
   }
   var failed = tests.filter(function(t) { return !t.passed })
   var passed = tests.filter(function(t) { return t.passed })
@@ -508,11 +556,14 @@ function activeTestLine(st) {
   var newest = null
   tests.forEach(function(t) { if (t.time !== null && (newest === null || t.time > newest)) newest = t.time })
   var when = newest !== null ? ago(newest, st.time) : ""
-  var cpu = tests.filter(function(t) { return t.kind === "cpu" })[0]
-  var short = !!cpu && cpu.passed && cpu.seconds !== null && cpu.seconds < SHORT_TEST_SECONDS && setsCo(p)
+  // The run that proves a CO profile: its per-core pass.
+  var cpu = tests.filter(function(t) { return t.kind === "cpu" && t.perCore })[0]
+  var short = !!cpu && cpu.passed && cpu.seconds !== null && cpu.seconds < SHORT_TEST_SECONDS && co
+  var untested = !failed.length && perCoreUntested(p)
   return {
     text: label + " " + clauses.join(" and ") + (when !== "" ? ", " + when : ""),
-    hint: short ? "Short runs say little about CO margins" : "",
+    hint: untested ? "Per-core untested"
+      : short ? "Short runs say little about CO margins" : "",
     state: failed.length ? "fail" : "pass"
   }
 }
@@ -734,11 +785,42 @@ function readout(figure, unit, groups) {
   return { figure: f === null ? "—" : fmt(f, 0), unit: f === null ? "" : unit, detail: detail }
 }
 
-// CPU: the package temperature, then its draw and the busiest core's clock
+// Each core type's clock now on a hybrid part (cpu.reading.tier_mhz, a
+// newer daemon: each tier's fastest thread), Zen 4 first, in GHz with
+// the unit once: [["Zen 4","w"],["5.1","n"],["·","w"],["Zen 4c","w"],
+// ["3.7","n"],["GHz","w"]] (Segments parts: words sans, figures mono). A
+// tier without a reading is left out; [] on a uniform part, an older
+// daemon or without a reading.
+function cpuTierClocks(st) {
+  var r = reading(st, "cpu")
+  var m = r && r.tier_mhz && typeof r.tier_mhz === "object" ? r.tier_mhz : null
+  if (!m) return []
+  var out = []
+  var tiers = ["fast", "dense"]
+  for (var i = 0; i < tiers.length; i++) {
+    var v = num(m[tiers[i]])
+    if (v === null || v <= 0) continue
+    if (out.length) out.push(["·", "w"])
+    out.push([tierLabel(tiers[i], true), "w"], [(v / 1000).toFixed(1), "n"])
+  }
+  if (out.length) out.push(["GHz", "w"])
+  return out
+}
+
+// CPU: the package temperature, then its draw and the clock. On a hybrid
+// part each core type's clock is a line of its own under the figure
+// (`sub`, cpuTierClocks: "52 °C  19 W" over "Zen 4 5.1 · Zen 4c 3.7 GHz";
+// on one line it would not fit the readout); else the busiest core's
 // (the newest cpu_mhz_max sample, else the reading's mhz_max: the CPU
-// page's "busiest core"). "52 °C  19 W  5273 MHz".
+// page's "busiest core"), "52 °C  19 W  5273 MHz", `sub` [].
 function homeCpu(st) {
   var r = reading(st, "cpu")
+  var tiers = cpuTierClocks(st)
+  if (tiers.length) {
+    var out = readout(r ? r.temp : null, "°C", [[r ? r.package_w : null, "W"]])
+    out.sub = tiers
+    return out
+  }
   var busiest = lastSample(st, "cpu_mhz_max")
   if (busiest === null && r) busiest = num(r.mhz_max)
   return readout(r ? r.temp : null, "°C", [[r ? r.package_w : null, "W"], [busiest, "MHz"]])
@@ -2035,6 +2117,6 @@ if (typeof module !== "undefined") {
     cpuChartRefs: cpuChartRefs, cpuChartSeries: cpuChartSeries, CPU_CHART_RATIO: CPU_CHART_RATIO,
     coreClockShare: coreClockShare, coreGroups: coreGroups,
     profileTests: profileTests, tileVerdict: tileVerdict, profileChange: profileChange, profileChangeItems: profileChangeItems, fitItems: fitItems, activeTestLine: activeTestLine,
-    readout: readout, setsCo: setsCo, profileSummaryParts: profileSummaryParts, lastSample: lastSample
+    readout: readout, cpuTierClocks: cpuTierClocks, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreResult: perCoreResult, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts, lastSample: lastSample
   }
 }

@@ -867,6 +867,23 @@ test("the CPU page is wired into the rail", () => {
   assert.equal(M.pageSource("cpu"), "pages/Cpu.qml")
 })
 
+test("Zen 4 / Zen 4c clocks: each core type's, in GHz, on the CPU page header and the Home readout", () => {
+  const hybrid = { ...status, cpu: { ...status.cpu, reading: { ...status.cpu.reading, tier_mhz: { fast: 5087, dense: 3712 } } } }
+  const parts = [["Zen 4", "w"], ["5.1", "n"], ["·", "w"], ["Zen 4c", "w"], ["3.7", "n"], ["GHz", "w"]]
+  assert.deepEqual(M.cpuTierClocks(hybrid), parts)
+  // A tier with no reading is left out; an older daemon or no reading: none.
+  const one = { ...hybrid, cpu: { ...hybrid.cpu, reading: { ...hybrid.cpu.reading, tier_mhz: { fast: 4960, dense: null } } } }
+  assert.deepEqual(M.cpuTierClocks(one), [["Zen 4", "w"], ["5.0", "n"], ["GHz", "w"]])
+  assert.deepEqual(M.cpuTierClocks(status), [], "no tier_mhz")
+  assert.deepEqual(M.cpuTierClocks({ ...status, cpu: { ...status.cpu, reading: null } }), [])
+  assert.deepEqual(M.cpuTierClocks(null), [])
+  // Home: temperature and power, the clocks on a line under them.
+  assert.deepEqual(M.homeCpu(hybrid), { figure: "71", unit: "°C", detail: [["  38", "n"], ["W", "w"]], sub: parts })
+  // The CPU page puts them under its corner figure.
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
+  assert.match(page, /valueLabelParts: Model\.cpuTierClocks\(page\.st\)/)
+})
+
 test("Home readouts: a large figure, then mono figures and dim units", () => {
   const cpu = M.homeCpu(status)
   assert.deepEqual(cpu, { figure: "71", unit: "°C", detail: [["  38", "n"], ["W", "w"], ["  5100", "n"], ["MHz", "w"]] },
@@ -1003,23 +1020,69 @@ test("tile verdicts: only earned ones; crashed, failed, unproven outrank tested"
   assert.equal(v({ builtin: false, risky: false, tune: { cpu: { boost: false } } }), "")
   assert.deepEqual(M.tileVerdict({ builtin: true, risky: false }), { kind: "", text: "" })
   assert.deepEqual(M.tileVerdict(null), { kind: "", text: "" })
-  assert.deepEqual(M.profileTests({ cpu_test: fail, gpu_test: null }), [{ kind: "cpu", passed: false, errors: 3, seconds: 120, time: 900 }])
+  assert.deepEqual(M.profileTests({ cpu_test: fail, gpu_test: null }), [{ kind: "cpu", passed: false, errors: 3, seconds: 120, time: 900, perCore: false }])
 })
 
-test("the active profile's test line: what ran, how long, when; a short CO run gets a hint", () => {
+test("Curve Optimizer: tested only once a per-core run passed", () => {
+  const pass = { passed: true, errors: 0, seconds: 120, time: 900 }
+  const co = { builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5, co_cores: {} } } }
+  const v = p => M.tileVerdict(p)
+  // An all-core pass (and a GPU one) alone: per-core untested, no ✓.
+  assert.deepEqual(v({ ...co, cpu_test: pass, gpu_test: pass }), { kind: "partial", text: "per-core untested" })
+  assert.deepEqual(v({ ...co, gpu_test: pass }), { kind: "partial", text: "per-core untested" }, "a GPU pass says nothing of the cores")
+  assert.equal(v({ ...co, tune: { smu: { co_cores: { "3": -10 } } }, cpu_test: pass }).text, "per-core untested", "a per-core offset counts too")
+  assert.equal(v({ ...co, tune: { smu: { co_all: 0, co_cores: { "3": 0 } } }, cpu_test: pass }).text, "kept and tested", "0 is stock")
+  // A per-core pass: its kind, the per-core record kept apart, or (an
+  // older daemon) the per-core marks in its peaks.
+  const pc = { ...pass, kind: "cpu-per-core" }
+  assert.equal(v({ ...co, cpu_test: pc }).text, "kept and tested")
+  assert.equal(v({ ...co, cpu_test: pass, cpu_per_core_test: { ...pc, time: 800 } }).text, "kept and tested")
+  assert.equal(v({ ...co, cpu_test: { ...pass, peaks: { cpu_mhz_series: "cpu_mhz_max", samples: 9 } } }).text, "kept and tested")
+  assert.equal(v({ ...co, cpu_test: { ...pass, peaks: { cores: [{ core: 0, mhz_avg: 5100 }] } } }).text, "kept and tested")
+  assert.equal(v({ ...co, cpu_test: { ...pass, kind: "cpu", peaks: { cpu_mhz_series: "cpu_mhz_max" } } }).text, "per-core untested", "the kind wins")
+  // A failed per-core run kept apart under a later all-core pass: failed.
+  assert.equal(v({ ...co, cpu_test: pass, cpu_per_core_test: { ...pc, passed: false, errors: 2, time: 800 } }).text, "failed test")
+  // The stronger verdicts still outrank it.
+  assert.equal(v({ ...co, confirmed: false, cpu_test: pass }).text, "unproven")
+  assert.equal(v({ ...co, crashes: 1, cpu_test: pass }).text, "crashed")
+  // A built-in that sets CO (Max) and a safe profile tested all-core.
+  assert.equal(v({ builtin: true, risky: true, confirmed: true, tune: { smu: { co_all: -10 } }, cpu_test: pass }).text, "per-core untested")
+  assert.equal(v({ builtin: true, risky: false, tune: { cpu: {} }, cpu_test: pass }).text, "tested 2 min")
+  assert.equal(M.perCoreUntested(null), false)
+  assert.equal(M.isPerCoreRun(null), false)
+  // The tile draws partial dim with no mark (ProfileTile's verdictMark).
+  const tile = require("fs").readFileSync(require("path").join(__dirname, "../components/ProfileTile.qml"), "utf8")
+  assert.match(tile, /verdictKind === "tested" \? String\.fromCodePoint\(0xF012C\) : ""/)
+})
+
+test("the active profile's test line: what ran, how long, when; a CO profile names a per-core run and wants one", () => {
   const co = { name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } },
     cpu_test: { passed: true, errors: 0, seconds: 120.3, time: 1000 - 7 * 3600 - 60 },
     gpu_test: { passed: true, errors: 0, seconds: 60.06, time: 1000 - 7 * 3600 } }
   const st = { ...status, active: "co-test", profiles: [...status.profiles, co] }
   assert.deepEqual(M.activeTestLine(st), {
-    text: "co-test passed CPU 2 min and GPU 1 min, 7 h ago", hint: "Short runs say little about CO margins", state: "pass" })
+    text: "co-test passed CPU 2 min and GPU 1 min, 7 h ago", hint: "Per-core untested", state: "pass" })
   const long = { ...co, cpu_test: { ...co.cpu_test, seconds: 1800 } }
-  assert.equal(M.activeTestLine({ ...st, profiles: [long] }).hint, "", "30 min or more: no hint")
+  assert.equal(M.activeTestLine({ ...st, profiles: [long] }).hint, "Per-core untested", "a long all-core run is still not per-core")
+  // A per-core pass: named so; a short one gets the short hint, 30 min none.
+  const pc = { ...co, cpu_test: { ...co.cpu_test, kind: "cpu-per-core" } }
+  assert.deepEqual(M.activeTestLine({ ...st, profiles: [pc] }), {
+    text: "co-test passed per-core 2 min and GPU 1 min, 7 h ago", hint: "Short runs say little about CO margins", state: "pass" })
+  const pcLong = { ...co, cpu_test: { ...co.cpu_test, kind: "cpu-per-core", seconds: 1800 } }
+  assert.equal(M.activeTestLine({ ...st, profiles: [pcLong] }).hint, "", "30 min or more: no hint")
+  // The per-core pass kept apart, an all-core run after it: both listed.
+  const both = { ...co, cpu_per_core_test: { ...pcLong.cpu_test, time: 1000 - 9 * 3600 } }
+  assert.deepEqual(M.activeTestLine({ ...st, profiles: [both] }), {
+    text: "co-test passed CPU 2 min and per-core 30 min and GPU 1 min, 7 h ago", hint: "", state: "pass" })
   const failed = { ...co, cpu_test: { ...co.cpu_test, passed: false, errors: 3 } }
   assert.deepEqual(M.activeTestLine({ ...st, profiles: [failed] }), {
     text: "co-test failed CPU 2 min (3 errors) and passed GPU 1 min, 7 h ago", hint: "", state: "fail" })
   const one = { ...co, cpu_test: { ...co.cpu_test, passed: false, errors: 1 }, gpu_test: null }
   assert.equal(M.activeTestLine({ ...st, profiles: [one] }).text, "co-test failed CPU 2 min (1 error), 7 h ago")
+  // No Curve Optimizer: the plain words.
+  const plainP = { ...co, tune: { smu: { fast_w: 90 } } }
+  assert.deepEqual(M.activeTestLine({ ...st, profiles: [plainP] }), {
+    text: "co-test passed CPU 2 min and GPU 1 min, 7 h ago", hint: "", state: "pass" })
   assert.deepEqual(M.activeTestLine(status), { text: "", hint: "", state: "none" }, "a profile that sets nothing risky: no line")
   assert.deepEqual(M.activeTestLine({ ...status, active: "max" }), { text: "Max has no stability test yet", hint: "", state: "none" }, "risky: the line asks for a test")
   assert.deepEqual(M.activeTestLine({ ...status, active: "gone" }), { text: "", hint: "", state: "none" })

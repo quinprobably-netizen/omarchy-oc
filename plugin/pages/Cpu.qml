@@ -209,9 +209,11 @@ Column {
   }
 
   // ---- header ----
-  // The title, the part in words ("Ryzen 5 8500G, 2 Zen 4 and 4 Zen 4c
-  // cores"), and the temperature and package power on the right ("52 °C
-  // 19 W"); which sensor the temperature is (Tctl) is a tooltip on it.
+  // The title, the part in words ("Ryzen 5 8500G, 2 Zen 4 + 4 Zen 4c"),
+  // and the temperature and package power on the right ("52 °C 19 W")
+  // over each core type's clock ("Zen 4 5.1 · Zen 4c 3.7 GHz",
+  // Model.cpuTierClocks); which sensor the temperature is (Tctl) is a
+  // tooltip on it.
   Item {
     width: parent.width
     implicitHeight: header.implicitHeight
@@ -223,6 +225,8 @@ Column {
       title: page.strings.t("page.cpu")
       caption: !page.st ? page.strings.t("overview.offline") : CpuLib.identity(page.st)
       valueParts: CpuLib.figure(page.st)
+      // Under it, each core type's clock now ("Zen 4 5.1 · Zen 4c 3.7 GHz").
+      valueLabelParts: Model.cpuTierClocks(page.st)
       valueUrgent: page.head.urgent
     }
     // Over the right (figure) part only; it takes no clicks.

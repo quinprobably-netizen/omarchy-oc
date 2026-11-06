@@ -322,7 +322,7 @@ const resultsStatus = {
   ],
 }
 
-test("profileResults: the profile's CPU then GPU result, tagged short, with the CO hint on a short all-core pass", () => {
+test("profileResults: the profile's CPU then GPU result, tagged short, with the CO hint on an all-core pass", () => {
   const r = T.profileResults(resultsStatus, "co-test")
   assert.deepEqual(r.map(x => [x.kind, x.passed, x.length, x.short, x.coHint, x.ago]), [
     ["cpu", true, "2 min", true, true, "46 min ago"],
@@ -338,6 +338,37 @@ test("profileResults: the profile's CPU then GPU result, tagged short, with the 
   const noCo = T.profileResults({ time: 1, profiles: [{ name: "p", tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")
   assert.equal(noCo[0].coHint, false, "no Curve Optimizer: just the tag")
   assert.equal(noCo[0].short, true)
+})
+
+test("Results on a CO profile: the CPU run's kind, an all-core pass dim until a per-core run passed", () => {
+  const [cpu, gpu] = T.profileResults(resultsStatus, "co-test")
+  assert.deepEqual([cpu.cell, cpu.coUntested, cpu.coHint], ["all-core 2 min", true, true])
+  assert.deepEqual([gpu.cell, gpu.coUntested, gpu.coHint], ["1 min", false, false], "a GPU run is just its length")
+  const co = resultsStatus.profiles[1]
+  const with_ = (p) => ({ ...resultsStatus, profiles: [{ ...co, ...p }] })
+  // A long all-core pass is still per-core untested.
+  assert.equal(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0].coHint, true)
+  // The per-core pass: named, ✓ in okColor, no hint.
+  const pc = { ...co.cpu_test, kind: "cpu-per-core", seconds: 1800 }
+  const r = T.profileResults(with_({ cpu_test: pc }), "co-test")[0]
+  assert.deepEqual([r.cell, r.coUntested, r.coHint], ["per-core 30 min", false, false])
+  // Kept apart under a later all-core pass: the all-core cell is no longer dim.
+  const apart = T.profileResults(with_({ cpu_per_core_test: { ...pc, time: 1 } }), "co-test")[0]
+  assert.deepEqual([apart.cell, apart.coUntested, apart.coHint], ["all-core 2 min", false, false])
+  // A failed per-core run kept apart: the all-core pass stays dim, no "untested" hint.
+  const bad = T.profileResults(with_({ cpu_per_core_test: { ...pc, passed: false, time: 1 } }), "co-test")[0]
+  assert.deepEqual([bad.coUntested, bad.coHint], [true, false])
+  // Older records: a per-core run told by its peaks.
+  assert.equal(T.isPerCoreRun({ peaks: { cpu_mhz_series: "cpu_mhz_max" } }), true)
+  assert.equal(T.isPerCoreRun({ peaks: { cpu_mhz_series: "cpu_mhz" } }), false)
+  assert.equal(T.isPerCoreRun({ kind: "cpu", peaks: { cores: [{ core: 1 }] } }), false, "the kind wins")
+  // No CO: the plain length, never dim.
+  const noCo = T.profileResults({ time: 1, profiles: [{ name: "p", tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")[0]
+  assert.deepEqual([noCo.cell, noCo.coUntested], ["2 min", false])
+  // The page wires it: the cell's words and its dim ✓.
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
+  assert.match(page, /Tokens\.parts\(parent\.result\.cell \|\| parent\.result\.length\)/)
+  assert.match(page, /parent\.result\.coUntested \? page\.dim/)
 })
 
 test("profileVerdict: fail beats pass, nothing recorded is untested", () => {

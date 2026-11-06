@@ -44,9 +44,9 @@ function sentence(s) {
 // ---- header ----------------------------------------------------------------
 
 // The model without the vendor and suffixes, then the core layout in words:
-// "Ryzen 5 8500G, 2 Zen 4 and 4 Zen 4c cores"; "Ryzen 7 7700, 8 cores"
-// without dense cores; the model alone without a core list; "" without a
-// CPU block.
+// "Ryzen 5 8500G, 2 Zen 4 + 4 Zen 4c" (short: the clocks under the
+// corner figure share the row); "Ryzen 7 7700, 8 cores" without dense
+// cores; the model alone without a core list; "" without a CPU block.
 function identity(st) {
   var c = st ? st.cpu : null
   if (!c) return ""
@@ -58,7 +58,7 @@ function identity(st) {
     else fast++
   }
   var topo = ""
-  if (c.knobs && c.knobs.has_dense && dense > 0) topo = fast + " Zen 4 and " + dense + " Zen 4c cores"
+  if (c.knobs && c.knobs.has_dense && dense > 0) topo = fast + " Zen 4 + " + dense + " Zen 4c"
   else if (cores.length > 0) topo = cores.length + (cores.length === 1 ? " core" : " cores")
   return [model, topo].filter(function(s) { return s !== "" }).join(", ")
 }
@@ -89,6 +89,16 @@ function ago(t, now) {
   return Math.floor(s / 86400) + " d ago"
 }
 
+// A run's length as Model.fmtDuration words it: "42 s", "2 min", "1.5 h";
+// "" when unknown.
+function fmtMinutes(seconds) {
+  var s = num(seconds)
+  if (s === null || s < 0) return ""
+  if (s < 60) return Math.round(s) + " s"
+  if (s < 3600) return Math.round(s / 60) + " min"
+  return (Math.round(s / 360) / 10) + " h"
+}
+
 function profileOf(st, name) {
   var list = st && Array.isArray(st.profiles) ? st.profiles : []
   for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].name) === String(name)) return list[i]
@@ -111,8 +121,13 @@ function profileOf(st, name) {
 //              kept        "kept, not tested"
 //              unkept      "not kept yet" (risky, never confirmed)
 //              untested    "not tested"
+//              perCoreUntested  "per-core untested": the profile sets
+//                          Curve Optimizer and no per-core run passed
+//                          (`untested`, Model.perCoreUntested, says so),
+//                          after "all-core %1" (allCore) for its passed
+//                          all-core run: "all-core 2 min · per-core untested"
 //   state    "pass" (✓) | "fail" (urgent) | "" (dim)
-function editStrip(st, active, words, label) {
+function editStrip(st, active, words, label, untested) {
   var w = words || {}
   var p = profileOf(st, active)
   if (!p) return null
@@ -120,7 +135,7 @@ function editStrip(st, active, words, label) {
   var named = function(n) { return plain(typeof label === "function" ? label(n) : n) }
   if (p.builtin) return { target: named("custom"), fork: true, verdict: "", state: "" }
   var newest = null
-  var tests = [p.cpu_test, p.gpu_test]
+  var tests = [p.cpu_test, p.gpu_test, p.cpu_per_core_test]
   var failed = false
   for (var i = 0; i < tests.length; i++) {
     var r = tests[i]
@@ -131,6 +146,11 @@ function editStrip(st, active, words, label) {
   var when = newest ? ago(newest.time, st.time) : ""
   var out = { target: named(p.name), fork: false, verdict: "", state: "" }
   if (failed) { out.verdict = say("failed", when); out.state = "fail" }
+  else if (newest && typeof untested === "function" && untested(p)) {
+    var c = p.cpu_test && typeof p.cpu_test === "object" ? p.cpu_test : null
+    var len = c ? fmtMinutes(c.seconds) : ""
+    out.verdict = [len !== "" ? say("allCore", len) : "", say("perCoreUntested")].filter(function(s) { return s !== "" }).join(" · ")
+  }
   else if (newest && p.risky && p.confirmed) { out.verdict = say("keptTested", when); out.state = "pass" }
   else if (newest) { out.verdict = say("tested", when); out.state = "pass" }
   else if (p.risky && p.confirmed) out.verdict = say("kept")

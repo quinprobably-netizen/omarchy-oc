@@ -226,10 +226,22 @@ Column {
 
   // The big figure and its small detail on one baseline: "52 °C  19 W  5273 MHz".
   // A word in the figure's place (a resting fan's "off") is in the sans.
+  // A reading's `sub` (the CPU's clock per core type) is a small line under it.
   component Figure: Item {
     property var reading: null
     readonly property string figureText: reading ? String(reading.figure) : "—"
-    implicitHeight: big.height
+    readonly property var subParts: reading && reading.sub ? reading.sub : []
+    readonly property real subHeight: subParts.length ? subLine.height : 0
+    implicitHeight: big.height + subHeight
+    Segments {
+      id: subLine
+      visible: parent.subParts.length > 0
+      y: big.height
+      root: page.root
+      size: page.root.typeSmall
+      maxWidth: parent.width
+      parts: parent.subParts
+    }
     Text {
       id: big
       textFormat: Text.PlainText
@@ -534,7 +546,9 @@ Column {
       door: "cpu"
       tip: Model.tilePeaks(page.st, "cpu").tip
       hasCursor: page.focused === cpuRow
-      Figure { width: parent.width; reading: page.cpu }
+      // Taller by the clock line under the figure, when there is one.
+      implicitHeight: Style.space(58) + cpuFigure.subHeight
+      Figure { id: cpuFigure; width: parent.width; reading: page.cpu }
     }
     Readout {
       id: gpuRow

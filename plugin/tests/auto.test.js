@@ -75,6 +75,23 @@ test("watchdogLine describes the trip conditions", () => {
   assert.equal(A.watchdogLine({ ...status.watchdog, fallback: "<b>x</b>" }, M.plain("<b>x</b>")), "→ ‹b›x‹/b› if CPU ≥ 98° / GPU ≥ 100° for 5 s, or hardware errors")
 })
 
+test("the VRAM trip: shown only from a daemon that has it, in the line and the stepper", () => {
+  assert.equal(A.hasVramTrip(status.watchdog), false, "an older daemon: no stepper")
+  assert.equal(A.hasVramTrip(null), false)
+  assert.equal(A.hasVramTrip({ ...status.watchdog, vram_max_c: null }), false)
+  const wd = { ...status.watchdog, vram_max_c: 95 }
+  assert.equal(A.hasVramTrip(wd), true)
+  assert.equal(A.watchdogLine(wd, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° / VRAM ≥ 95° for 5 s, or hardware errors")
+  assert.equal(A.watchdogShown({}, wd, "vram_max_c"), 95)
+  assert.equal(A.watchdogShown({ vram_max_c: 90 }, wd, "vram_max_c"), 90)
+  assert.deepEqual(A.watchdogSettled({ vram_max_c: 95 }, wd), {}, "the daemon caught up")
+  assert.equal(A.tripCause({ reason: "vram_temp", value: 96.4 }), "VRAM 96 °C")
+  assert.equal(A.tripCause({ reason: "vram_temp" }), "VRAM heat")
+  const now = 1762430000
+  assert.equal(A.lastTrip({ last_trip: { time: now - 120, reason: "vram_temp", value: 97, from: "max", to: "stock" } }, now, M.profileLabel).text,
+    "2 min ago · VRAM 97 °C → Stock")
+})
+
 test("watchdog edits overlay the status until it catches up", () => {
   const wd = status.watchdog
   assert.equal(A.watchdogShown({}, wd, "cpu_max_c"), 98)
@@ -89,7 +106,9 @@ test("watchdog edits overlay the status until it catches up", () => {
 })
 
 test("watchdog steps are clamped to the daemon's bounds", () => {
-  assert.deepEqual(A.WATCHDOG_BOUNDS, { cpu_max_c: [60, 105], gpu_max_c: [60, 110], seconds: [1, 120] })
+  assert.deepEqual(A.WATCHDOG_BOUNDS, { cpu_max_c: [60, 105], gpu_max_c: [60, 110], vram_max_c: [60, 110], seconds: [1, 120] })
+  assert.equal(A.watchdogClamp("vram_max_c", 140), 110)
+  assert.equal(A.watchdogClamp("vram_max_c", 94.6), 95)
   assert.equal(A.watchdogClamp("cpu_max_c", 200), 105)
   assert.equal(A.watchdogClamp("gpu_max_c", 10), 60)
   assert.equal(A.watchdogClamp("seconds", 7.6), 8)
@@ -162,9 +181,9 @@ test("Safety page: no '?' glyphs; the help is prose on the page (the watchdog no
 
 test("Safety page: words and units in the sans, figures in the mono; accent only for what is on", () => {
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
-  // Every stepper gets the sans for its unit and glyphs, at the revert strip's size.
-  assert.equal((page.match(/Stepper \{/g) || []).length, 3)
-  assert.equal((page.match(/sansFamily: page\.sans\n\s+\/\/ The revert window's strip's size[^\n]*\n\s+fontSize: page\.root\.typeSmall/g) || []).length, 3)
+  // Every stepper (CPU, GPU, VRAM, hold) gets the sans for its unit and glyphs, at the revert strip's size.
+  assert.equal((page.match(/Stepper \{/g) || []).length, 4)
+  assert.equal((page.match(/sansFamily: page\.sans\n\s+\/\/ The revert window's strip's size[^\n]*\n\s+fontSize: page\.root\.typeSmall/g) || []).length, 4)
   // The shield is a mark: the switch beside it carries the accent.
   assert.ok(!/color: page\.wdOn \? page\.accent/.test(page))
   // Prose with figures goes through monoFigures.

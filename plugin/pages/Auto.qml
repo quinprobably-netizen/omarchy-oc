@@ -256,7 +256,7 @@ Column {
   // closed) are skipped.
   property int cursor: -1
   readonly property var focusables: [
-    watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, errorsToggle, fallbackPick,
+    watchdogToggle, cpuTripStepper, gpuTripStepper, vramTripStepper, secondsStepper, errorsToggle, fallbackPick,
     confirmSeg, bootToggle
   ].concat(autoSection.keys([
     autoToggle, ruleRepeater, otherwisePick, addButton, filterField, addProfileSeg, pickFlow, cancelButton
@@ -531,6 +531,24 @@ Column {
             // The revert window's strip's size: the two read as one kind.
             fontSize: page.root.typeSmall
             onChanged: function(v) { page.stepWatchdog("gpu_max_c", v) }
+          }
+        }
+        // The GPU's memory (GDDR6): only from a daemon that has the trip.
+        Sentence {
+          visible: Auto.hasVramTrip(page.wd)
+          text: page.strings.t("safety.watchdog.vram")
+          Stepper {
+            id: vramTripStepper
+            hasCursor: page.focused === vramTripStepper
+            valueWidth: Style.space(52)
+            value: Auto.watchdogShown(page.wdEdits, page.wd, "vram_max_c")
+            valueText: Auto.fmtTempC(value)
+            from: Auto.WATCHDOG_BOUNDS.vram_max_c[0]
+            to: Auto.WATCHDOG_BOUNDS.vram_max_c[1]
+            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+            // The revert window's strip's size: the two read as one kind.
+            fontSize: page.root.typeSmall
+            onChanged: function(v) { page.stepWatchdog("vram_max_c", v) }
           }
         }
         Sentence {

@@ -277,7 +277,10 @@ Column {
   }
 
   // One recorded result in a Results cell: "✓ 40 min" (the glyph in
-  // okColor), "✗ 2 min · 3 errors" (urgent), "—" when none.
+  // okColor), "✗ 2 min · 3 errors" (urgent), "—" when none. On a Curve
+  // Optimizer profile the CPU run says its kind ("✓ per-core 30 min");
+  // an all-core pass there is not "tested" yet (T.resultRow coUntested):
+  // its ✓ is dim.
   component ResultCell: Row {
     property var result: null
     spacing: Style.space(5)
@@ -285,7 +288,7 @@ Column {
       anchors.baseline: lengthText.baseline
       textFormat: Text.PlainText
       text: parent.result === null ? "—" : parent.result.passed ? "✓" : "✗"
-      color: parent.result === null ? page.dim : parent.result.passed ? page.okColor : page.urgent
+      color: parent.result === null || parent.result.coUntested ? page.dim : parent.result.passed ? page.okColor : page.urgent
       font.family: page.sans
       font.pixelSize: page.root.typeBody
     }
@@ -293,7 +296,7 @@ Column {
       id: lengthText
       visible: parent.result !== null
       root: page.root
-      parts: parent.result === null ? [] : Tokens.parts(parent.result.length)
+      parts: parent.result === null ? [] : Tokens.parts(parent.result.cell || parent.result.length)
       wordColor: page.dim
     }
     Text {
