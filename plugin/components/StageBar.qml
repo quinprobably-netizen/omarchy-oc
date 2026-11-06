@@ -70,18 +70,21 @@ Item {
         font.family: bar.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
-      Button {
+      ActionButton {
         id: discardButton
         hasCursor: bar.cursorOn === "discard"
         anchors.verticalCenter: parent.verticalCenter
+        primary: false
         text: bar.root.strings.t("stage.discard")
-        fontSize: Style.font.caption
         foreground: bar.fg
+        accent: bar.accent
         fontFamily: bar.fontFamily
-        bordered: true
+        fontSize: Style.font.caption
+        horizontalPadding: Style.space(10)
+        verticalPadding: Style.space(3)
         onClicked: bar.discard()
       }
-      Button {
+      ActionButton {
         id: applyButton
         hasCursor: bar.cursorOn === "apply"
         anchors.verticalCenter: parent.verticalCenter
@@ -89,12 +92,12 @@ Item {
         readonly property bool forks: Model.editNote(bar.root.status) !== ""
         text: forks ? bar.root.strings.t("stage.apply.custom") : bar.root.strings.t("stage.apply")
         tooltipText: forks ? bar.root.strings.t("stage.apply.fork") : bar.profile !== "" ? bar.root.strings.t("stage.apply.to").arg(bar.profile) : ""
-        fontSize: Style.font.caption
         foreground: bar.fg
         accent: bar.accent
         fontFamily: bar.fontFamily
-        bordered: true
-        selected: true
+        fontSize: Style.font.caption
+        horizontalPadding: Style.space(10)
+        verticalPadding: Style.space(3)
         onClicked: bar.apply()
       }
     }

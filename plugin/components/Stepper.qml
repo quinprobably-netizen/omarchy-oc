@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
+import "../lib/tokens.js" as Tokens
 
 // An integer stepper: [label] [−] value [+] [clear]. Holding a step button
 // repeats. The caller owns the value: bind `value` and act on
@@ -46,7 +47,7 @@ Item {
 
   implicitWidth: row.implicitWidth
   implicitHeight: row.implicitHeight
-  opacity: enabled ? 1 : 0.45
+  opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
   function stepBy(d) {
     var v = Math.max(from, Math.min(to, value + d))
@@ -65,10 +66,10 @@ Item {
     width: stepper.compact ? Style.space(18) : Style.space(24)
     height: stepper.compact ? Style.space(20) : Style.space(22)
     radius: Style.cornerRadius
-    color: area.pressed ? Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.18)
-      : area.containsMouse ? Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.12)
-      : Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.06)
+    color: Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, Tokens.fillAlpha(area.containsMouse))
     Behavior on color { ColorAnimation { duration: Style.duration(100) } }
+    scale: area.pressed ? Tokens.PRESS_SCALE : 1
+    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
     Text {
       anchors.centerIn: parent
@@ -135,10 +136,10 @@ Item {
       width: clearLabel.implicitWidth + Style.space(14)
       height: Style.space(22)
       radius: Style.cornerRadius
-      color: clearArea.containsMouse
-        ? Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.12)
-        : Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.06)
+      color: Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, Tokens.fillAlpha(clearArea.containsMouse))
       Behavior on color { ColorAnimation { duration: Style.duration(100) } }
+      scale: clearArea.pressed ? Tokens.PRESS_SCALE : 1
+      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
       Text {
         id: clearLabel

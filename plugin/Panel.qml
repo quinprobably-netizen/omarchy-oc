@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 import "lib/focus.js" as Focus
+import "lib/tokens.js" as Tokens
 import "components"
 
 // Overclock: bar widget + panel for the omarchy-ocd tuning daemon.
@@ -19,7 +20,7 @@ import "components"
 //
 // In the panel: ↑/↓ walk the rail, Tab/Shift+Tab move inside a page,
 // ←/→ adjust the control under the cursor, Enter keeps pending settings or
-// activates that control, Esc closes.
+// activates that control, Esc cancels what a page has open, else closes.
 Panel {
   id: root
 
@@ -66,7 +67,19 @@ Panel {
   readonly property color accent: Commons.Color.accent
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
   readonly property color dim: Qt.darker(fg, 1.4)
+  // A second, fainter dim for the smallest print under a control (range
+  // ends, "via Apply"): a colour, never an extra opacity on top of dim.
+  readonly property color dim2: Qt.rgba(dim.r, dim.g, dim.b, 0.78)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+
+  // Interaction tokens (lib/tokens.js; the components read the same
+  // values): a clickable surface rests at restFill, takes hoverFill under
+  // the pointer and shrinks to pressScale while pressed. A disabled
+  // control is drawn at disabledOpacity, the only one.
+  readonly property color restFill: Qt.rgba(fg.r, fg.g, fg.b, Tokens.REST_FILL)
+  readonly property color hoverFill: Qt.rgba(fg.r, fg.g, fg.b, Tokens.HOVER_FILL)
+  readonly property real pressScale: Tokens.PRESS_SCALE
+  readonly property real disabledOpacity: Tokens.DISABLED_OPACITY
 
   // Layout and colour roles shared by every page. Colours derive from the
   // theme so the panel follows it; each role means one thing everywhere.
@@ -81,19 +94,30 @@ Panel {
   readonly property color stockColor: Qt.rgba(fg.r, fg.g, fg.b, 0.7) // the stock tick on a track
   readonly property color okColor: fg                                // passed (with a ✓ glyph)
 
-  // The footer line under every page: an error stays until the next request;
-  // a daemon message ("Applied "stock"") shows for a few seconds after it
-  // changes, then clears, so it never reads as a stale status.
+  // The result line under the Apply bar, next to the action that caused
+  // it: an error stays until the next request; a daemon message ("Applied
+  // "stock"") shows for a few seconds after it changes, then clears, so it
+  // never reads as a stale status.
   property string recentMessage: ""
   property string _lastMessage: ""
   readonly property string footerText: error !== "" ? error : recentMessage
   Timer { id: messageTimer; interval: 6000; onTriggered: root.recentMessage = "" }
 
+  // Per-row failures ("not applied" on a CPU row), keyed like the edit
+  // keys (Model.rowErrors). Each report merges in (Model.mergeKeyErrors):
+  // a key clears when it is next sent and not refused, so an unrelated
+  // live edit never wipes another row's failure.
+  property var keyErrors: ({})
+
   // A dropped connection fails in-flight requests with Model.DISCONNECTED;
-  // the offline hint covers that, so it never becomes an error line.
-  function requestDone(ok, r) {
+  // the offline card covers that, so it never becomes an error line.
+  // `sent`: the keys the request carried (null: a whole profile).
+  function requestDone(ok, r, sent) {
     root.error = Model.requestError(ok, r)
-    if (ok && r && typeof r === "object" && r.report !== undefined) root.lastReport = r.report
+    if (ok && r && typeof r === "object" && r.report !== undefined) {
+      root.lastReport = r.report
+      root.keyErrors = Model.mergeKeyErrors(root.keyErrors, r.report, sent === undefined ? null : sent)
+    }
   }
 
   // Safe keys: coalesce everything changed within 250 ms into one edit.
@@ -120,7 +144,7 @@ Panel {
     oc.request("edit", { profile: t.profile, changes: sent }, function(ok, r) {
       // A refused batch never reaches the tune: forget it now.
       if (!ok) root.inflightChanges = Model.clearInflight(root.inflightChanges, Object.keys(sent))
-      root.requestDone(ok, r)
+      root.requestDone(ok, r, Object.keys(sent))
     })
   }
 
@@ -171,24 +195,30 @@ Panel {
     }
   }
 
+  // A refused Apply keeps the whole staged set (retry or Discard); one
+  // whose report names failed writes keeps just those keys, and the
+  // error line under the Apply bar says why.
   function applyStaged() {
     if (Model.stagedCount(staged) === 0) return
+    var keys = Object.keys(staged.changes)
     // To the active profile, which holds the edits after a fork.
     oc.request("edit", Model.applyRequest(staged, root.active), function(ok, r) {
-      if (ok) root.discardStaged()
-      root.requestDone(ok, r)
+      root.requestDone(ok, r, keys)
+      if (ok) root.staged = Model.keepFailedStaged(root.staged, Model.rowErrors(r ? r.report : null))
     })
   }
 
   function discardStaged() { staged = Model.emptyStaged() }
 
-  function keep() { oc.request("confirm", null, requestDone) }
-  function revert() { oc.request("revert", null, requestDone) }
-  function clearAlert() { oc.request("clear-alert", null, requestDone) }
+  // Whole-profile requests: their report replaces the per-row failures.
+  function wholeDone(ok, r) { requestDone(ok, r, null) }
+  function keep() { oc.request("confirm", null, wholeDone) }
+  function revert() { oc.request("revert", null, wholeDone) }
+  function clearAlert() { oc.request("clear-alert", null, wholeDone) }
 
   function applyProfile(name) {
     if (!name) return
-    oc.request("apply", { profile: String(name) }, requestDone)
+    oc.request("apply", { profile: String(name) }, wholeDone)
   }
 
   function showPage(name) {
@@ -233,11 +263,14 @@ Panel {
 
   // The page's own keyboard cursor (lib/focus.js): each page keeps
   // `cursor` (−1: none) over its `focusables`; a new page starts at −1.
-  // The Keep/Revert and Discard/Apply buttons under every page join the
-  // Tab ring after the page's own controls: barCursor indexes barKeys().
+  // The buttons of the cards above every page (offline Copy, alert Clear,
+  // Keep/Revert, Discard/Apply) join the Tab ring before the page's own
+  // controls: barCursor indexes barKeys().
   property int barCursor: -1
   function barKeys() {
     var k = []
+    if (offlineCard.visible) k.push("copy")
+    if (alertBar.shown) k.push("clear")
     if (pendingBar.shown) k.push("keep", "revert")
     if (stageBar.shown) k.push("discard", "apply")
     return k
@@ -247,7 +280,9 @@ Panel {
     return barCursor >= 0 && barCursor < k.length ? k[barCursor] : ""
   }
   function pressBar(key) {
-    if (key === "keep") keep()
+    if (key === "copy") offlineCard.copy()
+    else if (key === "clear") clearAlert()
+    else if (key === "keep") keep()
     else if (key === "revert") revert()
     else if (key === "discard") discardStaged()
     else if (key === "apply") applyStaged()
@@ -289,6 +324,24 @@ Panel {
     barCursor = -1
     var p = pageLoader.item
     if (p && typeof p.cursor === "number") p.cursor = -1
+  }
+
+  // Esc first closes what the page has open (an armed chip, the add-rule
+  // card, a profile picker, an armed calibrate): a page may offer
+  // `cancel()`, true when it closed something. Only then does Esc close
+  // the panel.
+  function escape() {
+    var p = pageLoader.item
+    if (p && typeof p.cancel === "function" && p.cancel()) return
+    close()
+  }
+
+  // Whether Tab has anywhere to go (the page's controls or the cards'
+  // buttons); without, the key legend is the short form.
+  function hasFocusables() {
+    if (barKeys().length > 0) return true
+    var p = pageLoader.item
+    return !!p && !!p.focusables && Focus.next(p.focusables, -1, 1) >= 0
   }
 
   // ---- bar ---------------------------------------------------------------
@@ -375,7 +428,7 @@ Panel {
         else if (root.pageHasCursor() && typeof pageLoader.item.activate === "function") pageLoader.item.activate()
         else if (root.pending) root.keep()
       }
-      onCloseRequested: root.close()
+      onCloseRequested: root.escape()
       onTabRequested: function(direction) {
         root.cursorActive = false
         root.tabAll(direction)
@@ -393,17 +446,46 @@ Panel {
           pages: Model.PAGES
           current: root.page
           cursor: root.cursorActive ? root.railCursor : -1
+          // Level with the page title's caps; with a card or the result
+          // line above the page, level with that instead.
+          topPadding: offlineCard.visible || alertBar.shown || pendingBar.shown || stageBar.shown || root.footerText !== ""
+            ? 0 : Style.space(8)
           foreground: root.fg
           accent: root.accent
           fontFamily: root.fontFamily
           onSelected: function(name) { root.cursorActive = false; root.showPage(name) }
         }
 
-        // The Keep/Revert and stage bars, then the page, then the key
-        // legend and the footer line.
+        // The cards (offline, alert, Keep/Revert, Apply) and the result
+        // line, then the page, then the key legend.
         Column {
           width: body.width - rail.width - body.spacing
           spacing: Style.space(10)
+
+          // No daemon: one card above whichever page is open, with the
+          // command that starts it and the client's retry state.
+          OfflineCard {
+            id: offlineCard
+            visible: !root.alive
+            width: parent.width
+            root: root
+            reason: root.strings.t("offline.reason").arg(root.socketPath)
+            command: Model.OCD_START
+            retryText: oc.attempts > 0
+              ? root.strings.tn("offline.retry", oc.attempts).arg(Math.round(Model.RETRY_MS / 1000)).arg(oc.attempts)
+              : root.strings.t("offline.retry.plain").arg(Math.round(Model.RETRY_MS / 1000))
+            copyCursor: root.barCursorKey === "copy"
+          }
+
+          // The daemon's alert, on every page (a watchdog fallback can
+          // happen while any page is open).
+          AlertBar {
+            id: alertBar
+            width: parent.width
+            cursorOn: root.barCursorKey === "clear" ? "clear" : ""
+            root: root
+            onClear: root.clearAlert()
+          }
 
           // Pending (Keep/Revert) and staged (Apply) changes sit at the top
           // of every page, where the eye is, not under a long page.
@@ -425,6 +507,19 @@ Panel {
             onDiscard: root.discardStaged()
           }
 
+          // What the last request did, next to the bars that sent it: an
+          // apply error in urgent, the daemon's message dim.
+          Text {
+            visible: root.footerText !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: root.footerText
+            color: root.error !== "" ? root.urgent : root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+
           Loader {
             id: pageLoader
             width: parent.width
@@ -434,25 +529,15 @@ Panel {
             function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
           }
 
-          // While a keyboard cursor is in use, say which keys do what.
+          // While a keyboard cursor is in use, say which keys do what; a
+          // page with nothing to Tab to (Memory) gets the short form.
           Text {
             visible: root.legendIntro || root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
             width: parent.width
             elide: Text.ElideRight
             textFormat: Text.PlainText
-            text: root.strings.t("keys.legend")
+            text: root.strings.t(root.hasFocusables() ? "keys.legend" : "keys.legend.short")
             color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            visible: root.footerText !== ""
-            width: parent.width
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: root.footerText
-            color: root.error !== "" ? root.urgent : root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }

@@ -61,7 +61,7 @@ Column {
   readonly property var policy: Model.cpuPolicyView(knobs)
   // The last apply's failed writes, by page key ("smu.fast_w": "SMU
   // refused"): the row says "not applied" in urgent, the footer the reason.
-  readonly property var rowErrors: Model.rowErrors(root.lastReport)
+  readonly property var rowErrors: root.keyErrors
   function rowError(key) { return Object.prototype.hasOwnProperty.call(rowErrors, key) ? rowErrors[key] : "" }
   // Clock limits: live or staged per the daemon's risk rule.
   readonly property var clockViews: ({
@@ -161,13 +161,6 @@ Column {
     value: page.head.value
     valueLabel: page.head.valueLabel
     valueUrgent: page.head.urgent
-  }
-
-  // ---- offline ----
-  Caption {
-    visible: !page.alive
-    text: Model.offlineHint(page.root.socketPath)
-    font.pixelSize: Style.font.bodySmall
   }
 
   // ---- live knobs ----

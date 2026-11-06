@@ -17,6 +17,11 @@ Column {
   signal selected(string name)
 
   spacing: Style.space(6)
+  // The first tile's top meets the page title's cap height, not the top
+  // of its line box (the title's internal leading sits above the caps).
+  // Panel.qml drops it to 0 while a card sits above the page.
+  topPadding: Style.space(8)
+  Behavior on topPadding { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
   Repeater {
     model: rail.pages

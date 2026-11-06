@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
+import "../lib/tokens.js" as Tokens
 
 // One automation rule: "‹when›   [profile]   ✕". Clicking the profile pill
 // unfolds a picker under the row. The caller owns the values: bind `label`,
@@ -32,13 +33,13 @@ Column {
   readonly property color dim: Qt.darker(foreground, 1.4)
 
   spacing: 0
-  opacity: enabled ? 1 : 0.45
+  opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
   Rectangle {
     width: parent.width
     implicitHeight: line.implicitHeight + Style.space(10)
     radius: Style.cornerRadius
-    color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, 0.06)
+    color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, Tokens.REST_FILL)
 
     CursorRing { visible: rule.hasCursor; baseRadius: parent.radius; foreground: rule.foreground; accent: rule.accent }
 
@@ -72,6 +73,8 @@ Column {
           : pillArea.containsMouse ? Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.4)
           : Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.25)
         Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+        scale: pillArea.pressed ? Tokens.PRESS_SCALE : 1
+        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
         Text {
           id: pillText
@@ -101,6 +104,8 @@ Column {
         radius: Style.cornerRadius
         color: removeArea.containsMouse ? Qt.rgba(rule.urgent.r, rule.urgent.g, rule.urgent.b, 0.18) : "transparent"
         Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+        scale: removeArea.pressed ? Tokens.PRESS_SCALE : 1
+        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
         Text {
           anchors.centerIn: parent

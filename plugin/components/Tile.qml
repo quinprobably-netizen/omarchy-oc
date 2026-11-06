@@ -36,7 +36,8 @@ Rectangle {
   signal clicked()
 
   radius: Style.cornerRadius
-  color: Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.11 : 0.06)
+  color: Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.12 : 0.06) // root.hoverFill / restFill
+  scale: clickable && mouseArea.pressed ? 0.97 : 1 // root.pressScale
   Behavior on color { ColorAnimation { duration: Style.duration(120) } }
   implicitHeight: column.implicitHeight + Style.space(16)
 

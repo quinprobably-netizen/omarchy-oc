@@ -105,18 +105,7 @@ Column {
     valueUrgent: page.throttle !== ""
   }
 
-  // ---- offline / no GPU ----
-  Text {
-    visible: !page.alive
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: Model.offlineHint(page.root.socketPath)
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
-
+  // ---- no GPU ----
   Text {
     visible: page.alive && !page.hasGpu
     width: parent.width

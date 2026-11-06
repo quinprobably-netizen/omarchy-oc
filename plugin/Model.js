@@ -239,6 +239,16 @@ function pendingInfo(st) {
   return { profile: name, label: plain(profileLabel(name)), remaining: pendingRemaining(st) }
 }
 
+// The share of the Keep/Revert window left (0..1), for the countdown rule
+// along the bar's bottom edge; null while nothing is pending or the
+// window's length (status.confirm_seconds) is unknown.
+function pendingFraction(st) {
+  if (!st || !st.pending) return null
+  var total = num(st.confirm_seconds)
+  if (total === null || total <= 0) return null
+  return Math.max(0, Math.min(1, pendingRemaining(st) / total))
+}
+
 function profileEntry(st, name) {
   if (!st || !st.profiles) return null
   for (var i = 0; i < st.profiles.length; i++) if (st.profiles[i].name === name) return st.profiles[i]
@@ -608,8 +618,12 @@ function fansTile(st, maxRpm) {
 
 function offlineHint(socketPath) {
   return "omarchy-ocd is not running (no daemon at " + socketPath + ").\n" +
-    "Start it with:  sudo systemctl enable --now omarchy-ocd"
+    "Start it with:  " + OCD_START
 }
+
+// The commands the offline cards offer to copy.
+var OCD_START = "sudo systemctl enable --now omarchy-ocd"
+var FAND_START = "sudo systemctl enable --now omarchy-fand"
 
 // ---- CPU page -------------------------------------------------------------
 
@@ -1166,6 +1180,54 @@ function rowErrors(report) {
   return out
 }
 
+// The rows one sent key speaks for: itself and every row its daemon field
+// maps to (cpu.max_mhz also covers cpu.max_mhz_dense).
+function errorKeyGroup(key) {
+  var k = String(key)
+  var out = [k]
+  for (var f in ERROR_ROWS) {
+    var rows = ERROR_ROWS[f]
+    if (rows.indexOf(k) < 0) continue
+    for (var i = 0; i < rows.length; i++) if (out.indexOf(rows[i]) < 0) out.push(rows[i])
+  }
+  return out
+}
+
+// The per-row failures the CPU page shows ("not applied"), kept across
+// replies so a later, unrelated edit does not wipe them. `sent` is the
+// keys the request carried: those rows clear unless the report names them
+// again (an applied or reset key is no longer failed); the rest stay. A
+// request that applies a whole profile (sent null) replaces the map.
+// A reply without a report changes nothing.
+function mergeKeyErrors(prev, report, sent) {
+  if (!report || typeof report !== "object") return prev || {}
+  var fresh = rowErrors(report)
+  var out = {}
+  var k
+  if (Array.isArray(sent)) {
+    var cleared = {}
+    for (var i = 0; i < sent.length; i++) {
+      var g = errorKeyGroup(sent[i])
+      for (var j = 0; j < g.length; j++) cleared[g[j]] = true
+    }
+    for (k in prev || {}) if (!cleared[k]) out[k] = prev[k]
+  }
+  for (k in fresh) out[k] = fresh[k]
+  return out
+}
+
+// After an Apply whose report lists failed writes: the staged set keeps
+// just the keys that failed, so they can be retried or discarded.
+function keepFailedStaged(staged, errors) {
+  var out = emptyStaged()
+  if (!staged) return out
+  out.profile = staged.profile || ""
+  for (var k in staged.changes || {}) {
+    if (Object.prototype.hasOwnProperty.call(errors || {}, k)) out.changes[k] = staged.changes[k]
+  }
+  return out
+}
+
 // Whether a Curve Optimizer edit would only stage what the profile already
 // holds (stepping back to it, or resetting a value that is not set): the
 // page then drops the staged key instead. An unset all-core value is 0; an
@@ -1331,6 +1393,7 @@ function reconnect(state, nowMs) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, mergeKeyErrors: mergeKeyErrors, keepFailedStaged: keepFailedStaged,
     RISKY_PREFIXES: RISKY_PREFIXES, RETRY_MS: RETRY_MS, PAGES: PAGES, pageIndex: pageIndex, pageSource: pageSource,
     clears: clears, num: num, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,

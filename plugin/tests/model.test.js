@@ -634,6 +634,48 @@ test("rowErrors maps a report's failed writes to the page's rows", () => {
   assert.equal(M.rowErrors({ errors: ["slow: <b>x</b>"] })["smu.slow_w"], "‹b›x‹/b›", "neutralised")
 })
 
+test("mergeKeyErrors keeps a row's failure until that key is applied again", () => {
+  const failed = M.mergeKeyErrors({}, { errors: ["fast: SMU refused", "energy_performance_preference: busy"] }, ["smu.fast_w", "cpu.epp"])
+  assert.deepEqual(failed, { "smu.fast_w": "SMU refused", "cpu.epp": "busy" })
+  // A later live batch for another key with a clean report keeps both.
+  const later = M.mergeKeyErrors(failed, { changed: ["boost"], errors: [] }, ["cpu.boost"])
+  assert.deepEqual(later, failed)
+  // EPP sent again and applied: its failure clears; PPT fast stays.
+  assert.deepEqual(M.mergeKeyErrors(later, { errors: [] }, ["cpu.epp"]), { "smu.fast_w": "SMU refused" })
+  // A reset is a send of the key too.
+  assert.deepEqual(M.mergeKeyErrors(later, { errors: [] }, ["smu.fast_w", "cpu.epp"]), {})
+  // Sent again and refused again: the newer message wins.
+  assert.deepEqual(M.mergeKeyErrors(later, { errors: ["fast: timeout"] }, ["smu.fast_w"])["smu.fast_w"], "timeout")
+  // One daemon field, two rows: sending either key clears both.
+  const max = M.mergeKeyErrors({}, { errors: ["scaling_max_freq: EINVAL"] }, ["cpu.max_mhz"])
+  assert.deepEqual(Object.keys(max).sort(), ["cpu.max_mhz", "cpu.max_mhz_dense"])
+  assert.deepEqual(M.mergeKeyErrors(max, { errors: [] }, ["cpu.max_mhz_dense"]), {})
+  // A whole-profile apply (sent null) replaces the map.
+  assert.deepEqual(M.mergeKeyErrors(failed, { errors: ["co[2]: busy"] }, null), { "smu.co_cores.2": "busy" })
+  assert.deepEqual(M.mergeKeyErrors(failed, { errors: [] }, null), {})
+  // No report (a confirm, a refused request): nothing changes.
+  assert.equal(M.mergeKeyErrors(failed, undefined, ["smu.fast_w"]), failed)
+  assert.deepEqual(M.mergeKeyErrors(null, null, null), {})
+})
+
+test("keepFailedStaged leaves only the staged keys that failed", () => {
+  const staged = { profile: "custom", changes: { "smu.fast_w": 90, "smu.slow_w": 80, "smu.co_cores.1": -10 } }
+  const kept = M.keepFailedStaged(staged, { "smu.fast_w": "refused", "cpu.epp": "busy" })
+  assert.deepEqual(kept, { profile: "custom", changes: { "smu.fast_w": 90 } })
+  assert.equal(M.stagedCount(M.keepFailedStaged(staged, {})), 0)
+  assert.deepEqual(M.keepFailedStaged(null, {}), M.emptyStaged())
+  assert.equal(staged.changes["smu.slow_w"], 80, "the input is not modified")
+})
+
+test("pendingFraction: the share of the Keep/Revert window left", () => {
+  assert.equal(M.pendingFraction(status), null)
+  assert.equal(M.pendingFraction({ ...status, confirm_seconds: undefined, pending: { profile: "max", remaining: 10 } }), null, "no window length")
+  assert.equal(M.pendingFraction({ ...status, confirm_seconds: 20, pending: { profile: "max", remaining: 10 } }), 0.5)
+  assert.equal(M.pendingFraction({ ...status, confirm_seconds: 20, pending: { profile: "max", remaining: 30 } }), 1)
+  assert.equal(M.pendingFraction({ ...status, confirm_seconds: 20, pending: { profile: "max", remaining: -1 } }), 0)
+  assert.equal(M.pendingFraction({ ...status, confirm_seconds: 0, pending: { profile: "max", remaining: 5 } }), null)
+})
+
 test("coStageNoop: Curve Optimizer edits that only restate the profile", () => {
   const tune = { smu: { co_all: -10, co_cores: { "2": -15 } } }
   assert.equal(M.coStageNoop(tune, "smu.co_all", -10), true)

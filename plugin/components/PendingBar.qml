@@ -23,6 +23,7 @@ Item {
 
   readonly property var info: Model.pendingInfo(root.status)
   readonly property bool shown: info !== null
+  readonly property var fraction: Model.pendingFraction(root.status)
   readonly property color fg: root.fg
   readonly property color accent: root.accent
   readonly property string fontFamily: root.fontFamily
@@ -68,29 +69,52 @@ Item {
         font.family: bar.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
-      Button {
+      ActionButton {
         id: keepButton
         hasCursor: bar.cursorOn === "keep"
         anchors.verticalCenter: parent.verticalCenter
         text: bar.root.strings.t("pending.keep")
-        fontSize: Style.font.caption
         foreground: bar.fg
         accent: bar.accent
         fontFamily: bar.fontFamily
-        bordered: true
-        selected: true
+        fontSize: Style.font.caption
+        horizontalPadding: Style.space(10)
+        verticalPadding: Style.space(3)
         onClicked: bar.keep()
       }
-      Button {
+      ActionButton {
         id: revertButton
         hasCursor: bar.cursorOn === "revert"
         anchors.verticalCenter: parent.verticalCenter
+        primary: false
         text: bar.root.strings.t("pending.revert")
-        fontSize: Style.font.caption
         foreground: bar.fg
+        accent: bar.accent
         fontFamily: bar.fontFamily
-        bordered: true
+        fontSize: Style.font.caption
+        horizontalPadding: Style.space(10)
+        verticalPadding: Style.space(3)
         onClicked: bar.revert()
+      }
+    }
+
+    // The time left as a 2 px rule along the bottom edge, shrinking to
+    // the left as the window runs out (Model.pendingFraction).
+    Rectangle {
+      id: countdown
+      visible: bar.fraction !== null
+      anchors.left: parent.left
+      anchors.bottom: parent.bottom
+      anchors.leftMargin: card.border.width
+      anchors.bottomMargin: card.border.width
+      height: Math.max(2, Style.space(2))
+      width: (parent.width - card.border.width * 2) * (bar.fraction === null ? 0 : bar.fraction)
+      color: bar.accent
+      // Each status (one a second) moves it on smoothly; a fresh window
+      // starts full at once instead of growing from nothing.
+      Behavior on width {
+        enabled: countdown.visible && countdown.width > 0
+        NumberAnimation { duration: 1000; easing.type: Easing.Linear }
       }
     }
   }
