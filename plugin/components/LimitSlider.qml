@@ -105,6 +105,11 @@ Item {
   // Where an unset limit's hollow knob sits: on the stock tick, else the
   // start of the track.
   readonly property real ghostValue: Model.num(stock) !== null ? Number(stock) : from
+  // Values above this go to the stage, not live: the fill turns accent
+  // during a drag as soon as the value passes it, so a staged edit shows
+  // before release. null: nothing on this row stages.
+  property var stagedFrom: null
+  readonly property bool stagingNow: dragging && Model.num(stagedFrom) !== null && Number(liveValue) > Number(stagedFrom) - (Number(stagedFrom) === from ? 1 : 0)
   // Values above this (a spec or rated limit) tint the track's tail.
   property var warnFrom: null
   property color warnColor: Commons.Color.urgent
@@ -148,14 +153,17 @@ Item {
       radius: height / 2
       color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, slider.hasValue ? 0.1 : 0.06)
 
-      // Past spec: the tail of the track beyond `warnFrom`, faintly urgent.
+      // Past spec: the tail of the track beyond `warnFrom`. Barely there at
+      // rest (a range hint, not an alarm); it strengthens only while the
+      // value is actually past it.
       Rectangle {
+        readonly property bool past: slider.hasValue && Number(slider.shownValue) > Number(slider.warnFrom)
         visible: Model.num(slider.warnFrom) !== null && slider.frac(slider.warnFrom) < 1
         x: parent.width * slider.frac(slider.warnFrom)
         width: parent.width - x
         height: parent.height
         radius: parent.radius
-        color: Qt.rgba(slider.warnColor.r, slider.warnColor.g, slider.warnColor.b, 0.22)
+        color: Qt.rgba(slider.warnColor.r, slider.warnColor.g, slider.warnColor.b, past ? 0.22 : 0.07)
       }
 
       Rectangle {
@@ -165,7 +173,7 @@ Item {
         height: parent.height
         radius: parent.radius
         width: slider.hasValue ? parent.width * slider.frac(slider.shownValue) : 0
-        color: slider.staged ? slider.accent
+        color: slider.staged || slider.stagingNow ? slider.accent
           : Model.num(slider.warnFrom) !== null && slider.hasValue && Number(slider.shownValue) > Number(slider.warnFrom) ? slider.warnColor
           : slider.fillColor
         Behavior on width {
@@ -187,10 +195,11 @@ Item {
       }
     }
 
-    // Unset: a hollow knob at stock, so the row reads as an input that
-    // sits at stock; it fills in once a value is set.
+    // Unset: no knob at rest (no value is claimed); on hover a hollow knob
+    // shows where a drag starts (the stock tick), so the row still reads as
+    // an input.
     Rectangle {
-      visible: !slider.hasValue && slider.active
+      visible: !slider.hasValue && slider.active && (mouse.containsMouse || slider.hasCursor)
       width: slider.knobSize
       height: slider.knobSize
       radius: width / 2

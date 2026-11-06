@@ -245,22 +245,26 @@ Panel {
     else if (key === "discard") discardStaged()
     else if (key === "apply") applyStaged()
   }
-  // Tab through the page, then the bars, then back round to the page.
+  // Tab through the bars (they sit above the page), then the page, then
+  // back round to the bars.
   function tabAll(direction) {
     var p = pageLoader.item
     var keys = barKeys()
     var pageItems = p && p.focusables ? p.focusables : []
     var d = direction < 0 ? -1 : 1
+    var cur = p && typeof p.cursor === "number" ? p.cursor : -1
     if (barCursor >= 0) {
       var nb = barCursor + d
       if (nb >= 0 && nb < keys.length) { barCursor = nb; return }
       barCursor = -1
+      // Leaving the bars forwards enters the page at its first control;
+      // backwards wraps to the page's last control.
       if (p && typeof p.tabRequested === "function") { p.cursor = -1; p.tabRequested(d) }
       return
     }
-    var cur = p && typeof p.cursor === "number" ? p.cursor : -1
+    if (cur < 0 && d > 0 && keys.length > 0) { barCursor = 0; return }
     var nxt = Focus.next(pageItems, cur, d)
-    var wrapped = nxt < 0 || (cur >= 0 && (d > 0 ? nxt <= cur : nxt >= cur)) || (cur < 0 && d < 0)
+    var wrapped = nxt < 0 || (cur >= 0 && (d > 0 ? nxt <= cur : nxt >= cur))
     if (keys.length > 0 && wrapped) {
       clearPageCursor()
       barCursor = d > 0 ? 0 : keys.length - 1
@@ -388,21 +392,14 @@ Panel {
           onSelected: function(name) { root.cursorActive = false; root.showPage(name) }
         }
 
-        // The page, with the Keep/Revert bar and the stage bar under it on
-        // every page.
+        // The Keep/Revert and stage bars, then the page, then the key
+        // legend and the footer line.
         Column {
           width: body.width - rail.width - body.spacing
           spacing: Style.space(10)
 
-          Loader {
-            id: pageLoader
-            width: parent.width
-            readonly property string src: Model.pageSource(root.page)
-            onSrcChanged: load()
-            Component.onCompleted: load()
-            function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
-          }
-
+          // Pending (Keep/Revert) and staged (Apply) changes sit at the top
+          // of every page, where the eye is, not under a long page.
           PendingBar {
             id: pendingBar
             width: parent.width
@@ -419,6 +416,15 @@ Panel {
             root: root
             onApply: root.applyStaged()
             onDiscard: root.discardStaged()
+          }
+
+          Loader {
+            id: pageLoader
+            width: parent.width
+            readonly property string src: Model.pageSource(root.page)
+            onSrcChanged: load()
+            Component.onCompleted: load()
+            function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
           }
 
           // While a keyboard cursor is in use, say which keys do what.

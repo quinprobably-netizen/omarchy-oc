@@ -11,7 +11,7 @@
   "overview.profiles.armed": "%1: limits stay until reboot · click again",
   "overview.live": "Live",
   "overview.live.hint": "last %1",
-  "pending.bar": "Keep \"%1\"? Reverts in %2 s",
+  "pending.bar": "Keep \"%1\"? Reverts in %2 s · Enter keeps",
   "pending.keep": "Keep",
   "pending.revert": "Revert",
   "alert.clear": "Clear",
