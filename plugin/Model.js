@@ -1332,6 +1332,19 @@ function clockReadout(view, words) {
   return { readout: readout, note: stock !== null ? words.boot.replace("%1", fmt(stock, 0) + " MHz") : "", tip: "" }
 }
 
+// What a LimitSlider shows under its readout, from the slider's own state:
+// {note: the dim note, reset: the reset link, row: the row holding both}.
+// The row gives way to the staged word while `stagedNow`. Every flag comes
+// from inputs, never from a child Item's `visible`: that reads effective
+// visibility (false while any ancestor is hidden), so a row bound to its
+// children's `visible` stays hidden for good once it has been hidden once
+// (a moment staged, or the page built while the panel was closed).
+function sliderNote(stagedNow, note, resetText, value, active) {
+  var hasNote = note !== undefined && note !== null && String(note) !== ""
+  var hasReset = !!resetText && num(value) !== null && !!active
+  return { row: !stagedNow && (hasNote || hasReset), note: hasNote, reset: hasReset }
+}
+
 // Any staged SMU change: the profile's test result predates what the
 // tiles and sliders show.
 function stagedSmu(stagedChanges) {
@@ -1813,7 +1826,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, mergeKeyErrors: mergeKeyErrors, keepFailedStaged: keepFailedStaged,
     RISKY_PREFIXES: RISKY_PREFIXES, RETRY_MS: RETRY_MS, PAGES: PAGES, pageIndex: pageIndex, pageSource: pageSource,
-    clears: clears, num: num, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
+    clears: clears, num: num, sliderNote: sliderNote, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileChips: profileChips,

@@ -377,15 +377,20 @@ Item {
     height: Math.max(noteRow.implicitHeight, stagedLabel.implicitHeight)
 
     // A dim note ("88 W spec", "43 W now") and, while a value is set, a
-    // "reset" link after it.
+    // "reset" link after it. Shown from the slider's own state
+    // (Model.sliderNote), never from noteText/resetLink.visible: a child's
+    // `visible` is its effective visibility, false under a hidden parent,
+    // so the row would stay hidden for good after one staged moment or a
+    // build under a closed panel.
+    readonly property var shows: Model.sliderNote(slider.stagedNow, slider.note, slider.resetText, slider.value, slider.active)
     Row {
       id: noteRow
-      visible: !slider.stagedNow && (noteText.visible || resetLink.visible)
+      visible: readoutText.shows.row
       anchors.right: parent.right
       spacing: Style.space(6)
       Text {
         id: noteText
-        visible: slider.note !== ""
+        visible: readoutText.shows.note
         textFormat: Text.PlainText
         text: slider.note
         color: slider.dim
@@ -398,7 +403,7 @@ Item {
       }
       Text {
         id: resetLink
-        visible: slider.resetText !== "" && Model.num(slider.value) !== null && slider.active
+        visible: readoutText.shows.reset
         textFormat: Text.PlainText
         text: slider.resetText
         color: resetMouse.containsMouse ? slider.foreground : slider.dim
