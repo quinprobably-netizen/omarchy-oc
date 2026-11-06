@@ -14,18 +14,19 @@ import "../components"
 //   Four fans on the Normal curve
 //   Quiet ┌Normal┐ Cool  Full  Edited          (the curves: tabs on the card)
 //   ┌─────┘      └─────────────────────────────┐
-//   │ CPU fan speed % by CPU temperature   now 41 °C → 38 % │
+//   │ ▔▔▔▔▔▔  ──────  ──────  ──────             (the fan picker: whose  │
+//   │ CPU     Case 1  Case 2  GPU                 curve the chart shows;  │
+//   │ 874 rpm …                                   what each follows: its  │
+//   │                                             tooltip)                │
+//   │ Speed % by CPU temperature ?     held 41 °C → 38 % │
 //   │ (the curve editor)                                     │
-//   │ Drag a point to start an Edited curve from Normal.     │
 //   └─────────────────────────────────────────────┘
-//   ▔▔▔▔▔▔  ──────  ──────  ──────            (the fan picker: which curve)
-//   CPU     Case 1  Case 2  GPU
-//   874 rpm …                                 (what each follows: its tooltip)
 //   Sensors                          hottest Chipset 55 °C ⌄
 //   [Calibrate fans]                      Hand fans to BIOS [ ]
 //
-// The card heading's "now 41 °C" is the page's one temperature for the
-// picked fan (the one its curve reads); the header carries none.
+// The card heading's "held 41 °C" is the page's one temperature for the
+// picked fan (the smoothed one its curve reads); the header carries none.
+// What a drag does is the "?"'s (and the ? / F1 key's), not a line.
 //
 // Two statuses: `st` is omarchy-ocd's pushed status (live rpm/percent in
 // st.fans.fans every tick, the board sensors); `fst` is omarchy-fand's full
@@ -88,6 +89,9 @@ Column {
   readonly property var sensorOptions: Fans.sensorOptions(fst, tabs, role)
   readonly property string stopText: Fans.stopText(fst, tab)
   readonly property string followsText: Fans.followsText(fst, tab)
+  // The curve's help (the card heading's "?"): what a drag does here
+  // first, then what an edit does, what 0 % does, what the curve follows.
+  readonly property string curveHelp: Fans.curveHelp(strings.t, fst, fansAlive, calibrating, biosMode, stopText, followsText)
 
   function pickFan(i) {
     if (i < 0 || i >= columns.length || !columns[i].hasCurve) return
@@ -217,12 +221,13 @@ Column {
   }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // Tab walks the page top to bottom: the curves (←/→ switch), the
-  // card's curve switch on a fan with two curves, the curve's points, the
-  // fan picker (←/→ pick the fan whose curve the card shows), the re-test
-  // buttons of PWM-deaf fans, Sensors, Calibrate, the BIOS switch.
+  // Tab walks the page top to bottom: the curves (←/→ switch), the fan
+  // picker over the chart (←/→ pick the fan whose curve the card shows),
+  // the re-test buttons of PWM-deaf fans, the card's curve switch on a fan
+  // with two curves, the curve's points, Sensors, Calibrate, the BIOS
+  // switch.
   property int cursor: -1
-  readonly property var focusables: [fandCard, presetTabs, curveSwitch, curveEditor, fanPicker, retestStop]
+  readonly property var focusables: [fandCard, presetTabs, fanPicker, retestStop, curveSwitch, curveEditor]
     .concat(sensorsSection.keys([]))
     .concat([calibrateButton, biosToggle])
   readonly property var focused: Focus.current(focusables, cursor)
@@ -285,6 +290,39 @@ Column {
     }
   }
 
+  // A visible "?" (dim; fg on hover or while the keyboard holds it open):
+  // the curve's help on hover, and the tip the "?" / F1 key opens for the
+  // card's controls (lib/focus.js helpFor finds it as the nearest above).
+  component HelpGlyph: Item {
+    id: glyph
+    property string text: ""
+    property bool keyOpen: false
+    readonly property bool isInfoTip: true
+    visible: text !== ""
+    implicitWidth: glyphText.implicitWidth + Style.space(6)
+    implicitHeight: glyphText.implicitHeight
+    Text {
+      id: glyphText
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: "?"
+      color: glyphHover.hovered || glyph.keyOpen ? page.fg : page.root.dim2
+      font.family: page.sans
+      font.pixelSize: page.root.typeSmall
+      font.weight: Font.DemiBold
+    }
+    HoverHandler { id: glyphHover; margin: Style.space(4) }
+    // Under the glyph, over the chart it explains (above, it would cover
+    // the fan picker and the tabs).
+    Tip {
+      visible: (glyphHover.hovered || glyph.keyOpen) && glyph.text !== ""
+      delay: glyph.keyOpen ? 0 : 250
+      y: glyph.height + Style.space(8)
+      x: Math.round((glyph.width - width) / 2)
+      text: glyph.text
+    }
+  }
+
   // ---- header ----
   // No corner figure: the temperature that matters is the picked fan's,
   // in the card's heading. A lost or critical sensor is the Sensors
@@ -322,19 +360,17 @@ Column {
   }
 
   // ---- the curves and the card ----
-  // Everything here takes effect as it is touched. A tab picks the
-  // curve (Quiet … Edited); the card shows the picked fan's curve in it.
+  // Everything here takes effect as it is touched. A tab picks the curve
+  // (Quiet … Edited); in the card, the fan picker over the chart picks the
+  // fan whose curve the chart shows.
   Column {
     id: curveBlock
-    visible: page.fansAlive && page.tab !== null
+    visible: page.fansAlive && (page.tab !== null || page.columns.length > 0)
     width: parent.width
     spacing: 0
 
     HelpMark {
-      text: page.strings.t("fans.curve.help")
-        + (page.stopText !== "" ? " " + page.stopText : "")
-        + (page.followsText !== "" ? " " + page.followsText + "." : "")
-        + " " + page.strings.t("fans.bios.info")
+      text: page.curveHelp + " " + page.strings.t("fans.bios.info")
     }
 
     CurveTabs {
@@ -352,7 +388,7 @@ Column {
     Item {
       id: card
       width: parent.width
-      height: cardColumn.implicitHeight + Style.space(12)
+      height: cardColumn.implicitHeight + Style.space(14)
 
       Rectangle {
         anchors.fill: parent
@@ -363,15 +399,180 @@ Column {
 
       Column {
         id: cardColumn
-        y: Style.space(12)
+        y: Style.space(10)
         width: parent.width
         spacing: 0
 
-        // "CPU fan  speed % by CPU temperature         now 41 °C → 38 %":
-        // whose curve, what the chart plots (said once here: the y axis is
-        // fan speed %), and the live point. A role with two curves names
-        // them in a small switch instead: "Case fans  speed % by [CPU|GPU]".
+        // ---- the fan picker: whose curve the chart shows ----
+        // One column per fan: the picked one's curve is the chart's. Its
+        // rule is accent; the fans that share that curve (the case fans) a
+        // fainter one.
         Item {
+          id: pickerBlock
+          visible: page.columns.length > 0
+          x: Style.space(12)
+          width: parent.width - Style.space(24)
+          height: fanPicker.height
+
+          HelpMark { text: page.strings.t("fans.fans.info") }
+
+          Item {
+            id: fanPicker
+            width: parent.width
+            height: pickerRow.height
+
+            // One keyboard stop: ←/→ pick the fan (a fan without a curve
+            // is skipped).
+            readonly property bool keyEnabled: page.columns.some(function(c) { return c.hasCurve })
+            function keyStep(dx) {
+              var i = page.pickedIndex
+              for (var j = i + (dx < 0 ? -1 : 1); j >= 0 && j < page.columns.length; j += (dx < 0 ? -1 : 1)) {
+                if (page.columns[j].hasCurve) { page.pickFan(j); return }
+              }
+            }
+
+            CursorRing {
+              visible: page.focused === fanPicker
+              baseRadius: Style.cornerRadius
+              foreground: page.fg
+              accent: page.accent
+            }
+
+            Row {
+              id: pickerRow
+              width: parent.width
+
+              Repeater {
+                id: fanRepeater
+                model: page.fansAlive ? page.columns : []
+
+                Item {
+                  id: fanCol
+                  required property var modelData
+                  required property int index
+                  readonly property bool isPicked: index === page.pickedIndex
+                  readonly property bool shares: !isPicked && modelData.hasCurve && String(modelData.role) === page.role
+                  readonly property bool deaf: Fans.ignoresPwm(modelData)
+                  readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
+                  readonly property var rpm: Fans.rpmParts(modelData)
+                  readonly property bool hot: colMouse.containsMouse
+                  readonly property bool last: index === page.columns.length - 1
+
+                  width: fanPicker.width / Math.max(1, page.columns.length)
+                  height: colStack.implicitHeight + Style.space(2)
+
+                  Rectangle {
+                    width: parent.width - (fanCol.last ? 0 : Style.space(10))
+                    height: Math.max(2, Style.space(2))
+                    radius: height / 2
+                    color: fanCol.isPicked ? page.accent
+                      : fanCol.shares ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4)
+                      : page.root.lineColor
+                  }
+
+                  MouseArea {
+                    id: colMouse
+                    width: parent.width - (fanCol.last ? 0 : Style.space(10))
+                    height: parent.height
+                    hoverEnabled: true
+                    cursorShape: fanCol.modelData.hasCurve ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: page.pickFan(fanCol.index)
+                  }
+                  Tip {
+                    visible: colMouse.containsMouse && text !== ""
+                    text: Fans.fanTip(fanCol.modelData)
+                  }
+
+                  Column {
+                    id: colStack
+                    y: Style.space(8)
+                    width: parent.width - Style.space(10)
+                    spacing: Style.space(3)
+
+                    Text {
+                      width: parent.width
+                      elide: Text.ElideRight
+                      textFormat: Text.PlainText
+                      text: fanCol.modelData.name
+                      color: fanCol.isPicked || fanCol.hot ? page.fg : page.dim
+                      font.family: page.sans
+                      font.pixelSize: page.root.typeSmall
+                      font.weight: fanCol.isPicked ? Font.DemiBold : Font.Normal
+                    }
+                    // "874 rpm"; "off" at rest, "stalled" (urgent) when it
+                    // should spin.
+                    Segments {
+                      root: page.root
+                      size: page.root.typeBody
+                      parts: fanCol.rpm[1] !== "" ? [[fanCol.rpm[0], "n"], [fanCol.rpm[1], "w"]]
+                        : [[fanCol.rpm[0], fanCol.modelData.stalled ? "u" : "w"]]
+                      numberColor: fanCol.isPicked || fanCol.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.78)
+                    }
+                    // What a fan's curves follow is its tooltip; only a
+                    // fault takes a line.
+                    Text {
+                      visible: fanCol.deaf
+                      width: parent.width
+                      elide: Text.ElideRight
+                      textFormat: Text.PlainText
+                      text: "ignores PWM"
+                      color: page.dim
+                      font.family: page.sans
+                      font.pixelSize: page.typeHint
+                    }
+                    // Fans that ignored PWM: check again on demand
+                    // (omarchy-fand also does this at every start, e.g.
+                    // after a BIOS change).
+                    ActionButton {
+                      visible: fanCol.deaf
+                      primary: false
+                      compact: true
+                      // The panel's plain secondary button; the glyph only
+                      // turns while the re-test runs.
+                      iconText: fanCol.retesting ? "󰑓" : ""
+                      iconSpinning: fanCol.retesting
+                      text: fanCol.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
+                      tooltipText: page.strings.t("fans.retest.tip")
+                      foreground: page.fg
+                      accent: page.accent
+                      fontFamily: page.sans
+                      enabled: !page.calibrating
+                      hasCursor: page.focused === retestStop && retestStop.deafIds[retestStop.keyAt] === String(fanCol.modelData.id)
+                      onClicked: page.retest(fanCol.modelData.id)
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // The re-test buttons of the fans that ignored PWM, one keyboard
+          // stop (←/→ between them, Enter re-tests). The columns are
+          // rebuilt with every status, so the stop keeps fan ids, not
+          // delegates.
+          QtObject {
+            id: retestStop
+            readonly property bool visible: pickerBlock.visible && curveBlock.visible
+            readonly property var deafIds: page.fansAlive
+              ? page.columns.filter(function(r) { return Fans.ignoresPwm(r) }).map(function(r) { return String(r.id) })
+              : []
+            property int keyIndex: 0
+            readonly property int keyAt: Focus.clamp(keyIndex, deafIds.length)
+            readonly property bool keyEnabled: deafIds.length > 0 && !page.calibrating
+            function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, deafIds.length, dx) }
+            function keyActivate() { if (keyAt >= 0) page.retest(deafIds[keyAt]) }
+          }
+        }
+
+        Item { visible: page.tab !== null; width: 1; height: Style.space(14) }
+
+        // "Speed % by CPU temperature ?          held 51 °C → 46 %": what
+        // the chart plots (said once here: the y axis is fan speed %), the
+        // curve's help behind the "?", and the live point. A role with two
+        // curves names them in a small switch instead: "Speed % by
+        // [CPU|GPU]".
+        Item {
+          visible: page.tab !== null
           x: Style.space(12)
           width: parent.width - Style.space(24)
           height: Math.max(Style.space(24), curveSwitch.visible ? curveSwitch.implicitHeight : 0)
@@ -384,17 +585,8 @@ Column {
             Text {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
-              text: Fans.curveOwner(page.fst, page.role)
-              color: page.fg
-              font.family: page.sans
-              font.pixelSize: page.root.typeSmall
-              font.weight: Font.DemiBold
-            }
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
               text: Fans.headingAxis(page.fst, page.tab, curveSwitch.visible)
-              color: page.dim
+              color: page.fg
               font.family: page.sans
               font.pixelSize: page.root.typeSmall
             }
@@ -415,11 +607,18 @@ Column {
                 text: page.followsText !== "" ? page.followsText + "." : ""
               }
             }
+            // The curve's help: what a drag does here (it used to be a
+            // line under the chart), what 0 % does, what the curve follows.
+            HelpGlyph {
+              anchors.verticalCenter: parent.verticalCenter
+              text: page.curveHelp
+            }
           }
 
-          // The live operating point, "now 55 °C → 8 %": the temperature
-          // the curve is read at (omarchy-fand's smoothed one; the tooltip
-          // says so) and the speed it sets there.
+          // The live operating point, "held 55 °C → 8 %": the temperature
+          // the curve is read at (omarchy-fand's smoothed one, which is not
+          // the sensor's instantaneous reading; the tooltip says so) and
+          // the speed it sets there.
           Segments {
             id: liveReadout
             root: page.root
@@ -436,10 +635,11 @@ Column {
           }
         }
 
-        Item { width: 1; height: Style.space(10) }
+        Item { visible: page.tab !== null; width: 1; height: Style.space(8) }
 
         CurveEditor {
           id: curveEditor
+          visible: page.tab !== null
           x: Style.space(4)
           width: parent.width - Style.space(22)
           height: Style.space(228)
@@ -461,191 +661,7 @@ Column {
           editable: page.fansAlive && !page.calibrating
           onEdited: function(points) { page.saveCurve(points) }
         }
-
-        Item { width: 1; height: Style.space(8) }
-
-        // One dim line: what a drag does here. The rest (what 0 % does,
-        // how two curves combine, the BIOS switch) is its tooltip and the
-        // "?" key's.
-        Text {
-          id: curveHint
-          x: Style.space(12)
-          width: parent.width - Style.space(24)
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: page.calibrating ? page.strings.t("fans.curve.hint.busy")
-            : page.biosMode ? page.strings.t("fans.curve.hint.bios")
-            : page.fansAlive && page.fst.profile !== "custom" ? page.strings.t("fans.curve.hint.fork").arg(Fans.profileLabel(page.fst))
-            : page.strings.t("fans.curve.hint")
-          color: page.dim
-          font.family: page.sans
-          font.pixelSize: page.typeHint
-          HoverHandler { id: hintHover }
-          Tip {
-            visible: hintHover.hovered
-            text: page.strings.t("fans.curve.help")
-              + (page.stopText !== "" ? " " + page.stopText : "")
-              + (page.followsText !== "" ? " " + page.followsText + "." : "")
-          }
-        }
       }
-    }
-  }
-
-  // ---- the fan picker ----
-  // One column per fan: the picked one's curve is the card's. Its rule is
-  // accent; the fans that share that curve (the case fans) a fainter one.
-  Item {
-    id: pickerBlock
-    visible: page.fansAlive && page.columns.length > 0
-    width: parent.width
-    height: fanPicker.height + Style.space(6)
-
-    HelpMark { text: page.strings.t("fans.fans.info") }
-
-    Item {
-      id: fanPicker
-      y: Style.space(6)
-      width: parent.width
-      height: pickerRow.height
-
-      // One keyboard stop: ←/→ pick the fan (a fan without a curve is
-      // skipped).
-      readonly property bool keyEnabled: page.columns.some(function(c) { return c.hasCurve })
-      function keyStep(dx) {
-        var i = page.pickedIndex
-        for (var j = i + (dx < 0 ? -1 : 1); j >= 0 && j < page.columns.length; j += (dx < 0 ? -1 : 1)) {
-          if (page.columns[j].hasCurve) { page.pickFan(j); return }
-        }
-      }
-
-      CursorRing {
-        visible: page.focused === fanPicker
-        baseRadius: Style.cornerRadius
-        foreground: page.fg
-        accent: page.accent
-      }
-
-      Row {
-        id: pickerRow
-      width: parent.width
-
-      Repeater {
-        id: fanRepeater
-        model: page.fansAlive ? page.columns : []
-
-        Item {
-          id: fanCol
-          required property var modelData
-          required property int index
-          readonly property bool isPicked: index === page.pickedIndex
-          readonly property bool shares: !isPicked && modelData.hasCurve && String(modelData.role) === page.role
-          readonly property bool deaf: Fans.ignoresPwm(modelData)
-          readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
-          readonly property bool resting: !modelData.stalled && Model.num(modelData.rpm) === 0
-          readonly property var rpm: Fans.rpmParts(modelData)
-          readonly property bool hot: colMouse.containsMouse
-
-          width: fanPicker.width / Math.max(1, page.columns.length)
-          height: colStack.implicitHeight + Style.space(4)
-
-          Rectangle {
-            width: parent.width - Style.space(10)
-            height: Math.max(2, Style.space(2))
-            radius: height / 2
-            color: fanCol.isPicked ? page.accent
-              : fanCol.shares ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4)
-              : page.root.lineColor
-          }
-
-          MouseArea {
-            id: colMouse
-            width: parent.width - Style.space(10)
-            height: parent.height
-            hoverEnabled: true
-            cursorShape: fanCol.modelData.hasCurve ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: page.pickFan(fanCol.index)
-          }
-          Tip {
-            visible: colMouse.containsMouse && text !== ""
-            text: Fans.fanTip(fanCol.modelData)
-          }
-
-          Column {
-            id: colStack
-            y: Style.space(10)
-            width: parent.width - Style.space(10)
-            spacing: Style.space(3)
-
-            Text {
-              width: parent.width
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-              text: fanCol.modelData.name
-              color: fanCol.isPicked || fanCol.hot ? page.fg : page.dim
-              font.family: page.sans
-              font.pixelSize: page.root.typeSmall
-              font.weight: fanCol.isPicked ? Font.DemiBold : Font.Normal
-            }
-            // "874 rpm"; "off" at rest, "stalled" (urgent) when it should spin.
-            Segments {
-              root: page.root
-              size: page.root.typeBody
-              parts: fanCol.rpm[1] !== "" ? [[fanCol.rpm[0], "n"], [fanCol.rpm[1], "w"]]
-                : [[fanCol.rpm[0], fanCol.modelData.stalled ? "u" : "w"]]
-              numberColor: fanCol.isPicked || fanCol.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.78)
-            }
-            // What a fan's curves follow is its tooltip (and, for the
-            // picked fan, the card's heading); only a fault takes a line.
-            Text {
-              visible: fanCol.deaf
-              width: parent.width
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-              text: "ignores PWM"
-              color: page.dim
-              font.family: page.sans
-              font.pixelSize: page.typeHint
-            }
-            // Fans that ignored PWM: check again on demand (omarchy-fand
-            // also does this at every start, e.g. after a BIOS change).
-            ActionButton {
-              visible: fanCol.deaf
-              primary: false
-              compact: true
-              // The panel's plain secondary button; the glyph only turns
-              // while the re-test runs.
-              iconText: fanCol.retesting ? "󰑓" : ""
-              iconSpinning: fanCol.retesting
-              text: fanCol.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
-              tooltipText: page.strings.t("fans.retest.tip")
-              foreground: page.fg
-              accent: page.accent
-              fontFamily: page.sans
-              enabled: !page.calibrating
-              hasCursor: page.focused === retestStop && retestStop.deafIds[retestStop.keyAt] === String(fanCol.modelData.id)
-              onClicked: page.retest(fanCol.modelData.id)
-            }
-          }
-        }
-      }
-     }
-    }
-
-    // The re-test buttons of the fans that ignored PWM, one keyboard stop
-    // (←/→ between them, Enter re-tests). The columns are rebuilt with
-    // every status, so the stop keeps fan ids, not delegates.
-    QtObject {
-      id: retestStop
-      readonly property bool visible: pickerBlock.visible
-      readonly property var deafIds: page.fansAlive
-        ? page.columns.filter(function(r) { return Fans.ignoresPwm(r) }).map(function(r) { return String(r.id) })
-        : []
-      property int keyIndex: 0
-      readonly property int keyAt: Focus.clamp(keyIndex, deafIds.length)
-      readonly property bool keyEnabled: deafIds.length > 0 && !page.calibrating
-      function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, deafIds.length, dx) }
-      function keyActivate() { if (keyAt >= 0) page.retest(deafIds[keyAt]) }
     }
   }
 

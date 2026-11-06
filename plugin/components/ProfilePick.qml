@@ -32,6 +32,9 @@ Item {
   property bool hasCursor: false
   property bool warnMarks: false
   property real pressScale: Tokens.PRESS_SCALE
+  // The pill's and the open strip's height when set (> 0): the panel's
+  // secondary control height (Style.space(28) on the Safety page).
+  property real stripHeight: 0
 
   signal picked(string value)
 
@@ -67,7 +70,7 @@ Item {
     visible: !pick.picking
     anchors.verticalCenter: parent.verticalCenter
     implicitWidth: pillRow.implicitWidth + Style.space(20)
-    implicitHeight: pillRow.implicitHeight + Style.space(8)
+    implicitHeight: pick.stripHeight > 0 ? pick.stripHeight : pillRow.implicitHeight + Style.space(8)
     radius: Style.cornerRadius
     // The neutral button (ActionButton primary: false): an outline, the
     // hover fill under the pointer; accent is for the picked cell of the
@@ -119,6 +122,7 @@ Item {
     value: pick.shown
     warnMarks: pick.warnMarks
     urgent: pick.urgent
+    stripHeight: pick.stripHeight
     foreground: pick.foreground; accent: pick.accent; fontFamily: pick.fontFamily; fontSize: pick.fontSize
     onChanged: function(v) { pick.choose(v) }
   }

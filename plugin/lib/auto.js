@@ -237,25 +237,35 @@ function tripLine(t, last) {
   return String(t("safety.watchdog.tripped")).replace("%1", String(last.text))
 }
 
-// The Automation section's summary: "No rules · Auto off", "2 rules · Auto
-// on", "1 rule · Auto → Max" (a rule's profile is in force). `t`/`tn` are
-// strings.t / strings.tn; `autoLabel` is the auto profile's shown name.
+// The Automation section's summary: "No rules" (nothing to switch, so no
+// Auto state), "2 rules · Auto on", "2 rules · Auto off", "1 rule · Auto →
+// Max" (a rule's profile is in force). `t`/`tn` are strings.t /
+// strings.tn; `autoLabel` is the auto profile's shown name.
 function automationSummary(t, tn, st, autoLabel) {
   var n = st && st.rules && st.rules.length !== undefined ? st.rules.length : 0
+  if (n === 0) return String(t("safety.rules.none"))
   var on = !!(st && st.auto_switch)
-  var count = n > 0 ? String(tn("safety.rules", n)).replace("%1", String(n)) : String(t("safety.rules.none"))
+  var count = String(tn("safety.rules", n)).replace("%1", String(n))
   var state = !on ? t("safety.auto.off")
-    : st.auto_profile && autoLabel ? String(t("safety.auto.to")).replace("%1", String(autoLabel))
+    : st.auto_profile && autoLabel ? String(t("safety.auto.to")).replace("%1", displayName(autoLabel))
     : t("safety.auto.on")
   return count + " · " + state
 }
 
 // The boot sentence's hint: which profile boot applies (the default
-// profile, `base`) and that it must have been kept. "" without a status.
+// profile, `base`) and that it must have been kept, "Perf (once kept)".
+// "" without a status.
 function bootHint(t, st, baseLabel) {
   if (!st) return ""
   if (String(st.base || "stock") === "stock") return String(t("safety.boot.stock"))
-  return String(t("safety.boot.hint")).replace("%1", String(baseLabel))
+  return String(t("safety.boot.hint")).replace("%1", displayName(baseLabel))
+}
+
+// A profile's shown name with a capital first letter, as the built-ins'
+// ("co-test" → "Co-test"), so a user profile reads like the rest.
+function displayName(label) {
+  var s = String(label === null || label === undefined ? "" : label)
+  return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
 // The edits the daemon has not caught up with yet.
@@ -289,7 +299,7 @@ function profileOptions(st, label, icon, mark) {
     var p = st.profiles[i] || {}
     var name = String(p.name || "")
     if (name === "") continue
-    var l = String(label ? label(name) : name).replace(/</g, "‹").replace(/>/g, "›")
+    var l = displayName(String(label ? label(name) : name).replace(/</g, "‹").replace(/>/g, "›"))
     if (icon && p.builtin === true) l = String(icon(name)) + " " + l
     var warn = neverKept(p)
     if (warn && mark) l += String(mark)
@@ -316,7 +326,7 @@ function optionWarn(options, value) {
 function optionLabel(options, value) {
   var list = options && options.length !== undefined ? options : []
   for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].value) === String(value)) return String(list[i].label)
-  return value === null || value === undefined ? "" : String(value)
+  return value === null || value === undefined ? "" : displayName(value)
 }
 
 // The watchdog's fallback picker: only profiles without overclock settings
@@ -399,7 +409,7 @@ function lastTrip(wd, now, label) {
   var t = wd.last_trip
   if (t === null || typeof t !== "object") return { state: "never", text: "" }
   var to = String(t.to || "")
-  var toLabel = to === "" ? "" : String(label ? label(to) : to).replace(/</g, "‹").replace(/>/g, "›")
+  var toLabel = to === "" ? "" : displayName(label ? label(to) : to).replace(/</g, "‹").replace(/>/g, "›")
   var parts = [fmtAgo(now, t.time), tripCause(t) + (toLabel !== "" ? " → " + toLabel : "")]
   return { state: "trip", text: parts.filter(function(s) { return s !== "" }).join(" · ") }
 }
@@ -429,7 +439,7 @@ if (typeof module !== "undefined") {
     watchdogLine: watchdogLine, hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown,
-    watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint,
+    watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, displayName: displayName,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,

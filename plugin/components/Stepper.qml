@@ -47,6 +47,10 @@ Item {
   // it as a Segmented strip's follows its fontSize (root.typeSmall beside
   // a Segmented on an A+B page).
   property real fontSize: compact ? Style.font.bodySmall : Style.font.body
+  // The strip's height, when set (> 0): the panel's secondary control
+  // height (Style.space(28) on the Safety page, as its pick-one strips
+  // and buttons). 0: from `fontSize`, as a Segmented cell's.
+  property real stripHeight: 0
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
@@ -96,7 +100,7 @@ Item {
     property string glyph: ""
     property int delta: 0
     readonly property bool canStep: delta < 0 ? stepper.value > stepper.from : stepper.value < stepper.to
-    height: Math.round(glyphMetrics.height) + Style.space(6)
+    height: stepper.stripHeight > 0 ? stepper.stripHeight - 2 * stepper.pad : Math.round(glyphMetrics.height) + Style.space(6)
     width: Math.max(height + Style.space(4), glyphMetrics.advanceWidth(glyph) + Style.space(16))
     radius: Style.cornerRadius > 0 ? Math.max(2, Style.cornerRadius - stepper.pad) : 0
     // On the strip's rest fill: the sum reads as the hover fill.

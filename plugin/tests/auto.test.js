@@ -118,7 +118,7 @@ test("watchdog steps are clamped to the daemon's bounds", () => {
 test("profileOptions lists the daemon's profiles with their short labels", () => {
   const st = { profiles: [{ name: "stock" }, { name: "performance" }, { name: "custom" }] }
   assert.deepEqual(A.profileOptions(st, M.profileLabel), [
-    { value: "stock", label: "Stock", warn: false }, { value: "performance", label: "Perf", warn: false }, { value: "custom", label: "custom", warn: false },
+    { value: "stock", label: "Stock", warn: false }, { value: "performance", label: "Perf", warn: false }, { value: "custom", label: "Custom", warn: false },
   ])
   assert.deepEqual(A.profileOptions(null, M.profileLabel), [])
   assert.deepEqual(A.profileOptions({ profiles: [{ name: "<i>" }] }, M.profileLabel), [{ value: "<i>", label: "‹i›", warn: false }])
@@ -130,14 +130,14 @@ test("profileOptions with icons: a built-in gets the Overview chip's glyph in fr
   assert.deepEqual(opts.map(o => o.value), ["stock", "max", "co-test", "custom"])
   assert.equal(opts[0].label, M.profileIcon("stock") + " Stock")
   assert.equal(opts[1].label, M.profileIcon("max") + " Max")
-  assert.equal(opts[2].label, "co-test", "no glyph on a user profile, as on the Overview chips")
-  assert.equal(opts[3].label, "custom")
-  assert.deepEqual(A.profileOptions(st, M.profileLabel).map(o => o.label), ["Stock", "Max", "co-test", "custom"], "no icon function: plain labels")
+  assert.equal(opts[2].label, "Co-test", "no glyph on a user profile, as on the Overview chips; capitalised")
+  assert.equal(opts[3].label, "Custom")
+  assert.deepEqual(A.profileOptions(st, M.profileLabel).map(o => o.label), ["Stock", "Max", "Co-test", "Custom"], "no icon function: plain labels")
   // The rule pill shows the same text as the pickers.
   assert.equal(A.optionLabel(opts, "max"), M.profileIcon("max") + " Max")
-  assert.equal(A.optionLabel(opts, "co-test"), "co-test")
-  assert.equal(A.optionLabel(opts, "gone"), "gone", "an unknown value stands for itself")
-  assert.equal(A.optionLabel(null, "x"), "x")
+  assert.equal(A.optionLabel(opts, "co-test"), "Co-test")
+  assert.equal(A.optionLabel(opts, "gone"), "Gone", "an unknown value stands for itself, capitalised")
+  assert.equal(A.optionLabel(null, "x"), "X")
   assert.equal(A.optionLabel(opts, null), "")
   const fb = A.fallbackOptions({ profiles: [{ name: "stock", builtin: true, risky: false }, { name: "max", builtin: true, risky: true }] }, M.profileLabel, M.profileIcon)
   assert.deepEqual(fb, [{ value: "stock", label: M.profileIcon("stock") + " Stock", warn: false }], "the fallback picker carries the glyphs too")
@@ -212,13 +212,16 @@ test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's 
   assert.equal(A.tripLine(t, { state: "", text: "" }), "", "a daemon without a record: nothing")
   assert.equal(A.tripLine(t, { state: "never", text: "" }), "Never tripped")
   assert.equal(A.tripLine(t, { state: "trip", text: "3 d ago · CPU 96 °C → Stock" }), "Last tripped 3 d ago · CPU 96 °C → Stock")
-  assert.equal(A.automationSummary(t, tn, { rules: [], auto_switch: false }, ""), "No rules · Auto off")
+  assert.equal(A.automationSummary(t, tn, { rules: [], auto_switch: false }, ""), "No rules", "no rules: nothing to switch, so no Auto state")
+  assert.equal(A.automationSummary(t, tn, { rules: [], auto_switch: true }, ""), "No rules")
   assert.equal(A.automationSummary(t, tn, { rules: [{}, {}], auto_switch: true }, ""), "2 rules · Auto on")
+  assert.equal(A.automationSummary(t, tn, { rules: [{}, {}], auto_switch: false }, ""), "2 rules · Auto off")
   assert.equal(A.automationSummary(t, tn, { rules: [{}], auto_switch: true, auto_profile: "max" }, "Max"), "1 rule · Auto → Max")
-  assert.equal(A.automationSummary(t, tn, null, ""), "No rules · Auto off")
+  assert.equal(A.automationSummary(t, tn, null, ""), "No rules")
   assert.equal(A.bootHint(t, null, ""), "")
   assert.equal(A.bootHint(t, { base: "stock" }, "Stock"), strings["safety.boot.stock"])
-  assert.equal(A.bootHint(t, { base: "performance" }, "Perf"), "Perf, if you kept it; a passed test doesn't count")
+  assert.equal(A.bootHint(t, { base: "performance" }, "Perf"), "Perf (once kept)")
+  assert.equal(A.bootHint(t, { base: "co-test" }, "co-test"), "Co-test (once kept)", "a user profile's name, capitalised")
   // The fallback hint is the sentence's, only where limits stick.
   assert.match(strings["auto.watchdog.fallback.hint"], /power limits stay until reboot/)
   assert.equal(A.safetyInfo, undefined, "the one '?' paragraph is gone")
@@ -237,7 +240,7 @@ test("hints are one short fact each (≤ 20 characters); explanations moved behi
   assert.match(strings["auto.rules.info"], /first match wins/)
   assert.match(strings["auto.rules.info"], /running/)
   // The rest is said by the sentences themselves (and their hints).
-  assert.match(strings["safety.boot.hint"], /if you kept it/)
+  assert.match(strings["safety.boot.hint"], /once kept/)
   assert.match(strings["safety.revert"], /risky profile/)
   assert.equal(strings["safety.watchdog.fallback"], "fall back to")
   assert.equal(strings["auto.rules.none"], "No rules yet")
@@ -267,7 +270,8 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
   assert.deepEqual(at.slice().sort((a, b) => a - b), at, "reading order: safety net first, rules second")
   // The labels are sentences now, not terse (and elided) labels.
   assert.equal(strings["safety.watchdog.cpu"], "If the CPU stays above")
-  assert.equal(strings["safety.revert"], "Revert a risky profile unless kept within")
+  assert.equal(strings["safety.revert"], "Revert a risky profile after")
+  assert.equal(strings["safety.revert.hint"], "unless you press Keep", "the sentence goes on under it")
   assert.equal(strings["safety.otherwise"], "Otherwise use")
   for (const k of ["auto.otherwise", "auto.confirm", "auto.watchdog.errors", "auto.safety", "auto.watchdog.trips"]) {
     assert.equal(strings[k], undefined, k + " (a terse label) is gone")
@@ -276,9 +280,13 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
 
 test("boot vocabulary: kept, never confirmed, with the info saying what kept means", () => {
   const strings = require("../i18n/en.json")
-  assert.match(strings["safety.boot.hint"], /^%1, if you kept it; a passed test doesn't count$/)
+  assert.equal(strings["safety.boot.hint"], "%1 (once kept)")
+  assert.match(strings["safety.boot.tip"], /a passed test doesn't count/, "the rest is the sentence's tooltip")
   for (const k of Object.keys(strings)) {
-    if (k.indexOf("auto.") === 0 || k.indexOf("safety.") === 0) assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
+    if (k.indexOf("auto.") === 0 || k.indexOf("safety.") === 0) {
+      assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
+      assert.ok(!/never kept|unproven/i.test(JSON.stringify(strings[k])), k + ": one word per idea, 'not kept'")
+    }
   }
 })
 
@@ -354,9 +362,12 @@ test("profileOptions marks never-kept risky profiles: `warn`, and the ring after
   ] }
   const plain = A.profileOptions(st, M.profileLabel)
   assert.deepEqual(plain.map(o => o.warn), [false, true, false], "only risky and never kept")
-  assert.deepEqual(plain.map(o => o.label), ["Stock", "Max", "co-test"], "no mark without `mark`")
+  assert.deepEqual(plain.map(o => o.label), ["Stock", "Max", "Co-test"], "no mark without `mark`; a user profile capitalised like the built-ins")
   const marked = A.profileOptions(st, M.profileLabel, null, " ○")
-  assert.deepEqual(marked.map(o => o.label), ["Stock", "Max ○", "co-test"])
+  assert.deepEqual(marked.map(o => o.label), ["Stock", "Max ○", "Co-test"])
+  assert.equal(A.displayName("co-test"), "Co-test")
+  assert.equal(A.displayName("Perf"), "Perf")
+  assert.equal(A.displayName(""), "")
   assert.equal(A.optionWarn(plain, "max"), true)
   assert.equal(A.optionWarn(plain, "co-test"), false)
   assert.equal(A.optionWarn(plain, "gone"), false)
@@ -441,7 +452,7 @@ test("round 11 copy: the split trip captions stay one line, the counts pluralise
   assert.ok(!strings["auto.watchdog.fallback.hint"].includes("\n"))
   assert.ok(strings["auto.watchdog.fallback.hint"].length <= 80)
   assert.equal(strings["auto.health.gpu"].one.replace("%1", 1), "1 GPU reset")
-  assert.equal(strings["auto.rule.neverkept"], "Never kept: rules won't apply it until it is")
+  assert.equal(strings["auto.rule.neverkept"], "Not kept: rules won't apply it until it is")
   assert.equal(strings["auto.add.more"].replace("%1", 118), "+118 more · type to filter")
   assert.ok(strings["auto.add.neverkept"].length <= 30)
 })

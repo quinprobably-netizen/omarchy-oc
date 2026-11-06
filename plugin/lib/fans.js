@@ -629,12 +629,12 @@ function curveOwner(st, role) {
 }
 
 // The curve's live operating point for the card's corner, as Segments
-// parts: [["now","h"],["41","n"],["°C","w"],["→","h"],["38","n"],["%","w"]].
+// parts: [["held","h"],["51","n"],["°C","w"],["→","h"],["46","n"],["%","w"]].
 // It is the temperature the curve is actually read at, omarchy-fand's
 // smoothed (held) one, and the speed the curve sets there: the page's one
-// temperature for the picked fan. Always "now", one word whatever the
-// sensor does; liveTip says the figure is smoothed and what the sensor
-// itself reads. [] without a reading.
+// temperature for the picked fan. Always "held", whatever the sensor does:
+// it is not the instantaneous reading, which liveTip gives. [] without a
+// reading.
 function liveParts(st, tab, points) {
   if (!tab) return []
   var s = sensor(st, tab.sensor)
@@ -642,32 +642,43 @@ function liveParts(st, tab, points) {
   var held = Number(s.held !== undefined && s.held !== null ? s.held : s.temp)
   if (!isFinite(held)) return []
   var p = interp(points || tab.points, held)
-  return [["now", "h"], [String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
+  return [["held", "h"], [String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
 }
 
-// The live readout's tooltip: what the two figures are, that the
-// temperature is smoothed and why, and the sensor's own reading when it
-// differs.
+// The live readout's tooltip: what "held" is (the smoothed temperature the
+// curve reads, not the sensor's instantaneous one), why, the speed it sets,
+// and what the sensor itself reads now.
 function liveTip(st, tab) {
   if (!tab) return ""
   var s = sensor(st, tab.sensor)
   if (!s) return ""
   var name = plain(s.label || tab.sensor)
-  var now = Number(s.temp), held = Number(s.held)
-  var head = "The " + name + " temperature the curve reads and the fan speed it sets there. "
-    + "omarchy-fand smooths the temperature so short spikes do not make the fans hunt"
-  if (isFinite(now) && isFinite(held) && Math.round(now) !== Math.round(held))
-    return head + "; the sensor itself reads " + Math.round(now) + " °C."
+  var now = Number(s.temp)
+  var head = "Held is the smoothed " + name + " temperature the curve reads, and the speed it sets there. "
+    + "omarchy-fand smooths the sensor so short spikes do not make the fans hunt, so it can differ from the instantaneous reading"
+  if (isFinite(now)) return head + " (" + Math.round(now) + " °C now)."
   return head + "."
 }
 
-// The card heading's words after the owner ("CPU fan"): what the chart
-// plots, said once, "speed % by CPU temperature"; with the curve switch
-// (a role with two curves) the sensor names are the switch, so just
-// "speed % by".
+// The card heading: what the chart plots, said once, "Speed % by CPU
+// temperature" (the fan picker above names whose curve it is); with the
+// curve switch (a role with two curves) the sensor names are the switch,
+// so just "Speed % by".
 function headingAxis(st, tab, switched) {
   if (!tab) return ""
-  return switched ? "speed % by" : "speed % by " + axisLabel(st, tab)
+  return switched ? "Speed % by" : "Speed % by " + axisLabel(st, tab)
+}
+
+// The curve's help (the card's "?", and the "?" / F1 key): what a drag
+// does here first (the line that used to sit under the chart), then the
+// rest. `t` is strings.t; `stopText` / `followsText` the page's.
+function curveHelp(t, st, alive, calibrating, bios, stopText, followsText) {
+  var first = calibrating ? t("fans.curve.hint.busy")
+    : bios ? t("fans.curve.hint.bios")
+    : alive && st && st.profile !== "custom" ? String(t("fans.curve.hint.fork")).replace("%1", profileLabel(st))
+    : t("fans.curve.hint")
+  return [first, t("fans.curve.help"), stopText || "", followsText ? followsText + "." : ""]
+    .filter(function(s) { return s !== "" }).join(" ")
 }
 
 // The curve switch inside the card for a role with several curves:
@@ -741,7 +752,7 @@ if (typeof module !== "undefined") {
     readoutText: readoutText, liveReadoutText: liveReadoutText, meterText: meterText, fanTip: fanTip, boardSensors: boardSensors,
     KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
     nudgePoint: nudgePoint, keyReadoutText: keyReadoutText,
-    fanCount: fanCount, roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, curveOwner: curveOwner, headingAxis: headingAxis,
+    fanCount: fanCount, roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, curveOwner: curveOwner, headingAxis: headingAxis, curveHelp: curveHelp,
     liveParts: liveParts, liveTip: liveTip, sensorOptions: sensorOptions, sensorList: sensorList, sensorSummary: sensorSummary, rpmParts: rpmParts
   }
 }

@@ -27,6 +27,12 @@ Rectangle {
   // as the Overview chips mark it).
   property bool warnMarks: false
   property color urgent: Commons.Color.urgent
+  // Opt-in (defaults keep the strip as it was): `stripHeight` (> 0) sets
+  // the strip's height, the panel's secondary control height
+  // (Style.space(28)); `figureFamily` draws a label's figures in that
+  // family (the mono) and its words and units in `fontFamily`, "20 s".
+  property real stripHeight: 0
+  property string figureFamily: ""
 
   signal changed(string value)
 
@@ -45,6 +51,9 @@ Rectangle {
 
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property int pad: Style.space(2)
+  FontMetrics { id: figureMetrics; font.family: seg.figureFamily !== "" ? seg.figureFamily : seg.fontFamily; font.pixelSize: seg.fontSize }
+  FontMetrics { id: wordMetrics; font.family: seg.fontFamily; font.pixelSize: seg.fontSize }
+  readonly property real partsAscent: Math.max(figureMetrics.ascent, wordMetrics.ascent)
 
   function valueOf(o) { return o && typeof o === "object" ? String(o.value) : String(o) }
   function labelOf(o) { return o && typeof o === "object" && o.label !== undefined ? String(o.label) : String(o) }
@@ -82,7 +91,7 @@ Rectangle {
         readonly property bool warned: seg.warnMarks && !!modelData && typeof modelData === "object" && modelData.warn === true
 
         implicitWidth: labelRow.implicitWidth + Style.space(16)
-        implicitHeight: label.implicitHeight + Style.space(6)
+        implicitHeight: seg.stripHeight > 0 ? seg.stripHeight - 2 * seg.pad : label.implicitHeight + Style.space(6)
         radius: seg.radius > 0 ? Math.max(2, seg.radius - seg.pad) : 0
         color: on ? Style.selectedFillFor(seg.foreground, seg.accent)
           // On the strip's rest fill: the sum reads as the hover fill.
@@ -100,6 +109,7 @@ Rectangle {
 
           Text {
             id: label
+            visible: seg.figureFamily === ""
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: seg.labelOf(cell.modelData)
@@ -107,6 +117,27 @@ Rectangle {
             font.family: seg.fontFamily
             font.pixelSize: seg.fontSize
             font.bold: cell.on
+          }
+          // With `figureFamily`: the label in parts on one baseline.
+          Row {
+            id: partsRow
+            visible: seg.figureFamily !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(3)
+            Repeater {
+              model: seg.figureFamily !== "" ? Tokens.parts(seg.labelOf(cell.modelData)) : []
+              Text {
+                required property var modelData
+                readonly property bool figure: Tokens.partMono(modelData)
+                y: seg.partsAscent - (figure ? figureMetrics.ascent : wordMetrics.ascent)
+                textFormat: Text.PlainText
+                text: modelData.text
+                color: cell.on ? seg.foreground : seg.dim
+                font.family: figure ? seg.figureFamily : seg.fontFamily
+                font.pixelSize: seg.fontSize
+                font.bold: cell.on
+              }
+            }
           }
           Rectangle {
             visible: cell.warned

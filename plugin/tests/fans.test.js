@@ -73,13 +73,14 @@ test("fans copy: no y axis title (the ticks end in %), the BIOS switch in words,
   assert.equal(strings["fans.bios"], "Hand fans to BIOS", "the bottom row's switch says what it does")
   assert.match(strings["fans.bios.info"], /motherboard's own curve/)
   assert.equal(strings["fans.bios.tip"], undefined, "folded into the curve card's help")
-  assert.equal(strings["fans.curve.hint.fork"], "Drag a point to start an Edited curve from %1. Double-click adds a point.", "the card's one hint line (the mockup's)")
+  assert.equal(strings["fans.curve.hint.fork"], "Drag a point to start an Edited curve from %1. Double-click adds a point, right-click removes one.", "the curve help's first sentence")
+  assert.ok(!/right-click/i.test(strings["fans.curve.help"]), "said once, in the first sentence")
   for (const k of Object.keys(strings)) {
     if (k.indexOf("fans.") === 0 && typeof strings[k] === "string") assert.ok(!/profile/i.test(strings[k]), k + " must say curve, not profile")
   }
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
   const order = page.match(/readonly property var focusables: \[(.*)\]/)[1].split(",").map(s => s.trim())
-  assert.deepEqual(order, ["fandCard", "presetTabs", "curveSwitch", "curveEditor", "fanPicker", "retestStop"], "Tab walks the page top to bottom: the curve sets, the card's curve switch and points, the fan picker, re-test")
+  assert.deepEqual(order, ["fandCard", "presetTabs", "fanPicker", "retestStop", "curveSwitch", "curveEditor"], "Tab walks the page top to bottom: the curve sets, the fan picker (over the chart) and its re-test, the card's curve switch and points")
   assert.match(page, /\.concat\(sensorsSection\.keys\(\[\]\)\)\s*\.concat\(\[calibrateButton, biosToggle\]\)/, "then Sensors, Calibrate and the BIOS switch")
 })
 
@@ -451,9 +452,33 @@ test("the curve card's heading: whose curve and, once, what the chart plots", ()
   assert.equal(F.curveOwner(oneCase, "case"), "Case fan")
   assert.equal(F.followsVerb, undefined, "the heading says 'speed % by', no verb to agree")
   const tabs = F.curveTabs(abStatus)
-  assert.equal(F.headingAxis(abStatus, F.findTab(tabs, "cpu:cpu"), false), "speed % by CPU temperature", "the y axis is fan speed %, said once")
-  assert.equal(F.headingAxis(abStatus, F.findTab(tabs, "case:gpu"), true), "speed % by", "the switch names the sensors")
+  assert.equal(F.headingAxis(abStatus, F.findTab(tabs, "cpu:cpu"), false), "Speed % by CPU temperature", "the y axis is fan speed %, said once")
+  assert.equal(F.headingAxis(abStatus, F.findTab(tabs, "case:gpu"), true), "Speed % by", "the switch names the sensors")
   assert.equal(F.headingAxis(abStatus, null, false), "")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  assert.ok(!/Fans\.curveOwner\(/.test(page), "no 'CPU fan' title on the chart: the fan picker above it names the fan")
+})
+
+test("the drag hint lives behind the curve's '?', not on a permanent line", () => {
+  const strings = require("../i18n/en.json")
+  const t = k => strings[k]
+  const st = { profile: "performance", profiles: [{ id: "performance" }] }
+  assert.equal(F.curveHelp(t, st, true, false, false, "", ""),
+    "Drag a point to start an Edited curve from Cool. Double-click adds a point, right-click removes one. " + strings["fans.curve.help"])
+  assert.match(F.curveHelp(t, { ...st, profile: "custom" }, true, false, false, "0 % stops the fan.", "Follows CPU"),
+    /^Drag a point to edit\..* 0 % stops the fan\. Follows CPU\.$/)
+  assert.match(F.curveHelp(t, st, true, true, false, "", ""), /^Curves can be edited again/)
+  assert.match(F.curveHelp(t, st, true, false, true, "", ""), /^The BIOS runs the fans now/)
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  assert.ok(!/id: curveHint/.test(page), "no hint line under the chart")
+  assert.match(page, /HelpGlyph \{[^}]*curveHelp/, "the card's heading carries a visible '?' with it (? / F1 open it)")
+})
+
+test("the live dot is drawn over the handles", () => {
+  const editor = require("fs").readFileSync(require("path").join(__dirname, "../components/CurveEditor.qml"), "utf8")
+  const handles = editor.indexOf("id: handleDot"), dot = editor.indexOf("id: liveDot")
+  assert.ok(handles > 0 && dot > handles, "the live dot is a later sibling than the handles' Repeater")
+  assert.ok(!/ctx\.arc\(cx, cy/.test(editor), "not painted on the canvas under them")
 })
 
 test("the picker shows no 'follows' line: the picked fan's is the heading, every fan's its tooltip", () => {
@@ -467,16 +492,16 @@ test("the picker shows no 'follows' line: the picked fan's is the heading, every
 test("the live readout is the temperature the curve is read at, and what it commands there", () => {
   const tabs = F.curveTabs(abStatus)
   const cpu = F.findTab(tabs, "cpu:cpu"), gpu = F.findTab(tabs, "gpu:gpu")
-  assert.deepEqual(F.liveParts(abStatus, gpu), [["now", "h"], ["59", "n"], ["°C", "w"], ["→", "h"], ["20", "n"], ["%", "w"]], "held matches the sensor: now")
-  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 2), [["now", "h"], ["56", "n"]], "the held temperature, always called now (the tooltip says it is smoothed)")
+  assert.deepEqual(F.liveParts(abStatus, gpu), [["held", "h"], ["59", "n"], ["°C", "w"], ["→", "h"], ["20", "n"], ["%", "w"]], "held 59 °C → 20 %")
+  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 2), [["held", "h"], ["56", "n"]], "the held (smoothed) temperature, always called held")
   assert.equal(F.liveParts(abStatus, cpu)[4][0], "2", "the curve at 56 °C")
   assert.equal(F.liveParts(abStatus, cpu, [[40, 50], [80, 50]])[4][0], "50", "a draft being dragged reads live")
   const lost = { ...abStatus, sensors: abStatus.sensors.map(s => s.id === "cpu" ? { ...s, ok: false } : s) }
   assert.deepEqual(F.liveParts(lost, cpu), [], "a lost sensor: no readout")
   assert.deepEqual(F.liveParts(abStatus, null), [])
-  assert.match(F.liveTip(abStatus, cpu), /^The CPU temperature the curve reads and the fan speed it sets there\. omarchy-fand smooths/)
-  assert.match(F.liveTip(abStatus, cpu), /the sensor itself reads 52 °C\.$/)
-  assert.match(F.liveTip(abStatus, gpu), /short spikes do not make the fans hunt\.$/)
+  assert.match(F.liveTip(abStatus, cpu), /^Held is the smoothed CPU temperature the curve reads, and the speed it sets there\. omarchy-fand smooths/)
+  assert.match(F.liveTip(abStatus, cpu), /differ from the instantaneous reading \(52 °C now\)\.$/)
+  assert.match(F.liveTip(abStatus, gpu), /instantaneous reading \(59 °C now\)\.$/)
 })
 
 test("Sensors section: every sensor, the board's after fand's; the summary names the hottest or one in trouble", () => {
