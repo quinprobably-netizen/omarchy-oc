@@ -369,20 +369,29 @@ function heldUntilReboot(st) {
 
 // `cpuThrottleC` is where the CPU throttles itself (lib/auto.js
 // cpuThrottleC; the page passes it). A CPU trip point above it can never
-// fire, so an enabled watchdog then only watches the GPU and says so.
-function automationLine(st, cpuThrottleC) {
-  if (!st) return ""
+// fire: that is a fault, so the watchdog segment comes back separately
+// (`fault`) for the page to draw in urgent. `text` is the rest of the line
+// (it ends with the separator when a fault follows).
+function automationParts(st, cpuThrottleC) {
+  if (!st) return { text: "", fault: "" }
   var rules = st.rules ? st.rules.length : 0
   var ruleText = rules === 0 ? "no rules" : rules === 1 ? "1 rule" : rules + " rules"
-  var wd = "watchdog off"
+  var wd = "watchdog off", fault = ""
   if (st.watchdog && st.watchdog.enabled) {
     var trip = num(st.watchdog.cpu_max_c), throttle = num(cpuThrottleC)
-    wd = trip !== null && throttle !== null && throttle > 0 && trip > throttle ? "watchdog: GPU only" : "watchdog on"
+    if (trip !== null && throttle !== null && throttle > 0 && trip > throttle) { wd = ""; fault = "watchdog: CPU trip can't fire" }
+    else wd = "watchdog on"
   }
   var head
   if (st.auto_switch && st.auto_profile) head = "Auto → " + profileLabel(st.auto_profile)
   else head = (st.auto_switch ? "Auto on" : "Auto off") + " · base " + profileLabel(st.base)
-  return head + " · " + ruleText + " · " + wd
+  return { text: head + " · " + ruleText + " · " + wd, fault: fault }
+}
+
+// The whole line as one string (the bar tooltip; tests).
+function automationLine(st, cpuThrottleC) {
+  var p = automationParts(st, cpuThrottleC)
+  return p.text + p.fault
 }
 
 function series(st, name) {
@@ -431,8 +440,22 @@ function cpuTile(st) {
     sub: sub,
     seriesName: "cpu_mhz",
     min: 0,
-    max: ceiling || CPU_MHZ_FALLBACK
+    max: ceiling || CPU_MHZ_FALLBACK,
+    ceiling: ceilingGhz(ceiling || CPU_MHZ_FALLBACK)
   }
+}
+
+// The sparkline's ceiling, printed in the tile's corner so the line's
+// height can be read as magnitude: "5.0 GHz", "100 %", "1.7k rpm".
+function ceilingGhz(mhz) {
+  var n = num(mhz)
+  return n === null ? "" : (n / 1000).toFixed(1) + " GHz"
+}
+
+function ceilingRpm(rpm) {
+  var n = num(rpm)
+  if (n === null) return ""
+  return n >= 1000 ? (Math.round(n / 100) / 10).toFixed(1) + "k rpm" : fmt(n, 0, " rpm")
 }
 
 // xe reports act_mhz 0 while the GT sleeps in rc6: the tile reads
@@ -462,7 +485,8 @@ function gpuTile(st, idleText) {
     seriesName: "gpu_mhz",
     holdBlips: true,
     min: 0,
-    max: ceiling
+    max: ceiling,
+    ceiling: ceilingGhz(ceiling)
   }
 }
 
@@ -499,7 +523,8 @@ function memTile(st) {
     sub: sub,
     seriesName: "mem_used_pct",
     min: 0,
-    max: 100
+    max: 100,
+    ceiling: "100 %"
   }
 }
 
@@ -512,17 +537,15 @@ function fanName(f) {
   return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
 }
 
-// The other fans on one line: "Sys1 864 · Sys2 224 rpm · GPU off". The
-// unit comes once, after the last reading, so the names and numbers stay
-// apart and the line still fits a tile.
+// The other fans on one line: "Sys1 864 rpm · Sys2 224 rpm · GPU off".
+// Every reading carries its unit (the tile elides the line when it is
+// too long rather than drop a unit).
 function fanList(fans) {
-  var parts = [], lastNumber = -1
+  var parts = []
   for (var i = 0; i < fans.length; i++) {
     var rpm = num(fans[i].rpm)
-    if (rpm === 0) parts.push(fanName(fans[i]) + " off")
-    else { parts.push(fanName(fans[i]) + " " + fmt(rpm, 0)); lastNumber = parts.length - 1 }
+    parts.push(fanName(fans[i]) + (rpm === 0 ? " off" : " " + fmt(rpm, 0, " rpm")))
   }
-  if (lastNumber >= 0) parts[lastNumber] += " rpm"
   return parts.join(" · ")
 }
 
@@ -556,7 +579,8 @@ function fansTile(st, maxRpm) {
     sub: fanList(rest),
     seriesName: "fan_cpu",
     min: 0,
-    max: max
+    max: max,
+    ceiling: ceilingRpm(max)
   }
 }
 
@@ -1060,7 +1084,7 @@ if (typeof module !== "undefined") {
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileChips: profileChips,
-    automationLine: automationLine, series: series, cpuTile: cpuTile, gpuTile: gpuTile, memTile: memTile,
+    automationLine: automationLine, automationParts: automationParts, ceilingGhz: ceilingGhz, ceilingRpm: ceilingRpm, series: series, cpuTile: cpuTile, gpuTile: gpuTile, memTile: memTile,
     fansTile: fansTile, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,

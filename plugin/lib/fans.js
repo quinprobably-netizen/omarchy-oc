@@ -286,6 +286,13 @@ function readoutText(t, p) {
   return Math.round(Number(t)) + " °C → " + Math.round(Number(p)) + " %"
 }
 
+// The live readout: omarchy-fand feeds its curves the HELD temperature
+// (smoothed, with hysteresis), which trails the sensor, so the box says
+// which one it reads: "held 65 °C → 20 %".
+function liveReadoutText(held, p) {
+  return "held " + readoutText(held, p)
+}
+
 // The temperature up to which the curve commands 0 % (its stop zone), or
 // null when it never does. The curve is flat left of its first point.
 function stopZoneEnd(points) {
@@ -393,8 +400,11 @@ function percentText(f) {
   return f && f.percent !== null && f.percent !== undefined ? Math.round(Number(f.percent)) + " %" : ""
 }
 
-// The row's command column: "cmd 35 %", what omarchy-fand asks of the fan
-// (the mark under the bar); "" when it commands nothing (BIOS mode).
+// The row's command column: "cmd 35 %", what omarchy-fand asks of the fan;
+// "" when it commands nothing (BIOS mode). It is text only: the status
+// carries no floor rpm or response table, so the rpm the duty should give
+// cannot be placed on the bar, and a duty mark on an rpm track would read
+// as a fault.
 function commandText(f) {
   var p = percentText(f)
   return p === "" ? "" : "cmd " + p
@@ -414,17 +424,11 @@ function speedShare(f) {
   return commandShare(f)
 }
 
-// The commanded duty, drawn as a small mark under the track; 0 when
-// omarchy-fand is not commanding (BIOS mode: percent is null).
+// The commanded duty as a share; 0 when omarchy-fand is not commanding
+// (BIOS mode: percent is null).
 function commandShare(f) {
   if (!f || f.percent === null || f.percent === undefined) return 0
   return clamp01(Number(f.percent) / 100)
-}
-
-// Whether the command mark says anything: there is a command and a
-// measured rpm to compare it with.
-function hasCommand(f) {
-  return !!f && f.percent !== null && f.percent !== undefined && isFinite(Number(f.max_rpm)) && Number(f.max_rpm) > 0
 }
 
 function hasStall(st) {
@@ -454,7 +458,7 @@ if (typeof module !== "undefined") {
     hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,
     sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, curveSource: curveSource, axisLabel: axisLabel,
     stopZoneEnd: stopZoneEnd, stopMeaning: stopMeaning, stopZoneLabel: stopZoneLabel, stopText: stopText,
-    followsText: followsText, commandShare: commandShare, hasCommand: hasCommand, commandText: commandText,
-    readoutText: readoutText, forkNote: forkNote
+    followsText: followsText, commandShare: commandShare, commandText: commandText,
+    readoutText: readoutText, liveReadoutText: liveReadoutText, forkNote: forkNote
   }
 }

@@ -10,10 +10,11 @@ import qs.Commons as Commons
 // Built-ins carry an icon and a filled pill; a user profile (`user`) has
 // no icon and an outlined pill, so the two kinds never look alike. The
 // padding is compact so all chips fit one row at the panel's width.
-// `armed` is a chip waiting for its second click (the page changed the
-// text to say so): it keeps its kind's fill and gets an urgent outline,
-// never the active chip's accent, which stays for state. `hasCursor`
-// rings it as the page's keyboard cursor.
+// `armed` is a chip waiting for its second click: it keeps its kind's
+// fill and its label (so the row never reflows) and gets an urgent
+// outline, never the active chip's accent, which stays for state; the
+// page's section hint says what the second click does. `hasCursor` rings
+// it as the page's keyboard cursor.
 Rectangle {
   id: chip
 

@@ -16,7 +16,12 @@ Item {
   id: root
 
   property var points: []
+  // What the curve is evaluated at: omarchy-fand's held (smoothed)
+  // temperature. The readout names it "held".
   property real currentTemp: NaN
+  // The sensor's reading now, which the held value trails: a fainter
+  // dashed line labelled "now" when the two are apart.
+  property real liveTemp: NaN
   // What the x axis measures: the sensor driving this curve ("GPU °C").
   property string axisLabel: ""
   // The 0 % region is shaded up to `stopEnd` (°C; NaN for none) and
@@ -75,6 +80,7 @@ Item {
   }
   onShownChanged: canvas.requestPaint()
   onCurrentTempChanged: canvas.requestPaint()
+  onLiveTempChanged: canvas.requestPaint()
   onAxisLabelChanged: canvas.requestPaint()
   onStopEndChanged: canvas.requestPaint()
   onStopLabelChanged: canvas.requestPaint()
@@ -168,7 +174,23 @@ Item {
       ctx.strokeStyle = ac
       ctx.stroke()
 
-      // live operating point
+      // the sensor now: a fainter dashed line with "now" at its foot,
+      // only when it sits apart from the held temperature
+      if (isFinite(root.liveTemp) && (!isFinite(root.currentTemp) || Math.abs(root.liveTemp - root.currentTemp) >= 0.5)) {
+        var lt = Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.liveTemp))
+        var lx = root.xOf(lt)
+        ctx.setLineDash([2, 4])
+        ctx.lineWidth = 1
+        ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.28)
+        ctx.beginPath(); ctx.moveTo(lx, root.padT); ctx.lineTo(lx, root.padT + root.plotH); ctx.stroke()
+        ctx.setLineDash([])
+        ctx.fillStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.45)
+        ctx.textAlign = "center"
+        ctx.textBaseline = "bottom"
+        ctx.fillText("now", lx, root.padT + root.plotH - Style.space(2))
+      }
+
+      // live operating point: the held temperature, where the curve is read
       if (isFinite(root.currentTemp)) {
         var ct = Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp))
         var cx = root.xOf(ct), cy = root.yOf(Fans.interp(pts, root.currentTemp))
@@ -203,10 +225,10 @@ Item {
 
   // Value readout: the point under the cursor (or being dragged) above its
   // handle; with nothing hovered, the live operating point at the top of
-  // its dashed line ("57 °C → 12 %": the sensor now, and what the curve
-  // commands for it). It lives in the band above the plot (padT reserves
-  // its height), so even a point at 100 % keeps it clear of the handle.
-  // Its size is kept while hidden: padT depends on it.
+  // its dashed line ("held 57 °C → 12 %": the held temperature the curve
+  // is read at, and what it commands there). It lives in the band above
+  // the plot (padT reserves its height), so even a point at 100 % keeps it
+  // clear of the handle. Its size is kept while hidden: padT depends on it.
   Rectangle {
     id: readout
     readonly property int idx: root.dragIndex >= 0 ? root.dragIndex : root.hoverIndex
@@ -232,7 +254,7 @@ Item {
       // A placeholder of the real shape while nothing is shown keeps the
       // band's height steady.
       text: readout.has ? Fans.readoutText(readout.pt[0], readout.pt[1])
-        : readout.live ? Fans.readoutText(root.currentTemp, readout.liveP) : Fans.readoutText(0, 0)
+        : readout.live ? Fans.liveReadoutText(root.currentTemp, readout.liveP) : Fans.liveReadoutText(0, 0)
       color: Color.tooltip.text
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption

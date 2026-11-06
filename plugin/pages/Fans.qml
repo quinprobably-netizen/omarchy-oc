@@ -205,29 +205,41 @@ Column {
   }
 
   // ---- the other sensors (the CPU is the header figure) ----
-  Flow {
+  // A labelled row like every other: the readings start at the panel's
+  // control column.
+  Item {
     visible: page.fansAlive && page.otherSensors.length > 0
     width: parent.width
-    spacing: Style.space(14)
-    Repeater {
-      model: page.otherSensors
-      Row {
-        required property var modelData
-        spacing: Style.space(5)
-        Text {
-          textFormat: Text.PlainText
-          text: modelData.label
-          color: page.dim
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
-        Text {
-          textFormat: Text.PlainText
-          text: modelData.text
-          color: modelData.urgent ? page.urgent : page.fg
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.bold: true
+    implicitHeight: Math.max(sensorsLabel.implicitHeight, sensorFlow.implicitHeight)
+
+    RowLabel { id: sensorsLabel; root: page.root; anchors.left: parent.left; anchors.top: parent.top; text: page.strings.t("fans.sensors") }
+    Flow {
+      id: sensorFlow
+      anchors.left: sensorsLabel.right
+      anchors.leftMargin: Style.space(8)
+      anchors.right: parent.right
+      anchors.top: parent.top
+      spacing: Style.space(14)
+      Repeater {
+        model: page.otherSensors
+        Row {
+          required property var modelData
+          spacing: Style.space(5)
+          Text {
+            textFormat: Text.PlainText
+            text: modelData.label
+            color: page.dim
+            font.family: page.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+          Text {
+            textFormat: Text.PlainText
+            text: modelData.text
+            color: modelData.urgent ? page.urgent : page.fg
+            font.family: page.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            font.bold: true
+          }
         }
       }
     }
@@ -323,9 +335,10 @@ Column {
 
         // A read-only meter, the same anatomy as the Memory usage bars: the
         // fill is what the fan measurably does (rpm over its calibrated
-        // maximum), empty at rest. The commanded duty is the small ▾ under
-        // the track (and the "cmd" column), never a bar through it, so the
-        // row cannot read as a slider. The tooltip says so at length.
+        // maximum), empty at rest. The commanded duty is the "cmd" column
+        // only: a duty mark on an rpm track is a different scale and reads
+        // as a fault (omarchy-fand's status carries no floor rpm, so the
+        // rpm a duty should give cannot be placed). The tooltip says so.
         Rectangle {
           id: track
           anchors.left: nameLabel.right
@@ -345,19 +358,6 @@ Column {
             // an urgent dot so the empty track is not mistaken for rest.
             width: fanRow.modelData.stalled ? height : parent.width * Fans.speedShare(fanRow.modelData)
             Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-          }
-          Text {
-            id: commandMark
-            visible: Fans.hasCommand(fanRow.modelData)
-            textFormat: Text.PlainText
-            text: "▾"
-            color: page.dim
-            font.family: page.fontFamily
-            font.pixelSize: Style.font.caption
-            anchors.top: parent.bottom
-            anchors.topMargin: -Style.space(3)
-            x: Math.round(Math.min(parent.width - width, Math.max(0, parent.width * Fans.commandShare(fanRow.modelData) - width / 2)))
-            Behavior on x { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
           }
           MouseArea {
             anchors.fill: parent
@@ -390,8 +390,9 @@ Column {
             font.bold: !fanRow.resting
           }
 
-          // The command, or why there is none to compare with ("uncalibrated",
-          // "ignores PWM": then the meter is the command itself or the BIOS's).
+          // The command ("cmd 7 %"), or why there is none to compare with
+          // ("uncalibrated", "ignores PWM": then the meter is the command
+          // itself or the BIOS's).
           Text {
             id: cmd
             width: Style.space(80)
@@ -476,11 +477,15 @@ Column {
     text: page.followsText
   }
 
+  // The curve is fed omarchy-fand's HELD temperature (smoothed, with
+  // hysteresis), which trails the sensor the header shows; the editor
+  // marks both so the two readings never look like a disagreement.
   CurveEditor {
     visible: page.fansAlive && page.tab !== null
     width: parent.width
     points: page.tab ? page.tab.points : []
     currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
+    liveTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).temp) : NaN
     axisLabel: Fans.axisLabel(page.fst, page.tab)
     stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
     stopLabel: Fans.stopZoneLabel(page.fst, page.tab)

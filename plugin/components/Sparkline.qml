@@ -6,6 +6,8 @@ import QtQuick
 // a 68 % line sits at 68 % of the height, not wherever the last two
 // minutes' range puts it. Unset, it falls back to the data's own range.
 // Runs shorter than `minRun` samples draw as a dot, not a filled slat.
+// `midRule` draws a faint rule at half the scale, so a reader can place
+// the line against the ceiling the tile prints.
 Canvas {
   id: canvas
 
@@ -14,9 +16,11 @@ Canvas {
   property var min: null
   property var max: null
   property int minRun: 4
+  property bool midRule: false
 
   onMinChanged: requestPaint()
   onMaxChanged: requestPaint()
+  onMidRuleChanged: requestPaint()
 
   onValuesChanged: requestPaint()
   onColorChanged: requestPaint()
@@ -48,8 +52,19 @@ Canvas {
       var f = Math.max(0, Math.min(1, (v - lo) / span))
       return height - pad - f * (height - pad * 2)
     }
+    var baseline = height - pad
 
-    // Fill each unbroken run down to the baseline, then stroke the line.
+    if (canvas.midRule) {
+      var my = Math.round(yOf(lo + span / 2)) + 0.5
+      ctx.strokeStyle = Qt.rgba(color.r, color.g, color.b, 0.22)
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(0, my)
+      ctx.lineTo(width, my)
+      ctx.stroke()
+    }
+
+    // Fill each unbroken run down to the 0 baseline, then stroke the line.
     ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.10)
     ctx.strokeStyle = color
     ctx.lineWidth = 1.5
@@ -71,9 +86,9 @@ Canvas {
           ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.10)
         } else {
           ctx.beginPath()
-          ctx.moveTo(xOf(runStart), height)
+          ctx.moveTo(xOf(runStart), baseline)
           for (var k = runStart; k <= end; k++) ctx.lineTo(xOf(k), yOf(Number(vals[k])))
-          ctx.lineTo(xOf(end), height)
+          ctx.lineTo(xOf(end), baseline)
           ctx.closePath()
           ctx.fill()
           ctx.beginPath()

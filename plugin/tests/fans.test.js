@@ -92,12 +92,13 @@ test("rpm and percent text", () => {
   assert.equal(F.rpmText({ rpm: 0, stalled: true }), "stalled")
   assert.equal(F.percentText({ percent: 35.3 }), "35 %")
   assert.equal(F.percentText({ percent: null }), "")
-  assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "what the mark under the bar shows")
+  assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "the command column: text only, no mark on the rpm bar")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
+  assert.equal(F.liveReadoutText(65.4, 20.2), "held 65 °C → 20 %", "the live box names the held temperature the curve is read at")
 })
 
-test("the meter is measured rpm over the calibrated max; the mark under it is the command", () => {
+test("the meter is measured rpm over the calibrated max; the command is a share only for fans without a max", () => {
   assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: 1000 }), 0.5, "rpm share, not the command")
   assert.equal(F.speedShare({ percent: null, rpm: 500, max_rpm: 1000 }), 0.5, "BIOS mode: still the rpm share")
   assert.equal(F.speedShare({ percent: 35, rpm: 500 }), 0.35, "no calibrated max (GPU fan): the command stands in")
@@ -106,9 +107,7 @@ test("the meter is measured rpm over the calibrated max; the mark under it is th
   assert.equal(F.speedShare({ percent: 35, rpm: 1500, max_rpm: 1000 }), 1, "clamped")
   assert.equal(F.commandShare({ percent: 35 }), 0.35)
   assert.equal(F.commandShare({ percent: null }), 0)
-  assert.equal(F.hasCommand({ percent: 35, max_rpm: 1000 }), true)
-  assert.equal(F.hasCommand({ percent: null, max_rpm: 1000 }), false, "BIOS mode: nothing commanded")
-  assert.equal(F.hasCommand({ percent: 35, max_rpm: null }), false, "no max: the bar already is the command")
+  assert.equal(F.hasCommand, undefined, "no duty mark on the rpm track: the status has no floor rpm to place it with")
 })
 
 test("labels", () => {

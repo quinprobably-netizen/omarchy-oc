@@ -7,7 +7,9 @@ import qs.Commons as Commons
 // with a dim "›" so it reads as a door, not a static card.
 //
 // `min`/`max` pin the sparkline's scale so the line's height means
-// magnitude (Sparkline falls back to the data's range without them).
+// magnitude (Sparkline falls back to the data's range without them), and
+// `ceiling` prints that scale's top ("5.0 GHz") in the sparkline's corner
+// so the reader knows what full height means. A faint rule marks half.
 // The sparkline is a data mark, drawn in `dataColor` (the panel's tinted
 // accent); `accent` is only the cursor ring. `hasCursor` rings it as the
 // page's keyboard cursor.
@@ -21,6 +23,7 @@ Rectangle {
   property real sparkHeight: Style.space(30)
   property var min: null
   property var max: null
+  property string ceiling: ""
   property bool clickable: true
   property bool hasCursor: false
   property color foreground: Commons.Color.foreground
@@ -94,13 +97,28 @@ Rectangle {
       font.family: tile.fontFamily
       font.pixelSize: Style.font.caption
     }
-    Sparkline {
+    Item {
       width: parent.width
       height: tile.sparkHeight
-      values: tile.values
-      min: tile.min
-      max: tile.max
-      color: tile.dataColor
+
+      Sparkline {
+        anchors.fill: parent
+        values: tile.values
+        min: tile.min
+        max: tile.max
+        midRule: tile.ceiling !== ""
+        color: tile.dataColor
+      }
+      Text {
+        visible: tile.ceiling !== ""
+        anchors.right: parent.right
+        anchors.top: parent.top
+        textFormat: Text.PlainText
+        text: tile.ceiling
+        color: tile.dim
+        font.family: tile.fontFamily
+        font.pixelSize: Style.font.caption
+      }
     }
   }
 

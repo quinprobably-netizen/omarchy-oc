@@ -17,9 +17,11 @@ import "../components"
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
 // until reboot and Keep/Revert cannot undo them. The first click arms the
-// chip (it says "Max: click again", the section hint says why) for 4 s or
-// until another chip is clicked; the second applies. Same pattern as
-// Calibrate fans on the Fans page, so Enter needs two presses too.
+// chip (an urgent outline; the section hint says why and asks for the
+// second click, so the chip's label never changes and the row never
+// reflows) for 4 s or until another chip is clicked; the second applies.
+// Same pattern as Calibrate fans on the Fans page, so Enter needs two
+// presses too.
 Column {
   id: page
 
@@ -48,6 +50,9 @@ Column {
   readonly property var cpuTemp: st ? Model.cpuTemp(st) : null
   readonly property var cpuMax: st && st.watchdog ? Model.num(st.watchdog.cpu_max_c) : null
   readonly property string span: Model.historySpan(st)
+  // The automation line, with a watchdog that cannot fire split off so it
+  // can be drawn in urgent.
+  readonly property var autoParts: Model.automationParts(st, Auto.cpuThrottleC(st))
 
   // The profile waiting for its second click ("" for none).
   property string armed: ""
@@ -219,6 +224,8 @@ Column {
   }
 
   // ---- automation line (a door to the Auto page) ----
+  // Two Texts: the line, then a fault segment in urgent ("watchdog: CPU
+  // trip can't fire") that keeps its width while the line elides.
   Rectangle {
     id: autoLine
     visible: page.alive
@@ -246,13 +253,25 @@ Column {
       id: autoText
       anchors.left: autoDot.right
       anchors.leftMargin: Style.space(8)
-      anchors.right: autoChevron.left
-      anchors.rightMargin: Style.space(6)
+      anchors.right: autoFault.left
       anchors.verticalCenter: parent.verticalCenter
       elide: Text.ElideRight
       textFormat: Text.PlainText
-      text: Model.automationLine(page.st, Auto.cpuThrottleC(page.st))
+      text: page.autoParts.text
       color: page.fg
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+    Text {
+      id: autoFault
+      anchors.right: autoChevron.left
+      anchors.rightMargin: Style.space(6)
+      anchors.verticalCenter: parent.verticalCenter
+      width: text === "" ? 0 : Math.min(implicitWidth, autoLine.width / 2)
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: page.autoParts.fault
+      color: page.urgent
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
     }
@@ -274,13 +293,13 @@ Column {
 
   // ---- tiles ----
   // One label for all four: the window (the samples the pushed status
-  // carries, one per second) and the scale every tile pins.
+  // carries, one per second). Each tile prints its own ceiling.
   SectionLabel {
     visible: page.alive
     root: page.root
     width: parent.width
     text: page.strings.t("overview.live")
-    hint: page.span !== "" ? page.strings.t("overview.live.hint").arg(page.span) : page.strings.t("overview.live.hint.nospan")
+    hint: page.span !== "" ? page.strings.t("overview.live.hint").arg(page.span) : ""
   }
 
   Grid {
@@ -304,7 +323,7 @@ Column {
       sparkHeight: Style.space(52)
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
       values: Model.tileSeries(page.st, page.cpu)
-      min: page.cpu.min; max: page.cpu.max
+      min: page.cpu.min; max: page.cpu.max; ceiling: page.cpu.ceiling
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 0
       onClicked: page.root.showPage("cpu")
@@ -314,7 +333,7 @@ Column {
       sparkHeight: Style.space(52)
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
       values: Model.tileSeries(page.st, page.gpu)
-      min: page.gpu.min; max: page.gpu.max
+      min: page.gpu.min; max: page.gpu.max; ceiling: page.gpu.ceiling
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 1
       onClicked: page.root.showPage("gpu")
@@ -324,7 +343,7 @@ Column {
       sparkHeight: Style.space(52)
       title: page.mem.title; value: page.mem.value; sub: page.mem.sub
       values: Model.tileSeries(page.st, page.mem)
-      min: page.mem.min; max: page.mem.max
+      min: page.mem.min; max: page.mem.max; ceiling: page.mem.ceiling
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 2
       onClicked: page.root.showPage("memory")
@@ -334,7 +353,7 @@ Column {
       sparkHeight: Style.space(52)
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
       values: Model.tileSeries(page.st, page.fans)
-      min: page.fans.min; max: page.fans.max
+      min: page.fans.min; max: page.fans.max; ceiling: page.fans.ceiling
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 3
       onClicked: page.root.showPage("fans")
@@ -347,7 +366,9 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("overview.profiles")
-    hint: page.strings.t(page.armed !== "" ? "overview.profiles.armed" : "overview.profiles.hint")
+    hint: page.armed !== ""
+      ? page.strings.t("overview.profiles.armed").arg(Model.plain(Model.profileLabel(page.armed)))
+      : page.strings.t("overview.profiles.hint")
     hintColor: page.armed !== "" ? page.urgent : page.dim
   }
 
@@ -381,7 +402,7 @@ Column {
         readonly property bool arms: Model.armBeforeApply(page.st, modelData.name)
         hasCursor: page.focused === chipFlow && chipFlow.keyAt === index
         icon: modelData.icon
-        text: isArmed ? page.strings.t("profiles.armed").arg(modelData.label) : modelData.label
+        text: modelData.label
         on: modelData.on
         warn: modelData.warn
         user: !modelData.builtin
@@ -391,7 +412,7 @@ Column {
         urgent: page.urgent
         fontFamily: page.fontFamily
         tooltipText: [modelData.summary,
-          modelData.warn ? page.strings.t("profiles.unconfirmed") : "",
+          modelData.warn ? page.strings.t("profiles.neverkept") : "",
           arms ? page.strings.t("profiles.armed.tip") : ""].filter(function(s) { return s !== "" }).join("\n")
         onClicked: page.applyChip(modelData.name)
       }
