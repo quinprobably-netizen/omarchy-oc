@@ -26,10 +26,22 @@ import "../lib/chart.js" as ChartLib
 //            samples are bridged; longer ones break the line, and a run
 //            shorter than `minRun` samples is drawn as dots and never
 //            filled.
-//   note     the axis row's left end ("last 2 min"); "" hides the row
+//   note     the axis row's left end ("last 2 min"); the row shows while
+//            either end has text
 //   nowText  the axis row's right end ("now")
 //   weights  a share per band ([2, 1, 1]: the first band twice as tall as
 //            the others); empty for equal bands
+//   tick     seconds per sample: the time ticks (a faint 1 px mark at each
+//            band's floor every 30 s, and one "−1 min" caption mid-axis)
+//            and the hover offset are read from it
+//
+// Reading a past sample: with the pointer over the plot (or the keyboard
+// cursor on the chart, ←/→ to move), a 1 px rule runs through every band
+// at that sample, each header value becomes that sample's value in the
+// same slot ("2280 MHz", the series' `unit`/`digits`/`idle`), and the axis
+// row's `nowText` becomes the offset ("−47 s"). Nothing moves: only text
+// changes. Leaving the plot, or the cursor leaving the chart, goes back to
+// the live values.
 Rectangle {
   id: chart
 
@@ -39,12 +51,38 @@ Rectangle {
   property var weights: []
   property int minRun: 4
   property int maxGap: 2
+  property real tick: 1
   property color foreground: Commons.Color.foreground
+  property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
+
+  // ---- the sample under the pointer or the keyboard cursor ----
+  property bool hasCursor: false
+  property int mouseIndex: -1
+  property int keyIndex: -1
+  readonly property int sampleCount: ChartLib.sampleCount(list)
+  readonly property int hoverIndex: {
+    var i = mouseIndex >= 0 ? mouseIndex : keyIndex
+    return i >= 0 && sampleCount > 0 ? Math.min(i, sampleCount - 1) : -1
+  }
+  // lib/focus.js: a chart with nothing to read takes no cursor.
+  readonly property bool keyEnabled: sampleCount >= 2
+  // One ←/→ press moves this many seconds (a 2-minute window in 24 steps).
+  property real keySeconds: 5
+  function keyEnter() { keyIndex = sampleCount - 1 }
+  function keyStep(dx) {
+    var n = sampleCount
+    if (n < 1) return
+    var per = Math.max(1, Math.round(keySeconds / (tick > 0 ? tick : 1)))
+    var base = keyIndex >= 0 ? Math.min(keyIndex, n - 1) : n - 1
+    keyIndex = Math.max(0, Math.min(n - 1, base + (dx < 0 ? -per : per)))
+  }
+  onHasCursorChanged: if (!hasCursor) keyIndex = -1
 
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property var list: series || []
-  readonly property real axisHeight: note !== "" ? axisMetrics.height + Style.space(2) : 0
+  readonly property bool showAxis: note !== "" || nowText !== ""
+  readonly property real axisHeight: showAxis ? axisMetrics.height + Style.space(2) : 0
   readonly property var bandList: ChartLib.bands(list.length, height - axisHeight, 1, weights || [])
   // The plot area of a band: under its header row, a small inset at both
   // sides, a hair of room at the top so a line on its ceiling still
@@ -61,7 +99,8 @@ Rectangle {
   implicitHeight: Style.space(184)
   radius: Style.cornerRadius
   color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
-  clip: true
+
+  CursorRing { visible: chart.hasCursor; baseRadius: chart.radius; foreground: chart.foreground; accent: chart.accent }
 
   TextMetrics {
     id: headerMetrics
@@ -91,6 +130,7 @@ Rectangle {
       function onMaxGapChanged() { canvas.requestPaint() }
       function onBandListChanged() { canvas.requestPaint() }
       function onHeaderHeightChanged() { canvas.requestPaint() }
+      function onTickChanged() { canvas.requestPaint() }
     }
 
     // Canvas styles are CSS strings; a QML colour (possibly translucent)
@@ -130,6 +170,24 @@ Rectangle {
       }
 
       var n = ChartLib.sampleCount(list)
+      // Every 30 s back from now: a faint 1 px tick standing on each
+      // band's floor, under the data.
+      var ticks = ChartLib.timeTicks(n, chart.tick, 30)
+      if (ticks.length > 0) {
+        ctx.strokeStyle = rgba(fg, 0.22)
+        ctx.lineWidth = 1
+        var tickLen = Style.space(4)
+        for (var tb = 0; tb < list.length && tb < bandList.length; tb++) {
+          var fy = bandList[tb].top + bandList[tb].height - chart.padBottom
+          ctx.beginPath()
+          for (var ti = 0; ti < ticks.length; ti++) {
+            var tx = Math.round(ChartLib.xAt(ticks[ti].index, x0, x1, n)) + 0.5
+            ctx.moveTo(tx, fy)
+            ctx.lineTo(tx, fy - tickLen)
+          }
+          ctx.stroke()
+        }
+      }
 
       for (var si = 0; si < list.length && si < bandList.length; si++) {
         var s = list[si]
@@ -221,7 +279,8 @@ Rectangle {
         anchors.rightMargin: chart.padX
         y: Style.space(1)
         textFormat: Text.PlainText
-        text: String(band.modelData.value || "")
+        // The hovered sample's value in the live value's slot.
+        text: chart.hoverIndex >= 0 ? ChartLib.sampleText(band.modelData, chart.hoverIndex) : String(band.modelData.value || "")
         // Live values in one colour; a hot series keeps its alert tone.
         color: band.modelData.hot ? band.tone : chart.foreground
         font.family: chart.fontFamily
@@ -241,6 +300,17 @@ Rectangle {
         color: chart.dim
         font.family: chart.fontFamily
         font.pixelSize: Style.font.caption
+      }
+
+      // The hover rule through this band's plot (the header row stays
+      // clear, so the values read cleanly).
+      Rectangle {
+        visible: chart.hoverIndex >= 0
+        x: Math.round(ChartLib.xAt(chart.hoverIndex, chart.padX, chart.plotRight, chart.sampleCount))
+        y: chart.headerHeight
+        width: 1
+        height: Math.max(0, band.height - chart.headerHeight)
+        color: Qt.rgba(chart.foreground.r, chart.foreground.g, chart.foreground.b, 0.5)
       }
 
       Rectangle {
@@ -268,7 +338,7 @@ Rectangle {
 
   // The time axis: the window on the left, "now" on the right.
   Item {
-    visible: chart.note !== ""
+    visible: chart.showAxis
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
@@ -277,6 +347,7 @@ Rectangle {
     height: chart.axisHeight
 
     Text {
+      id: noteText
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -286,15 +357,43 @@ Rectangle {
       font.family: chart.fontFamily
       font.pixelSize: Style.font.caption
     }
+    // "−1 min" under its tick at the middle of the window; it steps aside
+    // when it would touch either end's text.
     Text {
-      anchors.right: parent.right
+      id: midText
+      readonly property var mark: ChartLib.midMark(chart.sampleCount, chart.tick)
+      readonly property real centre: mark ? ChartLib.xAt(mark.index, chart.padX, chart.plotRight, chart.sampleCount) - chart.padX : 0
+      x: Math.round(centre - width / 2)
+      visible: mark !== null && x > noteText.width + Style.space(8) && x + width < parent.width - nowLabel.width - Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: chart.nowText
+      text: mark ? mark.text : ""
       color: chart.dim
       opacity: 0.8
       font.family: chart.fontFamily
       font.pixelSize: Style.font.caption
     }
+    // "now", or how long ago the hovered sample was ("−47 s").
+    Text {
+      id: nowLabel
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: chart.hoverIndex >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(chart.hoverIndex, chart.sampleCount, chart.tick), chart.nowText) : chart.nowText
+      color: chart.hoverIndex >= 0 ? chart.foreground : chart.dim
+      opacity: 0.8
+      font.family: chart.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+
+  // Hover only: no buttons, so nothing under the chart loses a click.
+  MouseArea {
+    anchors.fill: parent
+    anchors.bottomMargin: chart.axisHeight
+    hoverEnabled: true
+    acceptedButtons: Qt.NoButton
+    onPositionChanged: function(mouse) { chart.mouseIndex = ChartLib.indexAt(mouse.x, chart.padX, chart.plotRight, chart.sampleCount) }
+    onExited: chart.mouseIndex = -1
   }
 }

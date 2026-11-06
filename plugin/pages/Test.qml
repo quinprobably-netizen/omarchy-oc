@@ -6,6 +6,8 @@ import qs.Ui
 import "../Model.js" as Model
 import "../lib/test.js" as T
 import "../lib/focus.js" as Focus
+import "../lib/gpu.js" as Gpu
+import "../lib/chart.js" as ChartLib
 import "../components"
 
 // Test page: starts the daemon-run stability tests (CPU all cores, CPU per
@@ -70,9 +72,17 @@ Column {
     if (stressStarted > 0 && view.done !== null) events = []
   }
 
+  // When this run's errors arrived (T.logErrors), for the urgent ticks on
+  // the progress bar. A line that starts a new run starts it over.
+  property var errorLog: ({ errors: 0, times: [] })
+
   Connections {
     target: page.root.client
-    function onEvent(ev) { page.events = T.pushEvent(page.events, ev) }
+    function onEvent(ev) {
+      var fresh = T.startsRun(page.events, ev)
+      page.events = T.pushEvent(page.events, ev)
+      page.errorLog = T.logErrors(fresh ? null : page.errorLog, ev)
+    }
   }
 
   readonly property var view: T.testView(events, {
@@ -118,6 +128,12 @@ Column {
   readonly property string shownKind: running && run !== null ? run.kind : kind
   readonly property real shownSeconds: running && run !== null && run.seconds !== null ? run.seconds : (Number(seconds) || T.DEFAULT_SECONDS)
   readonly property bool perCore: shownKind === "cpu-per-core"
+  // The live trace: the GPU's series for a GPU run, else the CPU's, in the
+  // panel's data roles; the per-core run's phases on the progress bar.
+  readonly property bool traceIsGpu: shownKind === "gpu"
+  readonly property var traceColors: ({ clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) })
+  readonly property var phases: T.phaseMarks(run ? run.kind : "", run ? run.seconds : null, coreList.map(function(c) { return c.core }),
+    view.elapsed, view.running ? view.phase : "")
 
   function start(kind) {
     startError = ""
@@ -156,7 +172,7 @@ Column {
     else if (v.core !== null) parts.push(s.t("test.phase.core").arg(v.core))
     else parts.push(v.phase)
     if (v.rate !== "") parts.push(v.rate)
-    if (v.left !== null) parts.push(s.t("test.left").arg(T.fmtClock(v.left)))
+    // The time left is at the progress bar's right end.
     return parts.join(" · ")
   }
 
@@ -450,22 +466,43 @@ Column {
     font.bold: true
   }
 
-  Rectangle {
+  // The live trace while the run loads the part: its temperature against
+  // the limit it throttles at and its clock against the ceiling (the CPU
+  // page's bands, or the GPU page's for a GPU run), over the pushed history.
+  Chart {
+    id: traceChart
+    visible: page.alive && page.view.running && sampleCount > 1
+    width: parent.width
+    height: Style.space(96)
+    series: T.traceBands(page.traceIsGpu
+      ? Gpu.chartSeries(page.st, page.traceColors,
+          { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), idle: page.strings.t("gpu.idle"),
+            clockMax: page.strings.t("gpu.chart.max"), hot: page.strings.t("gpu.chart.hot") }, ChartLib.holdBlips)
+      : Model.cpuChartSeries(page.st, page.run ? page.run.tune : page.tune, page.traceColors,
+          { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), max: page.strings.t("gpu.chart.max"),
+            tctl: page.strings.t("cpu.chart.tctl") }))
+    weights: [1, 1]
+    tick: ChartLib.historyTick(page.st ? page.st.history : null)
+    nowText: page.strings.t("gpu.chart.now")
+    foreground: page.fg
+    accent: page.accent
+    fontFamily: page.fontFamily
+  }
+
+  // Elapsed | phases (per-core runs), errors as they came | time left.
+  RunBar {
     visible: page.alive && page.showRun
     width: parent.width
-    height: Math.max(4, Style.space(6))
-    radius: height / 2
-    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
-
-    Rectangle {
-      width: parent.width * page.view.pct / 100
-      height: parent.height
-      radius: parent.radius
-      color: page.view.errors > 0 ? page.urgent : page.accent
-      Behavior on width {
-        NumberAnimation { duration: Style.duration(200); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
-      }
-    }
+    pct: page.view.pct
+    ticks: page.phases.ticks
+    current: page.phases.current
+    errorTicks: page.view.errors > 0 ? T.errorShares(page.errorLog.times, page.view.total) : []
+    // Errors with no known times (the page opened mid-run): the fill
+    // turns urgent instead.
+    failed: page.view.errors > 0 && errorTicks.length === 0
+    elapsedText: page.view.elapsed !== null ? T.fmtClock(page.view.elapsed) : ""
+    remainingText: page.view.running && page.view.left !== null ? page.strings.t("test.left").arg(T.fmtClock(page.view.left)) : ""
+    foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
   }
 
   // The results grid: one tile per core with the Curve Optimizer value

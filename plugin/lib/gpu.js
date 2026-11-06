@@ -70,6 +70,42 @@ function fmtVram(mib) {
   return n >= 1024 ? (n / 1024).toFixed(1) + " GiB" : Math.round(n) + " MiB"
 }
 
+// The card's VRAM in MiB for the clients' share bars: info.json's BAR
+// size when ReBAR maps all of it (the Memory page's VRAM total), else the
+// VRAM in use (the bars are then shares of what is resident), else null.
+function vramTotal(st, info) {
+  var ig = info && info.gpu ? info.gpu : null
+  var bar = ig && ig.resizable_bar ? num(ig.vram_bar_gib) : null
+  var r = reading(st)
+  var used = r ? num(r.vram_used_mib) : null
+  if (bar !== null && bar > 0 && (used === null || bar * 1024 >= used)) return bar * 1024
+  return used !== null && used > 0 ? used : null
+}
+
+// The client rows: name | VRAM | share bar | engine %. The bar is the
+// program's VRAM as a share of the card's (vramTotal; llama-server's
+// 6.7 GiB of 8 GiB is the long bar), so the rows sort by VRAM, then by
+// engine time; the top CLIENTS_MAX by VRAM are kept (a 6.7 GiB model
+// server that is idle still shows). [{name, vram, busy, share}], `share`
+// 0..1.
+function clientRows(st, info) {
+  var g = gpu(st)
+  var procs = g && g.procs ? g.procs : []
+  var list = []
+  for (var i = 0; i < procs.length; i++) {
+    var busy = num(procs[i].busy) || 0
+    var vram = num(procs[i].vram_mib) || 0
+    if (busy <= 0 && vram <= 0) continue
+    list.push({ name: plain(procs[i].name), vram: vram, busy: busy })
+  }
+  var total = vramTotal(st, info)
+  if (total === null) for (var j = 0; j < list.length; j++) total = (total || 0) + list[j].vram
+  list.sort(function(a, b) { return b.vram - a.vram || b.busy - a.busy })
+  return list.slice(0, CLIENTS_MAX).map(function(c) {
+    return { name: c.name, vram: c.vram, busy: c.busy, share: total > 0 ? Math.max(0, Math.min(1, c.vram / total)) : 0 }
+  })
+}
+
 // ---- sliders --------------------------------------------------------------
 
 // PL1: the limit in force, stock as the tick, live draw as the use bar.
@@ -275,12 +311,16 @@ function chartSeries(st, colors, labels, hold) {
     // (rp0, the top clock), not a number in the header.
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
       value: idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz"), min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
-      limit: (l.clockMax || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop },
+      limit: (l.clockMax || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop,
+      unit: " MHz", digits: 0, idle: l.idle || "idle" },
+    // The temperature line is named for what it is, like the other two:
+    // "hot 90 °C", where the page starts drawing the GPU as hot.
     { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
-      value: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C, fill: true, limit: fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot },
+      value: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C, fill: true,
+      limit: (l.hot || "hot") + " " + fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot, unit: " °C", digits: 0 },
     { key: "power", values: w, color: c.power || "#ff6b8b", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
       value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: true,
-      limit: hasPl1 ? (l.limit || "PL1") + " " + fmt(pl1, 0, " W") : "", limitAt: hasPl1 ? pl1 : null }
+      limit: hasPl1 ? (l.limit || "PL1") + " " + fmt(pl1, 0, " W") : "", limitAt: hasPl1 ? pl1 : null, unit: " W", digits: 0 }
   ]
 }
 
@@ -383,7 +423,7 @@ function throttleText(st) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
+    CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, clockSet: clockSet, clockNote: clockNote,
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,
     isHot: isHot, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,

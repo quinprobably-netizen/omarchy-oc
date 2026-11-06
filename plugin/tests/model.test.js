@@ -1232,3 +1232,86 @@ test("tooltip: names the right-click favourites", () => {
   assert.match(M.tooltip(st, true, "eco,balanced,performance"), /Right-click: next of Eco → Balanced → Perf/)
   assert.doesNotMatch(M.tooltip(st, true, ""), /Right-click/)
 })
+
+// ---- CPU chart, core tile bars, tile hover ---------------------------------
+
+const cpuChartStatus = {
+  cpu: {
+    model: "AMD Ryzen 5 8500G w/ Radeon 740M Graphics",
+    cores: [{ core: 0, cpu: 0, tier: "fast" }],
+    knobs: { hw_max_mhz: 5273, max_mhz: 5273 },
+    reading: { temp: 52, package_w: 19 },
+  },
+  smu: { applied: {}, limits: null, stock: null, needs_reboot: [] },
+  history: {
+    t: [1, 2, 3, 4],
+    series: { cpu_mhz: [3244, 3248, null, 2954], cpu_temp: [51.8, 51.8, 52, 52], cpu_w: [19.6, 18.8, 19.1, 19.1] },
+  },
+}
+
+test("cpuChartSeries: the GPU chart's three bands for the CPU, each against its named ceiling", () => {
+  const s = M.cpuChartSeries(cpuChartStatus, null, { clock: "c", temp: "t", tempHot: "h", power: "p" },
+    { clock: "Clock", temp: "Temp", power: "Power", max: "max", tctl: "Tctl limit", ppt: "PPT", spec: "%1 spec" })
+  assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
+  assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
+  // Clock: the driver ceiling as the line, the scale 1.2 × it.
+  assert.deepEqual([s[0].limit, s[0].limitAt, s[0].min, s[0].max], ["max 5273 MHz", 5273, 0, 6328])
+  assert.equal(s[0].value, "2954 MHz")
+  assert.deepEqual(s[0].values.slice(0, 3).map(String), ["3244", "3248", "NaN"])
+  // Temp: the Tctl limit (the 8500G's 95 °C spec), inside its band.
+  assert.deepEqual([s[1].limit, s[1].limitAt, s[1].max], ["Tctl limit 95 °C", 95, 120])
+  assert.equal(s[1].hot, false)
+  assert.equal(s[1].color, "t")
+  // Power: the PPT spec when the PM table is unreadable.
+  assert.deepEqual([s[2].limit, s[2].limitAt, s[2].max], ["88 W spec", 88, 106])
+  assert.equal(s[2].value, "19 W")
+  assert.ok(s.every(x => x.fill === true && x.digits === 0))
+  assert.deepEqual(s.map(x => x.unit), [" MHz", " °C", " W"])
+})
+
+test("cpuChartRefs: limits in force win over stock and spec; hot within 5 °C of Tctl", () => {
+  const tune = { smu: { tctl_c: 85, fast_w: 120 } }
+  const r = M.cpuChartRefs(cpuChartStatus, tune)
+  assert.deepEqual(r, { ceiling: 5273, tctl: 85, ppt: 120, pptSpec: false })
+  const s = M.cpuChartSeries(cpuChartStatus, tune, { temp: "t", tempHot: "h" }, {})
+  assert.equal(s[2].limit, "PPT 120 W")
+  // An unknown part: no Tctl line, the power band scales to its data.
+  const plain = JSON.parse(JSON.stringify(cpuChartStatus))
+  plain.cpu.model = "Some CPU"
+  const p = M.cpuChartSeries(plain, null, {}, { power: "Power" })
+  assert.equal(p[1].limit, "")
+  assert.equal(p[1].limitAt, null)
+  assert.equal(p[2].limit, "")
+  assert.equal(p[2].max, 50)
+  assert.equal(p[2].label, "Power · 50 W")
+  // Hot: 92 °C against a 95 °C limit.
+  const hot = JSON.parse(JSON.stringify(cpuChartStatus))
+  hot.history.series.cpu_temp = [90, 92]
+  const h = M.cpuChartSeries(hot, null, { temp: "t", tempHot: "h" }, {})
+  assert.equal(h[1].hot, true)
+  assert.equal(h[1].color, "h")
+})
+
+test("coreClockShare / coBar: the core tile's clock bar and its centred Curve Optimizer bar", () => {
+  assert.equal(M.coreClockShare(2636.5, 5273), 0.5)
+  assert.equal(M.coreClockShare(6000, 5273), 1)
+  assert.equal(M.coreClockShare(null, 5273), null)
+  assert.equal(M.coreClockShare(3000, null), null)
+  assert.equal(M.coreClockShare(3000, 0), null)
+  assert.equal(M.coBar(0), null)
+  assert.equal(M.coBar(null), null)
+  assert.deepEqual(M.coBar(-30), { from: 0, to: 0.5 })
+  assert.deepEqual(M.coBar(-15), { from: 0.25, to: 0.5 })
+  assert.deepEqual(M.coBar(30), { from: 0.5, to: 1 })
+  assert.deepEqual(M.coBar(-45), { from: 0, to: 0.5 })
+})
+
+test("tileSampleText: a tile's hovered sample in its own unit", () => {
+  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, 3120), "3.1 GHz")
+  assert.equal(M.tileSampleText({ seriesName: "gpu_mhz" }, 700), "700 MHz")
+  assert.equal(M.tileSampleText({ seriesName: "gpu_mhz" }, 0, "idle"), "idle")
+  assert.equal(M.tileSampleText({ seriesName: "mem_used_pct" }, 57.2), "57 %")
+  assert.equal(M.tileSampleText({ seriesName: "fan_cpu" }, 641), "641 rpm")
+  assert.equal(M.tileSampleText({ seriesName: "fan_cpu" }, 0), "off")
+  assert.equal(M.tileSampleText({ seriesName: "cpu_mhz" }, NaN), "—")
+})

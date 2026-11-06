@@ -160,7 +160,7 @@ Column {
   // Tab walks the controls; the curve tabs are the strip above the editor,
   // so ←/→ on it switch curves.
   property int cursor: -1
-  readonly property var focusables: [fandCard, profileSeg, fanRepeater, curveTabSeg, calibrateButton, biosToggle]
+  readonly property var focusables: [fandCard, profileSeg, fanRepeater, curveTabSeg, curveEditor, calibrateButton, biosToggle]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -491,8 +491,13 @@ Column {
   // hysteresis), which trails the sensor the header shows; the editor
   // marks both so the two readings never look like a disagreement.
   CurveEditor {
+    id: curveEditor
     visible: page.fansAlive && page.tab !== null
     width: parent.width
+    // The "Points" stop: ←/→ select, Enter moves (°C, then %), and the
+    // readout over the point says which keys do what.
+    hasCursor: page.focused === curveEditor
+    keyWords: ({ select: page.strings.t("fans.curve.key.select"), temp: page.strings.t("fans.curve.key.temp"), duty: page.strings.t("fans.curve.key.duty") })
     points: page.tab ? page.tab.points : []
     currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
     liveTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).temp) : NaN

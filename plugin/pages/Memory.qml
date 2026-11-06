@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/memory.js" as Mem
+import "../lib/chart.js" as ChartLib
 import "../components"
 
 // Memory page: RAM, swap and VRAM usage, the DIMM table (SMBIOS, root
@@ -220,7 +221,12 @@ Column {
       // The current value sits with the name ("RAM  57 %"), like a tile's
       // value beside its sparkline, so the band's right edge holds only
       // the scale ("100 %").
-      text: page.strings.t("memory.ram") + (historyBand.end !== null ? "  " + historyBand.end.text : "")
+      // Hovering the band swaps in the sample under the pointer ("−32 s ·
+      // 57 %") in the same slot.
+      text: historyBand.hoverIndex >= 0
+        ? ChartLib.sampleCaption(page.ramSeries, historyBand.hoverIndex, ChartLib.historyTick(page.st ? page.st.history : null),
+            function(v) { return Model.fmt(v, 0, " %") })
+        : page.strings.t("memory.ram") + (historyBand.end !== null ? "  " + historyBand.end.text : "")
     }
 
     Rectangle {
@@ -235,6 +241,8 @@ Column {
 
       // "100 %" at the right end of the rule marking the scale top.
       readonly property var end: Mem.ramEnd(page.ramSeries)
+      // The sample under the pointer, −1 with none.
+      property int hoverIndex: -1
 
       Sparkline {
         id: ramLine
@@ -273,6 +281,23 @@ Column {
         font.pixelSize: Style.font.caption - 1
       }
 
+      // The hairline at the hovered sample.
+      Rectangle {
+        visible: historyBand.hoverIndex >= 0
+        x: ramLine.x + Math.round(ChartLib.xAt(historyBand.hoverIndex, 0, ramLine.width, page.ramSeries.length))
+        y: ramLine.y
+        width: 1
+        height: ramLine.height
+        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.5)
+      }
+
+      MouseArea {
+        anchors.fill: ramLine
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+        onPositionChanged: function(mouse) { historyBand.hoverIndex = ChartLib.indexAt(mouse.x, 0, ramLine.width, page.ramSeries.length) }
+        onExited: historyBand.hoverIndex = -1
+      }
     }
   }
 

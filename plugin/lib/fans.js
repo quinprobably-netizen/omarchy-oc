@@ -301,6 +301,49 @@ function liveReadoutText(held, p) {
   return "smoothed " + readoutText(held, p)
 }
 
+// ---- keyboard on the curve (CurveEditor's "Points" stop) ------------------
+// ←/→ select a point; Enter steps the mode select → temperature (←/→ move
+// it 1 °C) → duty (←/→ move it 5 %) → select. Every nudge goes through
+// movePoint, so the curve keeps the daemon's rules.
+var KEY_MODES = ["select", "temp", "duty"]
+var KEY_STEP_C = 1
+var KEY_STEP_PCT = 5
+
+function nextKeyMode(mode) {
+  var i = KEY_MODES.indexOf(String(mode))
+  return KEY_MODES[(i + 1) % KEY_MODES.length]
+}
+
+// The point nearest temperature `t` (the cursor starts on the one the
+// curve is read at now), 0 without a temperature; −1 with no points.
+function nearestPoint(points, t) {
+  var pts = points || []
+  if (pts.length === 0) return -1
+  var x = Number(t)
+  if (!isFinite(x)) return 0
+  var best = 0
+  for (var i = 1; i < pts.length; i++) if (Math.abs(pts[i][0] - x) < Math.abs(pts[best][0] - x)) best = i
+  return best
+}
+
+// Point `index` moved by `dt` °C and `dp` %, clamped like a drag; null
+// when the clamp leaves it where it was (nothing to send).
+function nudgePoint(points, index, dt, dp) {
+  var pts = points || []
+  if (index < 0 || index >= pts.length) return null
+  var out = movePoint(pts, index, Number(pts[index][0]) + (dt || 0), Number(pts[index][1]) + (dp || 0))
+  return out[index][0] === Number(pts[index][0]) && out[index][1] === Number(pts[index][1]) ? null : out
+}
+
+// The readout while the keyboard holds a point: its value and what the
+// keys do in this mode. `words` {select: "Enter: move", temp: "←/→ 1 °C ·
+// Enter: duty", duty: "←/→ 5 % · Enter: done"}.
+function keyReadoutText(t, p, mode, words) {
+  var w = words || {}
+  var hint = w[mode] !== undefined ? w[mode] : ""
+  return readoutText(t, p) + (hint !== "" ? " · " + hint : "")
+}
+
 // The temperature up to which the curve commands 0 % (its stop zone), or
 // null when it never does. The curve is flat left of its first point.
 function stopZoneEnd(points) {
@@ -466,6 +509,8 @@ if (typeof module !== "undefined") {
     sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, curveSource: curveSource, axisLabel: axisLabel,
     stopZoneEnd: stopZoneEnd, stopMeaning: stopMeaning, stopZoneLabel: stopZoneLabel, stopText: stopText,
     followsText: followsText, commandShare: commandShare, commandText: commandText,
-    readoutText: readoutText, liveReadoutText: liveReadoutText, forkNote: forkNote
+    readoutText: readoutText, liveReadoutText: liveReadoutText, forkNote: forkNote,
+    KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
+    nudgePoint: nudgePoint, keyReadoutText: keyReadoutText
   }
 }

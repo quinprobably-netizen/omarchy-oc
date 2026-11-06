@@ -47,7 +47,9 @@ Column {
   readonly property var inflight: root.inflightChanges
   readonly property var shownMax: Gpu.shownClock("max", liveChanges, gpuTune, knobs, inflight)
   readonly property var shownMin: Gpu.shownClock("min", liveChanges, gpuTune, knobs, inflight)
-  readonly property var clients: Gpu.gpuClients(st)
+  // Each program's VRAM as a share of the card's (info.json's ReBAR size,
+  // else what is in use), with its engine time.
+  readonly property var clients: Gpu.clientRows(st, info)
   readonly property string throttle: Gpu.throttleText(st)
   // The chart in the panel's data roles: the clock in the data tint, the
   // temperature neutral until the GPU is hot (throttling, or at 90 °C),
@@ -56,7 +58,8 @@ Column {
   readonly property var chartSeries: Gpu.chartSeries(st,
     { clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) },
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
-      idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max") },
+      idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max"),
+      hot: strings.t("gpu.chart.hot") },
     ChartLib.holdBlips)
   // Three sliders share one readout width so their tracks line up; the
   // widest line is a note with its reset link, "650 MHz stock reset".
@@ -74,7 +77,7 @@ Column {
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   property int cursor: -1
-  readonly property var focusables: [powerSlider, maxSlider, minSlider, profileSeg]
+  readonly property var focusables: [chart, powerSlider, maxSlider, minSlider, profileSeg]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -120,9 +123,13 @@ Column {
   // ---- chart ----
   // Three equal strips (clock, temperature, power); the window note
   // comes from the pushed history's sample count and tick, not a
-  // constant.
+  // constant. Hover (or the cursor, ←/→) reads a past sample.
   Chart {
+    id: chart
     visible: page.shown
+    hasCursor: page.focused === chart
+    tick: ChartLib.historyTick(page.st ? page.st.history : null)
+    accent: page.accent
     width: parent.width
     height: Style.space(184)
     series: page.chartSeries
@@ -297,9 +304,11 @@ Column {
   Repeater {
     model: page.shown ? page.clients : []
 
-    // One row per program: name | engine-time bar | VRAM | %. The bar is
-    // the same 6 px track as the Memory page's usage rows, so a share of
-    // the GPU reads the same way a share of RAM does.
+    // One row per program: name | VRAM | share bar | engine %. The bar is
+    // the program's VRAM as a share of the card's (Gpu.clientRows), on the
+    // same 6 px track as the Memory page's usage rows, so a share of VRAM
+    // reads the way a share of RAM does; engine time is the dim figure at
+    // the end.
     Item {
       id: client
       required property var modelData
@@ -309,9 +318,8 @@ Column {
       Text {
         id: clientName
         anchors.left: parent.left
-        anchors.right: clientBar.left
-        anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
+        width: Style.space(120)
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: String(client.modelData.name)
@@ -319,12 +327,26 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
+      Text {
+        id: clientVram
+        anchors.left: clientName.right
+        anchors.leftMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Style.space(64)
+        horizontalAlignment: Text.AlignRight
+        textFormat: Text.PlainText
+        text: Gpu.fmtVram(client.modelData.vram)
+        color: page.fg
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
       Rectangle {
         id: clientBar
-        anchors.right: clientVram.left
-        anchors.rightMargin: Style.space(8)
+        anchors.left: clientVram.right
+        anchors.leftMargin: Style.space(10)
+        anchors.right: clientBusy.left
+        anchors.rightMargin: Style.space(10)
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(96)
         height: Style.space(6)
         radius: height / 2
         color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
@@ -333,23 +355,10 @@ Column {
           anchors.left: parent.left
           height: parent.height
           radius: parent.radius
-          width: parent.width * Math.max(0, Math.min(1, Number(client.modelData.busy) / 100))
+          width: parent.width * client.modelData.share
           color: page.root.dataColor
           Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         }
-      }
-      Text {
-        id: clientVram
-        anchors.right: clientBusy.left
-        anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(64)
-        horizontalAlignment: Text.AlignRight
-        textFormat: Text.PlainText
-        text: Gpu.fmtVram(client.modelData.vram)
-        color: page.dim
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
       }
       Text {
         id: clientBusy
@@ -359,7 +368,7 @@ Column {
         horizontalAlignment: Text.AlignRight
         textFormat: Text.PlainText
         text: Model.fmt(client.modelData.busy, 0, " %")
-        color: page.fg
+        color: page.dim
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }

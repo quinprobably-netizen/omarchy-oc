@@ -7,6 +7,7 @@ import "../Model.js" as Model
 import "../lib/auto.js" as Auto
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
+import "../lib/chart.js" as ChartLib
 import "../components"
 
 // Overview page: header with the CPU temperature, the
@@ -47,6 +48,8 @@ Column {
   readonly property var gpu: Model.gpuTile(st, strings.t("gpu.idle"))
   readonly property var mem: Model.memTile(st)
   readonly property var fans: Model.fansTile(st, fanMax)
+  // Seconds per history sample: the tiles' hover captions ("−32 s · 3.1 GHz").
+  readonly property real tick: ChartLib.historyTick(st ? st.history : null)
   readonly property string held: Model.heldUntilReboot(st)
   readonly property var cpuTemp: st ? Model.cpuTemp(st) : null
   readonly property var cpuMax: st && st.watchdog ? Model.num(st.watchdog.cpu_max_c) : null
@@ -298,6 +301,7 @@ Column {
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
       values: Model.tileSeries(page.st, page.cpu)
       min: page.cpu.min; max: page.cpu.max; ceiling: page.cpu.ceiling
+      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.cpu, v, page.strings.t("gpu.idle")) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 0
       onClicked: page.root.showPage("cpu")
@@ -308,6 +312,7 @@ Column {
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
       values: Model.tileSeries(page.st, page.gpu)
       min: page.gpu.min; max: page.gpu.max; ceiling: page.gpu.ceiling
+      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.gpu, v, page.strings.t("gpu.idle")) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 1
       onClicked: page.root.showPage("gpu")
@@ -318,6 +323,7 @@ Column {
       title: page.mem.title; value: page.mem.value; sub: page.mem.sub
       values: Model.tileSeries(page.st, page.mem)
       min: page.mem.min; max: page.mem.max; ceiling: page.mem.ceiling
+      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.mem, v, page.strings.t("gpu.idle")) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 2
       onClicked: page.root.showPage("memory")
@@ -328,6 +334,7 @@ Column {
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
       values: Model.tileSeries(page.st, page.fans)
       min: page.fans.min; max: page.fans.max; ceiling: page.fans.ceiling
+      tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.fans, v, page.strings.t("gpu.idle")) }
       foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 3
       onClicked: page.root.showPage("fans")

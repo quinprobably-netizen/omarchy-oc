@@ -43,6 +43,13 @@ Grid {
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
   property color okColor: accent
+  // Data marks: the clock bar along each tile's bottom edge (the core's
+  // clock over `ceilingMhz`, the driver ceiling; none without one or with
+  // `showClock` off) and the small centred Curve Optimizer bar under a
+  // non-zero offset (0 at the centre, −30 at the left end, +30 at the
+  // right; Model.coBar).
+  property color dataColor: accent
+  property var ceilingMhz: null
   property string fontFamily: Style.font.family
 
   signal tapped(int core)
@@ -141,6 +148,7 @@ Grid {
         }
 
         Text {
+          id: coText
           width: parent.width
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
@@ -151,6 +159,30 @@ Grid {
           font.family: grid.fontFamily
           font.pixelSize: Style.font.subtitle
           font.bold: true
+
+          // The offset's size against the ±30 range, in the line's
+          // descent (no extra row): a faint track and, from its centre,
+          // the value's share, in the value's own colour.
+          Item {
+            id: coTrack
+            readonly property var span: Model.coBar(tile.modelData.co)
+            visible: span !== null
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            width: Math.round(parent.width * 0.6)
+            height: Math.max(2, Style.space(2))
+
+            Rectangle {
+              anchors.fill: parent
+              color: Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.1)
+            }
+            Rectangle {
+              x: coTrack.span ? Math.round(coTrack.span.from * coTrack.width) : 0
+              width: coTrack.span ? Math.max(1, Math.round((coTrack.span.to - coTrack.span.from) * coTrack.width)) : 0
+              height: parent.height
+              color: tile.beyond ? grid.urgent : tile.marked ? grid.accent : grid.dataColor
+            }
+          }
         }
 
         Text {
@@ -172,12 +204,26 @@ Grid {
       }
 
       Rectangle {
+        id: verdictStrip
         visible: tile.modelData.test !== null && tile.modelData.test !== undefined
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Math.max(2, Style.space(2))
         color: tile.verdict
+      }
+
+      // The clock bar: the core's clock over the ceiling, 2 px along the
+      // bottom edge, stacked on the verdict strip when one shows.
+      Rectangle {
+        readonly property var share: grid.showClock ? Model.coreClockShare(tile.modelData.mhz, grid.ceilingMhz) : null
+        visible: share !== null
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: verdictStrip.visible ? verdictStrip.height : 0
+        width: share !== null ? Math.round(parent.width * share) : 0
+        height: Math.max(2, Style.space(2))
+        color: grid.dataColor
       }
 
       MouseArea {

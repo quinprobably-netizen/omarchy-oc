@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/focus.js" as Focus
+import "../lib/chart.js" as ChartLib
 import "../components"
 
 // CPU page: amd-pstate mode, governor, EPP, boost, SMT and C-state
@@ -121,7 +122,7 @@ Column {
   property int cursor: -1
   property var limitItems: []
   property var clockItems: []
-  readonly property var focusables: [modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]
+  readonly property var focusables: [cpuChart, modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]
     .concat(clockItems)
     .concat(limitItems)
     .concat([coAllStepper, coreBox, coreStepper])
@@ -161,6 +162,40 @@ Column {
     value: page.head.value
     valueLabel: page.head.valueLabel
     valueUrgent: page.head.urgent
+  }
+
+  // ---- live chart ----
+  // The GPU chart's anatomy for the CPU: clock (to the driver ceiling),
+  // temperature (to the Tctl limit) and package power (to PPT), three
+  // equal bands over the pushed history (Model.cpuChartSeries).
+  SectionLabel {
+    visible: page.alive && cpuChart.sampleCount > 1
+    root: page.root
+    width: parent.width
+    text: page.strings.t("cpu.live")
+    hint: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.live.hint").arg(Model.historySpan(page.st)) : ""
+  }
+
+  Chart {
+    id: cpuChart
+    visible: page.alive && sampleCount > 1
+    width: parent.width
+    height: Style.space(140)
+    hasCursor: page.focused === cpuChart
+    series: Model.cpuChartSeries(page.st, page.tune,
+      { clock: String(page.root.dataColor), temp: String(page.root.tempColor), tempHot: String(page.urgent), power: String(page.root.powerColor) },
+      { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
+        max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
+        spec: page.strings.t("cpu.chart.spec") })
+    weights: [1, 1, 1]
+    tick: ChartLib.historyTick(page.st ? page.st.history : null)
+    nowText: page.strings.t("gpu.chart.now")
+    // The section hint names the window, so the axis row's left end stays
+    // empty; "−1 min" and "now" still read the direction of time.
+    note: ""
+    foreground: page.fg
+    accent: page.accent
+    fontFamily: page.fontFamily
   }
 
   // ---- live knobs ----
@@ -545,6 +580,8 @@ Column {
       failed: page.tiles.filter(function(t) { return page.rowError("smu.co_cores." + t.core) !== "" && !t.staged }).map(function(t) { return t.core })
       enabled: page.smuOk
       okColor: page.root.okColor
+      dataColor: page.root.dataColor
+      ceilingMhz: Model.cpuChartRefs(page.st, page.tune).ceiling
       foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
       onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
     }

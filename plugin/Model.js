@@ -466,6 +466,77 @@ function cpuTile(st) {
   }
 }
 
+// ---- CPU chart (pages/Cpu.qml "Live", the Test page's trace) ----------------
+// The same three-band anatomy as the GPU chart (lib/gpu.js chartSeries):
+// clock, temperature, power, each on a pinned scale with its ceiling as a
+// dashed, labelled line.
+
+// The lines the CPU bands are measured against:
+//   ceiling   the driver's top clock (cpuinfo_max_freq, "max 5273 MHz")
+//   tctl      the Tctl limit in force: the profile's or the PM table's,
+//             else the stock or AMD's spec value, else the part's Tjmax
+//   ppt       the PPT (fast) limit in force, else stock/spec; `pptSpec`
+//             when it is AMD's spec figure, not one the SMU reported
+function cpuChartRefs(st, tune) {
+  var k = st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
+  var ceiling = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
+  var spec = cpuSpec(st)
+  var t = limitView(st, "tctl", "smu.tctl_c", tune, null)
+  var tctl = t.value !== null ? t.value : t.stock !== null ? t.stock : spec && num(spec.tjmax) !== null ? num(spec.tjmax) : null
+  var f = limitView(st, "fast", "smu.fast_w", tune, null)
+  var ppt = f.value !== null ? f.value : f.stock
+  return { ceiling: ceiling, tctl: tctl, ppt: ppt, pptSpec: f.value === null && f.stockSpec }
+}
+
+var CPU_CHART_RATIO = 1.2
+var CPU_TEMP_MAX_C = 100
+
+// The CPU chart's bands from status.history (cpu_mhz, cpu_temp, cpu_w):
+// [{key, values, color, label, value, min, max, fill, limit, limitAt, hot,
+// unit, digits}] for components/Chart.qml, each limit line inside its band
+// (the scale tops are 1.2 × the line, so its tag clears the header row).
+// `colors` {clock, temp, tempHot,
+// power}; `labels` {clock, temp, power, max: "max", tctl: "Tctl limit",
+// ppt: "PPT", spec: "%1 spec"}. The temperature turns `tempHot` within
+// 5 °C of the Tctl limit (the page header's rule). Without a PPT figure the
+// power band scales to its data and says its top in the tag.
+function cpuChartSeries(st, tune, colors, labels) {
+  var c = colors || {}
+  var l = labels || {}
+  var refs = cpuChartRefs(st, tune)
+  var mhz = series(st, "cpu_mhz"), temp = series(st, "cpu_temp"), w = series(st, "cpu_w")
+  var lastOf = function(vals) {
+    for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
+    return null
+  }
+  var clockTop = refs.ceiling !== null ? refs.ceiling : CPU_MHZ_FALLBACK
+  var lastT = lastOf(temp)
+  var hot = lastT !== null && refs.tctl !== null && lastT >= refs.tctl - 5
+  var powerTop
+  if (refs.ppt !== null && refs.ppt > 0) powerTop = Math.round(refs.ppt * CPU_CHART_RATIO)
+  else {
+    var peak = 0
+    for (var j = 0; j < w.length; j++) if (isFinite(w[j]) && w[j] > peak) peak = w[j]
+    powerTop = Math.max(50, Math.ceil(peak * 1.25 / 10) * 10)
+  }
+  var pptText = refs.ppt === null ? "" : refs.pptSpec
+    ? String(l.spec || "%1 spec").replace("%1", fmt(refs.ppt, 0, " W"))
+    : (l.ppt || "PPT") + " " + fmt(refs.ppt, 0, " W")
+  return [
+    { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
+      value: fmt(lastOf(mhz), 0, " MHz"), min: 0, max: Math.round(clockTop * CPU_CHART_RATIO), fill: true,
+      limit: (l.max || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop, unit: " MHz", digits: 0 },
+    { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
+      value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.ceil(refs.tctl * CPU_CHART_RATIO / 10) * 10 : CPU_TEMP_MAX_C, fill: true,
+      limit: refs.tctl !== null ? (l.tctl || "Tctl limit") + " " + fmt(refs.tctl, 0, " °C") : "",
+      limitAt: refs.tctl, hot: hot, unit: " °C", digits: 0 },
+    { key: "power", values: w, color: c.power || "#ff6b8b",
+      label: pptText !== "" ? (l.power || "Power") : (l.power || "Power") + " · " + fmt(powerTop, 0, " W"),
+      value: fmt(lastOf(w), 0, " W"), min: 0, max: powerTop, fill: true,
+      limit: pptText, limitAt: refs.ppt, unit: " W", digits: 0 }
+  ]
+}
+
 // The sparkline's ceiling, printed in the tile's corner so the line's
 // height can be read as magnitude: "5.0 GHz", "100 %", "1.7k rpm".
 function ceilingGhz(mhz) {
@@ -533,6 +604,20 @@ function tileSeries(st, tile) {
     i = j - 1
   }
   return out
+}
+
+// One past sample of a tile's sparkline as its hover caption shows it
+// ("3.1 GHz", "700 MHz" or `idleText` for a sleeping GPU, "57 %",
+// "641 rpm"), by the tile's series.
+function tileSampleText(tile, v, idleText) {
+  var n = num(v)
+  if (n === null) return "—"
+  var name = tile ? tile.seriesName : ""
+  if (name === "cpu_mhz") return (n / 1000).toFixed(1) + " GHz"
+  if (name === "gpu_mhz") return n === 0 ? (idleText || "idle") : fmt(n, 0, " MHz")
+  if (name === "mem_used_pct") return fmt(n, 0, " %")
+  if (name === "fan_cpu") return n === 0 ? "off" : fmt(n, 0, " rpm")
+  return fmt(n, 0)
 }
 
 function memTile(st) {
@@ -730,6 +815,26 @@ function coreMhz(core, clocks) {
 function fmtGhz(mhz) {
   var n = num(mhz)
   return n === null ? "" : (n / 1000).toFixed(2) + " GHz"
+}
+
+// A core tile's clock bar along its bottom edge: the clock as a share of
+// the driver ceiling (0..1), or null when either is unknown.
+function coreClockShare(mhz, ceilingMhz) {
+  var m = num(mhz), c = num(ceilingMhz)
+  if (m === null || c === null || c <= 0) return null
+  return Math.max(0, Math.min(1, m / c))
+}
+
+// The small centred bar under a core's Curve Optimizer value: {from, to}
+// as shares of its track, 0 at the centre (0.5), −30 at the left end and
+// +30 at the right (CO_BAR_SPAN; deeper values pin to the end). Null at 0,
+// where there is nothing to draw.
+var CO_BAR_SPAN = 30
+function coBar(co) {
+  var v = num(co)
+  if (v === null || v === 0) return null
+  var f = Math.max(-1, Math.min(1, v / CO_BAR_SPAN)) / 2
+  return f < 0 ? { from: 0.5 + f, to: 0.5 } : { from: 0.5, to: 0.5 + f }
 }
 
 // The profile's last CPU test as one line under the core grid:
@@ -1414,6 +1519,8 @@ if (typeof module !== "undefined") {
     HELD_MARK: HELD_MARK, editNote: editNote,
     limitRange: limitRange, modeOptions: modeOptions, governorOptions: governorOptions, cpuPolicyView: cpuPolicyView,
     cpuClockView: cpuClockView, clampCpuClock: clampCpuClock, rowErrors: rowErrors, coStageNoop: coStageNoop, bestCores: bestCores,
-    SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply
+    SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply,
+    cpuChartRefs: cpuChartRefs, cpuChartSeries: cpuChartSeries, CPU_CHART_RATIO: CPU_CHART_RATIO,
+    coreClockShare: coreClockShare, coBar: coBar, CO_BAR_SPAN: CO_BAR_SPAN, tileSampleText: tileSampleText
   }
 }
