@@ -131,42 +131,88 @@ test("gpuHeadline: vendor, PCIe generation, ReBAR; the temperature figure labell
   assert.equal(G.gpuHeadline(status, evil).caption, "‹b›x‹/b› · PCIe 3.0 ×16")
 })
 
-test("chartSeries: the three series with their own scales, each label over its scale top", () => {
-  const s = G.chartSeries(status, { clock: "#b57bff", temp: "#e8c26a", power: "#ff6b8b" })
+test("chartSeries: three strips on pinned scales, live values only, the PL1 as the power limit", () => {
+  const labels = { clock: "Clock", temp: "Temp", power: "Power", idle: "idle", limit: "PL1" }
+  const s = G.chartSeries(status, { clock: "#b57bff", temp: "#e8c26a", power: "#ff6b8b" }, labels)
   assert.equal(s.length, 3)
-  // A null sample is a gap; the clock scale is 0..rp0.
+  assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
+  assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
+  // A null sample is a gap; the clock scale is 0..rp0 and the band is filled.
   assert.deepEqual(s[0].values, [600, 600, NaN, 2400])
   assert.equal(s[0].color, "#b57bff")
-  assert.equal(s[0].label, "2400 / 2400 MHz")
-  assert.deepEqual([s[0].min, s[0].max], [0, 2400])
+  assert.equal(s[0].value, "2400 MHz")
+  assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit], [0, 2400, true, ""])
+  // The temperature scale is 0..100 with no limit claimed (xe gives none).
+  assert.equal(s[1].value, "40 °C")
+  assert.deepEqual([s[1].min, s[1].max, s[1].fill, s[1].limit], [0, 100, false, ""])
+  // Power: 0..the PL1 in force, the limit line labelled.
+  assert.equal(s[2].value, "120 W")
+  assert.deepEqual([s[2].min, s[2].max, s[2].fill, s[2].limit], [0, 150, false, "PL1"])
+  // No value ever carries the scale top ("44 / 250 W" read as a 250 W limit).
+  for (const x of s) assert.ok(!x.value.includes("/"), x.value)
   // xe reports act_mhz 0 while the GT sleeps in rc6: plotted as 0 (the
-  // floor), not a gap, and the legend says "idle" while the latest sample
+  // floor), not a gap, and the value says "idle" while the latest sample
   // is one.
   const idle = { history: { series: { gpu_mhz: [600, 0, 600, 0] } } }
-  const si = G.chartSeries(idle, {}, "idle")
+  const si = G.chartSeries(idle, {}, labels)
   assert.deepEqual(si[0].values, [600, 0, 600, 0])
-  assert.equal(si[0].label, "idle / 4000 MHz")
-  assert.equal(G.chartSeries(idle, {})[0].label, "idle / 4000 MHz")
-  assert.equal(G.chartSeries({ history: { series: { gpu_mhz: [0, 600] } } }, {})[0].label, "600 / 4000 MHz")
-  assert.equal(s[1].label, "40 / 100 °C")
-  assert.deepEqual([s[1].min, s[1].max], [0, 100])
-  assert.equal(s[2].label, "120 / 250 W")
-  assert.deepEqual([s[2].min, s[2].max], [0, 250])
-  // The power scale is the PL1 slider's top, so the line and the slider agree.
-  const big = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
-  assert.equal(G.chartSeries(big, {})[2].label, "10 / 390 W")
-  assert.equal(G.chartSeries(big, {})[2].max, 390)
+  assert.equal(si[0].value, "idle")
+  assert.equal(si[0].max, 4000)
+  assert.equal(G.chartSeries(idle, {})[0].value, "idle")
+  assert.equal(G.chartSeries({ history: { series: { gpu_mhz: [0, 600] } } }, {})[0].value, "600 MHz")
+  // A raised PL1 raises the power scale with it; an unknown PL1 falls
+  // back to the slider's top with no limit line.
+  const raised = { gpu: { stock_power_w: 150, knobs: { power_w: 200 } }, history: { series: { gpu_w: [10] } } }
+  assert.deepEqual([G.chartSeries(raised, {})[2].max, G.chartSeries(raised, {})[2].limit], [200, "PL1"])
+  const nopl = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
+  assert.deepEqual([G.chartSeries(nopl, {})[2].max, G.chartSeries(nopl, {})[2].limit], [390, ""])
   const empty = G.chartSeries(null, {})
   assert.equal(empty.length, 3)
   assert.deepEqual(empty[0].values, [])
-  assert.equal(empty[0].label, "— / 4000 MHz")
-  assert.equal(empty[1].label, "— / 100 °C")
+  assert.deepEqual(empty.map(x => x.value), ["— MHz", "— °C", "— W"])
+  assert.deepEqual(empty.map(x => x.label), ["Clock", "Temp", "Power"])
+})
+
+test("windowText: the note comes from the pushed sample count and tick, not a constant", () => {
+  const t = []
+  for (let i = 0; i < 120; i++) t.push(1000 + i)
+  assert.equal(G.windowSeconds({ history: { t, series: {} } }), 120)
+  assert.equal(G.windowText({ history: { t, series: {} } }), "last 2 min")
+  assert.equal(G.windowText({ history: { t, series: {} } }, "past"), "past 2 min")
+  // 180 samples at 1 Hz is 3 min; 45 samples is said in seconds.
+  assert.equal(G.windowText({ history: { t: t.concat(t.slice(0, 60).map(x => x + 120)) } }), "last 3 min")
+  assert.equal(G.windowText({ history: { t: t.slice(0, 45) } }), "last 45 s")
+  // A 2 s tick doubles the window; no times falls back to 1 s per sample.
+  assert.equal(G.windowText({ history: { t: t.map(x => x * 2) } }), "last 4 min")
+  assert.equal(G.windowText({ history: { series: { gpu_w: t.slice(0, 60) } } }), "last 1 min")
+  // Nothing pushed yet: no note.
+  assert.equal(G.windowText({ history: { t: [], series: {} } }), "")
+  assert.equal(G.windowText(null), "")
+})
+
+test("captionWith / powerReadout", () => {
+  assert.equal(G.captionWith("Arc A580", "edits save to custom"), "Arc A580 · edits save to custom")
+  assert.equal(G.captionWith("Arc A580", ""), "Arc A580")
+  assert.equal(G.captionWith("", "edits save to custom"), "edits save to custom")
+  // The PL1 readout names stock only when the limit in force is stock
+  // and nothing is staged over it.
+  assert.equal(G.powerReadout(150, 150, false, "stock"), "150 W · stock")
+  assert.equal(G.powerReadout(150, 150, false), "150 W · stock")
+  assert.equal(G.powerReadout(150, 150, true, "stock"), "")
+  assert.equal(G.powerReadout(180, 150, false, "stock"), "")
+  assert.equal(G.powerReadout(null, 150, false, "stock"), "")
+  assert.equal(G.powerReadout(150, null, false, "stock"), "")
 })
 
 test("profileOptions and throttleText", () => {
+  // "base" is the driver's default and is labelled so; the value stays raw.
+  assert.deepEqual(G.profileOptions(status.gpu.knobs, { base: "default" }), [
+    { value: "base", label: "default" }, { value: "power_saving", label: "power saving" },
+  ])
   assert.deepEqual(G.profileOptions(status.gpu.knobs), [
     { value: "base", label: "base" }, { value: "power_saving", label: "power saving" },
   ])
+  assert.deepEqual(G.profileOptions({ power_profiles: ["<x>"] }, { base: "default" }), [{ value: "<x>", label: "‹x›" }])
   assert.deepEqual(G.profileOptions(null), [])
   assert.equal(G.throttleText(status), "")
   const hot = { gpu: { reading: { throttled: true, throttle_reasons: ["thermal", "<x>"] } } }

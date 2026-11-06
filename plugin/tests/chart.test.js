@@ -43,3 +43,62 @@ test("sampleCount: the longest series sets the time axis", () => {
   assert.equal(C.sampleCount([]), 0)
   assert.equal(C.sampleCount(null), 0)
 })
+
+test("bridge: gaps of at most maxGap between finite samples carry the previous value", () => {
+  // One dropped reading in a run: filled with the value before it.
+  assert.deepEqual(C.bridge([1, 2, NaN, 4, 5], 2), [1, 2, 2, 4, 5])
+  assert.deepEqual(C.bridge([1, null, "", 4], 2), [1, 1, 1, 4])
+  // Three missing is longer than maxGap 2: the gap stays.
+  assert.deepEqual(C.bridge([1, NaN, NaN, NaN, 5], 2), [1, NaN, NaN, NaN, 5])
+  // Leading and trailing gaps are never bridged (nothing to carry / to reach).
+  assert.deepEqual(C.bridge([NaN, 1, 2, NaN], 2), [NaN, 1, 2, NaN])
+  // maxGap 0 or nothing changes nothing; the input is not mutated.
+  const src = [1, NaN, 3]
+  assert.deepEqual(C.bridge(src, 0), [1, NaN, 3])
+  assert.deepEqual(C.bridge(src, undefined), [1, NaN, 3])
+  assert.deepEqual(C.bridge(src, 1), [1, 1, 3])
+  assert.deepEqual(src, [1, NaN, 3])
+  assert.deepEqual(C.bridge(null, 2), [])
+})
+
+test("segments with maxGap: a sparse-by-one line is one run, genuinely sparse data stays dots", () => {
+  // gpu_w with 1-sample holes every few samples: without bridging every
+  // run is shorter than minRun and the line is stipple.
+  const holey = [40, 41, NaN, 42, 43, NaN, 44, 45, NaN, 46]
+  assert.deepEqual(C.segments(holey, 4), [
+    { start: 0, end: 1, dots: true }, { start: 3, end: 4, dots: true },
+    { start: 6, end: 7, dots: true }, { start: 9, end: 9, dots: true },
+  ])
+  assert.deepEqual(C.segments(holey, 4, 2), [{ start: 0, end: 9, dots: false }])
+  // Lone samples five apart are still dots: the gaps are too long to bridge.
+  assert.deepEqual(C.segments([1, NaN, NaN, NaN, NaN, 2, NaN, NaN, NaN, NaN, 3], 4, 2), [
+    { start: 0, end: 0, dots: true }, { start: 5, end: 5, dots: true }, { start: 10, end: 10, dots: true },
+  ])
+})
+
+test("bandY: the scale's low end at the band's bottom pad, the high end at its top pad, clamped", () => {
+  const sc = { lo: 0, hi: 100 }
+  assert.equal(C.bandY(0, sc, 40, 30, 12, 3), 67)
+  assert.equal(C.bandY(100, sc, 40, 30, 12, 3), 52)
+  assert.equal(C.bandY(50, sc, 40, 30, 12, 3), 59.5)
+  assert.equal(C.bandY(250, sc, 40, 30, 12, 3), 52)
+  assert.equal(C.bandY(-5, sc, 40, 30, 12, 3), 67)
+  // A degenerate scale sits on the floor rather than dividing by zero.
+  assert.equal(C.bandY(5, { lo: 5, hi: 5 }, 0, 30, 0, 0), 30)
+})
+
+test("lastFinite: the latest real sample, skipping trailing gaps", () => {
+  assert.equal(C.lastFinite([1, 2, NaN, "7", null]), 7)
+  assert.equal(C.lastFinite([0]), 0)
+  assert.equal(C.lastFinite([NaN, null]), null)
+  assert.equal(C.lastFinite([]), null)
+  assert.equal(C.lastFinite(null), null)
+})
+
+test("bands: n equal strips with a separator gap between them, filling the height", () => {
+  assert.deepEqual(C.bands(3, 110, 1), [{ top: 0, height: 36 }, { top: 37, height: 36 }, { top: 74, height: 36 }])
+  assert.deepEqual(C.bands(3, 112, 1), [{ top: 0, height: 37 }, { top: 38, height: 36 }, { top: 75, height: 37 }])
+  assert.deepEqual(C.bands(1, 50, 1), [{ top: 0, height: 50 }])
+  assert.deepEqual(C.bands(0, 50, 1), [])
+  assert.deepEqual(C.bands(2, 21, 1), [{ top: 0, height: 10 }, { top: 11, height: 10 }])
+})
