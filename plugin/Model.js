@@ -428,7 +428,12 @@ function automationParts(st, cpuThrottleC) {
   var head
   if (st.auto_switch && st.auto_profile) head = "Auto → " + profileLabel(st.auto_profile)
   else head = (st.auto_switch ? "Auto on" : "Auto off") + " · base " + profileLabel(st.base)
-  if (fault !== "") return { text: head + " · " + (rules === 0 ? "" : ruleText + " · "), fault: fault }
+  // With a fault the line must keep the fault (and the health counts after
+  // it) whole: drop the base profile rather than eliding mid-word.
+  if (fault !== "") {
+    var shortHead = st.auto_switch && st.auto_profile ? head : (st.auto_switch ? "Auto on" : "Auto off")
+    return { text: shortHead + " · " + (rules === 0 ? "" : ruleText + " · "), fault: fault }
+  }
   return { text: head + " · " + ruleText + " · " + wd, fault: fault }
 }
 

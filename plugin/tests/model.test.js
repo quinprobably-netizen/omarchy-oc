@@ -206,10 +206,10 @@ test("automation line", () => {
 
 test("automation line: a CPU trip above the throttle point is a fault, split off for urgent colour", () => {
   const wd = (cpu) => ({ ...status, watchdog: { enabled: true, cpu_max_c: cpu, gpu_max_c: 100 } })
-  assert.equal(M.automationLine(wd(98), 95), "Auto off · base Balanced · 1 rule · watchdog can't fire", "98 °C is above the 95 °C throttle point: the CPU holds itself under it")
+  assert.equal(M.automationLine(wd(98), 95), "Auto off · 1 rule · watchdog can't fire", "98 °C is above the 95 °C throttle point: the CPU holds itself under it")
   assert.deepEqual(M.automationParts(wd(98), 95), { text: "Auto off · base Balanced · 1 rule · ", fault: "watchdog can't fire" }, "the line ends with the separator, the fault segment is apart")
   // With a fault the neutral part drops "no rules", so nothing elides.
-  assert.deepEqual(M.automationParts({ ...wd(98), rules: [] }, 95), { text: "Auto off · base Balanced · ", fault: "watchdog can't fire" })
+  assert.deepEqual(M.automationParts({ ...wd(98), rules: [] }, 95), { text: "Auto off · ", fault: "watchdog can't fire" })
   assert.deepEqual(M.automationParts(wd(90), 95), { text: "Auto off · base Balanced · 1 rule · watchdog on", fault: "" }, "no fault: everything in the line")
   assert.deepEqual(M.automationParts(null), { text: "", fault: "" })
   assert.equal(M.automationLine(wd(95), 95), "Auto off · base Balanced · 1 rule · watchdog on", "at the throttle point it trips on sustained throttling")
