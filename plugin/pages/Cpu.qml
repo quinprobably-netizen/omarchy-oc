@@ -5,9 +5,9 @@ import "../Model.js" as Model
 import "../lib/focus.js" as Focus
 import "../components"
 
-// CPU page: amd-pstate mode, EPP, boost, SMT and C-state controls (live),
-// SMU power limits with the stock tick (staged), and the Curve Optimizer
-// core grid (staged, except back to 0 which is stock).
+// CPU page: amd-pstate mode, governor, EPP, boost, SMT and C-state
+// controls and the clock limits (live), SMU power limits with the stock
+// tick (staged), and the Curve Optimizer core grid (staged, a reset too).
 Column {
   id: page
 
@@ -45,12 +45,35 @@ Column {
   readonly property bool hasDense: !!(knobs && knobs.has_dense)
   readonly property var readoutWords: ({
     held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
-    stock: strings.t("cpu.stock"), spec: strings.t("cpu.limit.spec"), boot: strings.t("cpu.limit.stock")
+    stock: strings.t("cpu.stock"), spec: strings.t("cpu.limit.spec"), boot: strings.t("cpu.limit.stock"),
+    noSpec: strings.t("cpu.limit.no_spec")
   })
   // A built-in profile forks into "custom" on the first live edit: the
   // live section's hint says so.
   readonly property string editNote: Model.editNote(st)
   readonly property int coAllValue: Model.coAll(tune, stagedChanges)
+  // Governor and/or EPP, by amd-pstate mode.
+  readonly property var policy: Model.cpuPolicyView(knobs)
+  // The last apply's failed writes, by page key ("smu.fast_w": "SMU
+  // refused"): the row says "not applied" in urgent, the footer the reason.
+  readonly property var rowErrors: Model.rowErrors(root.lastReport)
+  function rowError(key) { return Object.prototype.hasOwnProperty.call(rowErrors, key) ? rowErrors[key] : "" }
+  // Clock limits: live or staged per the daemon's risk rule.
+  readonly property var clockViews: ({
+    max: Model.cpuClockView(st, "max", tune, root.liveChanges, root.inflightChanges, stagedChanges),
+    max_dense: Model.cpuClockView(st, "max_dense", tune, root.liveChanges, root.inflightChanges, stagedChanges),
+    min: Model.cpuClockView(st, "min", tune, root.liveChanges, root.inflightChanges, stagedChanges)
+  })
+  readonly property bool clocksRisky: Model.isRisky("cpu.max_mhz", 4000)
+  readonly property var bestCores: Model.bestCores(st)
+
+  // Curve Optimizer goes through the stage both ways, a reset and a step
+  // back to 0 included, so the section's "set with Apply" holds; an edit
+  // that lands on what the profile already has drops the staged key.
+  function coEdit(key, value) {
+    if (Model.coStageNoop(tune, key, value)) root.unstageEdit(key)
+    else root.stageEdit(key, value)
+  }
 
   property int selectedCore: -1
   readonly property var selectedTile: {
@@ -72,6 +95,12 @@ Column {
     { stem: "edc", key: "smu.edc_a", label: strings.t("cpu.edc"), unit: " A" }
   ]
 
+  readonly property var clockRows: [
+    { which: "max", label: strings.t("cpu.clock.max") },
+    { which: "max_dense", label: strings.t("cpu.clock.max_dense") },
+    { which: "min", label: strings.t("cpu.clock.min") }
+  ]
+
   readonly property var cstateOptions: [
     { value: "all", label: strings.t("cpu.cstates.all") },
     { value: "C2", label: "≤C2" },
@@ -86,7 +115,9 @@ Column {
   // Repeater as its rows come and go).
   property int cursor: -1
   property var limitItems: []
-  readonly property var focusables: [modeSeg, eppSeg, boostToggle, smtToggle, cstateSeg]
+  property var clockItems: []
+  readonly property var focusables: [modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]
+    .concat(clockItems)
     .concat(limitItems)
     .concat([coAllStepper, coreBox, coreStepper])
   readonly property var focused: Focus.current(focusables, cursor)
@@ -100,6 +131,16 @@ Column {
   component Caption: Text {
     width: parent.width
     wrapMode: Text.Wrap
+    textFormat: Text.PlainText
+    color: page.dim
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.caption
+  }
+
+  // A short note after a control: dim ("active mode only") or urgent
+  // ("not applied").
+  component RowNote: Text {
+    visible: text !== ""
     textFormat: Text.PlainText
     color: page.dim
     font.family: page.fontFamily
@@ -142,7 +183,7 @@ Column {
       id: modeSeg
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === modeSeg
-      options: page.knobs && page.knobs.pstate_modes ? page.knobs.pstate_modes : []
+      options: Model.modeOptions(page.knobs)
       value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
       enabled: page.knobs !== null
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -150,8 +191,34 @@ Column {
     }
   }
 
+  // The governor: what passive and guided modes obey, and in active mode
+  // what decides whether EPP is free (performance pins it).
   Row {
-    visible: page.alive
+    visible: page.alive && page.policy.showGovernor
+    width: parent.width
+    spacing: Style.space(8)
+    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.governor") }
+    Segmented {
+      id: governorSeg
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === governorSeg
+      options: Model.governorOptions(page.knobs)
+      value: page.knobs ? String(page.knobs.governor || "") : ""
+      enabled: page.knobs !== null
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onChanged: function(v) { page.edit("cpu.governor", v) }
+    }
+    RowNote {
+      anchors.verticalCenter: parent.verticalCenter
+      text: page.rowError("cpu.governor") !== "" ? page.strings.t("cpu.limit.failed") : ""
+      color: page.urgent
+    }
+  }
+
+  // EPP only acts in amd-pstate's active mode, and not while the
+  // performance governor pins it: off, with the reason after it.
+  Row {
+    visible: page.alive && page.policy.showEpp
     width: parent.width
     spacing: Style.space(8)
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.epp") }
@@ -161,9 +228,16 @@ Column {
       hasCursor: page.focused === eppSeg
       options: Model.EPP_OPTIONS
       value: page.knobs ? String(page.knobs.epp || "") : ""
-      enabled: page.knobs !== null
+      enabled: page.knobs !== null && page.policy.eppEnabled
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.edit("cpu.epp", v) }
+    }
+    RowNote {
+      anchors.verticalCenter: parent.verticalCenter
+      readonly property bool failed: page.rowError("cpu.epp") !== ""
+      text: failed ? page.strings.t("cpu.limit.failed")
+        : page.policy.eppHint !== "" ? page.strings.t("cpu.epp." + page.policy.eppHint) : ""
+      color: failed ? page.urgent : page.dim
     }
   }
 
@@ -220,6 +294,59 @@ Column {
     }
   }
 
+  // ---- clock limits (sysfs scaling_min/max_freq) ----
+  // The three tracks share the hardware range, so it is printed once,
+  // under the last one, like an axis.
+  SectionLabel {
+    visible: page.alive
+    root: page.root
+    width: parent.width
+    text: page.strings.t("cpu.clocks")
+    hint: page.strings.t(page.clocksRisky ? "cpu.clocks.apply"
+      : page.editNote !== "" ? "cpu.clocks.live.custom" : "cpu.clocks.live")
+  }
+
+  Repeater {
+    id: clockRepeater
+    model: page.alive ? page.clockRows : []
+    onItemAdded: page.clockItems = Focus.items(clockRepeater)
+    onItemRemoved: function(index, item) { page.clockItems = page.clockItems.filter(function(x) { return x !== item }) }
+
+    LimitSlider {
+      id: clock
+      required property var modelData
+      readonly property var view: page.clockViews[modelData.which]
+      readonly property var lines: Model.limitReadout(view, " MHz", page.readoutWords)
+      readonly property bool failed: page.rowError(view.key) !== ""
+      // Max Zen 4c only on a hybrid part.
+      visible: modelData.which !== "max_dense" || page.hasDense
+      width: parent.width
+      hasCursor: page.focused === clock
+      label: modelData.label
+      labelWidth: page.root.labelWidth
+      readoutWidth: Style.space(92)
+      value: view.value
+      stock: view.stock
+      from: view.min
+      to: view.max
+      step: 100
+      unit: " MHz"
+      showRange: modelData.which === "min"
+      readout: lines.readout
+      note: lines.note
+      resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
+      onReset: page.edit(view.key, null)
+      staged: view.staged || failed
+      stagedText: view.staged ? page.strings.t("cpu.limit.staged") : page.strings.t("cpu.limit.failed")
+      accent: view.staged ? page.accent : page.urgent
+      fillColor: page.root.dataColor
+      stockColor: page.root.stockColor
+      enabled: page.knobs !== null && Model.num(page.knobs.hw_max_mhz) !== null
+      foreground: page.fg; fontFamily: page.fontFamily
+      onMoved: function(v) { page.edit(view.key, Model.clampCpuClock(modelData.which, v, page.clockViews)) }
+    }
+  }
+
   // ---- SMU limits ----
   SectionLabel {
     visible: page.alive
@@ -234,9 +361,9 @@ Column {
     text: page.smuReason
   }
 
-  // The SMU answers but the PM table does not read: the section hint already
-  // says "no live readout", so this line carries only the consequence. A
-  // note, not an alarm.
+  // The SMU answers but the PM table does not read: no live readout and no
+  // stock values, so a changed limit stays until reboot. A note, not an
+  // alarm (the section hint stays one fact: "set with Apply").
   Row {
     visible: page.alive && page.smuOk && page.stockNotice.noStock
     width: parent.width
@@ -270,45 +397,78 @@ Column {
   Repeater {
     id: limitRepeater
     model: page.alive ? page.limitRows : []
-    onItemAdded: page.limitItems = Focus.items(limitRepeater)
-    onItemRemoved: function(index, item) { page.limitItems = page.limitItems.filter(function(x) { return x !== item }) }
+    // The keyboard stop is the slider (`slider`), not the row around it.
+    onItemAdded: page.limitItems = Focus.items(limitRepeater, "slider")
+    onItemRemoved: function(index, item) { page.limitItems = page.limitItems.filter(function(x) { return x !== item.slider }) }
 
-    LimitSlider {
-      id: limit
+    Column {
+      id: limitRow
       required property var modelData
-      hasCursor: page.focused === limit
+      readonly property Item slider: limit
       readonly property var view: Model.limitView(page.st, modelData.stem, modelData.key, page.tune, page.stagedChanges)
-      // "stock" over a dim "150 A spec" line; room for "120 W held".
-      readonly property var lines: Model.limitReadout(view, modelData.unit, page.readoutWords)
-
       width: parent.width
-      labelWidth: page.root.labelWidth
-      readoutWidth: Style.space(92)
-      label: modelData.label
-      value: view.value
-      stock: view.stock
-      use: view.use
-      from: view.min
-      to: view.max
-      unit: modelData.unit
-      showRange: true
-      readout: lines.readout
-      note: lines.note
-      // A set limit has a way back to the firmware default: the link
-      // clears the key, which is never risky, so it goes live at once.
-      resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
-      onReset: page.edit(modelData.key, null)
-      // Held until reboot: the readout and fill go urgent, with the reason
-      // on the line under it (the slot a staged value uses).
-      staged: view.staged || view.held
-      stagedText: view.held && !view.staged ? page.strings.t("cpu.limit.until_reboot") : page.strings.t("cpu.limit.staged")
-      accent: view.held && !view.staged ? page.urgent : page.accent
-      fillColor: page.root.dataColor
-      stockColor: page.root.stockColor
-      useColor: page.root.powerColor
-      disabledReason: page.smuReason
-      foreground: page.fg; fontFamily: page.fontFamily
-      onMoved: function(v) { page.edit(modelData.key, Math.round(v)) }
+      spacing: 0
+
+      LimitSlider {
+        id: limit
+        readonly property var modelData: limitRow.modelData
+        readonly property var view: limitRow.view
+        hasCursor: page.focused === limit
+        // "stock" over a dim "150 A spec" line; room for "120 W held".
+        readonly property var lines: Model.limitReadout(view, modelData.unit, page.readoutWords)
+        // The last apply failed for this limit: "not applied" in urgent.
+        readonly property bool failed: page.rowError(modelData.key) !== ""
+
+        width: parent.width
+        labelWidth: page.root.labelWidth
+        readoutWidth: Style.space(92)
+        label: modelData.label
+        value: view.value
+        stock: view.stock
+        use: view.use
+        // Scaled from the spec (about ¼× to 2×); past the spec tints urgent.
+        // A value outside the track pins the knob, the readout says the number.
+        from: view.min
+        to: view.max
+        warnFrom: view.warnFrom
+        warnColor: page.urgent
+        unit: modelData.unit
+        showRange: true
+        readout: lines.readout
+        note: lines.note
+        // A set limit has a way back to the firmware default: the link
+        // clears the key, which is never risky, so it goes live at once.
+        resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
+        onReset: page.edit(modelData.key, null)
+        // Held until reboot or refused: the readout and fill go urgent,
+        // with the reason on the line under it (the slot a staged value
+        // uses). A new staged value takes the slot back.
+        staged: view.staged || view.held || failed
+        stagedText: view.staged ? page.strings.t("cpu.limit.staged")
+          : failed ? page.strings.t("cpu.limit.failed")
+          : page.strings.t("cpu.limit.until_reboot")
+        accent: view.staged ? page.accent : page.urgent
+        fillColor: page.root.dataColor
+        stockColor: page.root.stockColor
+        useColor: page.root.powerColor
+        disabledReason: page.smuReason
+        foreground: page.fg; fontFamily: page.fontFamily
+        onMoved: function(v) { page.edit(modelData.key, Math.round(v)) }
+      }
+
+      // STAPM is a mobile limit with no desktop spec: no tick, and the
+      // firmware may not honour it, so it never reads as a safe cap.
+      Text {
+        visible: limitRow.modelData.stem === "stapm" && Model.num(limitRow.view.stock) === null
+        x: page.root.labelWidth + Style.space(8)
+        width: parent.width - x
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: page.strings.t("cpu.stapm.caption")
+        color: page.dim
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.caption
+      }
     }
   }
 
@@ -318,8 +478,7 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("cpu.co")
-    hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable")
-      : page.hasDense ? page.strings.t("cpu.co.hint.tagged") : page.strings.t("cpu.co.hint")
+    hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable") : page.strings.t("cpu.co.hint")
   }
 
   Row {
@@ -334,14 +493,21 @@ Column {
       value: page.coAllValue
       from: -50
       to: 30
-      clearText: page.strings.t("cpu.stock")
+      clearText: page.strings.t("cpu.co.reset")
       highlight: Model.stagedHas(page.stagedChanges, "smu.co_all")
       warn: Model.coBeyondBios(page.coAllValue)
       hint: coAllStepper.warn ? page.strings.t("cpu.co.beyond") : ""
       enabled: page.smuOk
       foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.edit("smu.co_all", v) }
-      onCleared: page.edit("smu.co_all", null)
+      onChanged: function(v) { page.coEdit("smu.co_all", v) }
+      onCleared: page.coEdit("smu.co_all", null)
+    }
+    // The last apply was refused for it (the footer has the reason).
+    RowNote {
+      anchors.verticalCenter: parent.verticalCenter
+      text: page.rowError("smu.co_all") !== "" && !Model.stagedHas(page.stagedChanges, "smu.co_all")
+        ? page.strings.t("cpu.limit.failed") : ""
+      color: page.urgent
     }
   }
 
@@ -372,11 +538,20 @@ Column {
       tiles: page.tiles
       selected: page.selectedCore
       hasDense: page.hasDense
+      best: page.bestCores
+      failed: page.tiles.filter(function(t) { return page.rowError("smu.co_cores." + t.core) !== "" && !t.staged }).map(function(t) { return t.core })
       enabled: page.smuOk
       okColor: page.root.okColor
       foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
       onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
     }
+  }
+
+  // How to reach a core's own offset, and what the ★ on a tile means
+  // (only when the status carries preferred-core rankings).
+  Caption {
+    visible: page.alive && page.tiles.length > 0
+    text: page.strings.t("cpu.co.tap") + (page.bestCores.length > 0 ? " " + page.strings.t("cpu.co.best") : "")
   }
 
   // The profile's test result (one all-core run per profile) under the
@@ -410,24 +585,28 @@ Column {
       value: page.selectedTile ? page.selectedTile.co : 0
       from: -50
       to: 30
-      clearText: page.strings.t("cpu.stock")
+      clearText: page.strings.t("cpu.co.reset")
       highlight: !!(page.selectedTile && (page.selectedTile.override || page.selectedTile.staged))
       warn: !!page.selectedTile && Model.coBeyondBios(page.selectedTile.co)
       hint: coreStepper.warn ? page.strings.t("cpu.co.beyond") : ""
       enabled: page.smuOk
       foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.edit("smu.co_cores." + page.selectedCore, v) }
-      onCleared: page.edit("smu.co_cores." + page.selectedCore, null)
+      onChanged: function(v) { page.coEdit("smu.co_cores." + page.selectedCore, v) }
+      onCleared: page.coEdit("smu.co_cores." + page.selectedCore, null)
     }
-    // Only a per-core run says anything about one core.
+    // A refused write first; else only a per-core run says anything about
+    // one core.
     Text {
+      readonly property bool failed: !!page.selectedTile && !page.selectedTile.staged
+        && page.rowError("smu.co_cores." + page.selectedCore) !== ""
       visible: text !== ""
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: page.selectedTile && page.selectedTile.test !== null
+      text: failed ? page.strings.t("cpu.limit.failed")
+        : page.selectedTile && page.selectedTile.test !== null
         ? page.strings.t(page.selectedTile.test === "pass" ? "core.pass" : "core.fail")
         : ""
-      color: page.selectedTile && page.selectedTile.test === "fail" ? page.urgent : page.dim
+      color: failed || (page.selectedTile && page.selectedTile.test === "fail") ? page.urgent : page.dim
       font.family: page.fontFamily
       font.pixelSize: Style.font.caption
     }
