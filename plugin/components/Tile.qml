@@ -3,7 +3,8 @@ import qs.Commons
 import qs.Commons as Commons
 
 // One Overview tile: caption, big value, detail line, sparkline. Click it
-// to open its page (`clicked`); it tints on hover so it reads as a button.
+// to open its page (`clicked`); it tints on hover and ends its title row
+// with a dim "›" so it reads as a door, not a static card.
 //
 // `min`/`max` pin the sparkline's scale so the line's height means
 // magnitude (Sparkline falls back to the data's range without them).
@@ -39,14 +40,33 @@ Rectangle {
     anchors.margins: Style.space(8)
     spacing: Style.space(2)
 
-    Text {
+    Item {
       width: parent.width
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: tile.title
-      color: tile.dim
-      font.family: tile.fontFamily
-      font.pixelSize: Style.font.caption
+      implicitHeight: titleText.implicitHeight
+
+      Text {
+        id: titleText
+        anchors.left: parent.left
+        anchors.right: chevron.visible ? chevron.left : parent.right
+        anchors.rightMargin: chevron.visible ? Style.space(4) : 0
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: tile.title
+        color: tile.dim
+        font.family: tile.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        id: chevron
+        visible: tile.clickable
+        anchors.right: parent.right
+        anchors.baseline: titleText.baseline
+        textFormat: Text.PlainText
+        text: "›"
+        color: tile.hot ? tile.foreground : tile.dim
+        font.family: tile.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
     }
     Text {
       width: parent.width

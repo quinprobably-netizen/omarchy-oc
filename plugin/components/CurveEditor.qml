@@ -39,7 +39,8 @@ Item {
 
   implicitHeight: Style.space(176)
 
-  readonly property real padL: Style.space(32)
+  // Room for "100 %" left of the plot.
+  readonly property real padL: Style.space(38)
   readonly property real padR: Style.space(16)
   readonly property real padT: Style.space(10)
   readonly property real padB: Style.space(20)
@@ -119,7 +120,7 @@ Item {
       for (var p = 0; p <= 100; p += 25) {
         var gy = Math.round(root.yOf(p)) + 0.5
         ctx.beginPath(); ctx.moveTo(root.padL, gy); ctx.lineTo(root.padL + root.plotW, gy); ctx.stroke()
-        ctx.fillText(p + "%", root.padL - Style.space(5), gy)
+        ctx.fillText(p + " %", root.padL - Style.space(5), gy)
       }
 
       // axis title, top-left of the plot (curves start low, so it is free)
@@ -193,27 +194,34 @@ Item {
     }
   }
 
-  // value readout for the point under the cursor
+  // Value readout: the point under the cursor (or being dragged) above its
+  // handle; with nothing hovered, the live operating point at the top of
+  // its dashed line ("57 °C → 12 %": the sensor now, and what the curve
+  // commands for it).
   Rectangle {
     id: readout
     readonly property int idx: root.dragIndex >= 0 ? root.dragIndex : root.hoverIndex
     readonly property var pt: idx >= 0 ? root.shown[idx] : null
     readonly property bool has: pt !== null && pt !== undefined
-    visible: has
+    readonly property bool live: !has && isFinite(root.currentTemp) && root.shown.length > 0
+    readonly property real liveT: live ? Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp)) : 0
+    readonly property real liveP: live ? Fans.interp(root.shown, root.currentTemp) : 0
+    visible: has || live
     color: Color.tooltip.background
     border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.3)
     border.width: 1
     radius: Style.cornerRadius
     width: readoutText.implicitWidth + Style.space(10)
     height: readoutText.implicitHeight + Style.space(4)
-    x: has ? Math.min(root.width - width, Math.max(0, root.xOf(pt[0]) - width / 2)) : 0
+    x: Math.min(root.width - width, Math.max(0, (has ? root.xOf(pt[0]) : live ? root.xOf(liveT) : 0) - width / 2))
     y: has ? Math.max(0, root.yOf(pt[1]) - height - root.handle) : 0
 
     Text {
       id: readoutText
       anchors.centerIn: parent
       textFormat: Text.PlainText
-      text: readout.pt ? readout.pt[0] + "° → " + readout.pt[1] + "%" : ""
+      text: readout.has ? Fans.readoutText(readout.pt[0], readout.pt[1])
+        : readout.live ? Fans.readoutText(root.currentTemp, readout.liveP) : ""
       color: Color.tooltip.text
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption

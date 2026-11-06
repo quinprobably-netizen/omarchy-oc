@@ -350,6 +350,20 @@ function series(st, name) {
   return h.map(function(v) { var n = num(v); return n === null ? NaN : n })
 }
 
+// How far back the sparklines reach: the pushed status carries one sample
+// per second (server.rs PUSH_HISTORY at the daemon's 1 Hz tick), so the
+// window is the sample count: "2 min" once the daemon has run that long,
+// "45 s" before, "" without history.
+function historySpan(st) {
+  var h = st && st.history ? st.history : null
+  var n = h && h.t ? h.t.length : 0
+  if (n === 0 && h && h.series) for (var k in h.series) if (h.series[k] && h.series[k].length > n) n = h.series[k].length
+  if (n === 0) return ""
+  if (n < 60) return n + " s"
+  var m = n / 60
+  return (m % 1 === 0 ? m : m.toFixed(1)) + " min"
+}
+
 // Every tile pins its sparkline (`min`/`max`) so the line's height means
 // magnitude: a clock at a third of its ceiling sits a third of the way up,
 // and does not fill the tile because the last two minutes were flat.
@@ -369,8 +383,9 @@ function cpuTile(st) {
     sub += " · " + fmt(w, 0, " W") + (lim !== null ? " of " + fmt(lim, 0, " W") : "")
   }
   var ceiling = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
+  // The value is the mean over all cores (mhz_avg), and the title says so.
   return {
-    title: "CPU" + (cores ? " · " + cores + "c" : ""),
+    title: "CPU" + (cores ? " · " + cores + "c" : "") + " · avg clock",
     value: r && num(r.mhz_avg) !== null ? fmt(r.mhz_avg, 0, " MHz") : "—",
     sub: sub,
     seriesName: "cpu_mhz",
@@ -433,29 +448,44 @@ function memTile(st) {
 }
 
 // A fan's short name, the same on every page: the daemon's label without
-// the word "fan" ("CPU fan" → "CPU", "System fan 1" → "Sys 1"), so a tile
-// line like "Sys 1 864 · Sys 2 224 · GPU off" fits and names each fan.
+// the word "fan" ("CPU fan" → "CPU", "System fan 1" → "Sys1"). The number
+// is glued to the name so that "Sys1 864" reads as a name and a reading.
 function fanName(f) {
   var s = plain(f && (f.label || f.id) || "")
-  s = s.replace(/^System fan\b/i, "Sys").replace(/\s*\bfan\b/i, "").trim()
+  s = s.replace(/^System fan\s*/i, "Sys").replace(/\s*\bfan\b/i, "").trim()
   return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
 }
 
+// The other fans on one line: "Sys1 864 · Sys2 224 rpm · GPU off". The
+// unit comes once, after the last reading, so the names and numbers stay
+// apart and the line still fits a tile.
+function fanList(fans) {
+  var parts = [], lastNumber = -1
+  for (var i = 0; i < fans.length; i++) {
+    var rpm = num(fans[i].rpm)
+    if (rpm === 0) parts.push(fanName(fans[i]) + " off")
+    else { parts.push(fanName(fans[i]) + " " + fmt(rpm, 0)); lastNumber = parts.length - 1 }
+  }
+  if (lastNumber >= 0) parts[lastNumber] += " rpm"
+  return parts.join(" · ")
+}
+
 // The headline is the CPU fan, named ("CPU 507 rpm"); the other fans line
-// up under it by name, a resting fan as "off". `maxRpm` is the CPU fan's
-// calibrated maximum (omarchy-fand knows it; the pushed status does not),
-// the sparkline's ceiling; unknown, the ceiling is the series' own peak
-// rounded up, with the floor still pinned at 0.
+// up under it by name, a resting fan as "off". The title names the fan
+// curve in force ("Fans · silent curve"), so it does not read as a second
+// active OC profile. `maxRpm` is the CPU fan's calibrated maximum
+// (omarchy-fand knows it; the pushed status does not), the sparkline's
+// ceiling; unknown, the ceiling is the series' own peak rounded up, with
+// the floor still pinned at 0.
 function fansTile(st, maxRpm) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
   var cpu = null, rest = []
   for (var i = 0; i < list.length; i++) {
     var x = list[i]
-    var rpm = num(x.rpm)
-    if (rpm === null) continue
+    if (num(x.rpm) === null) continue
     if (x.role === "cpu" && cpu === null) cpu = x
-    else rest.push(fanName(x) + " " + (rpm === 0 ? "off" : fmt(rpm, 0)))
+    else rest.push(x)
   }
   var max = num(maxRpm)
   if (max === null || max <= 0) {
@@ -465,9 +495,9 @@ function fansTile(st, maxRpm) {
     max = Math.max(1000, Math.ceil(peak / 500) * 500)
   }
   return {
-    title: "Fans" + (f && f.profile ? " · " + plain(profileLabel(f.profile)) : ""),
+    title: "Fans" + (f && f.profile ? " · " + plain(f.profile) + " curve" : ""),
     value: cpu ? fanName(cpu) + " " + (num(cpu.rpm) === 0 ? "off" : fmt(cpu.rpm, 0, " rpm")) : "—",
-    sub: rest.join(" · "),
+    sub: fanList(rest),
     seriesName: "fan_cpu",
     min: 0,
     max: max
@@ -942,7 +972,7 @@ if (typeof module !== "undefined") {
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileChips: profileChips,
     automationLine: automationLine, series: series, cpuTile: cpuTile, gpuTile: gpuTile, memTile: memTile,
-    fansTile: fansTile, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
+    fansTile: fansTile, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,

@@ -71,11 +71,11 @@ test("dimmRows: empty without SMBIOS, one row per slot with SMBIOS", () => {
   assert.deepEqual(Mem.dimmRows(null), [])
   const rows = Mem.dimmRows(rootInfo)
   assert.equal(rows.length, 4)
-  assert.deepEqual(rows[0], { slot: "DIMM_A1", populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false })
-  // Configured / max as the BIOS reports them, no unit (the header has it).
+  assert.deepEqual(rows[0], { slot: "DIMM_A1", short: "A1", populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false })
+  // The configured speed, and the SMBIOS maximum when it is higher; no unit (the header has it).
   assert.deepEqual(rows[1], {
-    slot: "DIMM_A2", populated: true, size: "16 GiB", type: "DDR5",
-    speed: "4800 / 6000", part: "KF560C36-16", vendor: "Kingston", oc: false,
+    slot: "DIMM_A2", short: "A2", populated: true, size: "16 GiB", type: "DDR5",
+    speed: "4800 · max 6000", part: "KF560C36-16", vendor: "Kingston", oc: false,
   })
   assert.equal(rows[3].vendor, "‹b›Kingston‹/b›")
 })
@@ -83,26 +83,52 @@ test("dimmRows: empty without SMBIOS, one row per slot with SMBIOS", () => {
 test("dimmRows: repeated locators get the channel in front; a configured speed above the part's is OC", () => {
   const rows = Mem.dimmRows(boardInfo)
   assert.deepEqual(rows.map(r => r.slot), ["Channel A · DIMM 0", "Channel A · DIMM 1", "Channel B · DIMM 0", "Channel B · DIMM 1"])
-  assert.equal(rows[1].speed, "6400 / 6400")
+  assert.deepEqual(rows.map(r => r.short), ["A0", "A1", "B0", "B1"])
+  assert.equal(rows[1].speed, "6400 · rated 6000", "above the part's rating: that is what it is measured against")
   assert.equal(rows[1].oc, true)
   assert.equal(rows[0].oc, false)
+  assert.equal(Mem.emptySlotsText(rows), "3 empty slots: A0, B0, B1")
+  assert.equal(Mem.emptySlotsText(Mem.dimmRows(rootInfo)), "2 empty slots: A1, B1")
+  assert.equal(Mem.emptySlotsText([rows[1]]), "")
+  assert.equal(Mem.emptySlotsText([rows[0], rows[1]]), "1 empty slot: A0")
+  assert.equal(Mem.widestSlot(rows, "Slot"), "Slot", "the header when the names are shorter")
+  assert.equal(Mem.widestSlot([{ populated: true, short: "BANK 0 · DIMM 0" }], "Slot"), "BANK 0 · DIMM 0")
   // No channel anywhere but a bank locator: that goes in front instead.
   const banks = { mem: { dimms: [
     { bank_locator: "BANK 0", locator: "DIMM 0", populated: false },
     { bank_locator: "BANK 1", locator: "DIMM 0", populated: false },
   ] } }
   assert.deepEqual(Mem.dimmRows(banks).map(r => r.slot), ["BANK 0 · DIMM 0", "BANK 1 · DIMM 0"])
+  assert.deepEqual(Mem.dimmRows(banks).map(r => r.short), ["BANK 0 · DIMM 0", "BANK 1 · DIMM 0"], "no channel: no short name, the long one stands in")
   // Nothing to tell them apart: the locator stays.
   const bare = { mem: { dimms: [{ locator: "DIMM 0", populated: false }, { locator: "DIMM 0", populated: false }] } }
   assert.deepEqual(Mem.dimmRows(bare).map(r => r.slot), ["DIMM 0", "DIMM 0"])
+  assert.equal(Mem.emptySlotsText(Mem.dimmRows(bare)), "2 empty slots: DIMM 0, DIMM 0")
 })
 
-test("channelOf, slotNames, ratedFromPart, channelText, fmtVolts", () => {
+test("speedText: configured first, then the rating it beats or the maximum it is under", () => {
+  assert.equal(Mem.speedText(6400, 6400, 6000), "6400 · rated 6000")
+  assert.equal(Mem.speedText(4800, 6000, null), "4800 · max 6000")
+  assert.equal(Mem.speedText(6000, 6000, 6000), "6000", "at its rating and maximum: the number alone")
+  assert.equal(Mem.speedText(4800, 6000, 6000), "4800 · max 6000", "below its rating is not OC; the max says it can go higher")
+  assert.equal(Mem.speedText(null, 6000, null), "6000")
+  assert.equal(Mem.speedText(4800, null, null), "4800")
+  assert.equal(Mem.speedText(null, null, null), "")
+})
+
+test("channelOf, slotNames, shortSlot, ratedFromPart, channelText", () => {
   assert.equal(Mem.channelOf({ bank_locator: "P0 CHANNEL B", locator: "DIMM 1" }), "B")
   assert.equal(Mem.channelOf({ bank_locator: "BANK 1", locator: "DIMM_A2" }), "A")
   assert.equal(Mem.channelOf({ bank_locator: "BANK 1", locator: "DIMM 1" }), "")
   assert.equal(Mem.channelOf(null), "")
   assert.deepEqual(Mem.slotNames([]), [])
+  assert.equal(Mem.shortSlot({ bank_locator: "P0 CHANNEL B", locator: "DIMM 1" }), "B1")
+  assert.equal(Mem.shortSlot({ bank_locator: "BANK 1", locator: "DIMM_A2" }), "A2")
+  assert.equal(Mem.shortSlot({ bank_locator: "BANK 1", locator: "DIMM 1" }), "", "no channel to name")
+  assert.equal(Mem.shortSlot(null), "")
+  assert.deepEqual(Mem.shortSlotNames(rootInfo.mem.dimms), ["A1", "A2", "B1", "B2"])
+  assert.deepEqual(Mem.shortSlotNames([{ bank_locator: "P0 CHANNEL A", locator: "DIMM 0" }, { bank_locator: "P0 CHANNEL A", locator: "DIMM 0" }]),
+    ["Channel A · DIMM 0", "Channel A · DIMM 0"], "two slots sharing a short name: the long ones")
   assert.equal(Mem.ratedFromPart("UD5-6000"), 6000)
   assert.equal(Mem.ratedFromPart("CMK32GX5M2B5600C36"), 5600)
   assert.equal(Mem.ratedFromPart("KF560C36-16"), null)
@@ -113,9 +139,6 @@ test("channelOf, slotNames, ratedFromPart, channelText, fmtVolts", () => {
   assert.equal(Mem.channelText(rootInfo.mem.dimms), "dual channel")
   assert.equal(Mem.channelText([]), "")
   assert.equal(Mem.channelText([{ populated: true, locator: "DIMM 0" }]), "")
-  assert.equal(Mem.fmtVolts(1100), "1.1 V")
-  assert.equal(Mem.fmtVolts(1350), "1.35 V")
-  assert.equal(Mem.fmtVolts(null), "")
 })
 
 test("dimmHint: the Run-as-root note only without SMBIOS", () => {
@@ -145,13 +168,14 @@ test("memNote and memSummary pass the daemon's text through plain()", () => {
   assert.equal(Mem.memSummary(null), "")
 })
 
-test("memCaption: sentence case, from SMBIOS when present: size, type-speed, slots, channels, voltage", () => {
+test("memCaption: sentence case, from SMBIOS when present: size, type-speed, slots, channels; no voltage", () => {
   assert.equal(Mem.memCaption(userInfo), "15.2 GiB · 4 slots")
-  assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · 2 of 4 slots · dual channel · 1.1 V")
-  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · 1 of 4 slots · single channel · 1.1 V")
+  assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · 2 of 4 slots · dual channel")
+  // SMBIOS's configured voltage is the JEDEC nominal, not an EXPO kit's real VDD: left out.
+  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · 1 of 4 slots · single channel")
   assert.equal(Mem.memCaption(null), "")
   assert.equal(Mem.memCaption({ mem: { meminfo_total_mib: 1024, slots_total: 0 } }), "1 GiB")
-  // No voltage, no channel, no type: each part is simply left out.
+  // No channel, no type: each part is simply left out.
   const bare = { mem: { total_installed_mib: 8192, slots_total: 2, slots_populated: 1,
     dimms: [{ populated: true, locator: "DIMM 0", speed_mts: 3200 }] } }
   assert.equal(Mem.memCaption(bare), "8 GiB · 3200 MT/s · 1 of 2 slots")
@@ -178,4 +202,16 @@ test("memHeadline: RAM percent as the figure, the absolute figures in its label"
   assert.deepEqual(Mem.memHeadline(null, "RAM"), { value: "—", valueLabel: "RAM", urgent: false })
   const full = { mem: { reading: { used_pct: 95, used_mib: 14800, total_mib: 15591 } } }
   assert.deepEqual(Mem.memHeadline(full, "RAM"), { value: "95 %", valueLabel: "RAM", urgent: true })
+})
+
+test("ramSeries and ramHistoryNote: the RAM sparkline and what it covers", () => {
+  const hist = { history: { series: { mem_used_pct: [50, null, 52.5] } } }
+  assert.deepEqual(Mem.ramSeries(hist), [50, NaN, 52.5])
+  assert.deepEqual(Mem.ramSeries(status), [])
+  assert.deepEqual(Mem.ramSeries(null), [])
+  assert.equal(Mem.ramHistoryNote(hist), "last 3 s · 0 to 100 %")
+  assert.equal(Mem.ramHistoryNote({ history: { series: { mem_used_pct: new Array(120).fill(1) } } }), "last 2 min · 0 to 100 %")
+  assert.equal(Mem.ramHistoryNote({ history: { series: { mem_used_pct: new Array(90).fill(1) } } }), "last 1.5 min · 0 to 100 %")
+  assert.equal(Mem.ramHistoryNote({ history: { series: { mem_used_pct: [1] } } }), "", "one sample draws nothing")
+  assert.equal(Mem.ramHistoryNote(null), "")
 })

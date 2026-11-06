@@ -30,16 +30,29 @@ Column {
   readonly property var usage: Mem.usageRows(st, info)
   readonly property var head: Mem.memHeadline(st, strings.t("memory.ram.used"))
   readonly property var dimms: Mem.dimmRows(info)
+  readonly property var populated: dimms.filter(function(r) { return r.populated })
+  readonly property string emptySlots: Mem.emptySlotsText(dimms)
   readonly property string dimmHint: Mem.dimmHint(info)
   readonly property var spd: Mem.spdRows(info)
   readonly property string caption: Mem.memCaption(info)
+  readonly property var ramSeries: Mem.ramSeries(st)
+
+  // The slot column is as wide as its widest name ("A1", or a long
+  // locator on a board without channels); the part column takes the rest
+  // and is right-aligned, so the table ends on a straight edge.
+  TextMetrics {
+    id: slotMetrics
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.bodySmall
+    text: Mem.widestSlot(page.dimms, page.strings.t("memory.dimm.slot"))
+  }
 
   readonly property var columns: [
-    { key: "slot", label: strings.t("memory.dimm.slot"), width: Style.space(124) },
-    { key: "size", label: strings.t("memory.dimm.size"), width: Style.space(46) },
-    { key: "type", label: strings.t("memory.dimm.type"), width: Style.space(36) },
-    { key: "speed", label: strings.t("memory.dimm.speed"), width: Style.space(100) },
-    { key: "part", label: strings.t("memory.dimm.part"), width: 0 }
+    { key: "slot", label: strings.t("memory.dimm.slot"), width: Math.ceil(slotMetrics.width) + Style.space(2), right: false },
+    { key: "size", label: strings.t("memory.dimm.size"), width: Style.space(46), right: false },
+    { key: "type", label: strings.t("memory.dimm.type"), width: Style.space(36), right: false },
+    { key: "speed", label: strings.t("memory.dimm.speed"), width: Style.space(126), right: false },
+    { key: "part", label: strings.t("memory.dimm.part"), width: 0, right: true }
   ]
   readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width + Style.space(6) }, 0)
 
@@ -54,18 +67,16 @@ Column {
   Component.onCompleted: if (alive) fetchInfo()
   onAliveChanged: if (alive && info === null) fetchInfo()
 
-  // An empty slot is one dim line: its name and "empty".
+  // Only populated slots are rows (the empty ones are one line under them).
   function cell(row, key) {
-    if (!row.populated) return key === "slot" ? String(row.slot) : key === "size" ? page.strings.t("memory.dimm.empty") : ""
+    if (key === "slot") return String(row.short || row.slot)
     if (key === "part") return (String(row.vendor || "") + " " + String(row.part || "")).trim()
-    if (key === "speed") return String(row.speed) + (row.oc ? " " + page.strings.t("memory.dimm.oc") : "")
     return String(row[key] || "")
   }
 
-  function cellColor(row, key) {
-    if (!row.populated || key === "slot") return page.dim
-    if (key === "speed" && row.oc) return page.accent
-    return page.fg
+  // The dim tag after a cell: "OC" after a speed above the part's rating.
+  function cellTag(row, key) {
+    return key === "speed" && row.oc ? page.strings.t("memory.dimm.oc") : ""
   }
 
   spacing: Style.space(8)
@@ -174,6 +185,44 @@ Column {
     }
   }
 
+  // RAM used over the samples the status carries (one a second), pinned
+  // 0 to 100 % like the Overview tile, so a creeping leak shows as a slope.
+  Item {
+    visible: page.alive && page.ramSeries.length > 1
+    width: parent.width
+    implicitHeight: Style.space(28)
+
+    RowLabel {
+      id: historyLabel
+      root: page.root
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      text: page.strings.t("memory.history")
+    }
+    Sparkline {
+      anchors.left: historyLabel.right
+      anchors.leftMargin: Style.space(8)
+      anchors.right: historyNote.left
+      anchors.rightMargin: Style.space(8)
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      values: page.ramSeries
+      min: 0
+      max: 100
+      color: page.accent
+    }
+    Text {
+      id: historyNote
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: Mem.ramHistoryNote(page.st)
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+
   // ---- DIMM table ----
   SectionLabel {
     visible: page.alive
@@ -207,6 +256,7 @@ Column {
         Text {
           required property var modelData
           width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.fixedColumns)
+          horizontalAlignment: modelData.right ? Text.AlignRight : Text.AlignLeft
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: String(modelData.label)
@@ -218,27 +268,62 @@ Column {
     }
 
     Repeater {
-      model: page.dimms
+      model: page.populated
       Row {
         id: dimmRow
         required property var modelData
         width: parent.width
         spacing: Style.space(6)
-        opacity: modelData.populated ? 1 : 0.6
         Repeater {
           model: page.columns
-          Text {
+          // A cell: its text in fg (the slot name dim) and, after it, a
+          // dim tag when the row carries one ("OC" after the speed).
+          Item {
+            id: cellItem
             required property var modelData
+            readonly property string tag: page.cellTag(dimmRow.modelData, modelData.key)
             width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.fixedColumns)
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: page.cell(dimmRow.modelData, modelData.key)
-            color: page.cellColor(dimmRow.modelData, modelData.key)
-            font.family: page.fontFamily
-            font.pixelSize: Style.font.bodySmall
+            implicitHeight: cellText.implicitHeight
+
+            Text {
+              id: cellText
+              anchors.left: parent.left
+              anchors.right: tagText.visible ? tagText.left : parent.right
+              anchors.rightMargin: tagText.visible ? Style.space(4) : 0
+              horizontalAlignment: cellItem.modelData.right ? Text.AlignRight : Text.AlignLeft
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: page.cell(dimmRow.modelData, cellItem.modelData.key)
+              color: cellItem.modelData.key === "slot" ? page.dim : page.fg
+              font.family: page.fontFamily
+              font.pixelSize: Style.font.bodySmall
+            }
+            Text {
+              id: tagText
+              visible: cellItem.tag !== ""
+              anchors.right: parent.right
+              anchors.baseline: cellText.baseline
+              textFormat: Text.PlainText
+              text: cellItem.tag
+              color: page.dim
+              font.family: page.fontFamily
+              font.pixelSize: Style.font.caption
+            }
           }
         }
       }
+    }
+
+    // The empty slots, by short name, on one dim line.
+    Text {
+      visible: page.emptySlots !== ""
+      width: parent.width
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: page.emptySlots
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
     }
   }
 
