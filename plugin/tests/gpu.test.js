@@ -141,14 +141,15 @@ test("gpuHeadline: vendor, PCIe generation, ReBAR, VRAM temperature; the tempera
   assert.equal(G.gpuHeadline(status, evil).caption, "‹b›x‹/b› · PCIe 3.0 ×16 · VRAM 46 °C")
 })
 
-test("chartSeries: three strips on pinned scales, tags stating the scale top, live values only, limits inside the bands", () => {
+test("chartSeries: three strips on pinned scales, a limit line names the scale, live values only, limits inside the bands", () => {
   const labels = { clock: "Clock", temp: "Temp", power: "Power", idle: "idle", limit: "PL1" }
   const colors = { clock: "#b57bff", temp: "#e8c26a", tempHot: "#ff0000", power: "#ff6b8b" }
   const s = G.chartSeries(status, colors, labels)
   assert.equal(s.length, 3)
   assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
-  // Each tag names the band and its ceiling.
-  assert.deepEqual(s.map(x => x.label), ["Clock · 2400 MHz", "Temp · 100 °C", "Power · 180 W"])
+  // A band with a limit line is tagged with its name only (the line names
+  // the scale); the clock band states its ceiling (rp0 is a real one).
+  assert.deepEqual(s.map(x => x.label), ["Clock · 2400 MHz", "Temp", "Power"])
   // A null sample is a gap; the clock scale is 0..rp0, no limit line.
   assert.deepEqual(s[0].values, [600, 600, NaN, 2400])
   assert.equal(s[0].color, "#b57bff")
@@ -185,15 +186,16 @@ test("chartSeries: three strips on pinned scales, tags stating the scale top, li
   // back to the slider's top with no limit line.
   const raised = { gpu: { stock_power_w: 150, knobs: { power_w: 200 } }, history: { series: { gpu_w: [10] } } }
   const rs = G.chartSeries(raised, {})[2]
-  assert.deepEqual([rs.max, rs.limit, rs.limitAt, rs.label], [240, "PL1 200 W", 200, "Power · 240 W"])
+  assert.deepEqual([rs.max, rs.limit, rs.limitAt, rs.label], [240, "PL1 200 W", 200, "Power"])
   const nopl = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
   const ns = G.chartSeries(nopl, {})[2]
-  assert.deepEqual([ns.max, ns.limit, ns.limitAt], [390, "", null])
+  // No limit line to name the scale: the tag states it.
+  assert.deepEqual([ns.max, ns.limit, ns.limitAt, ns.label], [390, "", null, "Power · 390 W"])
   const empty = G.chartSeries(null, {})
   assert.equal(empty.length, 3)
   assert.deepEqual(empty[0].values, [])
   assert.deepEqual(empty.map(x => x.value), ["— MHz", "— °C", "— W"])
-  assert.deepEqual(empty.map(x => x.label), ["Clock · 4000 MHz", "Temp · 100 °C", "Power · 250 W"])
+  assert.deepEqual(empty.map(x => x.label), ["Clock · 4000 MHz", "Temp", "Power · 250 W"])
 })
 
 test("chartSeries with holdBlips: rc6 blips hold the clock, idle only once the run is longer than two", () => {
@@ -210,6 +212,9 @@ test("chartSeries with holdBlips: rc6 blips hold the clock, idle only once the r
   // after it reads as a clock again.
   assert.equal(mk([0, 0, 0, 0, 0]).value, "idle")
   assert.equal(mk([0, 0, 0, 0, 600]).value, "600 MHz")
+  // A leading rc6 blip (its busy sample scrolled off) takes the first
+  // clock after it: the line does not ramp up from 0.
+  assert.deepEqual(mk([0, 700, 700]).values, [700, 700, 700])
   assert.equal(G.BLIP_RUN, 2)
 })
 
@@ -230,11 +235,11 @@ test("isHot / the temperature colour: urgent only when throttling or at 90 °C",
   assert.equal(G.chartSeries({ history: { series: { gpu_temp: [95] } } }, { temp: "#aaa" })[1].color, "#aaa")
   assert.equal(G.TEMP_HOT_C, 90)
   assert.equal(G.TEMP_MAX_C, 100)
-  // The chart's band shares: the clock the tallest, the others no
-  // smaller than 40 px of a 184 px chart.
-  assert.deepEqual(G.CHART_WEIGHTS, [3, 2, 2])
+  // The chart's band shares: equal, each no smaller than 40 px of a
+  // 184 px chart.
+  assert.deepEqual(G.CHART_WEIGHTS, [1, 1, 1])
   const b = C.bands(3, 184 - 13, 1, G.CHART_WEIGHTS)
-  assert.ok(b[0].height > b[1].height)
+  assert.ok(Math.max(...b.map(x => x.height)) - Math.min(...b.map(x => x.height)) <= 1, JSON.stringify(b))
   assert.ok(b.every(x => x.height >= 40), JSON.stringify(b))
 })
 
@@ -255,33 +260,26 @@ test("windowText: the note comes from the pushed sample count and tick, not a co
   assert.equal(G.windowText(null), "")
 })
 
-test("powerReadout / powerNote / offStock / heldNote", () => {
-  // The live draw under the PL1 readout while the limit is on stock (or
-  // unset), with the averaging window when the knob reports one; off
-  // stock the line goes to the reset link instead.
-  assert.equal(G.powerNote(41.9, 150, 150, "%1 now"), "42 W now")
-  assert.equal(G.powerNote(41.9, 150, 150, "%1 now", 28000, "%1 avg"), "42 W now · 28 s avg")
-  assert.equal(G.powerNote(41.9, 150, 150, "%1 now", 28000), "42 W now · 28 s avg")
-  assert.equal(G.powerNote(41.9, 150, 150, "%1 now", 0, "%1 avg"), "42 W now")
-  assert.equal(G.powerNote(41.9, 150, 150, "%1 now", null, "%1 avg"), "42 W now")
-  assert.equal(G.powerNote(41.9, null, 150, "%1 now"), "42 W now")
-  assert.equal(G.powerNote(41.9, 150, 150), "42 W now")
-  assert.equal(G.powerNote(41.9, 120, 150, "%1 now", 28000), "")
-  assert.equal(G.powerNote(null, 150, 150, "%1 now"), "")
+test("powerNote / offStock / heldNote: one readout grammar, the number on line 1 and its provenance under it", () => {
+  const texts = { stock: "stock", stockValue: "%1 stock", now: "%1 now" }
+  // On stock: "stock · 42 W now" (the live draw is the use strip's legend).
+  assert.equal(G.powerNote(41.9, 150, 150, texts), "stock · 42 W now")
+  assert.equal(G.powerNote(41.9, 150, 150), "stock · 42 W now", "English defaults")
+  assert.equal(G.powerNote(null, 150, 150, texts), "stock")
+  // Off stock: the stock value, the reset link follows it.
+  assert.equal(G.powerNote(41.9, 120, 150, texts), "150 W stock")
+  assert.equal(G.powerNote(null, 180, 150), "150 W stock")
+  // Nothing to compare with: the live draw alone.
+  assert.equal(G.powerNote(41.9, null, 150, texts), "42 W now")
+  assert.equal(G.powerNote(41.9, 150, null, texts), "42 W now")
+  assert.equal(G.powerNote(null, null, null, texts), "")
+  // State is never on line 1: the old "150 W · stock" readout is gone.
+  assert.equal(G.powerReadout, undefined)
   assert.equal(G.offStock(120, 150), true)
   assert.equal(G.offStock(150, 150), false)
   assert.equal(G.offStock(null, 150), false)
   // Stock unknown: any value is something to reset.
   assert.equal(G.offStock(150, null), true)
-  assert.equal(G.powerNote(41.9, 150, null, "%1 now"), "")
-  // The PL1 readout names stock only when the limit in force is stock
-  // and nothing is staged over it.
-  assert.equal(G.powerReadout(150, 150, false, "stock"), "150 W · stock")
-  assert.equal(G.powerReadout(150, 150, false), "150 W · stock")
-  assert.equal(G.powerReadout(150, 150, true, "stock"), "")
-  assert.equal(G.powerReadout(180, 150, false, "stock"), "")
-  assert.equal(G.powerReadout(null, 150, false, "stock"), "")
-  assert.equal(G.powerReadout(150, null, false, "stock"), "")
   // The profile asked for 190 W and xe kept 150: "held at 150 W". Agreeing
   // (to the watt), or nothing set, says nothing.
   assert.equal(G.heldNote(190, 150, "held at %1"), "held at 150 W")
@@ -291,7 +289,7 @@ test("powerReadout / powerNote / offStock / heldNote", () => {
   assert.equal(G.heldNote(190, null, "held at %1"), "")
 })
 
-test("clockSet / clockNote: reset only while the profile (or an edit) sets the clock; the note states stock", () => {
+test("clockSet / clockNote: reset only while the profile (or an edit) sets the clock; the note says whose value it is", () => {
   // The Stock profile leaves both clocks to the firmware, whose floor
   // drifts (rpe 650, min_freq 700): no reset to offer.
   assert.equal(G.clockSet("min", {}, { min_mhz: null, max_mhz: null }, {}), false)
@@ -305,9 +303,19 @@ test("clockSet / clockNote: reset only while the profile (or an edit) sets the c
   assert.equal(G.clockSet("max", { "gpu.max_mhz": null }, { max_mhz: 1800 }, {}), false)
   assert.equal(G.clockSet("max", {}, { max_mhz: 1800 }, { "gpu.max_mhz": null }), false)
   assert.equal(G.clockSet("max", {}, null, { "gpu.max_mhz": 2000 }), true)
-  assert.equal(G.clockNote(650, "stock"), "650 MHz stock")
-  assert.equal(G.clockNote(2400), "2400 MHz stock")
-  assert.equal(G.clockNote(null, "stock"), "")
+  const texts = { stock: "stock", stockValue: "%1 stock", floor: "firmware floor", ceiling: "firmware ceiling" }
+  // At stock: "stock".
+  assert.equal(G.clockNote("max", 2400, 2400, false, texts), "stock")
+  assert.equal(G.clockNote("max", 2400, 2400, true, texts), "stock", "set to the stock value is still stock")
+  // The firmware lifted the floor off rpe on its own: "firmware floor".
+  assert.equal(G.clockNote("min", 700, 650, false, texts), "firmware floor")
+  assert.equal(G.clockNote("max", 2200, 2400, false, texts), "firmware ceiling")
+  // The profile sets it off stock: the stock value it moved from.
+  assert.equal(G.clockNote("min", 1000, 650, true, texts), "650 MHz stock")
+  assert.equal(G.clockNote("max", 1800, 2400, true), "2400 MHz stock", "English defaults")
+  // Unknown value: the stock value; no stock: nothing.
+  assert.equal(G.clockNote("min", null, 650, false, texts), "650 MHz stock")
+  assert.equal(G.clockNote("min", 700, null, false, texts), "")
 })
 
 test("profileOptions and throttleText", () => {

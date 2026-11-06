@@ -59,8 +59,14 @@ Column {
       idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit") },
     ChartLib.holdBlips)
   // Three sliders share one readout width so their tracks line up; the
-  // widest line is the PL1 note, "43 W now · 28 s avg".
+  // widest line is a note with its reset link, "650 MHz stock reset".
   readonly property real readoutWidth: Style.space(108)
+  // The readout grammar's second-line words (lib/gpu.js powerNote and
+  // clockNote).
+  readonly property var noteTexts: ({
+    stock: strings.t("gpu.stock"), stockValue: strings.t("gpu.stock.value"), now: strings.t("gpu.power.now"),
+    floor: strings.t("gpu.clock.floor"), ceiling: strings.t("gpu.clock.ceiling")
+  })
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
@@ -122,9 +128,9 @@ Column {
   }
 
   // ---- chart ----
-  // Three strips (clock, temperature, power), the clock the tallest; the
-  // window note comes from the pushed history's sample count and tick,
-  // not a constant.
+  // Three equal strips (clock, temperature, power); the window note
+  // comes from the pushed history's sample count and tick, not a
+  // constant.
   Chart {
     visible: page.shown
     width: parent.width
@@ -167,15 +173,14 @@ Column {
     // maximum, so stock is the line.
     warnFrom: page.powerRow.stock
     emptyText: page.strings.t("gpu.stock")
-    // "150 W · stock" while the limit in force is the stock one, with the
-    // live draw and the averaging window ("43 W now · 28 s avg", the use
-    // strip's legend) under it; off stock the second line is the reset
-    // link, with "held at 150 W" before it when the driver clamped the
-    // profile's PL1.
-    readout: Gpu.powerReadout(value, stock, staged, page.strings.t("gpu.stock"))
-    note: page.powerHeld !== "" ? page.powerHeld
-      : Gpu.powerNote(use, value, stock, page.strings.t("gpu.power.now"), page.powerRow.window, page.strings.t("gpu.power.avg"))
-    resetText: Gpu.offStock(value, stock) ? page.strings.t("gpu.reset") : ""
+    // Power above stock stages: the fill turns accent during a drag once
+    // it passes stock, before the release stages it.
+    stagedFrom: page.powerRow.stock
+    // "150 W" over "stock · 43 W now" (the live draw is the use strip's
+    // legend); off stock "150 W stock" and the reset link, or "held at
+    // 150 W" when the driver clamped the profile's PL1.
+    note: page.powerHeld !== "" ? page.powerHeld : Gpu.powerNote(use, value, stock, page.noteTexts)
+    resetText: Gpu.offStock(value, stock) || (page.gpuTune && Model.num(page.gpuTune.power_w) !== null) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
     labelWidth: page.root.labelWidth
@@ -200,9 +205,10 @@ Column {
     step: 50
     unit: " MHz"
     showRange: true
-    // The firmware moves its own ceiling and floor, so the note states
-    // stock and "reset" is offered only while the profile sets the key.
-    note: Gpu.clockNote(stock, page.strings.t("gpu.stock"))
+    // The firmware moves its own ceiling and floor: the note says whether
+    // the value is stock, the profile's ("2400 MHz stock" after it) or the
+    // firmware's, and "reset" is offered only while the profile sets it.
+    note: Gpu.clockNote("max", value, stock, Gpu.clockSet("max", page.liveChanges, page.gpuTune, page.inflight), page.noteTexts)
     resetText: Gpu.clockSet("max", page.liveChanges, page.gpuTune, page.inflight) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -225,7 +231,7 @@ Column {
     step: 50
     unit: " MHz"
     showRange: true
-    note: Gpu.clockNote(stock, page.strings.t("gpu.stock"))
+    note: Gpu.clockNote("min", value, stock, Gpu.clockSet("min", page.liveChanges, page.gpuTune, page.inflight), page.noteTexts)
     resetText: Gpu.clockSet("min", page.liveChanges, page.gpuTune, page.inflight) ? page.strings.t("gpu.reset") : ""
     readoutWidth: page.readoutWidth
     foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -270,7 +276,7 @@ Column {
       horizontalAlignment: Text.AlignRight
       elide: Text.ElideLeft
       textFormat: Text.PlainText
-      text: page.throttle === "" ? page.strings.t("gpu.throttle.none") : page.strings.t("gpu.throttle").arg(page.throttle)
+      text: page.strings.t("gpu.throttle").arg(page.throttle === "" ? page.strings.t("gpu.throttle.none") : page.throttle)
       color: page.throttle === "" ? page.dim : page.urgent
       font.family: page.fontFamily
       font.pixelSize: Style.font.caption

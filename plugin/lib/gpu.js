@@ -154,13 +154,22 @@ function clockSet(which, liveChanges, tune, inflight) {
   return !!tune && num(tune[field]) !== null
 }
 
-// The clock slider's dim second line: "650 MHz stock" (the firmware's
-// own floor or ceiling), so the readout's provenance is stated even
-// while the firmware floats the live value off it.
-function clockNote(stock, stockText) {
-  var s = num(stock)
+// The clock slider's dim second line (the readout grammar: line 1 is the
+// number, line 2 its provenance): "stock" while the clock in force is the
+// stock one; "650 MHz stock" while the profile sets it to something else
+// (or the value is unknown); "firmware floor" / "firmware ceiling" while
+// the firmware has moved it off stock on its own (xe lifts the floor off
+// rpe as it likes). `set` is clockSet; `texts` = {stock: "stock",
+// stockValue: "%1 stock", floor: "firmware floor", ceiling: "firmware
+// ceiling"}. "" with no stock figure.
+function clockNote(which, value, stock, set, texts) {
+  var t = texts || {}
+  var s = num(stock), v = num(value)
   if (s === null) return ""
-  return fmt(s, 0, " MHz") + " " + (stockText || "stock")
+  var stockValue = String(t.stockValue || "%1 stock").replace("%1", fmt(s, 0, " MHz"))
+  if (v === s) return t.stock || "stock"
+  if (v === null || set) return stockValue
+  return which === "min" ? (t.floor || "firmware floor") : (t.ceiling || "firmware ceiling")
 }
 
 // ---- header ---------------------------------------------------------------
@@ -231,8 +240,10 @@ function isHot(st, temp) {
 }
 
 // Three stacked strips for components/Chart.qml: clock, temperature and
-// power, each on its own pinned scale. The band tag states the scale top
-// ("Clock · 2400 MHz") and the value is the live reading only. Clock:
+// power, each on its own pinned scale. A band with a limit line is tagged
+// with its name only ("Temp", "Power"): the line names the scale ("90 °C",
+// "PL1 150 W"). A band without one states its scale top ("Clock · 2400
+// MHz": rp0 is a real ceiling). The value is the live reading only. Clock:
 // 0..rp0. Temp: 0..100 °C with the hot threshold (TEMP_HOT_C, where the
 // line turns urgent) as the limit line. Power: 0..1.2 × the PL1 in force
 // with the PL1 as the limit line ("PL1 150 W"); with no PL1 the band
@@ -261,18 +272,17 @@ function chartSeries(st, colors, labels, hold) {
   return [
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: tag(l.clock || "Clock", fmt(clockTop, 0, " MHz")),
       value: idle ? (l.idle || "idle") : fmt(lastMhz, 0, " MHz"), min: 0, max: clockTop, fill: true, limit: "", limitAt: null },
-    { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: tag(l.temp || "Temp", fmt(TEMP_MAX_C, 0, " °C")),
+    { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || "#e8c26a"), label: l.temp || "Temp",
       value: fmt(last(temp), 0, " °C"), min: 0, max: TEMP_MAX_C, fill: true, limit: fmt(TEMP_HOT_C, 0, " °C"), limitAt: TEMP_HOT_C, hot: hot },
-    { key: "power", values: w, color: c.power || "#ff6b8b", label: tag(l.power || "Power", fmt(powerTop, 0, " W")),
+    { key: "power", values: w, color: c.power || "#ff6b8b", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
       value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: true,
       limit: hasPl1 ? (l.limit || "PL1") + " " + fmt(pl1, 0, " W") : "", limitAt: hasPl1 ? pl1 : null }
   ]
 }
 
-// The share of the chart each band gets: the clock, the line that moves,
-// the tallest; temperature and power two thirds of it each, so each strip
-// keeps room for its header row and a readable plot.
-var CHART_WEIGHTS = [3, 2, 2]
+// The share of the chart each band gets: equal, so no strip claims more
+// importance than the others.
+var CHART_WEIGHTS = [1, 1, 1]
 
 // The chart's time window from the pushed history itself: n samples at
 // the daemon's tick (from the sample times when there are two or more,
@@ -302,15 +312,6 @@ function windowText(st, lastText) {
 
 // ---- limits ---------------------------------------------------------------
 
-// The PL1 readout when the limit in force is the stock one: "150 W ·
-// stock". Empty otherwise, so the slider prints the plain value (or its
-// staged one).
-function powerReadout(value, stock, staged, stockText) {
-  var v = num(value), s = num(stock)
-  if (staged || v === null || s === null || v !== s) return ""
-  return fmt(v, 0, " W") + " · " + (stockText || "stock")
-}
-
 // A limit is off stock when it has a value and that value is not the
 // stock one (or stock is unknown): the slider then offers "reset".
 function offStock(value, stock) {
@@ -318,18 +319,20 @@ function offStock(value, stock) {
   return v !== null && (s === null || v !== s)
 }
 
-// The PL1 readout's second line: the live draw against the limit, "43 W
-// now · 28 s avg" (`nowText` and `avgText` are %1 templates; `windowMs`
-// is the averaging window the limit is held over), while the limit is on
-// stock. Off stock the line holds the reset link instead (LimitSlider
-// shows one or the other), and the live draw stays in the chart's band.
-function powerNote(use, value, stock, nowText, windowMs, avgText) {
-  var u = num(use)
-  if (u === null || offStock(value, stock)) return ""
-  var out = String(nowText || "%1 now").replace("%1", fmt(u, 0, " W"))
-  var ms = num(windowMs)
-  if (ms !== null && ms > 0) out += " · " + String(avgText || "%1 avg").replace("%1", fmt(ms / 1000, 0, " s"))
-  return out
+// The PL1 readout's second line (line 1 is the plain number, "150 W"):
+// "stock · 43 W now" while the limit in force is the stock one; "150 W
+// stock" while it is off stock (the reset link follows it; the live draw
+// stays in the chart's band); just "43 W now" with no stock figure or no
+// value to compare. `texts` = {stock: "stock", stockValue: "%1 stock",
+// now: "%1 now"}.
+function powerNote(use, value, stock, texts) {
+  var t = texts || {}
+  var u = num(use), v = num(value), s = num(stock)
+  if (s !== null && v !== null && v !== s) return String(t.stockValue || "%1 stock").replace("%1", fmt(s, 0, " W"))
+  var parts = []
+  if (s !== null && v !== null) parts.push(t.stock || "stock")
+  if (u !== null) parts.push(String(t.now || "%1 now").replace("%1", fmt(u, 0, " W")))
+  return parts.join(" · ")
 }
 
 // "held at 150 W" when the profile sets a PL1 the driver did not take
@@ -379,7 +382,7 @@ if (typeof module !== "undefined") {
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,
     isHot: isHot, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,
     BLIP_RUN: BLIP_RUN, POWER_BAND_RATIO: POWER_BAND_RATIO,
-    windowSeconds: windowSeconds, windowText: windowText, powerReadout: powerReadout,
+    windowSeconds: windowSeconds, windowText: windowText,
     offStock: offStock, powerNote: powerNote, heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText
   }
 }

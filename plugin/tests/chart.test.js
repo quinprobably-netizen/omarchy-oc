@@ -143,8 +143,15 @@ test("holdBlips: short runs of zeros after a busy sample hold its clock, long ru
   assert.deepEqual(C.holdBlips([700, 0], 2), [700, 700])
   assert.deepEqual(C.holdBlips([700, 0, 0], 2), [700, 700, 700])
   assert.deepEqual(C.holdBlips([700, 0, 0, 0], 2), [700, 0, 0, 0])
-  // Zeros after a gap or at the start have no clock to hold.
-  assert.deepEqual(C.holdBlips([0, 0, 700], 2), [0, 0, 700])
+  // A blip at the start of the window takes the first clock after it, so
+  // the line does not ramp up from 0; a longer leading run is real idle.
+  assert.deepEqual(C.holdBlips([0, 700, 0, 700], 2), [700, 700, 700, 700])
+  assert.deepEqual(C.holdBlips([0, 0, 700], 2), [700, 700, 700])
+  assert.deepEqual(C.holdBlips([0, 0, 0, 700], 2), [0, 0, 0, 700])
+  assert.deepEqual(C.holdBlips([0, 0], 2), [0, 0], "all zeros: idle, nothing to hold")
+  assert.deepEqual(C.holdBlips([0, NaN, 700], 2), [0, NaN, 700], "a gap ends the leading run")
+  assert.deepEqual(C.holdBlips([0, 700], 0), [0, 700], "maxRun 0 holds nothing at the start either")
+  // Zeros after a gap have no clock to hold.
   assert.deepEqual(C.holdBlips([700, NaN, 0, 700], 2), [700, NaN, 0, 700])
   // Gaps inside the run break it (a gap is not a zero).
   assert.deepEqual(C.holdBlips([700, 0, NaN, 0, 700], 2), [700, 700, NaN, 0, 700])

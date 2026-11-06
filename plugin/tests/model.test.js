@@ -206,8 +206,10 @@ test("automation line", () => {
 
 test("automation line: a CPU trip above the throttle point is a fault, split off for urgent colour", () => {
   const wd = (cpu) => ({ ...status, watchdog: { enabled: true, cpu_max_c: cpu, gpu_max_c: 100 } })
-  assert.equal(M.automationLine(wd(98), 95), "Auto off · base Balanced · 1 rule · watchdog: CPU trip can't fire", "98 °C is above the 95 °C throttle point: the CPU holds itself under it")
-  assert.deepEqual(M.automationParts(wd(98), 95), { text: "Auto off · base Balanced · 1 rule · ", fault: "watchdog: CPU trip can't fire" }, "the line ends with the separator, the fault segment is apart")
+  assert.equal(M.automationLine(wd(98), 95), "Auto off · base Balanced · 1 rule · watchdog can't fire", "98 °C is above the 95 °C throttle point: the CPU holds itself under it")
+  assert.deepEqual(M.automationParts(wd(98), 95), { text: "Auto off · base Balanced · 1 rule · ", fault: "watchdog can't fire" }, "the line ends with the separator, the fault segment is apart")
+  // With a fault the neutral part drops "no rules", so nothing elides.
+  assert.deepEqual(M.automationParts({ ...wd(98), rules: [] }, 95), { text: "Auto off · base Balanced · ", fault: "watchdog can't fire" })
   assert.deepEqual(M.automationParts(wd(90), 95), { text: "Auto off · base Balanced · 1 rule · watchdog on", fault: "" }, "no fault: everything in the line")
   assert.deepEqual(M.automationParts(null), { text: "", fault: "" })
   assert.equal(M.automationLine(wd(95), 95), "Auto off · base Balanced · 1 rule · watchdog on", "at the throttle point it trips on sustained throttling")
@@ -821,17 +823,21 @@ test("tile ceilings: the sparkline's top, in the tile's corner", () => {
   assert.equal(M.ceilingRpm(900), "900 rpm", "under a thousand: plain")
   assert.equal(M.ceilingRpm(null), "")
   assert.equal(M.memTile(status).ceiling, "100 %")
-  assert.equal(M.cpuTile(status).ceiling, "5.0 GHz", "the fallback ceiling is printed too")
-  assert.equal(M.cpuTile({ ...status, cpu: { ...status.cpu, knobs: { hw_max_mhz: 5273 } } }).ceiling, "5.3 GHz")
+  assert.equal(M.cpuTile(status).ceiling, "5.0 GHz", "the fallback (or the 8500G's rated Fmax) is printed too")
+  // A part CPU_SPECS does not know: the hardware max.
+  const unknownPart = { ...status.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" }
+  assert.equal(M.cpuTile({ ...status, cpu: { ...unknownPart, knobs: { hw_max_mhz: 5273 } } }).ceiling, "5.3 GHz")
   assert.equal(M.gpuTile(status).ceiling, "2.4 GHz")
   assert.equal(M.gpuTile({ ...status, gpu: null }).ceiling, "", "no ceiling known: no caption")
 })
 
 test("tiles pin their sparkline scale", () => {
   assert.deepEqual([M.memTile(status).min, M.memTile(status).max], [0, 100])
-  const knobs = { ...status, cpu: { ...status.cpu, knobs: { hw_max_mhz: 5273, max_mhz: 4800 } } }
+  // A part CPU_SPECS does not know (no rated Fmax): the hardware max.
+  const unknownPart = { ...status.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" }
+  const knobs = { ...status, cpu: { ...unknownPart, knobs: { hw_max_mhz: 5273, max_mhz: 4800 } } }
   assert.deepEqual([M.cpuTile(knobs).min, M.cpuTile(knobs).max], [0, 5273], "the boost ceiling from cpuinfo_max_freq")
-  assert.equal(M.cpuTile({ ...status, cpu: { ...status.cpu, knobs: { max_mhz: 4800 } } }).max, 4800, "scaling max when no hw max")
+  assert.equal(M.cpuTile({ ...status, cpu: { ...unknownPart, knobs: { max_mhz: 4800 } } }).max, 4800, "scaling max when no hw max")
   assert.equal(M.cpuTile(status).max, 5000, "no knobs: 5000 MHz")
   assert.equal(M.cpuTile(null).max, 5000)
   const gpu = { ...status, gpu: { ...status.gpu, knobs: { ...status.gpu.knobs, rp0_mhz: 2400, max_mhz: 1800 } } }
@@ -1123,6 +1129,27 @@ test("editNote: built-ins fork into custom, user profiles take edits", () => {
 test("tileSeries: GPU rc6 blips of 1-2 samples hold the clock; longer idle stays 0", () => {
   const st = { gpu: {}, history: { t: [1,2,3,4,5,6,7,8,9], series: { gpu_mhz: [800, 0, 0, 900, 0, 0, 0, 0, 700] } } }
   assert.deepEqual(M.tileSeries(st, M.gpuTile(st)), [800, 800, 800, 900, 0, 0, 0, 0, 700])
+  // A blip at the start of the window takes the first clock after it (no
+  // ramp up from 0); a longer leading run is real idle.
+  const lead = mhz => M.tileSeries({ gpu: {}, history: { series: { gpu_mhz: mhz } } }, M.gpuTile({ gpu: {} }))
+  assert.deepEqual(lead([0, 700, 0, 700]), [700, 700, 700, 700])
+  assert.deepEqual(lead([0, 0, 700]), [700, 700, 700])
+  assert.deepEqual(lead([0, 0, 0, 700]), [0, 0, 0, 700])
+  assert.deepEqual(lead([0, 0]), [0, 0])
+})
+
+test("cpuTile: the sparkline ceiling is the part's rated Fmax when CPU_SPECS states one", () => {
+  const part = { model: "Test Part 1", limits: {}, tjmax: 95, fmax: 4700 }
+  M.CPU_SPECS.push(part)
+  try {
+    const st = { ...status, cpu: { ...status.cpu, model: "AMD Test Part 1", knobs: { hw_max_mhz: 5273 } } }
+    assert.equal(M.cpuTile(st).max, 4700, "the rated Fmax, not the sysfs max")
+    assert.equal(M.cpuTile(st).ceiling, "4.7 GHz")
+    part.fmax = null
+    assert.equal(M.cpuTile(st).max, 5273, "a spec without Fmax: the hardware max")
+  } finally {
+    M.CPU_SPECS.pop()
+  }
 })
 
 test("requestError: a successful apply with failed writes is reported", () => {
