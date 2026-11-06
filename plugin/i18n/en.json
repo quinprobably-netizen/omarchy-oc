@@ -19,7 +19,7 @@
   "profiles.neverkept": "Never kept through a Keep/Revert window",
   "profiles.armed.tip": "Sets CPU power limits whose stock values cannot be read back: they stay until reboot, Keep/Revert cannot undo them.",
   "stage.changes": {
-    "one": "1 change: %2",
+    "one": "%1 change: %2",
     "other": "%1 changes: %2"
   },
   "stage.discard": "Discard",
