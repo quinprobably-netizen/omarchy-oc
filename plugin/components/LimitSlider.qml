@@ -41,7 +41,7 @@ Item {
   // a scale to aim at.
   property bool showRange: false
   property string fontFamily: Style.font.family
-  property real labelWidth: Style.space(84)
+  property real labelWidth: Style.space(96)
   property real readoutWidth: Style.space(70)
 
   signal moved(real v)

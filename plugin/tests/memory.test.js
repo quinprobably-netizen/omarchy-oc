@@ -174,8 +174,8 @@ test("usageRows: RAM, swap and VRAM with fractions, text and the urgent flag abo
 })
 
 test("memHeadline: RAM percent as the figure, the absolute figures in its label", () => {
-  assert.deepEqual(Mem.memHeadline(status, "RAM"), { value: "77 %", valueLabel: "RAM · 11.7 / 15.2 GiB", urgent: false })
+  assert.deepEqual(Mem.memHeadline(status, "RAM"), { value: "77 %", valueLabel: "RAM", urgent: false })
   assert.deepEqual(Mem.memHeadline(null, "RAM"), { value: "—", valueLabel: "RAM", urgent: false })
   const full = { mem: { reading: { used_pct: 95, used_mib: 14800, total_mib: 15591 } } }
-  assert.deepEqual(Mem.memHeadline(full, "RAM"), { value: "95 %", valueLabel: "RAM · 14.5 / 15.2 GiB", urgent: true })
+  assert.deepEqual(Mem.memHeadline(full, "RAM"), { value: "95 %", valueLabel: "RAM", urgent: true })
 })

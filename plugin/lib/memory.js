@@ -239,11 +239,12 @@ function usageRows(st, info) {
   return rows
 }
 
-// The header figure: RAM used as a percent, labelled with the absolute
-// figures ("RAM · 10.3 / 15.2 GiB"). `label` is the translated "RAM".
+// The header figure: RAM used as a percent, labelled "RAM used" (the
+// absolute figures are on the RAM row right under it). `label` is the
+// translated "RAM used".
 function memHeadline(st, label) {
   var ram = usageRows(st, null)[0]
-  return { value: ram.value, valueLabel: ram.text === "—" ? label : label + " · " + ram.text, urgent: ram.urgent }
+  return { value: ram.value, valueLabel: label, urgent: ram.urgent }
 }
 
 if (typeof module !== "undefined") {

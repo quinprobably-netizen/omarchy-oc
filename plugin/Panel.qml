@@ -65,7 +65,7 @@ Panel {
 
   // Layout and colour roles shared by every page. Colours derive from the
   // theme so the panel follows it; each role means one thing everywhere.
-  readonly property real labelWidth: Style.space(84)
+  readonly property real labelWidth: Style.space(96)
   readonly property color clockColor: accent                         // clocks, the main series
   readonly property color tempColor: urgent                          // temperatures
   readonly property color powerColor: Qt.tint(fg, Qt.rgba(accent.r, accent.g, accent.b, 0.35)) // live draw / use

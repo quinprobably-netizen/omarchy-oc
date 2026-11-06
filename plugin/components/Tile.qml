@@ -14,6 +14,7 @@ Rectangle {
   property string value: ""
   property string sub: ""
   property var values: []
+  property real sparkHeight: Style.space(30)
   property var min: null
   property var max: null
   property bool clickable: true
@@ -68,7 +69,7 @@ Rectangle {
     }
     Sparkline {
       width: parent.width
-      height: Style.space(30)
+      height: tile.sparkHeight
       values: tile.values
       min: tile.min
       max: tile.max

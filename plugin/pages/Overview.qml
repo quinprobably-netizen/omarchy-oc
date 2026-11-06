@@ -204,6 +204,7 @@ Column {
 
     Tile {
       width: grid.cell
+      sparkHeight: Style.space(52)
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
       values: Model.tileSeries(page.st, page.cpu)
       min: page.cpu.min; max: page.cpu.max
@@ -212,6 +213,7 @@ Column {
     }
     Tile {
       width: grid.cell
+      sparkHeight: Style.space(52)
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
       values: Model.tileSeries(page.st, page.gpu)
       min: page.gpu.min; max: page.gpu.max
@@ -220,6 +222,7 @@ Column {
     }
     Tile {
       width: grid.cell
+      sparkHeight: Style.space(52)
       title: page.mem.title; value: page.mem.value; sub: page.mem.sub
       values: Model.tileSeries(page.st, page.mem)
       min: page.mem.min; max: page.mem.max
@@ -228,6 +231,7 @@ Column {
     }
     Tile {
       width: grid.cell
+      sparkHeight: Style.space(52)
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
       values: Model.tileSeries(page.st, page.fans)
       min: page.fans.min; max: page.fans.max

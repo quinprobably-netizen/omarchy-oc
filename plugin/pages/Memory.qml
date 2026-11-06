@@ -28,7 +28,7 @@ Column {
   property bool infoFailed: false
 
   readonly property var usage: Mem.usageRows(st, info)
-  readonly property var head: Mem.memHeadline(st, strings.t("memory.ram"))
+  readonly property var head: Mem.memHeadline(st, strings.t("memory.ram.used"))
   readonly property var dimms: Mem.dimmRows(info)
   readonly property string dimmHint: Mem.dimmHint(info)
   readonly property var spd: Mem.spdRows(info)
