@@ -103,6 +103,7 @@ Column {
   // (its header offers "‹ Home").
   function openRow(door) {
     if (door === "memory") root.openPage("memory")
+    else if (door === "automation") root.openPage("safety", { section: "automation" })
     else root.showPage(door)
   }
   function openTest() { root.openPage("test", { kind: page.testKind }) }
@@ -253,7 +254,7 @@ Column {
     property string tip: ""
     property bool hasCursor: false
     readonly property bool hot: dlMouse.containsMouse || hasCursor
-    function keyActivate() { page.root.showPage(door) }
+    function keyActivate() { page.openRow(door) }
 
     implicitHeight: Style.space(44)
 
@@ -308,7 +309,7 @@ Column {
       height: parent.height
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onClicked: page.root.showPage(dl.door)
+      onClicked: page.openRow(dl.door)
       Controls.ToolTip.visible: containsMouse && dl.tip !== ""
       Controls.ToolTip.delay: 400
       Controls.ToolTip.text: dl.tip
@@ -637,7 +638,7 @@ Column {
     name: page.strings.t("home.automation")
     summary: page.automation.summary
     on: page.automation.on
-    door: "safety"
+    door: "automation"
     tip: page.strings.t("home.automation.tip")
     hasCursor: page.focused === autoRow
   }
