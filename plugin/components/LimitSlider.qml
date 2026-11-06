@@ -102,6 +102,12 @@ Item {
   Timer { id: keyHold; interval: 1500; onTriggered: slider.keyValue = null }
 
   readonly property bool hasUse: Model.num(use) !== null
+  // Where an unset limit's hollow knob sits: on the stock tick, else the
+  // start of the track.
+  readonly property real ghostValue: Model.num(stock) !== null ? Number(stock) : from
+  // Values above this (a spec or rated limit) tint the track's tail.
+  property var warnFrom: null
+  property color warnColor: Commons.Color.urgent
   // Range ends sit under the live-use strip when there is one.
   readonly property real rangeY: Style.space(7) + Style.space(6) + (hasUse ? Style.space(11) : Style.space(5))
   implicitHeight: showRange ? (hasUse ? Style.space(40) : Style.space(34)) : Style.space(30)
@@ -142,6 +148,16 @@ Item {
       radius: height / 2
       color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, slider.hasValue ? 0.1 : 0.06)
 
+      // Past spec: the tail of the track beyond `warnFrom`, faintly urgent.
+      Rectangle {
+        visible: Model.num(slider.warnFrom) !== null && slider.frac(slider.warnFrom) < 1
+        x: parent.width * slider.frac(slider.warnFrom)
+        width: parent.width - x
+        height: parent.height
+        radius: parent.radius
+        color: Qt.rgba(slider.warnColor.r, slider.warnColor.g, slider.warnColor.b, 0.22)
+      }
+
       Rectangle {
         id: fill
         anchors.left: parent.left
@@ -149,7 +165,9 @@ Item {
         height: parent.height
         radius: parent.radius
         width: slider.hasValue ? parent.width * slider.frac(slider.shownValue) : 0
-        color: slider.staged ? slider.accent : slider.fillColor
+        color: slider.staged ? slider.accent
+          : Model.num(slider.warnFrom) !== null && slider.hasValue && Number(slider.shownValue) > Number(slider.warnFrom) ? slider.warnColor
+          : slider.fillColor
         Behavior on width {
           enabled: !slider.dragging
           NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }
@@ -167,6 +185,20 @@ Item {
         radius: 1
         color: slider.stockColor
       }
+    }
+
+    // Unset: a hollow knob at stock, so the row reads as an input that
+    // sits at stock; it fills in once a value is set.
+    Rectangle {
+      visible: !slider.hasValue && slider.active
+      width: slider.knobSize
+      height: slider.knobSize
+      radius: width / 2
+      anchors.verticalCenter: track.verticalCenter
+      x: track.x + track.width * slider.frac(slider.ghostValue) - width / 2
+      color: "transparent"
+      border.width: Math.max(1, Style.space(1))
+      border.color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, mouse.containsMouse ? 0.9 : 0.55)
     }
 
     Rectangle {
@@ -246,14 +278,27 @@ Item {
         return slider.snap(slider.from + f * slider.range)
       }
 
+      // A press on an unset limit only picks up the knob at stock: nothing
+      // is set (or staged) until the pointer actually moves, so a stray
+      // click never stages a value.
+      property bool fromUnset: false
+      property real pressX: 0
       onPressed: function(m) {
         slider.keyValue = null
+        fromUnset = Model.num(slider.value) === null
+        pressX = m.x
         slider.dragging = true
+        if (fromUnset) {
+          slider.liveValue = slider.ghostValue
+          return
+        }
         slider.liveValue = valueFromX(m.x)
         slider.moved(slider.liveValue)
       }
       onPositionChanged: function(m) {
         if (!slider.dragging) return
+        if (fromUnset && Math.abs(m.x - pressX) < Style.space(4)) return
+        fromUnset = false
         var v = valueFromX(m.x)
         if (v === slider.liveValue) return
         slider.liveValue = v

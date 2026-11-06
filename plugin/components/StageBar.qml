@@ -85,8 +85,10 @@ Item {
         id: applyButton
         hasCursor: bar.cursorOn === "apply"
         anchors.verticalCenter: parent.verticalCenter
-        text: bar.root.strings.t("stage.apply")
-        tooltipText: bar.profile !== "" ? bar.root.strings.t("stage.apply.to").arg(bar.profile) : ""
+        // On a built-in the edit forks into "custom": say so on the button.
+        readonly property bool forks: Model.editNote(bar.root.status) !== ""
+        text: forks ? bar.root.strings.t("stage.apply.custom") : bar.root.strings.t("stage.apply")
+        tooltipText: forks ? bar.root.strings.t("stage.apply.fork") : bar.profile !== "" ? bar.root.strings.t("stage.apply.to").arg(bar.profile) : ""
         fontSize: Style.font.caption
         foreground: bar.fg
         accent: bar.accent

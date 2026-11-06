@@ -15,7 +15,7 @@ import "../Model.js" as Model
 // outside what the firmware offers ("beyond −30: outside the BIOS range").
 //
 // `hasCursor` rings it as the page's keyboard cursor; Left/Right then
-// step −/+ (`keyStep`) and Enter presses the clear button (`keyActivate`).
+// step −/+ (`keyStep`); Enter does nothing.
 Item {
   id: stepper
 
@@ -54,7 +54,9 @@ Item {
   }
 
   function keyStep(dx) { stepBy(dx) }
-  function keyActivate() { if (clearText !== "") cleared() }
+  // Enter does nothing on a stepper: ←/→ step it, and the reset button
+  // is a mouse action, so a confirming Enter never wipes a value.
+  function keyActivate() {}
 
   component StepButton: Rectangle {
     id: btn
@@ -127,7 +129,8 @@ Item {
     StepButton { glyph: "+"; delta: 1; anchors.verticalCenter: parent.verticalCenter }
 
     Rectangle {
-      visible: stepper.clearText !== ""
+      // Hidden at 0: there is nothing to reset.
+      visible: stepper.clearText !== "" && Number(stepper.value) !== 0
       anchors.verticalCenter: parent.verticalCenter
       width: clearLabel.implicitWidth + Style.space(14)
       height: Style.space(22)

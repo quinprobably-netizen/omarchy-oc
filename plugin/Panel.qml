@@ -77,7 +77,7 @@ Panel {
   readonly property color dataColor: Qt.tint(fg, Qt.rgba(accent.r, accent.g, accent.b, 0.55))
   readonly property color clockColor: dataColor                      // clocks, the main series
   readonly property color tempColor: Qt.rgba(fg.r, fg.g, fg.b, 0.8)  // temperatures
-  readonly property color powerColor: Qt.rgba(fg.r, fg.g, fg.b, 0.5) // live draw / use
+  readonly property color powerColor: Qt.rgba(fg.r, fg.g, fg.b, 0.68) // live draw / use
   readonly property color stockColor: Qt.rgba(fg.r, fg.g, fg.b, 0.7) // the stock tick on a track
   readonly property color okColor: fg                                // passed (with a ✓ glyph)
 
@@ -419,6 +419,18 @@ Panel {
             root: root
             onApply: root.applyStaged()
             onDiscard: root.discardStaged()
+          }
+
+          // While a keyboard cursor is in use, say which keys do what.
+          Text {
+            visible: root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
+            width: parent.width
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: root.strings.t("keys.legend")
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
           }
 
           Text {

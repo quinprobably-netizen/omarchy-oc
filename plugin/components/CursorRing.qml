@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// The page's keyboard cursor (lib/focus.js): a 1 px ring a few pixels
+// The page's keyboard cursor (lib/focus.js): a 2 px ring a few pixels
 // outside its parent, in the kit's focus border colour (Style.focusBorderFor,
 // what a Ui Button's cursor uses). Bind `visible` to the control's
 // `hasCursor` and `baseRadius` to its corner radius.
@@ -17,6 +17,6 @@ Rectangle {
   anchors.margins: -gap
   radius: baseRadius > 0 ? baseRadius + gap : 0
   color: "transparent"
-  border.width: 1
+  border.width: Math.max(2, Style.space(2))
   border.color: Style.focusBorderFor(foreground, accent)
 }
