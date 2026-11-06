@@ -26,6 +26,9 @@ var MIN_CORE_SECONDS = 10
 // rare error a long run would.
 var SHORT_SECONDS = 1800
 
+// The length picked by default: the shortest run that is not "short".
+var DEFAULT_SECONDS = SHORT_SECONDS
+
 function num(v) {
   if (typeof v === "number") return isFinite(v) ? v : null
   if (typeof v === "string" && v.trim() !== "") { var n = Number(v); return isFinite(n) ? n : null }
@@ -320,6 +323,13 @@ function hasCo(tune) {
   return false
 }
 
+// The test picked by default for a profile: the per-core one when the
+// profile sets any Curve Optimizer value (that is the test that checks
+// each core at its own offset), else the all-core one.
+function defaultKind(tune) {
+  return hasCo(tune) ? "cpu-per-core" : "cpu"
+}
+
 // One recorded result as the page lists it. `coHint`: a short all-core CPU
 // pass on a profile with Curve Optimizer set says little about the
 // per-core margins, so the page points at the per-core test.
@@ -368,6 +378,16 @@ function profileVerdict(st, name) {
   return pass ? "pass" : ""
 }
 
+// The header's verdict chip: the verdict (profileVerdict) and, for the
+// "✓ passed · 1 h ago" form, when its newest result was recorded ("" when
+// unknown).
+function verdictChip(st, name) {
+  var rows = profileResults(st, name)
+  var newest = null
+  for (var i = 0; i < rows.length; i++) if (newest === null || rows[i].time > newest.time) newest = rows[i]
+  return { state: profileVerdict(st, name), ago: newest !== null ? newest.ago : "" }
+}
+
 // Every profile's recorded CPU and GPU result, newest first:
 // [{profile, kind, time, seconds, passed, errors, detail, label, ago,
 // short}]. `ago` is relative to status.time ("2 h ago"; "" when unknown);
@@ -394,6 +414,7 @@ function testHistory(st) {
 if (typeof module !== "undefined") {
   module.exports = {
     KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
+    DEFAULT_SECONDS: DEFAULT_SECONDS, defaultKind: defaultKind, verdictChip: verdictChip,
     isShort: isShort, hasCo: hasCo, profileResults: profileResults, profileVerdict: profileVerdict,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,

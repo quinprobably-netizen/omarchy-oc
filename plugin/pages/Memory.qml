@@ -35,6 +35,10 @@ Column {
   readonly property string dimmHint: Mem.dimmHint(info)
   readonly property var spd: Mem.spdRows(info)
   readonly property string caption: Mem.memCaption(info)
+  // RAM used (%) over the window the pushed status carries, one sample a
+  // second (NaN where a sample is missing).
+  readonly property var ramSeries: Mem.ramSeries(st)
+  readonly property bool singleChannel: Mem.singleChannel(dimms)
 
   // Keyboard (lib/focus.js, routed by Panel.qml): nothing here is a
   // control, so Tab and Enter have nothing to land on.
@@ -155,7 +159,8 @@ Column {
           height: parent.height
           radius: parent.radius
           width: parent.width * frac
-          color: usageRow.modelData.urgent ? page.urgent : page.accent
+          // A data mark: the data tint, not the state accent.
+          color: usageRow.modelData.urgent ? page.urgent : page.root.dataColor
           Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         }
       }
@@ -191,6 +196,51 @@ Column {
     }
   }
 
+  // ---- history ----
+  // RAM used over the samples the status carries, pinned 0 to 100 % like
+  // the Overview tile, so a creeping leak shows as a slope and a flat
+  // hour as a flat line. The daemon keeps no swap series, so RAM is the
+  // one band.
+  SectionLabel {
+    visible: page.alive && page.ramSeries.length > 1
+    root: page.root
+    width: parent.width
+    text: page.strings.t("memory.history")
+    hint: page.strings.t("memory.history.hint").arg(Model.historySpan(page.st))
+  }
+
+  Item {
+    visible: page.alive && page.ramSeries.length > 1
+    width: parent.width
+    implicitHeight: Style.space(40)
+
+    RowLabel {
+      id: historyLabel
+      root: page.root
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      text: page.strings.t("memory.ram")
+    }
+
+    Rectangle {
+      anchors.left: historyLabel.right
+      anchors.leftMargin: Style.space(8)
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      radius: Style.cornerRadius
+      color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.04)
+
+      Sparkline {
+        anchors.fill: parent
+        anchors.margins: Style.space(2)
+        values: page.ramSeries
+        min: 0
+        max: 100
+        color: page.root.dataColor
+      }
+    }
+  }
 
   // ---- DIMM table ----
   SectionLabel {
@@ -294,6 +344,18 @@ Column {
       color: page.dim
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
+    }
+
+    // One DIMM on one channel: half the bandwidth of a pair.
+    Text {
+      visible: page.singleChannel
+      width: parent.width
+      wrapMode: Text.Wrap
+      textFormat: Text.PlainText
+      text: page.strings.t("memory.single")
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
     }
   }
 

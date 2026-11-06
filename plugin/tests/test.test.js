@@ -336,6 +336,34 @@ test("profileVerdict: fail beats pass, nothing recorded is untested", () => {
   assert.equal(T.profileVerdict(mixed, "m"), "fail")
 })
 
+test("verdictChip: the header chip's verdict and when the newest result was recorded", () => {
+  assert.deepEqual(T.verdictChip(resultsStatus, "co-test"), { state: "pass", ago: "45 min ago" }, "the GPU result is the newer one")
+  assert.deepEqual(T.verdictChip(resultsStatus, "max"), { state: "fail", ago: "58 min ago" })
+  assert.deepEqual(T.verdictChip(resultsStatus, "stock"), { state: "", ago: "" })
+  assert.deepEqual(T.verdictChip(null, "stock"), { state: "", ago: "" })
+  assert.deepEqual(T.verdictChip({ profiles: resultsStatus.profiles }, "co-test"), { state: "pass", ago: "" }, "no status time: no relative time")
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["test.verdict.none"], "○ untested")
+  assert.equal(strings["test.result.pass"], "✓ passed")
+  assert.equal(strings["test.result.fail"], "✗ failed")
+})
+
+test("the default run: 30 min (not short), per core when the profile sets Curve Optimizer", () => {
+  assert.equal(T.DEFAULT_SECONDS, 1800)
+  assert.equal(T.isShort(T.DEFAULT_SECONDS), false, "the default run is not tagged short")
+  assert.ok(T.LENGTHS.some(l => l.value === String(T.DEFAULT_SECONDS)), "the default is one of the picker's lengths")
+  assert.equal(T.defaultKind(null), "cpu")
+  assert.equal(T.defaultKind({ smu: { co_all: 0, co_cores: {} } }), "cpu")
+  assert.equal(T.defaultKind({ smu: { co_all: -5, co_cores: {} } }), "cpu-per-core")
+  assert.equal(T.defaultKind({ smu: { co_all: null, co_cores: { "2": -20 } } }), "cpu-per-core")
+  assert.equal(T.defaultKind(resultsStatus.profiles[1].tune), "cpu-per-core", "the live co-test profile")
+  const strings = require("../i18n/en.json")
+  assert.match(strings["test.idle.co"], /Curve Optimizer/)
+  assert.equal(strings["test.last.none.cpu"].replace("%1", "Stock").replace("%2", T.fmtLength(T.DEFAULT_SECONDS)),
+    "No test yet on Stock. A 30 min run checks the CPU for silent errors.")
+  assert.equal(strings["test.grid.preview"], "Per-core results appear here")
+})
+
 test("testHistory carries the short tag", () => {
   const h = T.testHistory(resultsStatus)
   assert.deepEqual(h.map(r => [r.profile, r.kind, r.short]), [["co-test", "gpu", true], ["co-test", "cpu", true], ["max", "cpu", false]])
