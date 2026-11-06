@@ -11,6 +11,9 @@ Item {
   required property var root
   property string text: ""
   property string hint: ""
+  // Help prose for the section, shown on hover of a "?" after the label
+  // (InfoTip), never on screen.
+  property string info: ""
   property color hintColor: root.dim
   // An optional legend after the hint: a small ring in `legendColor` and
   // its text ("○ risky, never kept"), so the key matches the mark it explains.
@@ -31,9 +34,18 @@ Item {
     font.bold: true
   }
 
+  InfoTip {
+    id: infoTip
+    root: sec.root
+    text: sec.info
+    anchors.left: label.right
+    anchors.leftMargin: Style.space(4)
+    anchors.verticalCenter: label.verticalCenter
+  }
+
   Text {
     id: hintText
-    anchors.left: label.right
+    anchors.left: infoTip.right
     anchors.leftMargin: Style.space(10)
     anchors.right: legendRow.visible ? legendRow.left : parent.right
     anchors.rightMargin: legendRow.visible ? Style.space(6) : 0
