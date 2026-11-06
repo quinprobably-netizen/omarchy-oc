@@ -206,10 +206,16 @@ test("automation line", () => {
 
 test("automation line: a CPU trip above the throttle point is a fault, split off for urgent colour", () => {
   const wd = (cpu) => ({ ...status, watchdog: { enabled: true, cpu_max_c: cpu, gpu_max_c: 100 } })
-  assert.equal(M.automationLine(wd(98), 95), "Auto off · 1 rule · watchdog can't fire", "98 °C is above the 95 °C throttle point: the CPU holds itself under it")
-  assert.deepEqual(M.automationParts(wd(98), 95), { text: "Auto off · 1 rule · ", fault: "watchdog can't fire" }, "the line ends with the separator, the fault segment is apart")
+  assert.equal(M.automationLine(wd(98), 95), "Auto off · base Balanced · 1 rule · watchdog can't fire", "98 °C is above the 95 °C throttle point: the CPU holds itself under it")
+  assert.deepEqual(M.automationParts(wd(98), 95), { text: "Auto off · base Balanced · 1 rule · ", fault: "watchdog can't fire" }, "the line ends with the separator, the fault segment is apart")
   // With a fault the neutral part drops "no rules", so nothing elides.
-  assert.deepEqual(M.automationParts({ ...wd(98), rules: [] }, 95), { text: "Auto off · ", fault: "watchdog can't fire" })
+  assert.deepEqual(M.automationParts({ ...wd(98), rules: [] }, 95), { text: "Auto off · base Balanced · ", fault: "watchdog can't fire" })
+  // Clean health counts stay in the tooltip, so the base keeps its place;
+  // a count above 0 joins the line and the base gives way to it.
+  const clean = { mce: 0, gpu_hangs: 0 }, bad = { mce: 0, gpu_hangs: 2 }
+  assert.deepEqual(M.automationParts({ ...wd(98), health: clean }, 95), { text: "Auto off · base Balanced · 1 rule · ", fault: "watchdog can't fire" }, "0 MCE · 0 GPU resets: base Stock stays")
+  assert.deepEqual(M.automationParts({ ...wd(98), health: bad }, 95), { text: "Auto off · 1 rule · ", fault: "watchdog can't fire" }, "a GPU reset on the line: the base goes")
+  assert.deepEqual(M.automationParts({ ...wd(98), health: bad, rules: [] }, 95), { text: "Auto off · ", fault: "watchdog can't fire" })
   assert.deepEqual(M.automationParts(wd(90), 95), { text: "Auto off · base Balanced · 1 rule · watchdog on", fault: "" }, "no fault: everything in the line")
   assert.deepEqual(M.automationParts(null), { text: "", fault: "" })
   assert.equal(M.automationLine(wd(95), 95), "Auto off · base Balanced · 1 rule · watchdog on", "at the throttle point it trips on sustained throttling")
@@ -789,12 +795,12 @@ test("coBeyondBios: past −30 is outside what PBO's BIOS page offers", () => {
 })
 
 test("tierTag: only the Zen 4 cores of a hybrid part carry a tag", () => {
-  assert.equal(M.tierTag("fast", true), "Zen 4")
+  assert.equal(M.tierTag("fast", true), "Z4")
   assert.equal(M.tierTag("dense", true), "")
   assert.equal(M.tierTag("fast", false), "")
   assert.equal(M.tierTag("weird", true), "")
   const tags = M.coreTiles(status6, null).map(t => M.tierTag(t.tier, true))
-  assert.deepEqual(tags, ["Zen 4", "", "", "", "Zen 4", ""])
+  assert.deepEqual(tags, ["Z4", "", "", "", "Z4", ""])
 })
 
 test("isRisky: every SMU power limit is staged, STAPM included; a clear goes live", () => {
@@ -1357,13 +1363,15 @@ test("ago: relative times from the status clock", () => {
 })
 
 test("health segment of the automation line", () => {
-  assert.deepEqual(M.healthParts({ ...status, health: { mce: 0, gpu_hangs: 0, recent: [] } }), { text: "0 MCE · 0 GPU resets", urgent: false })
+  assert.deepEqual(M.healthParts({ ...status, health: { mce: 0, gpu_hangs: 0, recent: [] } }), { text: "", urgent: false }, "all clear: no segment, the counts go to the tooltip")
   assert.deepEqual(M.healthParts({ ...status, health: { mce: 0, gpu_hangs: 1 } }), { text: "0 MCE · 1 GPU reset", urgent: true })
   assert.deepEqual(M.healthParts({ ...status, health: { mce: 3 } }), { text: "3 MCE · 0 GPU resets", urgent: true })
   assert.deepEqual(M.healthParts(status), { text: "", urgent: false }, "no health block: no segment")
   assert.deepEqual(M.healthParts(null), { text: "", urgent: false })
+  assert.equal(M.healthCounts({ ...status, health: { mce: 0, gpu_hangs: 0 } }), "0 MCE · 0 GPU resets")
+  assert.equal(M.healthCounts(status), "")
   assert.equal(M.healthTip(status), "")
-  assert.equal(M.healthTip({ ...status, health: { mce: 0, gpu_hangs: 0, recent: [] } }), "No machine checks or GPU resets since the daemon started")
+  assert.equal(M.healthTip({ ...status, health: { mce: 0, gpu_hangs: 0, recent: [] } }), "0 MCE · 0 GPU resets since the daemon started")
   const ev = { ...status, time: 1000, health: { mce: 1, gpu_hangs: 1, recent: ["old"], recent_events: [
     { time: 700, kind: "mce", text: "mce: [Hardware Error]: Machine check events logged" },
     { time: 995, kind: "gpu", text: "xe 0000:03:00.0: [drm] GT0: Engine reset <rcs>" },
@@ -1440,6 +1448,15 @@ test("cpuHeadline: core power after the package, and the session peak when the d
   assert.equal(M.cpuPeakLine({ peaks: { cpu_temp: { value: 61, time: 1 }, cpu_mhz_max: null } }), "peak 61 °C")
   assert.equal(M.cpuPeakLine({ peaks: { since: 1 } }), "")
   assert.equal(M.cpuPeakLine(null), "")
+})
+
+test("cpuLiveSummary: the collapsed Live row reads the newest sample of each band", () => {
+  const h = (s) => ({ history: { series: s } })
+  assert.equal(M.cpuLiveSummary(h({ cpu_mhz: [3000, 3386.4], cpu_temp: [55, 57.2], cpu_w: [18, 20.4] })), "3386 MHz avg · 57 °C · 20 W")
+  assert.equal(M.cpuLiveSummary(h({ cpu_mhz: [3386, null], cpu_temp: [57] })), "3386 MHz avg · 57 °C", "a gap at the end: the last real sample; no power series: left out")
+  assert.ok(M.cpuLiveSummary(h({ cpu_mhz: [3386], cpu_temp: [57], cpu_w: [20] })).length <= 30, "short enough for a section hint")
+  assert.equal(M.cpuLiveSummary(h({})), "")
+  assert.equal(M.cpuLiveSummary(null), "")
 })
 
 test("fmtMhz: a core tile's clock in MHz like the rest of the CPU page", () => {

@@ -86,6 +86,15 @@ Item {
     edited(draft)
   }
   onHasCursorChanged: if (!hasCursor) { keyPoint = -1; keyMode = "select" }
+  // Esc (the page's cancel()): out of a move and off the selected point,
+  // the cursor staying on the editor. True when there was something to
+  // leave; ←/→ then select the nearest point again.
+  function keyCancel() {
+    if (!hasCursor || (keyMode === "select" && keyPoint < 0)) return false
+    keyMode = "select"
+    keyPoint = -1
+    return true
+  }
 
   signal edited(var points)
 

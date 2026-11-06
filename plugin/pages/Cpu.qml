@@ -124,10 +124,12 @@ Column {
   property int cursor: -1
   property var limitItems: []
   property var clockItems: []
-  readonly property var focusables: [cpuChart, modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]
+  // Controls first, the reading last: the Live toggle and its chart end
+  // the ring.
+  readonly property var focusables: [modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]
     .concat(clockItems)
     .concat(limitItems)
-    .concat([coAllStepper, coreBox, coreStepper])
+    .concat([coAllStepper, coreBox, coreStepper, liveToggle, cpuChart])
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -172,20 +174,58 @@ Column {
   // The GPU chart's anatomy for the CPU: clock (to the driver ceiling),
   // temperature (to the Tctl limit) and package power (to PPT), three
   // equal bands over the pushed history (Model.cpuChartSeries).
-  SectionLabel {
+  // Collapsed by default (root.cpuLiveOpen, kept for the session): the
+  // heading row then carries the readings in its hint slot ("3386 MHz avg
+  // · 57 °C · 20 W") and a "›"; a click, or Enter on it, opens the chart.
+  Item {
+    id: liveToggle
+    readonly property bool open: page.root.cpuLiveOpen
     visible: page.alive && cpuChart.sampleCount > 1
-    root: page.root
     width: parent.width
-    text: page.strings.t("cpu.live")
-    hint: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.live.hint").arg(Model.historySpan(page.st)) : ""
+    implicitHeight: liveLabel.implicitHeight
+    function keyActivate() { page.root.cpuLiveOpen = !page.root.cpuLiveOpen }
+
+    CursorRing { visible: page.focused === liveToggle; foreground: page.fg; accent: page.accent }
+
+    SectionLabel {
+      id: liveLabel
+      anchors.left: parent.left
+      anchors.right: liveChevron.left
+      anchors.rightMargin: Style.space(4)
+      root: page.root
+      text: page.strings.t("cpu.live")
+      hint: !liveToggle.open ? Model.cpuLiveSummary(page.st)
+        : Model.historySpan(page.st) !== "" ? page.strings.t("cpu.live.hint").arg(Model.historySpan(page.st)) : ""
+      hintColor: liveMouse.containsMouse ? page.fg : page.dim
+    }
+    Text {
+      id: liveChevron
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      textFormat: Text.PlainText
+      text: "›"
+      rotation: liveToggle.open ? 90 : 0
+      color: liveMouse.containsMouse ? page.fg : page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      Behavior on rotation { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+    }
+    MouseArea {
+      id: liveMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: liveToggle.keyActivate()
+    }
   }
 
   Chart {
     id: cpuChart
-    visible: page.alive && sampleCount > 1
+    visible: page.alive && sampleCount > 1 && liveToggle.open
     width: parent.width
     height: Style.space(140)
     hasCursor: page.focused === cpuChart
+    dim2: page.root.dim2
     series: Model.cpuChartSeries(page.st, page.tune,
       { clock: String(page.root.dataColor), temp: String(page.root.tempColor), tempHot: String(page.urgent), power: String(page.root.powerColor) },
       { clock: page.strings.t("gpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
@@ -361,6 +401,8 @@ Column {
       readonly property bool dense: modelData.which === "max_dense"
       width: parent.width
       hasCursor: page.focused === clock
+      wheelScrolls: page.root.scrollable
+      wheelHint: page.strings.t("slider.wheel")
       label: modelData.label
       labelWidth: page.root.labelWidth
       readoutWidth: page.readoutWidth
@@ -465,6 +507,8 @@ Column {
         readonly property var modelData: limitRow.modelData
         readonly property var view: limitRow.view
         hasCursor: page.focused === limit
+        wheelScrolls: page.root.scrollable
+        wheelHint: page.strings.t("slider.wheel")
         // "stock" over a dim "150 A spec"; "120 W" over "held until reboot".
         readonly property var lines: Model.limitReadout(view, modelData.unit, page.readoutWords)
         // The last apply failed for this limit: "not applied" in urgent.

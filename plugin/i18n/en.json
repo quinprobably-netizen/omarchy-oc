@@ -15,6 +15,7 @@
   "pending.bar": "Keep \"%1\"? Reverts in %2 s · Enter keeps",
   "pending.keep": "Keep",
   "pending.revert": "Revert",
+  "pending.short": "Keep \"%1\"? %2 s",
   "alert.clear": "Clear",
   "keys.legend": "Tab controls · ←→ adjust · Enter activates · ↑↓ pages · Esc closes",
   "keys.legend.short": "↑↓ pages · Esc closes",
@@ -41,6 +42,11 @@
   "stage.apply.to": "Apply to \"%1\"",
   "stage.apply.custom": "Apply to custom",
   "stage.apply.fork": "The active profile is a built-in: these changes go into \"custom\", which becomes active",
+  "stage.count": {
+    "one": "%1 change",
+    "other": "%1 changes"
+  },
+  "slider.wheel": "Shift+wheel adjusts; the wheel scrolls the page",
   "cpu.state": "Power state",
   "cpu.state.hint": "live",
   "cpu.state.hint.custom": "live · saves to custom",
@@ -110,7 +116,6 @@
   "cpu.limit.held_own": "until reboot",
   "cpu.clock.dense_tip": "Zen 4c cores top out near 3700–3800 MHz; a higher limit has no effect.",
   "page.fans": "Fans",
-  "fans.offline": "omarchy-fand is not running. Start it with:\n  sudo systemctl enable --now omarchy-fand",
   "fans.profile": "Fan profile",
   "fans.none": "No controllable fans found. Is the it87 module loaded?",
   "fans.curve": "Curve",

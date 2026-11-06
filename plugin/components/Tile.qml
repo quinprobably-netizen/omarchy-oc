@@ -3,6 +3,7 @@ import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../lib/chart.js" as ChartLib
+import "../lib/tokens.js" as Tokens
 
 // One Overview tile: caption, big value, detail line, sparkline. Click it
 // to open its page (`clicked`); it tints on hover and ends its title row
@@ -61,8 +62,8 @@ Rectangle {
   signal clicked()
 
   radius: Style.cornerRadius
-  color: Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.12 : 0.06) // root.hoverFill / restFill
-  scale: clickable && mouseArea.pressed ? 0.97 : 1 // root.pressScale
+  color: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.fillAlpha(hot))
+  scale: clickable && mouseArea.pressed ? Tokens.PRESS_SCALE : 1
   Behavior on color { ColorAnimation { duration: Style.duration(120) } }
   implicitHeight: column.implicitHeight + Style.space(16)
 
@@ -146,7 +147,7 @@ Rectangle {
         text: tile.hoverCaption
         color: tile.dim
         font.family: tile.fontFamily
-        font.pixelSize: Style.font.caption - 1
+        font.pixelSize: Style.font.caption
       }
       Text {
         id: ceilingText
@@ -157,7 +158,7 @@ Rectangle {
         text: tile.ceiling
         color: tile.dim
         font.family: tile.fontFamily
-        font.pixelSize: Style.font.caption - 1
+        font.pixelSize: Style.font.caption
       }
       Rectangle {
         visible: tile.ceiling !== ""

@@ -29,13 +29,17 @@ Rectangle {
   property real fontSize: Style.font.bodySmall
   property real horizontalPadding: Style.space(12)
   property real verticalPadding: Style.space(6)
+  // An optional glyph before the label ("󰑓"), turning while `iconSpinning`
+  // (a calibration in progress).
+  property string iconText: ""
+  property bool iconSpinning: false
 
   signal clicked()
 
   readonly property bool hot: actionArea.containsMouse
 
-  implicitWidth: actionLabel.implicitWidth + horizontalPadding * 2
-  implicitHeight: actionLabel.implicitHeight + verticalPadding * 2
+  implicitWidth: content.implicitWidth + horizontalPadding * 2
+  implicitHeight: content.implicitHeight + verticalPadding * 2
   radius: Style.cornerRadius
   color: !primary ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.fillAlpha(hot))
     : actionArea.pressed ? Qt.darker(accent, 1.2)
@@ -50,15 +54,40 @@ Rectangle {
 
   CursorRing { visible: action.hasCursor; baseRadius: action.radius; foreground: action.foreground; accent: action.accent }
 
-  Text {
-    id: actionLabel
+  Row {
+    id: content
     anchors.centerIn: parent
-    textFormat: Text.PlainText
-    text: action.text
-    color: action.primary ? action.background : action.foreground
-    font.family: action.fontFamily
-    font.pixelSize: action.fontSize
-    font.bold: action.primary
+    spacing: Style.space(5)
+
+    Text {
+      id: actionIcon
+      visible: action.iconText !== ""
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: action.iconText
+      color: actionLabel.color
+      font.family: action.fontFamily
+      font.pixelSize: action.fontSize
+      transformOrigin: Item.Center
+      RotationAnimation on rotation {
+        from: 0
+        to: 360
+        duration: Style.duration(900)
+        loops: Animation.Infinite
+        running: action.iconSpinning && !Style.reduceMotion
+        onRunningChanged: if (!running) actionIcon.rotation = 0
+      }
+    }
+    Text {
+      id: actionLabel
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: action.text
+      color: action.primary ? action.background : action.foreground
+      font.family: action.fontFamily
+      font.pixelSize: action.fontSize
+      font.bold: action.primary
+    }
   }
 
   MouseArea {

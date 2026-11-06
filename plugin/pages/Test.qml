@@ -202,7 +202,8 @@ Column {
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   // The kind and length pickers drop out while a test runs.
   property int cursor: -1
-  readonly property var focusables: [kindSeg, lengthSeg, actionButton, setButton]
+  // Controls first, the reading (the live trace) last.
+  readonly property var focusables: [kindSeg, lengthSeg, actionButton, setButton, traceChart]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -238,7 +239,7 @@ Column {
     implicitWidth: tagText.implicitWidth + Style.space(10)
     implicitHeight: tagText.implicitHeight + Style.space(4)
     radius: Style.cornerRadius > 0 ? height / 2 : 0
-    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.08)
+    color: page.root.restFill
     Text {
       id: tagText
       anchors.centerIn: parent
@@ -503,6 +504,8 @@ Column {
   // page's bands, or the GPU page's for a GPU run), over the pushed history.
   Chart {
     id: traceChart
+    hasCursor: page.focused === traceChart
+    dim2: page.root.dim2
     visible: page.alive && page.view.running && sampleCount > 1
     width: parent.width
     height: Style.space(96)
@@ -587,19 +590,19 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
-      Button {
+      ActionButton {
         id: setButton
+        primary: false
         anchors.verticalCenter: parent.verticalCenter
         text: page.suggestionStaged ? page.strings.t("test.staged") : page.strings.t("test.set").arg(page.suggestion ? T.fmtCo(page.suggestion.co) : "")
         fontSize: Style.font.caption
+        horizontalPadding: Style.space(10)
+        verticalPadding: Style.space(3)
         foreground: page.fg
         accent: page.accent
         fontFamily: page.fontFamily
-        bordered: true
-        selected: !page.suggestionStaged
         enabled: !page.suggestionStaged
         hasCursor: page.focused === setButton
-        opacity: enabled ? 1 : 0.6
         onClicked: page.applySuggestion()
       }
     }
