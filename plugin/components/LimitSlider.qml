@@ -25,6 +25,11 @@ import "../lib/tokens.js" as Tokens
 // `hasCursor` rings it as the page's keyboard cursor; Left/Right then
 // move one `step` through `moved` (`keyStep`), the knob following the keys
 // at once like a drag until the caller's value catches up.
+//
+// Type (the A+B rule): the label and the notes in `sansFamily`, the
+// readout's figures in `fontFamily` (the bar's mono) with their unit in
+// the sans, dim ("88 W" → mono 88, sans W). Sizes: `labelSize` for the
+// label and readout, `noteSize` for the notes and range ends.
 Item {
   id: slider
 
@@ -58,6 +63,10 @@ Item {
   property bool showRange: false
   readonly property bool engaged: mouse.containsMouse || hasCursor || dragging
   property string fontFamily: Style.font.family
+  // Words (label, notes, units); the mono `fontFamily` keeps the figures.
+  property string sansFamily: fontFamily
+  property real labelSize: Style.font.bodySmall
+  property real noteSize: Style.font.caption
   property real labelWidth: Style.space(96)
   property real readoutWidth: Style.space(70)
   property bool hasCursor: false
@@ -79,6 +88,8 @@ Item {
 
   readonly property bool active: disabledReason === "" && enabled
   readonly property color dim: Qt.darker(foreground, 1.4)
+  // The row's name: a softer foreground than a value, brighter than a note.
+  property color labelColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.78)
   // The fainter print (range ends): root.dim2 in Panel.qml.
   property color dim2: Qt.rgba(dim.r, dim.g, dim.b, 0.78)
   property bool dragging: false
@@ -90,6 +101,7 @@ Item {
   readonly property bool hasValue: shownValue !== null
   readonly property real range: Math.max(0.0001, to - from)
   readonly property real knobSize: Style.space(14)
+  readonly property real trackHeight: Math.max(3, Style.space(4))
 
   function frac(v) {
     var n = Model.num(v)
@@ -134,12 +146,16 @@ Item {
   property color warnColor: Commons.Color.urgent
   // One centre line carries the label, the track and the main value; the
   // note and the range ends hang below it.
-  readonly property real centreY: Style.space(10)
+  readonly property real centreY: Math.max(knobSize / 2 + Style.space(2), Math.ceil(valueRow.height / 2) + Style.space(2))
   readonly property real rangeY: centreY + knobSize / 2 + Style.space(1)
   // The knob sits on the stock tick (within one step): no tick drawn.
   readonly property bool onStock: Model.num(stock) !== null && ghostOrShown !== null && Math.abs(Number(ghostOrShown) - Number(stock)) < step
   readonly property var ghostOrShown: hasValue ? shownValue : Model.num(stock)
-  implicitHeight: showRange ? Style.space(34) : Style.space(30)
+  // The centre line, then whichever hangs lower: the readout's second line
+  // or the range ends.
+  implicitHeight: Math.max(centreY * 2, readoutText.y + readoutText.height,
+    showRange ? rangeY + rangeMetrics.height : 0) + Style.space(2)
+  FontMetrics { id: rangeMetrics; font.family: slider.sansFamily; font.pixelSize: slider.noteSize }
   opacity: active ? 1 : Tokens.DISABLED_OPACITY
 
   Text {
@@ -150,16 +166,16 @@ Item {
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: slider.label
-    color: slider.dim
-    font.family: slider.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    color: slider.labelColor
+    font.family: slider.sansFamily
+    font.pixelSize: slider.labelSize
   }
 
   Item {
     id: area
     anchors.left: labelText.right
     anchors.leftMargin: Style.space(8)
-    anchors.right: valueText.left
+    anchors.right: valueRow.left
     anchors.rightMargin: Style.space(8)
     anchors.top: parent.top
     anchors.bottom: parent.bottom
@@ -175,7 +191,7 @@ Item {
       anchors.leftMargin: slider.knobSize / 2
       anchors.rightMargin: slider.knobSize / 2
       y: slider.centreY - height / 2
-      height: Style.space(6)
+      height: slider.trackHeight
       radius: height / 2
       color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, 0.1)
 
@@ -228,10 +244,10 @@ Item {
         z: 2
         visible: Model.num(slider.stock) !== null && !slider.onStock
         width: Math.max(2, Style.space(2))
-        height: parent.height + Style.space(6)
+        height: slider.knobSize
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width * slider.frac(slider.stock) - width / 2
-        radius: 1
+        radius: width / 2
         color: slider.stockColor
       }
     }
@@ -261,8 +277,8 @@ Item {
       anchors.verticalCenter: track.verticalCenter
       x: track.x + track.width * slider.frac(slider.shownValue) - width / 2
       color: slider.foreground
-      border.width: Math.max(1, Style.space(2))
-      border.color: Commons.Color.popups.background
+      border.width: Math.max(2, Style.space(3))
+      border.color: fill.color
       scale: mouse.containsMouse || slider.dragging ? 1.15 : 1
       Behavior on x {
         enabled: !slider.dragging
@@ -279,8 +295,8 @@ Item {
       textFormat: Text.PlainText
       text: Model.fmt(slider.from, 0) + slider.unit
       color: slider.dim2
-      font.family: slider.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: slider.sansFamily
+      font.pixelSize: slider.noteSize
     }
     Text {
       visible: slider.showRange && slider.engaged
@@ -289,8 +305,8 @@ Item {
       textFormat: Text.PlainText
       text: Model.fmt(slider.to, 0) + slider.unit
       color: slider.dim2
-      font.family: slider.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: slider.sansFamily
+      font.pixelSize: slider.noteSize
     }
 
     MouseArea {
@@ -348,32 +364,54 @@ Item {
     }
   }
 
-  // The main value on the centre line; the note (and reset link) or the
-  // staged word hang right-aligned below it.
-  Text {
-    id: valueText
+  // The main value on the centre line, figures mono and units sans
+  // ("88" "W"); the note (and reset link) or the staged word hang
+  // right-aligned below it.
+  readonly property string valueString: slider.readout !== "" ? slider.readout
+    : slider.hasValue ? Model.fmt(slider.shownValue, 0) + slider.unit
+    : slider.emptyText
+  // The figure in force: foreground, like any reading; only the bare
+  // emptyText is dim. Staged goes accent.
+  readonly property color valueColor: slider.stagedNow ? slider.accent : slider.hasValue || slider.readout !== "" ? slider.foreground : slider.dim
+  readonly property var valueParts: Tokens.parts(valueString)
+  FontMetrics { id: monoMetrics; font.family: slider.fontFamily; font.pixelSize: slider.labelSize; font.weight: Font.Medium }
+  FontMetrics { id: sansMetrics; font.family: slider.sansFamily; font.pixelSize: slider.labelSize }
+  Item {
+    id: valueRow
     width: slider.readoutWidth
+    height: Math.ceil(Math.max(monoMetrics.height, sansMetrics.height))
     anchors.right: parent.right
-    y: slider.centreY - implicitHeight / 2
-    horizontalAlignment: Text.AlignRight
-    elide: Text.ElideLeft
-    textFormat: Text.PlainText
-    text: slider.readout !== "" ? slider.readout
-      : slider.hasValue ? Model.fmt(slider.shownValue, 0) + slider.unit
-      : slider.emptyText
-    // The figure in force: foreground, like any reading; only the bare
-    // emptyText is dim. Staged goes accent.
-    color: slider.stagedNow ? slider.accent : slider.hasValue || slider.readout !== "" ? slider.foreground : slider.dim
-    font.family: slider.fontFamily
-    font.pixelSize: Style.font.bodySmall
-    font.bold: slider.stagedNow
+    y: slider.centreY - height / 2
+    readonly property real ascent: Math.max(monoMetrics.ascent, sansMetrics.ascent)
+    // The whole string as one item for code that reads the readout.
+    readonly property string text: slider.valueString
+    Row {
+      id: valuePartsRow
+      anchors.right: parent.right
+      spacing: Math.max(2, Math.round(slider.labelSize * 0.3))
+      Repeater {
+        model: slider.valueParts
+        Text {
+          required property var modelData
+          readonly property bool mono: Tokens.partMono(modelData)
+          y: valueRow.ascent - (mono ? monoMetrics.ascent : sansMetrics.ascent)
+          textFormat: Text.PlainText
+          text: modelData.text
+          color: mono || slider.stagedNow ? slider.valueColor : slider.dim
+          font.family: mono ? slider.fontFamily : slider.sansFamily
+          font.pixelSize: slider.labelSize
+          font.weight: mono ? Font.Medium : Font.Normal
+          font.bold: slider.stagedNow && mono
+        }
+      }
+    }
   }
 
   Item {
     id: readoutText
     width: slider.readoutWidth
     anchors.right: parent.right
-    y: valueText.y + valueText.implicitHeight
+    y: valueRow.y + valueRow.height + Style.space(1)
     height: Math.max(noteRow.implicitHeight, stagedLabel.implicitHeight)
 
     // A dim note ("88 W spec", "43 W now") and, while a value is set, a
@@ -394,8 +432,8 @@ Item {
         textFormat: Text.PlainText
         text: slider.note
         color: slider.dim
-        font.family: slider.fontFamily
-        font.pixelSize: Style.font.caption
+        font.family: slider.sansFamily
+        font.pixelSize: slider.noteSize
         HoverHandler { id: noteHover; enabled: slider.noteTip !== "" }
         ToolTip.visible: noteHover.hovered && slider.noteTip !== ""
         ToolTip.delay: 400
@@ -407,8 +445,8 @@ Item {
         textFormat: Text.PlainText
         text: slider.resetText
         color: resetMouse.containsMouse ? slider.foreground : slider.dim
-        font.family: slider.fontFamily
-        font.pixelSize: Style.font.caption
+        font.family: slider.sansFamily
+        font.pixelSize: slider.noteSize
         font.underline: true
         MouseArea {
           id: resetMouse
@@ -429,8 +467,8 @@ Item {
       textFormat: Text.PlainText
       text: slider.stagedText
       color: slider.accent
-      font.family: slider.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: slider.sansFamily
+      font.pixelSize: slider.noteSize
     }
   }
 
@@ -452,7 +490,7 @@ Item {
       textFormat: Text.PlainText
       text: slider.disabledReason !== "" ? slider.disabledReason : slider.wheelHint
       color: Commons.Color.tooltip.text
-      font.family: slider.fontFamily
+      font.family: slider.sansFamily
       font.pixelSize: Style.font.bodySmall
     }
     background: Rectangle {

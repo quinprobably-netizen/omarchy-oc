@@ -470,3 +470,46 @@ test("chartSeries: every band says how to print one of its samples (the hover re
   // The temperature line is named like "max 2400 MHz" and "PL1 150 W".
   assert.equal(s[1].limit, "trip 100 °C")
 })
+
+// ---- the A+B page: header figure and Section summaries ----
+
+test("figure: temperature then board power", () => {
+  assert.deepEqual(G.figure(status), [["38", "n"], ["°C", "w"], ["  42", "n"], ["W", "w"]])
+  assert.deepEqual(G.figure({ gpu: { reading: { power_w: 41.9 } } }), [["42", "n"], ["W", "w"]])
+  assert.deepEqual(G.figure(null), [])
+})
+
+test("limitsSummary: PL1 and the max clock; set values in accent; min only when set", () => {
+  const w = { stock: "stock" }
+  assert.deepEqual(G.limitsSummary({ power: 150, powerStock: 150, max: 2400, min: 600 }, w),
+    [["PL1", "w"], ["150", "n"], ["W stock,", "w"], ["max", "w"], ["2400", "n"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 120, powerSet: true, powerStock: 150, max: 2000, maxSet: true, min: 1000, minSet: true }, w),
+    [["PL1", "w"], ["120", "a"], ["W,", "w"], ["max", "w"], ["2000", "a"], ["min", "w"], ["1000", "a"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 190, powerStaged: true, powerStock: 150, max: 2400 }, w)[1], ["190", "a"])
+  // No stock figure: no "stock" word.
+  assert.deepEqual(G.limitsSummary({ power: 150 }, w), [["PL1", "w"], ["150", "n"], ["W", "w"]])
+  assert.deepEqual(G.limitsSummary({ max: 2400 }, w), [["max", "w"], ["2400", "n"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({}, w), [])
+})
+
+test("historySummary: the clock and core voltage now; idle at 0 MHz", () => {
+  assert.deepEqual(G.historySummary(status, "idle"), [["600", "n"], ["MHz ·", "w"], ["630", "n"], ["mV", "w"]])
+  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 0 } } }, "idle"), [["idle", "w"]])
+  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 640 } } }, "idle"), [["idle ·", "w"], ["640", "n"], ["mV", "w"]])
+  assert.deepEqual(G.historySummary(null, "idle"), [])
+})
+
+test("clientsSummary: the program holding the most VRAM, then a count", () => {
+  const rows = G.clientRows(status, info)
+  assert.deepEqual(G.clientsSummary(rows, { none: "nothing" }), [["llama-server", "w"], ["6.7", "n"], ["GiB", "w"], ["+5", "h"]])
+  assert.deepEqual(G.clientsSummary(rows.slice(0, 1), {}), [["llama-server", "w"], ["6.7", "n"], ["GiB", "w"]])
+  assert.deepEqual(G.clientsSummary([], { none: "nothing" }), [["nothing", "w"]])
+})
+
+test("profileSummary: the profile and the throttle state", () => {
+  const opts = G.profileOptions(status.gpu.knobs, { base: "Default" })
+  const w = { none: "no throttling", on: "throttling: %1" }
+  assert.deepEqual(G.profileSummary(opts, "base", "", w), [["Default,", "w"], ["no throttling", "w"]])
+  assert.deepEqual(G.profileSummary(opts, "power_saving", "PL1", w), [["Power saving,", "w"], ["throttling: PL1", "u"]])
+  assert.deepEqual(G.profileSummary([], "", "", w), [["no throttling", "w"]])
+})

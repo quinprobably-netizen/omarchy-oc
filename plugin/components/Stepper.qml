@@ -39,6 +39,10 @@ Item {
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
+  // The words (label, the clear button, the hint) in a sans of their own
+  // (root.sansFamily on an A+B page); the value stays in the mono.
+  property string sansFamily: fontFamily
+  property real wordSize: Style.font.caption
   property bool hasCursor: false
   // A tooltip over the whole stepper, for a fact about the value that has
   // no room on the row ("The GPU trip is active; xe reports no throttle
@@ -117,8 +121,8 @@ Item {
       textFormat: Text.PlainText
       text: stepper.label
       color: stepper.dim
-      font.family: stepper.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      font.family: stepper.sansFamily
+      font.pixelSize: Math.max(Style.font.bodySmall, stepper.wordSize)
     }
 
     StepButton { glyph: "−"; delta: -1; anchors.verticalCenter: parent.verticalCenter }
@@ -157,8 +161,8 @@ Item {
         textFormat: Text.PlainText
         text: stepper.clearText
         color: stepper.dim
-        font.family: stepper.fontFamily
-        font.pixelSize: Style.font.caption
+        font.family: stepper.sansFamily
+        font.pixelSize: stepper.wordSize
       }
       MouseArea {
         id: clearArea
@@ -176,8 +180,8 @@ Item {
       textFormat: Text.PlainText
       text: stepper.hint
       color: stepper.dim
-      font.family: stepper.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: stepper.sansFamily
+      font.pixelSize: stepper.wordSize
     }
   }
 }

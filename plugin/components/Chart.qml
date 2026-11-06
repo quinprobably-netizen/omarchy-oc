@@ -58,6 +58,13 @@ Rectangle {
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
+  // The words (band labels, the window note, "now") in a sans of their
+  // own (root.sansFamily on an A+B page); the values stay in the mono.
+  property string sansFamily: fontFamily
+  property real labelSize: Style.font.caption
+  // The chart's own surface; an A+B page sets it transparent inside a
+  // Section's well (one box, not two).
+  property color fillColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
 
   // ---- the sample under the pointer or the keyboard cursor ----
   property bool hasCursor: false
@@ -97,12 +104,12 @@ Rectangle {
   readonly property real padX: Style.space(6)
   readonly property real padTop: Style.space(2)
   readonly property real padBottom: Style.space(3)
-  readonly property real headerHeight: headerMetrics.height + Style.space(2)
+  readonly property real headerHeight: Math.max(headerMetrics.height, labelMetrics.height) + Style.space(2)
   readonly property real plotRight: Math.max(padX, width - padX)
 
   implicitHeight: Style.space(184)
   radius: Style.cornerRadius
-  color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
+  color: fillColor
 
   CursorRing { visible: chart.hasCursor; baseRadius: chart.radius; foreground: chart.foreground; accent: chart.accent }
 
@@ -114,9 +121,16 @@ Rectangle {
   }
 
   TextMetrics {
+    id: labelMetrics
+    font.family: chart.sansFamily
+    font.pixelSize: chart.labelSize
+    text: "0"
+  }
+
+  TextMetrics {
     id: axisMetrics
-    font.family: chart.fontFamily
-    font.pixelSize: Style.font.caption
+    font.family: chart.sansFamily
+    font.pixelSize: chart.labelSize
     text: "0"
   }
 
@@ -308,8 +322,8 @@ Rectangle {
         // The reference joins the tag: "Clock · max 2400 MHz".
         text: String(band.modelData.label || "") + (String(band.modelData.limit || "") !== "" ? " · " + String(band.modelData.limit) : "")
         color: chart.dim
-        font.family: chart.fontFamily
-        font.pixelSize: Style.font.caption
+        font.family: chart.sansFamily
+        font.pixelSize: chart.labelSize
       }
 
       // The hover rule through this band's plot (the header row stays
@@ -342,8 +356,8 @@ Rectangle {
       textFormat: Text.PlainText
       text: chart.note
       color: chart.dim2
-      font.family: chart.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: chart.sansFamily
+      font.pixelSize: chart.labelSize
     }
     // "now", or how long ago the hovered sample was ("−47 s").
     Text {
@@ -353,8 +367,8 @@ Rectangle {
       textFormat: Text.PlainText
       text: chart.hoverIndex >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(chart.hoverIndex, chart.sampleCount, chart.tick), chart.nowText) : chart.nowText
       color: chart.hoverIndex >= 0 ? chart.foreground : chart.dim2
-      font.family: chart.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: chart.sansFamily
+      font.pixelSize: chart.labelSize
     }
   }
 
