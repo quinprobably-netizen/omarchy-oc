@@ -139,6 +139,36 @@ test("cpuThrottleC reads the Tctl limit, else the applied one, else Tjmax", () =
   assert.equal(A.cpuThrottleC({ smu: { limits: { tctl_limit: 0 } } }), 95, "a zero limit is unknown")
 })
 
+test("cpuTripMax caps the CPU stepper at the throttle point, within the daemon's bounds", () => {
+  assert.equal(A.cpuTripMax(null), 95, "the 8500G's Tjmax by default")
+  assert.equal(A.cpuTripMax({ smu: { limits: { tctl_limit: 90 } } }), 90)
+  assert.equal(A.cpuTripMax({ smu: { limits: { tctl_limit: 120 } } }), 105, "never past the daemon's clamp")
+  assert.equal(A.cpuTripMax({ smu: { limits: { tctl_limit: 40 } } }), 60, "never under it")
+})
+
+test("cpuTripAbove: only a trip point strictly above the throttle point gets the note", () => {
+  assert.equal(A.cpuTripAbove(98, 95), true, "the daemon's default can never fire")
+  assert.equal(A.cpuTripAbove(95, 95), false, "at the throttle point it trips on sustained throttling")
+  assert.equal(A.cpuTripAbove(90, 95), false)
+  assert.equal(A.cpuTripAbove(NaN, 95), false)
+  assert.equal(A.cpuTripAbove(98, null), false)
+})
+
+test("fmtTempC spells a trip point with its unit", () => {
+  assert.equal(A.fmtTempC(98), "98 °C")
+  assert.equal(A.fmtTempC(97.6), "98 °C")
+  assert.equal(A.fmtTempC("100"), "100 °C")
+  assert.equal(A.fmtTempC(null), "—")
+})
+
+test("limitsStickOnFallback: true only when the SMU is there but its stock limits were never read", () => {
+  const stock = { stapm_limit: 65, fast_limit: 70 }
+  assert.equal(A.limitsStickOnFallback({ caps: { smu: true, pm_table: false }, smu: { stock: null, limits: null } }), true, "this machine: /dev/mem blocked")
+  assert.equal(A.limitsStickOnFallback({ caps: { smu: true, pm_table: true }, smu: { stock: stock, limits: stock } }), false, "stock known: a fallback restores the limits")
+  assert.equal(A.limitsStickOnFallback({ caps: { smu: false }, smu: { stock: null } }), false, "no SMU: nothing was ever set")
+  assert.equal(A.limitsStickOnFallback(null), false)
+})
+
 test("cpuTripMoot: a trip point at or above the throttle point rarely trips", () => {
   assert.equal(A.cpuTripMoot(98, 95), true)
   assert.equal(A.cpuTripMoot(95, 95), true)

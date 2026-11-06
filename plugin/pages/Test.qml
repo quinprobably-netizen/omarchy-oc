@@ -85,6 +85,13 @@ Column {
   readonly property var tiles: T.tileStates(Model.coreTiles(st, run ? run.tune : tune, null, null), view)
   readonly property bool showRun: view.running || view.done !== null
   readonly property var history: T.testHistory(st)
+  // The profile the page is about: the running test's, else the active one.
+  readonly property string shownProfile: running && run ? run.profile : root.active
+  readonly property string shownProfileLabel: Model.plain(Model.profileLabel(shownProfile))
+  // Its recorded results (the "Last result" card) and their verdict (the
+  // header figure while no test runs).
+  readonly property var lastResults: T.profileResults(st, shownProfile)
+  readonly property string verdict: T.profileVerdict(st, shownProfile)
 
   // The suggestion stands while the profile still has the core deeper than
   // the suggested value; once that value is staged the button says so.
@@ -173,16 +180,93 @@ Column {
     font.pixelSize: Style.font.caption
   }
 
+  // "✓ passed" / "✗ failed": the glyph carries the verdict, the colour
+  // (root.okColor / urgent) seconds it.
+  component Verdict: Text {
+    property bool passed: false
+    textFormat: Text.PlainText
+    text: passed ? page.strings.t("test.result.pass") : page.strings.t("test.result.fail")
+    color: passed ? page.okColor : page.urgent
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.bodySmall
+  }
+
+  // A dim tag ("short") after a result.
+  component Tag: Rectangle {
+    property alias text: tagText.text
+    implicitWidth: tagText.implicitWidth + Style.space(10)
+    implicitHeight: tagText.implicitHeight + Style.space(4)
+    radius: Style.cornerRadius > 0 ? height / 2 : 0
+    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.08)
+    Text {
+      id: tagText
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+
+  // The one primary action on the page: an accent-filled button (the Ui
+  // Button's `selected` is a translucent foreground fill, not the accent),
+  // or a bordered one for Stop.
+  component ActionButton: Rectangle {
+    id: action
+    property string text: ""
+    property bool primary: true
+    signal clicked()
+    implicitWidth: actionLabel.implicitWidth + Style.space(24)
+    implicitHeight: actionLabel.implicitHeight + Style.space(12)
+    radius: Style.cornerRadius
+    color: !action.primary ? (actionArea.containsMouse ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.12) : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06))
+      : actionArea.pressed ? Qt.darker(page.accent, 1.2)
+      : actionArea.containsMouse ? Qt.lighter(page.accent, 1.12)
+      : page.accent
+    border.width: action.primary ? 0 : 1
+    border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.35)
+    opacity: enabled ? 1 : 0.45
+    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    scale: actionArea.pressed ? 0.97 : 1
+    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+
+    Text {
+      id: actionLabel
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: action.text
+      color: action.primary ? Commons.Color.background : page.fg
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      font.bold: true
+    }
+    MouseArea {
+      id: actionArea
+      anchors.fill: parent
+      enabled: action.enabled
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: action.clicked()
+    }
+  }
+
   // ---- header ----
+  // The corner figure: the elapsed clock while a test runs, else the
+  // profile's verdict ("✓ passed" / "untested") over its name.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("test.title")
     caption: page.st
-      ? page.strings.t("test.profile").arg(Model.plain(Model.profileLabel(page.running && page.run ? page.run.profile : page.root.active)))
+      ? page.strings.t("test.profile").arg(page.shownProfileLabel)
       : page.strings.t("overview.offline")
-    value: page.running ? T.fmtClock(page.elapsed) : ""
-    valueLabel: page.strings.t("test.elapsed")
+    value: !page.st ? ""
+      : page.running ? T.fmtClock(page.elapsed)
+      : page.verdict === "pass" ? page.strings.t("test.result.pass")
+      : page.verdict === "fail" ? page.strings.t("test.result.fail")
+      : page.strings.t("test.verdict.none")
+    valueLabel: page.running ? page.strings.t("test.elapsed") : page.shownProfileLabel
+    valueUrgent: !page.running && page.verdict === "fail"
   }
 
   // ---- offline ----
@@ -241,27 +325,31 @@ Column {
       .arg(T.fmtSpan(T.perCoreSeconds(page.shownSeconds, page.coreList.length)))
   }
 
-  Button {
+  ActionButton {
     visible: page.alive
     x: page.controlX
     text: page.running
       ? page.strings.t("test.stop")
       : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || 600))
-    fontSize: Style.font.bodySmall
-    foreground: page.fg
-    accent: page.accent
-    fontFamily: page.fontFamily
-    bordered: true
-    selected: true
+    primary: !page.running
     enabled: page.alive
     onClicked: page.running ? page.stop() : page.start(page.kind)
+  }
+
+  // What the button does, under it in the control column.
+  Caption {
+    visible: page.alive && !page.showRun
+    x: page.controlX
+    width: parent.width - x
+    text: page.strings.t("test.idle")
   }
 
   // test-start refusals (pending settings, a test already running) and a
   // tester that could not be started.
   Text {
     visible: page.alive && page.startError !== ""
-    width: parent.width
+    x: page.controlX
+    width: parent.width - x
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
     text: page.startError
@@ -270,10 +358,75 @@ Column {
     font.pixelSize: Style.font.caption
   }
 
-  Caption {
-    visible: page.alive && !page.showRun
+  // ---- last result ----
+  // The profile's recorded results while no test is shown: verdict, kind,
+  // length, the tester's figure, when, and a "short" tag on a run under
+  // 30 min. A short all-core pass on a Curve Optimizer profile points at
+  // the per-core test.
+  Rectangle {
+    visible: page.alive && !page.showRun && page.lastResults.length > 0
     width: parent.width
-    text: page.strings.t("test.idle")
+    implicitHeight: lastBody.implicitHeight + Style.space(16)
+    radius: Style.cornerRadius
+    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06)
+
+    Column {
+      id: lastBody
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.margins: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(6)
+
+      Text {
+        textFormat: Text.PlainText
+        text: page.strings.t("test.last").arg(page.shownProfileLabel)
+        color: page.fg
+        font.family: page.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        font.bold: true
+      }
+
+      Repeater {
+        model: page.lastResults
+
+        Column {
+          id: lastRow
+          required property var modelData
+          width: parent.width
+          spacing: Style.space(4)
+
+          Row {
+            width: parent.width
+            spacing: Style.space(8)
+            Verdict { anchors.verticalCenter: parent.verticalCenter; passed: lastRow.modelData.passed }
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.min(implicitWidth, parent.width - x - (lastTag.visible ? lastTag.width + parent.spacing : 0))
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: [
+                page.strings.t("test.last." + lastRow.modelData.kind),
+                lastRow.modelData.length,
+                lastRow.modelData.detail,
+                lastRow.modelData.errors > 0 ? page.strings.tn("test.errors", lastRow.modelData.errors).arg(lastRow.modelData.errors) : "",
+                lastRow.modelData.ago
+              ].filter(function(s) { return s !== "" }).join(" · ")
+              color: page.dim
+              font.family: page.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Tag { id: lastTag; anchors.verticalCenter: parent.verticalCenter; visible: lastRow.modelData.short; text: page.strings.t("test.short") }
+          }
+
+          Caption {
+            visible: lastRow.modelData.coHint
+            width: parent.width
+            text: page.strings.t("test.last.cohint")
+          }
+        }
+      }
+    }
   }
 
   // ---- progress ----
@@ -407,7 +560,7 @@ Column {
       Text {
         anchors.left: historyLabel.right
         anchors.leftMargin: Style.space(8)
-        anchors.right: historyAgo.left
+        anchors.right: historyTag.left
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
@@ -416,6 +569,16 @@ Column {
         color: page.dim
         font.family: page.fontFamily
         font.pixelSize: Style.font.caption
+      }
+      // A run under 30 min: "short".
+      Tag {
+        id: historyTag
+        anchors.right: historyAgo.left
+        anchors.rightMargin: visible ? Style.space(8) : 0
+        anchors.verticalCenter: parent.verticalCenter
+        visible: historyRow.modelData.short
+        width: visible ? implicitWidth : 0
+        text: page.strings.t("test.short")
       }
       Text {
         id: historyAgo
@@ -428,19 +591,21 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.caption
       }
-      // "✓ passed" / "✗ failed · 3 errors": the glyph carries the verdict
-      // without the colour.
-      Text {
+      // "✓ passed" / "✗ failed · 3 errors".
+      Row {
         id: historyVerdict
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: historyRow.passed
-          ? page.strings.t("test.result.pass")
-          : page.strings.t("test.result.fail") + (historyRow.modelData.errors > 0 ? " · " + page.strings.tn("test.errors", historyRow.modelData.errors).arg(historyRow.modelData.errors) : "")
-        color: historyRow.passed ? page.okColor : page.urgent
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
+        spacing: 0
+        Verdict { passed: historyRow.passed }
+        Text {
+          visible: !historyRow.passed && historyRow.modelData.errors > 0
+          textFormat: Text.PlainText
+          text: " · " + page.strings.tn("test.errors", historyRow.modelData.errors).arg(historyRow.modelData.errors)
+          color: page.urgent
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
       }
     }
   }

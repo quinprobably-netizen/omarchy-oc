@@ -146,6 +146,38 @@ function cpuTripMoot(cpuMaxC, throttleC) {
   return isFinite(trip) && isFinite(t) && t > 0 && trip >= t
 }
 
+// The CPU stepper's top: the throttle point, within the daemon's bounds. A
+// trip point above it can never fire (the CPU holds its temperature
+// there); one at it fires on sustained throttling.
+function cpuTripMax(st) {
+  var b = WATCHDOG_BOUNDS.cpu_max_c
+  return Math.max(b[0], Math.min(b[1], cpuThrottleC(st)))
+}
+
+// A stored trip point strictly above the throttle point: the stepper shows
+// it as it is, with a note saying it cannot trip.
+function cpuTripAbove(cpuMaxC, throttleC) {
+  var trip = Number(cpuMaxC), t = Number(throttleC)
+  return isFinite(trip) && isFinite(t) && t > 0 && trip > t
+}
+
+// "98 °C"; "—" when unknown.
+function fmtTempC(v) {
+  if (v === null || v === undefined || v === "") return "—"
+  var n = Number(v)
+  return isFinite(n) ? Math.round(n) + " °C" : "—"
+}
+
+// Whether a fallback leaves the CPU power limits in force: the SMU can set
+// them but their stock values were never read (no PM table), so the daemon
+// has nothing to put back and only a reboot restores them (smu.rs
+// needs_reboot). The Curve Optimizer goes back to 0 and the GPU's sysfs
+// values to their originals either way.
+function limitsStickOnFallback(st) {
+  if (!st || !st.caps || !st.caps.smu) return false
+  return !(st.smu && st.smu.stock)
+}
+
 // The edits the daemon has not caught up with yet.
 function watchdogSettled(edits, wd) {
   var out = {}
@@ -189,7 +221,8 @@ if (typeof module !== "undefined") {
     ruleLabel: ruleLabel, ruleRows: ruleRows, matcherOptions: matcherOptions, listChanged: listChanged,
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
-    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot,
+    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax, cpuTripAbove: cpuTripAbove,
+    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback,
     profileOptions: profileOptions, fallbackOptions: fallbackOptions
   }
 }

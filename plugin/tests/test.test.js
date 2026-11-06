@@ -277,6 +277,71 @@ test("testHistory carries a relative time and the spelled-out detail", () => {
   assert.equal(T.testHistory({ profiles: st.profiles })[0].ago, "", "no status time: no relative time")
 })
 
+test("isShort tags a run under 30 min", () => {
+  assert.equal(T.SHORT_SECONDS, 1800)
+  assert.equal(T.isShort(120.3), true)
+  assert.equal(T.isShort(1799), true)
+  assert.equal(T.isShort(1800), false)
+  assert.equal(T.isShort(3600), false)
+  assert.equal(T.isShort(null), false, "unknown length: no tag")
+})
+
+test("hasCo: any non-zero Curve Optimizer value, all-core or per-core", () => {
+  assert.equal(T.hasCo(null), false)
+  assert.equal(T.hasCo({ smu: { co_all: null, co_cores: {} } }), false)
+  assert.equal(T.hasCo({ smu: { co_all: 0, co_cores: {} } }), false, "0 is stock")
+  assert.equal(T.hasCo({ smu: { co_all: -5, co_cores: {} } }), true)
+  assert.equal(T.hasCo({ smu: { co_all: null, co_cores: { "2": -20 } } }), true)
+  assert.equal(T.hasCo({ smu: { co_all: null, co_cores: { "2": 0 } } }), false)
+})
+
+// The live daemon's co-test profile: CO −5, a 2 min CPU pass and a 1 min
+// GPU pass, with stock untested beside it.
+const resultsStatus = {
+  time: 1793940488, active: "co-test",
+  profiles: [
+    { name: "stock", cpu_test: null, gpu_test: null, tune: { smu: { co_all: null, co_cores: {} } } },
+    { name: "co-test", tune: { smu: { co_all: -5, co_cores: {} } },
+      cpu_test: { detail: "Avx512, 37878 blocks", errors: 0, passed: true, seconds: 120.337, time: 1793937709 },
+      gpu_test: { detail: "8889 GFLOPS, 417 GB/s", errors: 0, passed: true, seconds: 60.06, time: 1793937787 } },
+    { name: "max", tune: { smu: { co_all: null, co_cores: {} } },
+      cpu_test: { detail: "Avx512, 400 blocks", errors: 2, passed: false, seconds: 1800, time: 1793937000 }, gpu_test: null },
+  ],
+}
+
+test("profileResults: the profile's CPU then GPU result, tagged short, with the CO hint on a short all-core pass", () => {
+  const r = T.profileResults(resultsStatus, "co-test")
+  assert.deepEqual(r.map(x => [x.kind, x.passed, x.length, x.short, x.coHint, x.ago]), [
+    ["cpu", true, "2 min", true, true, "46 min ago"],
+    ["gpu", true, "1 min", true, false, "45 min ago"],
+  ])
+  assert.equal(r[0].detail, "AVX-512, 37878 blocks")
+  assert.equal(r[1].detail, "8889 GFLOPS, 417 GB/s")
+  assert.deepEqual(T.profileResults(resultsStatus, "stock"), [], "untested")
+  assert.deepEqual(T.profileResults(resultsStatus, "nope"), [])
+  assert.deepEqual(T.profileResults(null, "stock"), [])
+  const max = T.profileResults(resultsStatus, "max")
+  assert.deepEqual(max.map(x => [x.kind, x.passed, x.errors, x.short, x.coHint]), [["cpu", false, 2, false, false]], "30 min is not short; a failure gets no CO hint")
+  const noCo = T.profileResults({ time: 1, profiles: [{ name: "p", tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")
+  assert.equal(noCo[0].coHint, false, "no Curve Optimizer: just the tag")
+  assert.equal(noCo[0].short, true)
+})
+
+test("profileVerdict: fail beats pass, nothing recorded is untested", () => {
+  assert.equal(T.profileVerdict(resultsStatus, "co-test"), "pass")
+  assert.equal(T.profileVerdict(resultsStatus, "max"), "fail")
+  assert.equal(T.profileVerdict(resultsStatus, "stock"), "")
+  assert.equal(T.profileVerdict(null, "stock"), "")
+  const mixed = { profiles: [{ name: "m", cpu_test: { passed: true, seconds: 600 }, gpu_test: { passed: false, seconds: 600 } }] }
+  assert.equal(T.profileVerdict(mixed, "m"), "fail")
+})
+
+test("testHistory carries the short tag", () => {
+  const h = T.testHistory(resultsStatus)
+  assert.deepEqual(h.map(r => [r.profile, r.kind, r.short]), [["co-test", "gpu", true], ["co-test", "cpu", true], ["max", "cpu", false]])
+  assert.equal(h[1].label, "co-test · CPU 2 min")
+})
+
 test("perCoreSeconds splits the length over the cores, never under the minimum", () => {
   assert.equal(T.perCoreSeconds(600, 6), 100)
   assert.equal(T.perCoreSeconds(120, 6), 20)
