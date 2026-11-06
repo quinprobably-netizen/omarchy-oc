@@ -21,9 +21,6 @@ Rectangle {
   property string title: ""
   property string value: ""
   property string sub: ""
-  // Appended to `sub` after " · " only while the whole line fits the tile
-  // ("peak 71 °C"); the tooltip carries it either way.
-  property string subExtra: ""
   // Shown while the pointer is on the tile but not reading the sparkline.
   property string tooltip: ""
   property var values: []
@@ -113,17 +110,11 @@ Rectangle {
       font.pixelSize: Style.font.heading
       font.bold: true
     }
-    TextMetrics {
-      id: subFull
-      font.family: tile.fontFamily
-      font.pixelSize: Style.font.caption
-      text: tile.subExtra === "" ? "" : tile.sub !== "" ? tile.sub + " · " + tile.subExtra : tile.subExtra
-    }
     Text {
       width: parent.width
       elide: Text.ElideRight
       textFormat: Text.PlainText
-      text: tile.subExtra !== "" && subFull.advanceWidth <= width ? subFull.text : tile.sub
+      text: tile.sub
       color: tile.dim
       font.family: tile.fontFamily
       font.pixelSize: Style.font.caption

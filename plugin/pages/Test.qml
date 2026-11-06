@@ -293,6 +293,19 @@ Column {
   }
 
   // ---- what to run: kind, length, the one start/stop button ----
+  // What a run does (and, when the per-core test was picked for the
+  // profile, why) is on the heading's "?"; nothing while a test runs.
+  SectionLabel {
+    visible: page.alive
+    root: page.root
+    width: parent.width
+    text: page.strings.t("test.run")
+    info: page.running ? ""
+      : page.hasCo && page.pickedKind === "" && page.perCore
+        ? page.strings.t("test.idle.co").arg(page.shownProfileLabel)
+        : page.strings.t("test.idle")
+  }
+
   Row {
     visible: page.alive
     width: parent.width
@@ -350,33 +363,19 @@ Column {
       .arg(T.fmtSpan(T.perCoreSeconds(page.shownSeconds, page.coreList.length)))
   }
 
-  // The one start/stop button; what it does (and, when the per-core test
-  // was picked for the profile, why) is on the "?" beside it.
-  Row {
+  // The one start/stop button.
+  ActionButton {
+    id: actionButton
     visible: page.alive
     x: page.controlX
-    spacing: Style.space(8)
-
-    ActionButton {
-      id: actionButton
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === actionButton
-      text: page.running
-        ? page.strings.t("test.stop")
-        : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
-      primary: !page.running
-      enabled: page.alive
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onClicked: page.running ? page.stop() : page.start(page.kind)
-    }
-    InfoTip {
-      root: page.root
-      anchors.verticalCenter: parent.verticalCenter
-      text: page.running ? ""
-        : page.hasCo && page.pickedKind === "" && page.perCore
-          ? page.strings.t("test.idle.co").arg(page.shownProfileLabel)
-          : page.strings.t("test.idle")
-    }
+    hasCursor: page.focused === actionButton
+    text: page.running
+      ? page.strings.t("test.stop")
+      : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || T.DEFAULT_SECONDS))
+    primary: !page.running
+    enabled: page.alive
+    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+    onClicked: page.running ? page.stop() : page.start(page.kind)
   }
 
   // test-start refusals (pending settings, a test already running) and a
@@ -397,9 +396,10 @@ Column {
   // The profile's recorded results while no test is shown: verdict, kind,
   // length, the tester's figure, when, and a "short" tag on a run under
   // 30 min. A short all-core pass on a Curve Optimizer profile points at
-  // the per-core test. An untested profile keeps the card, one line.
+  // the per-core test. An untested profile has no card (the header says
+  // "untested") unless a boot crashed on its settings.
   Rectangle {
-    visible: page.alive && !page.showRun
+    visible: page.alive && !page.showRun && (page.lastResults.length > 0 || page.lastCrashes > 0)
     width: parent.width
     implicitHeight: lastBody.implicitHeight + Style.space(16)
     radius: Style.cornerRadius
@@ -420,12 +420,6 @@ Column {
         font.family: page.fontFamily
         font.pixelSize: Style.font.bodySmall
         font.bold: true
-      }
-
-      Caption {
-        visible: page.lastResults.length === 0
-        width: parent.width
-        text: page.strings.t("test.last.none")
       }
 
       Repeater {

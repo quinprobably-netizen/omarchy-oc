@@ -385,9 +385,9 @@ test("the default run: 30 min (not short), per core when the profile sets Curve 
   assert.equal(T.defaultKind(resultsStatus.profiles[1].tune), "cpu-per-core", "the live co-test profile")
   const strings = require("../i18n/en.json")
   assert.match(strings["test.idle.co"], /Curve Optimizer/)
-  // The Last-result card collapses to one line while untested; the
-  // per-core placeholder line is gone.
-  assert.equal(strings["test.last.none"], "No result yet")
+  // An untested profile has no Last-result card at all (the header says
+  // "untested"); the placeholder lines are gone.
+  assert.equal(strings["test.last.none"], undefined)
   assert.equal(strings["test.last.none.cpu"], undefined)
   assert.equal(strings["test.last.none.gpu"], undefined)
   assert.equal(strings["test.grid.preview"], undefined)
@@ -400,8 +400,13 @@ test("the profile is named once on the page: the header verdict, never the capti
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
   assert.ok(!/t\("test\.profile"\)\.arg/.test(page))
   assert.ok(!/t\("test\.last"\)\.arg/.test(page))
-  // What the Start button does is on the "?" beside it, not under it.
-  assert.ok(/InfoTip \{[^}]*test\.idle/.test(page), "test.idle is InfoTip text")
+  // What a run does is on the "?" in the controls' heading, the one "?"
+  // of that section: never beside the Start button, never on screen.
+  assert.ok(/SectionLabel \{[^}]*info:[^}]*test\.idle/.test(page), "test.idle is the heading's info")
+  assert.ok(!/InfoTip \{/.test(page), "no loose InfoTip on the page")
+  assert.equal(strings["test.run"], "Run")
+  // An untested profile has no Last-result card.
+  assert.ok(/visible: page\.alive && !page\.showRun && \(page\.lastResults\.length > 0 \|\| page\.lastCrashes > 0\)/.test(page))
 })
 
 test("testHistory carries the short flag (the Last-result card tags it; history rows say the length in the label)", () => {

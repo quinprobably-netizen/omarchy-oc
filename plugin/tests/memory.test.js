@@ -71,11 +71,11 @@ test("dimmRows: empty without SMBIOS, one row per slot with SMBIOS", () => {
   assert.deepEqual(Mem.dimmRows(null), [])
   const rows = Mem.dimmRows(rootInfo)
   assert.equal(rows.length, 4)
-  assert.deepEqual(rows[0], { slot: "DIMM_A1", short: "A1", populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false })
+  assert.deepEqual(rows[0], { slot: "DIMM_A1", short: "A1", populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false, rated: null })
   // The configured speed, and the SMBIOS maximum when it is higher; no unit (the header has it).
   assert.deepEqual(rows[1], {
     slot: "DIMM_A2", short: "A2", populated: true, size: "16 GiB", type: "DDR5",
-    speed: "4800 (max 6000)", part: "KF560C36-16", vendor: "Kingston", oc: false,
+    speed: "4800 (max 6000)", part: "KF560C36-16", vendor: "Kingston", oc: false, rated: null,
   })
   assert.equal(rows[3].vendor, "‹b›Kingston‹/b›")
 })
@@ -84,9 +84,11 @@ test("dimmRows: repeated locators get the channel in front; a configured speed a
   const rows = Mem.dimmRows(boardInfo)
   assert.deepEqual(rows.map(r => r.slot), ["Channel A · DIMM 0", "Channel A · DIMM 1", "Channel B · DIMM 0", "Channel B · DIMM 1"])
   assert.deepEqual(rows.map(r => r.short), ["A0", "A1", "B0", "B1"])
-  assert.equal(rows[1].speed, "6400 (rated 6000)", "above the part's rating: that is what it is measured against")
+  assert.equal(rows[1].speed, "6400", "above the part's rating: the tag names the rating, the cell stays the number")
   assert.equal(rows[1].oc, true)
+  assert.equal(rows[1].rated, 6000)
   assert.equal(rows[0].oc, false)
+  assert.equal(require("../i18n/en.json")["memory.dimm.oc"].replace("%1", rows[1].rated), "above 6000 rating")
   assert.equal(Mem.widestSlot(rows, "Slot"), "Slot", "the header when the names are shorter")
   assert.equal(Mem.widestSlot([{ populated: true, short: "BANK 0 · DIMM 0" }], "Slot"), "BANK 0 · DIMM 0")
   // No channel anywhere but a bank locator: that goes in front instead.
@@ -102,7 +104,7 @@ test("dimmRows: repeated locators get the channel in front; a configured speed a
 })
 
 test("speedText: configured first, then the rating it beats or the maximum it is under", () => {
-  assert.equal(Mem.speedText(6400, 6400, 6000), "6400 (rated 6000)")
+  assert.equal(Mem.speedText(6400, 6400, 6000), "6400", "above the rating: the number alone, the row's tag says the rating")
   assert.equal(Mem.speedText(4800, 6000, null), "4800 (max 6000)")
   assert.equal(Mem.speedText(6000, 6000, 6000), "6000", "at its rating and maximum: the number alone")
   assert.equal(Mem.speedText(4800, 6000, 6000), "4800 (max 6000)", "below its rating is not OC; the max says it can go higher")
@@ -163,17 +165,18 @@ test("memNote and memSummary pass the daemon's text through plain()", () => {
   assert.equal(Mem.memSummary(null), "")
 })
 
-test("memCaption: sentence case, from SMBIOS when present: size, type-speed, slots, channels; no voltage", () => {
-  assert.equal(Mem.memCaption(userInfo), "15.2 GiB · 4 slots")
-  assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · 2 DIMMs in 4 slots · dual channel")
+test("memCaption: sentence case, from SMBIOS when present: size, type-speed, channels; no slot count, no voltage", () => {
+  assert.equal(Mem.memCaption(userInfo), "15.2 GiB", "no SMBIOS without root: the size alone")
+  assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · dual channel")
   // SMBIOS's configured voltage is the JEDEC nominal, not an EXPO kit's real VDD: left out.
-  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · 1 DIMM in 4 slots · 2×32-bit", "one DDR5 DIMM is two 32-bit subchannels, counted once")
+  assert.equal(Mem.memCaption(boardInfo), "16 GiB · DDR5-6400 · single channel", "this board: one DIMM on channel A")
   assert.equal(Mem.memCaption(null), "")
   assert.equal(Mem.memCaption({ mem: { meminfo_total_mib: 1024, slots_total: 0 } }), "1 GiB")
-  // No channel, no type: each part is simply left out.
+  // No channel named, no type: each part is simply left out, never guessed.
   const bare = { mem: { total_installed_mib: 8192, slots_total: 2, slots_populated: 1,
     dimms: [{ populated: true, locator: "DIMM 0", speed_mts: 3200 }] } }
-  assert.equal(Mem.memCaption(bare), "8 GiB · 3200 MT/s · 1 DIMM in 2 slots")
+  assert.equal(Mem.memCaption(bare), "8 GiB · 3200 MT/s")
+  assert.equal(Mem.layoutText, undefined, "no subchannel wording: the channel fact only")
 })
 
 test("usageRows: RAM, swap and VRAM with fractions, the figure and the percent; no pressure flag", () => {
@@ -225,15 +228,14 @@ test("singleChannel: exactly one channel populated gets the half-bandwidth line"
   assert.equal(strings["memory.single"], "Single channel: one DIMM runs at half the bandwidth of two")
 })
 
-test("layoutText: one DDR5 DIMM by its subchannels, else the channel count", () => {
+test("channelText: the channels the populated slots make, nothing when SMBIOS does not name them", () => {
   const ddr5 = (bank) => ({ populated: true, memory_type: "DDR5", bank_locator: "P0 CHANNEL " + bank, locator: "DIMM 1" })
-  assert.equal(Mem.layoutText([ddr5("A"), { populated: false }]), "1 DIMM (2×32-bit)")
-  assert.equal(Mem.layoutText([ddr5("A"), ddr5("B")]), "dual channel", "the dual case is unchanged")
-  assert.equal(Mem.layoutText([ddr5("A"), ddr5("A")]), "single channel", "two DIMMs sharing a channel")
-  assert.equal(Mem.layoutText([{ ...ddr5("A"), memory_type: "DDR4" }]), "single channel", "one DDR4 DIMM is one 64-bit channel")
-  assert.equal(Mem.layoutText([{ populated: true, memory_type: "DDR5", locator: "DIMM 0" }]), "1 DIMM (2×32-bit)", "no channel named: still one DDR5 DIMM")
-  assert.equal(Mem.layoutText([]), "")
-  assert.equal(Mem.layoutText(null), "")
+  assert.equal(Mem.channelText([ddr5("A"), { populated: false }]), "single channel")
+  assert.equal(Mem.channelText([ddr5("A"), ddr5("B")]), "dual channel")
+  assert.equal(Mem.channelText([ddr5("A"), ddr5("A")]), "single channel", "two DIMMs sharing a channel")
+  assert.equal(Mem.channelText([{ populated: true, memory_type: "DDR5", locator: "DIMM 0" }]), "", "no channel named: no guess")
+  assert.equal(Mem.channelText([]), "")
+  assert.equal(Mem.channelText(null), "")
 })
 
 test("usage rows: RAM, swap and VRAM alike; VRAM sized from the daemon without info.json", () => {

@@ -100,12 +100,13 @@ function ratedFromPart(part) {
   return n >= 2400 && n <= 9600 ? n : null
 }
 
-// The speed cell: the configured speed first, then what it is measured
-// against in brackets. Above the part's rated speed: "6400 (rated 6000)"
-// (and `oc`); below the SMBIOS maximum: "4800 (max 6000)"; alone otherwise.
+// The speed cell: the configured speed first, then the maximum it is under
+// in brackets, "4800 (max 6000)"; alone otherwise. Above the part's rated
+// speed it is the number alone too: the row's `oc` tag names the rating
+// ("6400  above 6000 rating").
 function speedText(configured, max, rated) {
   if (configured === null) return max !== null ? String(max) : ""
-  if (rated !== null && configured > rated) return configured + " (rated " + rated + ")"
+  if (rated !== null && configured > rated) return String(configured)
   if (max !== null && max !== configured) return configured + " (max " + max + ")"
   return String(configured)
 }
@@ -114,14 +115,14 @@ function speedText(configured, max, rated) {
 // populated ones show size, type, the speed (what the BIOS reports, not
 // the kit's rating), part and vendor. `slot` is the long name, `short` the
 // channel-and-number one the page prints. `oc` marks a configured speed
-// above the speed in the part name. Every string is firmware text and goes
-// through plain().
+// above the speed in the part name (`rated`, null when the name carries
+// none). Every string is firmware text and goes through plain().
 function dimmRows(info) {
   var m = mem(info)
   var dimms = m && m.dimms ? m.dimms : []
   var names = slotNames(dimms), shorts = shortSlotNames(dimms)
   return dimms.map(function(d, i) {
-    if (!d.populated) return { slot: names[i], short: shorts[i], populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false }
+    if (!d.populated) return { slot: names[i], short: shorts[i], populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false, rated: null }
     var max = num(d.speed_mts), configured = num(d.configured_speed_mts)
     var rated = ratedFromPart(d.part_number)
     return {
@@ -133,7 +134,8 @@ function dimmRows(info) {
       speed: speedText(configured, max, rated),
       part: plain(d.part_number),
       vendor: plain(d.manufacturer),
-      oc: configured !== null && rated !== null && configured > rated
+      oc: configured !== null && rated !== null && configured > rated,
+      rated: rated
     }
   })
 }
@@ -228,29 +230,13 @@ function spdRows(info) {
 
 // ---- text -----------------------------------------------------------------
 
-// What the populated slots make: one DDR5 DIMM is "1 DIMM (2×32-bit)"
-// (a DDR5 module carries two 32-bit subchannels, so "single channel"
-// undersells it); otherwise channelText ("dual channel", or "single
-// channel" for one DDR4 DIMM or two DIMMs sharing a channel).
-function layoutText(dimms) {
-  var fitted = (dimms || []).filter(function(d) { return d && d.populated })
-  if (fitted.length === 1 && /^DDR5/i.test(String(fitted[0].memory_type || ""))) return "1 DIMM (2×32-bit)"
-  return channelText(dimms)
-}
-
-// The caption's form of the same fact, after "1 DIMM in 4 slots" has
-// counted the modules: "2×32-bit" for one DDR5 DIMM, else channelText.
-function busText(dimms) {
-  var fitted = (dimms || []).filter(function(d) { return d && d.populated })
-  if (fitted.length === 1 && /^DDR5/i.test(String(fitted[0].memory_type || ""))) return "2×32-bit"
-  return channelText(dimms)
-}
-
-// "16 GiB · DDR5-6400 · 1 DIMM in 4 slots · 2×32-bit": the header
-// caption, from SMBIOS when present (the speed is the configured one). No
-// voltage: SMBIOS's configured voltage is the JEDEC nominal, not the VDD an
-// EXPO/XMP kit really runs at, so printing it would mislead. The daemon's
-// `summary` says the same at a length the header cannot hold.
+// "16 GiB · DDR5-6400 · single channel": the header caption, from SMBIOS
+// when present (the speed is the configured one; the channels from the
+// populated slots, channelText, left out when SMBIOS does not name them).
+// No slot count (the table lists the fitted modules) and no voltage:
+// SMBIOS's configured voltage is the JEDEC nominal, not the VDD an EXPO/XMP
+// kit really runs at, so printing it would mislead. The daemon's `summary`
+// says the same at a length the header cannot hold.
 function memCaption(info) {
   var m = mem(info)
   if (!m) return ""
@@ -268,13 +254,7 @@ function memCaption(info) {
     if (speed !== null) kind = kind !== "" ? kind + "-" + speed : speed + " MT/s"
     if (kind !== "") parts.push(kind)
   }
-  // The modules counted once: "1 DIMM in 4 slots", then how they are
-  // wired ("2×32-bit", "dual channel").
-  var slots = num(m.slots_total), populated = num(m.slots_populated)
-  if (slots !== null && slots > 0) {
-    parts.push(populated !== null ? populated + (populated === 1 ? " DIMM" : " DIMMs") + " in " + slots + " slots" : slots + " slots")
-  }
-  var layout = busText(dimms)
+  var layout = channelText(dimms)
   if (layout !== "") parts.push(layout)
   return parts.join(" · ")
 }
@@ -351,6 +331,6 @@ if (typeof module !== "undefined") {
     usageRows: usageRows, memHeadline: memHeadline, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, widestSlot: widestSlot,
-    layoutText: layoutText, busText: busText, dimmTemps: dimmTemps, vramTopText: vramTopText
+    dimmTemps: dimmTemps, vramTopText: vramTopText
   }
 }
