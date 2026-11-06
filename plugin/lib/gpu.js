@@ -582,8 +582,101 @@ function throttleTip(st) {
   }).join("\n")
 }
 
+// ---- the A+B page: header figure and Section summaries ----------------------
+// Parts for components/Segments.qml: [text, kind], kinds w word, f word
+// in fg, n figure, a accent (a value the profile sets), h hint, u urgent.
+
+// The header's corner figure, temperature then board power: [["40","n"],
+// ["°C","w"],["  42","n"],["W","w"]]; either alone; [] with neither.
+function figure(st) {
+  var r = reading(st)
+  var t = r ? num(r.temp) : null
+  var w = r ? num(r.power_w) : null
+  var out = []
+  if (t !== null) out.push([fmt(t, 0), "n"], ["°C", "w"])
+  if (w !== null) out.push([(out.length ? "  " : "") + fmt(w, 0), "n"], ["W", "w"])
+  return out
+}
+
+// Limits: "PL1 150 W stock, max 2400 MHz", the min clock after max only
+// while the profile sets it ("max 2400 min 1000 MHz"); a value the profile
+// sets or a staged one in accent. `v`: {power, powerSet, powerStaged,
+// powerStock, max, maxSet, min, minSet}; `words`: {stock}. [] with no
+// figure at all.
+function limitsSummary(v, words) {
+  var x = v || {}
+  var w = words || {}
+  var out = []
+  var p = num(x.power)
+  if (p !== null) {
+    var changed = !!(x.powerSet || x.powerStaged)
+    var atStock = !changed && num(x.powerStock) !== null && Math.abs(p - num(x.powerStock)) < 0.5
+    out.push(["PL1", "w"], [fmt(p, 0), changed ? "a" : "n"], ["W" + (atStock ? " " + (w.stock || "stock") : ""), "w"])
+  }
+  var hi = num(x.max), lo = num(x.min)
+  var clocks = []
+  if (hi !== null) clocks.push(["max", "w"], [fmt(hi, 0), x.maxSet ? "a" : "n"])
+  if (lo !== null && x.minSet) clocks.push(["min", "w"], [fmt(lo, 0), "a"])
+  if (clocks.length) {
+    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + ",", "w"]
+    out = out.concat(clocks, [["MHz", "w"]])
+  }
+  return out
+}
+
+// History while closed: the clock now and the core voltage, "700 MHz ·
+// 640 mV"; `idleText` ("idle") for a 0 MHz (rc6) clock. [] with neither.
+function historySummary(st, idleText) {
+  var r = reading(st)
+  if (!r) return []
+  var out = []
+  var mhz = num(r.act_mhz)
+  var mv = num(r.voltage_mv)
+  if (mhz !== null) {
+    if (mhz <= 0) out.push([idleText || "idle", "w"])
+    else out.push([fmt(mhz, 0), "n"], ["MHz", "w"])
+  }
+  if (mv !== null && mv > 0) {
+    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + " ·", "w"]
+    out.push([fmt(mv, 0), "n"], ["mV", "w"])
+  }
+  return out
+}
+
+// Using the GPU: the program holding the most VRAM and how much,
+// "llama-server 6.7 GiB", then "+2" for the rest. `rows` from clientRows
+// (sorted by VRAM); `words`: {none}.
+function clientsSummary(rows, words) {
+  var list = rows || []
+  if (list.length === 0) return [[(words && words.none) || "none", "w"]]
+  var top = list[0]
+  var out = [[plain(top.name), "w"]]
+  var vram = fmtVram(top.vram).split(" ")
+  if (vram.length === 2) out.push([vram[0], "n"], [vram[1], "w"])
+  if (list.length > 1) out.push(["+" + (list.length - 1), "h"])
+  return out
+}
+
+// Power profile: the profile in force and the throttle state, "Default,
+// no throttling" / "Default, throttling: PL1" (urgent). `options` from
+// profileOptions, `value` the knob; `throttle` throttleText(st); `words`:
+// {none: "no throttling", on: "throttling: %1"}.
+function profileSummary(options, value, throttle, words) {
+  var w = words || {}
+  var label = ""
+  var list = options || []
+  for (var i = 0; i < list.length; i++) if (String(list[i].value) === String(value)) label = String(list[i].label)
+  if (label === "" && value) label = sentence(String(value).replace(/_/g, " "))
+  var out = []
+  if (label !== "") out.push([label + ",", "w"])
+  if (throttle) out.push([String(w.on || "throttling: %1").replace("%1", throttle), "u"])
+  else out.push([w.none || "no throttling", "w"])
+  return out
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
+    figure: figure, limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary,
     CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, shareOf: shareOf, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, clockSet: clockSet, clockNote: clockNote,
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,

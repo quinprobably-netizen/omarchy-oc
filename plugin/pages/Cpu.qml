@@ -5,11 +5,22 @@ import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/focus.js" as Focus
 import "../lib/chart.js" as ChartLib
+import "../lib/cpu.js" as CpuLib
+import "../lib/sections.js" as Sections
 import "../components"
 
-// CPU page: amd-pstate mode, governor, EPP, boost, SMT and C-state
-// controls and the clock limits (live), SMU power limits with the stock
-// tick (staged), and the Curve Optimizer core grid (staged, a reset too).
+// CPU page (the A+B layout): a header, the "Changes save to …" strip, and
+// five collapsed Sections that each read as one line ("Clocks  max 5273
+// min 2394 MHz") and open in place into today's controls:
+//   Power state      amd-pstate mode, governor, EPP, boost, SMT, C-states (live)
+//   Clocks           the clock limits (live, or staged per the risk rule)
+//   Power limits     SMU limits with the stock tick (staged)
+//   Curve Optimizer  the core grid (staged, a reset too)
+//   History          the live chart
+// then a line that opens the per-core stability test. Every section starts
+// closed; what the user opens stays open for the session (lib/sections.js;
+// History keeps root.cpuLiveOpen, and opens by itself while a CPU test runs
+// or a profile waits for Keep/Revert).
 Column {
   id: page
 
@@ -23,6 +34,11 @@ Column {
   readonly property color accent: root.accent
   readonly property color urgent: root.urgent
   readonly property string fontFamily: root.fontFamily
+  readonly property string sans: root.sansFamily
+  // Control words and row names (13 px at base 12), notes a size under.
+  readonly property int small: root.typeSmall
+  readonly property int noteSize: Math.max(Style.font.caption, root.typeSmall - 1)
+  readonly property color labelColor: Qt.rgba(fg.r, fg.g, fg.b, 0.78)
 
   readonly property var knobs: st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
   readonly property var profile: Model.profileEntry(st, root.active)
@@ -60,7 +76,8 @@ Column {
   // to fit it ("5000 MHz spec", "driver default").
   readonly property real readoutWidth: Style.space(108)
   // A built-in profile forks into "custom" on the first live edit: the
-  // instant sections' help text ("?") says so.
+  // strip under the header (EditStrip) says where edits go, the instant
+  // sections' help says so too.
   readonly property string editNote: Model.editNote(st)
   readonly property string customInfo: editNote !== "" ? " " + strings.t("cpu.info.custom") : ""
   readonly property int coAllValue: Model.coAll(tune, stagedChanges)
@@ -106,6 +123,21 @@ Column {
     { stem: "tdc", key: "smu.tdc_a", label: strings.t("cpu.tdc"), unit: " A" },
     { stem: "edc", key: "smu.edc_a", label: strings.t("cpu.edc"), unit: " A" }
   ]
+  // Every limit's view, for its row and for the section's summary.
+  readonly property var limitViews: {
+    var out = {}
+    for (var i = 0; i < limitRows.length; i++)
+      out[limitRows[i].stem] = Model.limitView(st, limitRows[i].stem, limitRows[i].key, tune, stagedChanges)
+    return out
+  }
+
+  // STAPM is a mobile limit the desktop firmware may ignore, with no spec
+  // to show: its row (and the caption about it) only once a value is set,
+  // held or staged.
+  readonly property bool stapmShown: {
+    var v = limitViews.stapm
+    return !!v && (Model.num(v.stock) !== null || Model.num(v.value) !== null || v.staged)
+  }
 
   readonly property var clockRows: [
     { which: "max", label: strings.t("cpu.clock.max") },
@@ -119,21 +151,24 @@ Column {
     { value: "C1", label: "≤C1" }
   ]
 
-  spacing: Style.space(8)
+  spacing: 0
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // The limit rows come from a Repeater whose model only changes with the
-  // connection, so they are listed one by one (`limitItems`, kept by the
-  // Repeater as its rows come and go).
+  // Top to bottom: each Section's header, then (while it is open) its
+  // controls; a closed section's controls are not visible, so Tab goes
+  // from header to header. The limit and clock rows come from Repeaters
+  // whose model only changes with the connection, so they are listed one
+  // by one (`limitItems`, `clockItems`, kept by the Repeaters).
   property int cursor: -1
   property var limitItems: []
   property var clockItems: []
-  // The ring follows the page top to bottom: History, Clocks, Power
-  // limits, Curve Optimizer, Power state.
-  readonly property var focusables: [liveToggle, cpuChart]
-    .concat(clockItems)
-    .concat(limitItems)
-    .concat([coAllStepper, coreBox, coreStepper, modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg])
+  readonly property var focusables: [].concat(
+    stateSection.keys([modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]),
+    clockSection.keys(clockItems),
+    limitSection.keys(limitItems),
+    coSection.keys([coAllStepper, coreBox, coreStepper]),
+    historySection.keys([cpuChart]),
+    [testButton])
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -142,13 +177,14 @@ Column {
   function stepFocused(dx) { Focus.step(focused, dx) }
   function activate() { Focus.activate(focused) }
 
+  // A dim line in a section's well: a reason, a result, an alarm.
   component Caption: Text {
     width: parent.width
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
     color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
+    font.family: page.sans
+    font.pixelSize: page.noteSize
   }
 
   // A short note after a control: dim ("active mode only") or urgent
@@ -157,14 +193,24 @@ Column {
     visible: text !== ""
     textFormat: Text.PlainText
     color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
+    font.family: page.sans
+    font.pixelSize: page.noteSize
+  }
+
+  // The name of a control row, in the slider labels' column.
+  component RowName: Text {
+    width: page.root.labelWidth
+    elide: Text.ElideRight
+    textFormat: Text.PlainText
+    color: page.labelColor
+    font.family: page.sans
+    font.pixelSize: page.small
   }
 
   // ---- header ----
-  // One identity line, like every page, and the temperature over the
-  // panel's word for it ("CPU"); which sensor it is (Tctl) is a tooltip on
-  // the figure. Every other live figure lives in the History section below.
+  // The title, the part in words ("Ryzen 5 8500G, 2 Zen 4 and 4 Zen 4c
+  // cores"), and the temperature and package power on the right ("52 °C
+  // 19 W"); which sensor the temperature is (Tctl) is a tooltip on it.
   Item {
     width: parent.width
     implicitHeight: header.implicitHeight
@@ -174,9 +220,8 @@ Column {
       root: page.root
       width: parent.width
       title: page.strings.t("page.cpu")
-      caption: !page.st ? page.strings.t("overview.offline") : page.head.caption
-      value: page.head.value
-      valueLabel: page.head.valueLabel
+      caption: !page.st ? page.strings.t("overview.offline") : CpuLib.identity(page.st)
+      valueParts: CpuLib.figure(page.st)
       valueUrgent: page.head.urgent
     }
     // Over the right (figure) part only; it takes no clicks.
@@ -192,223 +237,289 @@ Column {
     }
   }
 
-  // ---- history chart ----
-  // The GPU chart's anatomy for the CPU: clock (to the driver ceiling),
-  // temperature (to the Tctl limit) and package power (to PPT), three
-  // bands over the pushed history (Model.cpuChartSeries); the Clock band is
-  // the average with the fastest core as a dimmer line under it.
-  // A disclosure, collapsed by default (root.cpuLiveOpen, kept for the
-  // session): collapsed, the bar's hint is the one reading shown nowhere
-  // else on the page, the board's Vcore ("History  Vcore 1.03 V ▸";
-  // "History ▸" alone without the sensor); open, the hint is the session's
-  // peak clock, which the bands do not carry ("session peak 5147 MHz ▾").
-  // A click, or Enter on it, toggles it. It opens by itself while a CPU
-  // test runs or a profile waits for Keep/Revert (Model.cpuLiveAuto), and
-  // goes back to the user's choice after; a click meanwhile closes it for
-  // that stretch.
-  Rectangle {
-    id: liveToggle
-    readonly property bool auto: Model.cpuLiveAuto(page.st)
-    property bool autoDismissed: false
-    onAutoChanged: autoDismissed = false
-    readonly property bool open: auto ? !autoDismissed : page.root.cpuLiveOpen
-    readonly property var heading: Model.cpuLiveHeading(page.st)
-    visible: page.alive && cpuChart.sampleCount > 1
+  Item { width: 1; height: Style.space(12) }
+
+  // ---- where edits go ----
+  // "Changes save to co-test" and what is known about that profile ("✓
+  // kept and tested 7 h ago"); on a built-in "Changes save to custom" and
+  // that the built-in stays as it is (Model.editNote's rule).
+  EditStrip {
+    id: stripBox
+    root: page.root
     width: parent.width
-    implicitHeight: liveLabel.implicitHeight + Style.space(4)
-    radius: Style.cornerRadius
-    color: liveMouse.containsMouse ? page.root.hoverFill : page.root.restFill
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-    function keyActivate() {
-      if (auto) autoDismissed = !autoDismissed
-      else page.root.cpuLiveOpen = !page.root.cpuLiveOpen
+  }
+
+  Item { visible: stripBox.visible; width: 1; height: Style.space(14) }
+
+  // ---- Power state (live) ----
+  Section {
+    id: stateSection
+    visible: page.alive
+    root: page.root
+    width: parent.width
+    divider: false
+    hasCursor: page.focused === stateSection.header
+    name: page.strings.t("cpu.state")
+    summary: CpuLib.stateSummary(page.knobs, page.policy, Model.idleMax(page.knobs))
+    changed: CpuLib.stateChanged(page.tune)
+    info: page.strings.t("cpu.state.info") + page.customInfo
+    expanded: Sections.isOpen("cpu.state")
+    onToggled: function(open) { Sections.setOpen("cpu.state", open) }
+    contentSpacing: Style.space(8)
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+      RowName { anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.mode") }
+      Segmented {
+        id: modeSeg
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === modeSeg
+        options: Model.modeOptions(page.knobs)
+        value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
+        enabled: page.knobs !== null
+        foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small
+        onChanged: function(v) { page.edit("cpu.pstate_mode", v) }
+      }
     }
 
-    CursorRing { visible: page.focused === liveToggle; baseRadius: liveToggle.radius; foreground: page.fg; accent: page.accent }
+    // The governor: what passive and guided modes obey, and in active mode
+    // what decides whether EPP is free (performance pins it).
+    Row {
+      visible: page.policy.showGovernor
+      width: parent.width
+      spacing: Style.space(8)
+      RowName { anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.governor") }
+      Segmented {
+        id: governorSeg
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === governorSeg
+        options: Model.governorOptions(page.knobs)
+        value: page.knobs ? String(page.knobs.governor || "") : ""
+        enabled: page.knobs !== null
+        foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small
+        onChanged: function(v) { page.edit("cpu.governor", v) }
+      }
+      RowNote {
+        anchors.verticalCenter: parent.verticalCenter
+        text: page.rowError("cpu.governor") !== "" ? page.strings.t("cpu.limit.failed") : ""
+        color: page.urgent
+      }
+    }
 
-    SectionLabel {
-      id: liveLabel
-      anchors.left: parent.left
-      anchors.leftMargin: Style.space(6)
-      anchors.right: liveChevron.left
-      anchors.rightMargin: Style.space(6)
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: Style.space(4)
-      root: page.root
-      text: page.strings.t("cpu.history")
-      hint: liveToggle.open ? liveToggle.heading.text : liveToggle.heading.vcore
-      hintColor: liveMouse.containsMouse ? page.fg : page.dim
+    // EPP only acts in amd-pstate's active mode; while the performance
+    // governor pins it the row is not shown at all (the governor row is
+    // the control then). Off, with the reason, only when no governor row
+    // can take its place.
+    Row {
+      visible: page.policy.showEpp && page.policy.eppHint !== "fixed"
+      width: parent.width
+      spacing: Style.space(8)
+      RowName { anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.epp") }
+      Segmented {
+        id: eppSeg
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === eppSeg
+        options: Model.EPP_OPTIONS
+        value: page.knobs ? String(page.knobs.epp || "") : ""
+        enabled: page.knobs !== null && page.policy.eppEnabled
+        foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small
+        onChanged: function(v) { page.edit("cpu.epp", v) }
+      }
+      RowNote {
+        anchors.verticalCenter: parent.verticalCenter
+        readonly property bool failed: page.rowError("cpu.epp") !== ""
+        text: failed ? page.strings.t("cpu.limit.failed")
+          : page.policy.eppHint !== "" ? page.strings.t("cpu.epp." + page.policy.eppHint) : ""
+        color: failed ? page.urgent : page.dim
+      }
     }
-    Text {
-      id: liveChevron
-      anchors.right: parent.right
-      anchors.rightMargin: Style.space(6)
-      anchors.bottom: liveLabel.bottom
-      textFormat: Text.PlainText
-      text: liveToggle.open ? "▾" : "▸"
-      color: liveMouse.containsMouse ? page.fg : page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+      RowName { anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.cores") }
+      Row {
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(16)
+        Toggle {
+          id: boostToggle
+          anchors.verticalCenter: parent.verticalCenter
+          hasCursor: page.focused === boostToggle
+          label: page.strings.t("cpu.boost")
+          checked: !!(page.knobs && page.knobs.boost)
+          enabled: page.knobs !== null
+          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small
+          onToggled: function(on) { page.edit("cpu.boost", on) }
+        }
+        Toggle {
+          id: smtToggle
+          anchors.verticalCenter: parent.verticalCenter
+          hasCursor: page.focused === smtToggle
+          label: page.strings.t("cpu.smt")
+          checked: !!(page.knobs && (page.knobs.smt_active === true || page.knobs.smt === "on"))
+          enabled: page.knobs !== null
+          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small
+          onToggled: function(on) { page.edit("cpu.smt", on) }
+        }
+      }
     }
-    MouseArea {
-      id: liveMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: liveToggle.keyActivate()
-      // Where the hint's figure comes from (the daemon's session peak
-      // open, the board's Vcore sensor collapsed).
-      readonly property string tip: liveToggle.open ? liveToggle.heading.tip : liveToggle.heading.vcoreTip
-      Controls.ToolTip.visible: containsMouse && tip !== ""
-      Controls.ToolTip.delay: 600
-      Controls.ToolTip.text: tip
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+      RowName { anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.cstates") }
+      Segmented {
+        id: cstateSeg
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === cstateSeg
+        options: page.cstateOptions
+        value: Model.idleMax(page.knobs) || "all"
+        enabled: page.knobs !== null
+        foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small
+        onChanged: function(v) { page.edit("cpu.idle_max", v === "all" ? null : v) }
+      }
+      // The deepest state's share of the daemon's last window ("C3
+      // 82 %"); every state's share on hover.
+      RowNote {
+        anchors.verticalCenter: parent.verticalCenter
+        text: page.idleView.text
+        HoverHandler { id: idleHover }
+        Controls.ToolTip.visible: idleHover.hovered && page.idleView.tip !== ""
+        Controls.ToolTip.delay: 400
+        Controls.ToolTip.text: page.idleView.tip
+      }
     }
   }
 
-  Chart {
-    id: cpuChart
-    visible: page.alive && sampleCount > 1 && liveToggle.open
-    width: parent.width
-    height: Style.space(150)
-    hasCursor: page.focused === cpuChart
-    dim2: page.root.dim2
-    // One data colour for the three lines; the temperature goes urgent
-    // only when actually hot.
-    series: Model.cpuChartSeries(page.st, page.tune,
-      { clock: String(page.root.dataColor), tempHot: String(page.urgent) },
-      { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
-        max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
-        spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core"), cores: page.strings.t("cpu.chart.cores") })
-    weights: [1.3, 1, 1]
-    tick: ChartLib.historyTick(page.st ? page.st.history : null)
-    nowText: page.strings.t("gpu.chart.now")
-    // The axis row reads the window once: "last 2 min … now".
-    note: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.live.hint").arg(Model.historySpan(page.st)) : ""
-    foreground: page.fg
-    accent: page.accent
-    fontFamily: page.fontFamily
-  }
-
-  // ---- clock limits (sysfs scaling_min/max_freq) ----
+  // ---- Clocks (sysfs scaling_min/max_freq) ----
   // Max and Min share the hardware range; Max Zen 4c's track ends at the
   // dense cores' own rated maximum (Model.cpuClockView), and the row only
   // appears while that differs from the Max row's end. The max rows' tick
   // is AMD's rated clock.
-  SectionLabel {
+  Section {
+    id: clockSection
     visible: page.alive
     root: page.root
     width: parent.width
-    text: page.strings.t("cpu.clocks")
+    hasCursor: page.focused === clockSection.header
+    name: page.strings.t("cpu.clocks")
+    summaryParts: CpuLib.clocksSummary(page.clockViews.max, page.clockViews.min)
+    changed: CpuLib.clocksChanged([page.clockViews.max, page.clockViews.max_dense, page.clockViews.min])
     hint: page.clocksRisky ? page.strings.t("cpu.clocks.apply") : ""
     info: page.strings.t("cpu.clocks.info") + (page.clocksRisky ? "" : page.customInfo)
-  }
+    expanded: Sections.isOpen("cpu.clocks")
+    onToggled: function(open) { Sections.setOpen("cpu.clocks", open) }
+    contentSpacing: Style.space(6)
 
-  Repeater {
-    id: clockRepeater
-    model: page.alive ? page.clockRows : []
-    onItemAdded: page.clockItems = Focus.items(clockRepeater)
-    onItemRemoved: function(index, item) { page.clockItems = page.clockItems.filter(function(x) { return x !== item }) }
+    Repeater {
+      id: clockRepeater
+      model: page.alive ? page.clockRows : []
+      onItemAdded: page.clockItems = Focus.items(clockRepeater)
+      onItemRemoved: function(index, item) { page.clockItems = page.clockItems.filter(function(x) { return x !== item }) }
 
-    LimitSlider {
-      id: clock
-      required property var modelData
-      readonly property var view: page.clockViews[modelData.which]
-      // "5273 MHz" over "5000 MHz spec" / "stock" / "driver default"; the
-      // note's tooltip says the 5273 MHz is the driver's maximum.
-      readonly property var lines: Model.clockReadout(view, page.readoutWords)
-      readonly property bool failed: page.rowError(view.key) !== ""
-      // Max Zen 4c only on a hybrid part whose dense cores have a ceiling
-      // of their own; at the same maximum there is one Max row.
-      visible: modelData.which !== "max_dense" || (page.hasDense && view.max < page.clockViews.max.max)
-      width: parent.width
-      hasCursor: page.focused === clock
-      wheelScrolls: page.root.scrollable
-      wheelHint: page.strings.t("slider.wheel")
-      label: modelData.label
-      labelWidth: page.root.labelWidth
-      readoutWidth: page.readoutWidth
-      value: view.value
-      // The rated clock where AMD states one (5.0 / 3.7 GHz), else stock.
-      stock: view.tick
-      from: view.min
-      to: view.max
-      step: 100
-      unit: " MHz"
-      showRange: true
-      readout: lines.readout
-      note: lines.note
-      noteTip: lines.tip
-      onWheelPassed: page.root.wheelPassed()
-      resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
-      onReset: page.edit(view.key, null)
-      staged: view.staged || failed
-      stagedText: view.staged ? page.strings.t("cpu.limit.staged") : page.strings.t("cpu.limit.failed")
-      accent: view.staged ? page.accent : page.urgent
-      fillColor: page.root.dataColor
-      stockColor: page.root.stockColor
-      enabled: page.knobs !== null && Model.num(page.knobs.hw_max_mhz) !== null
-      foreground: page.fg; fontFamily: page.fontFamily
-      onMoved: function(v) { page.edit(view.key, Model.clampCpuClock(modelData.which, v, page.clockViews)) }
+      LimitSlider {
+        id: clock
+        required property var modelData
+        readonly property var view: page.clockViews[modelData.which]
+        // "5273 MHz" over "5000 MHz spec" / "stock" / "driver default"; the
+        // note's tooltip says the 5273 MHz is the driver's maximum.
+        readonly property var lines: Model.clockReadout(view, page.readoutWords)
+        readonly property bool failed: page.rowError(view.key) !== ""
+        // Max Zen 4c only on a hybrid part whose dense cores have a ceiling
+        // of their own; at the same maximum there is one Max row.
+        visible: modelData.which !== "max_dense" || (page.hasDense && view.max < page.clockViews.max.max)
+        width: parent.width
+        hasCursor: page.focused === clock
+        wheelScrolls: page.root.scrollable
+        wheelHint: page.strings.t("slider.wheel")
+        label: modelData.label
+        labelWidth: page.root.labelWidth
+        readoutWidth: page.readoutWidth
+        value: view.value
+        // The rated clock where AMD states one (5.0 / 3.7 GHz), else stock.
+        stock: view.tick
+        from: view.min
+        to: view.max
+        step: 100
+        unit: " MHz"
+        showRange: true
+        readout: lines.readout
+        note: lines.note
+        noteTip: lines.tip
+        onWheelPassed: page.root.wheelPassed()
+        resetText: view.set ? page.strings.t("cpu.limit.reset") : ""
+        onReset: page.edit(view.key, null)
+        staged: view.staged || failed
+        stagedText: view.staged ? page.strings.t("cpu.limit.staged") : page.strings.t("cpu.limit.failed")
+        accent: view.staged ? page.accent : page.urgent
+        fillColor: page.root.dataColor
+        stockColor: page.root.stockColor
+        enabled: page.knobs !== null && Model.num(page.knobs.hw_max_mhz) !== null
+        foreground: page.fg; fontFamily: page.fontFamily
+        sansFamily: page.sans; labelSize: page.small; noteSize: page.noteSize; labelColor: page.labelColor
+        onMoved: function(v) { page.edit(view.key, Model.clampCpuClock(modelData.which, v, page.clockViews)) }
+      }
     }
   }
 
-  // ---- SMU limits ----
-  SectionLabel {
+  // ---- Power limits (SMU) ----
+  Section {
+    id: limitSection
     visible: page.alive
     root: page.root
     width: parent.width
-    text: page.strings.t("cpu.limits")
+    hasCursor: page.focused === limitSection.header
+    name: page.strings.t("cpu.limits")
+    summaryParts: CpuLib.limitsSummary(page.limitViews, page.smuReason, {
+      stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable"),
+      held: page.strings.t("cpu.summary.held") })
+    changed: CpuLib.limitsChanged(page.limitViews)
     hint: page.strings.t("cpu.limits." + page.limitsHint)
     // What the caps are; that without a PM table there is no live readout
     // and a changed limit stays until reboot; that STAPM is a mobile
-    // limit. Help, not alarms: behind the "?".
-    info: [page.strings.t("cpu.limits.info"),
+    // limit: the well's top paragraph.
+    info: [page.strings.t(changed ? "cpu.limits.info" : "cpu.limits.info.stock"),
       page.smuOk && page.stockNotice.noStock ? page.strings.t("cpu.limits.nostock") : "",
-      page.strings.t("cpu.stapm.caption")].filter(function(s) { return s !== "" }).join(" ")
-  }
+      page.stapmShown ? page.strings.t("cpu.stapm.caption") : ""].filter(function(s) { return s !== "" }).join(" ")
+    expanded: Sections.isOpen("cpu.limits")
+    onToggled: function(open) { Sections.setOpen("cpu.limits", open) }
+    contentSpacing: Style.space(6)
 
-  Caption {
-    visible: page.alive && !page.smuOk
-    text: page.smuReason
-  }
+    Caption {
+      visible: !page.smuOk
+      text: page.smuReason
+    }
 
-  // The one alarm: values the SMU keeps until a reboot.
-  Caption {
-    visible: page.alive && page.stockNotice.reboot !== ""
-    text: page.strings.t("cpu.limits.reboot").arg(page.stockNotice.reboot)
-    color: page.urgent
-  }
+    // The one alarm: values the SMU keeps until a reboot.
+    Caption {
+      visible: page.stockNotice.reboot !== ""
+      text: page.strings.t("cpu.limits.reboot").arg(page.stockNotice.reboot)
+      color: page.urgent
+    }
 
-  Repeater {
-    id: limitRepeater
-    model: page.alive ? page.limitRows : []
-    // The keyboard stop is the slider (`slider`), not the row around it.
-    onItemAdded: page.limitItems = Focus.items(limitRepeater, "slider")
-    onItemRemoved: function(index, item) { page.limitItems = page.limitItems.filter(function(x) { return x !== item.slider }) }
-
-    Column {
-      id: limitRow
-      required property var modelData
-      readonly property Item slider: limit
-      readonly property var view: Model.limitView(page.st, modelData.stem, modelData.key, page.tune, page.stagedChanges)
-      // STAPM is a mobile limit the desktop firmware may ignore, with no
-      // spec to show: the row only appears once a value is set (or held).
-      visible: modelData.stem !== "stapm" || Model.num(view.stock) !== null || Model.num(view.value) !== null || view.staged
-      width: parent.width
-      spacing: 0
+    Repeater {
+      id: limitRepeater
+      model: page.alive ? page.limitRows : []
+      onItemAdded: page.limitItems = Focus.items(limitRepeater)
+      onItemRemoved: function(index, item) { page.limitItems = page.limitItems.filter(function(x) { return x !== item }) }
 
       LimitSlider {
         id: limit
-        readonly property var modelData: limitRow.modelData
-        readonly property var view: limitRow.view
-        hasCursor: page.focused === limit
-        wheelScrolls: page.root.scrollable
-        wheelHint: page.strings.t("slider.wheel")
-        onWheelPassed: page.root.wheelPassed()
+        required property var modelData
+        readonly property var view: page.limitViews[modelData.stem]
         // "88 W" over a dim "stock · 21 W now"; "120 W" over "held until reboot".
         readonly property var lines: Model.limitReadout(view, modelData.unit, page.readoutWords)
         // The last apply failed for this limit: "not applied" in urgent.
         readonly property bool failed: page.rowError(modelData.key) !== ""
+
+        // STAPM is a mobile limit the desktop firmware may ignore, with no
+        // spec to show: the row only appears once a value is set (or held).
+        visible: modelData.stem !== "stapm" || page.stapmShown
+        hasCursor: page.focused === limit
+        wheelScrolls: page.root.scrollable
+        wheelHint: page.strings.t("slider.wheel")
+        onWheelPassed: page.root.wheelPassed()
 
         width: parent.width
         labelWidth: page.root.labelWidth
@@ -421,7 +532,7 @@ Column {
         from: view.min
         to: view.max
         // Every SMU limit stages: a drag fills in accent from the start
-        // (the section hint says "needs Apply").
+        // (the section hint says "changes need Apply").
         stagedFrom: from
         warnFrom: view.warnFrom
         warnColor: page.urgent
@@ -449,298 +560,269 @@ Column {
         stockColor: page.root.stockColor
         disabledReason: page.smuReason
         foreground: page.fg; fontFamily: page.fontFamily
+        sansFamily: page.sans; labelSize: page.small; noteSize: page.noteSize; labelColor: page.labelColor
         onMoved: function(v) { page.edit(modelData.key, Math.round(v)) }
       }
     }
   }
 
-  // ---- Curve Optimizer ----
-  SectionLabel {
+  // ---- Curve Optimizer (staged) ----
+  Section {
+    id: coSection
     visible: page.alive
     root: page.root
     width: parent.width
-    text: page.strings.t("cpu.co")
+    hasCursor: page.focused === coSection.header
+    name: page.strings.t("cpu.co")
+    summaryParts: CpuLib.coSummary(page.coAllValue, page.tiles, page.smuReason, {
+      all: page.strings.t("cpu.co.all_cores"), perCore: page.strings.t("cpu.co.per_core"),
+      stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable") })
+    changed: CpuLib.coChanged(page.coAllValue, page.tiles)
     hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable") : page.strings.t("cpu.co.hint")
     // How to reach a core's own offset, what a bold id means on a hybrid
-    // part (the header's "2 Zen 4 + 4 Zen 4c"), and what the ★ on a tile
-    // means (only when the status carries preferred-core rankings).
+    // part, and what the ★ on a tile means (only when the status carries
+    // preferred-core rankings).
     info: [page.strings.t("cpu.co.info"),
       page.hasDense ? page.strings.t("cpu.co.tap") : "",
       page.bestCores.length > 0 ? page.strings.t("cpu.co.best") : ""].filter(function(s) { return s !== "" }).join(" ")
-  }
+    expanded: Sections.isOpen("cpu.co")
+    onToggled: function(open) { Sections.setOpen("cpu.co", open) }
+    contentSpacing: Style.space(8)
 
-  Row {
-    visible: page.alive
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.co.all") }
-    Stepper {
-      id: coAllStepper
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === coAllStepper
-      value: page.coAllValue
-      from: -50
-      to: 30
-      clearText: page.strings.t("cpu.co.reset")
-      highlight: Model.stagedHas(page.stagedChanges, "smu.co_all")
-      warn: Model.coBeyondBios(page.coAllValue)
-      hint: coAllStepper.warn ? page.strings.t("cpu.co.beyond") : ""
-      enabled: page.smuOk
-      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.coEdit("smu.co_all", v) }
-      onCleared: page.coEdit("smu.co_all", null)
-    }
-    // The last apply was refused for it (the footer has the reason).
-    RowNote {
-      anchors.verticalCenter: parent.verticalCenter
-      text: page.rowError("smu.co_all") !== "" && !Model.stagedHas(page.stagedChanges, "smu.co_all")
-        ? page.strings.t("cpu.limit.failed") : ""
-      color: page.urgent
-    }
-  }
-
-  // The grid as one keyboard stop: ←/→ select the previous/next core (its
-  // stepper opens under the grid), Enter selects the first or deselects.
-  Item {
-    id: coreBox
-    visible: page.alive && page.tiles.length > 0
-    enabled: page.smuOk
-    width: parent.width
-    implicitHeight: coreGrid.implicitHeight
-
-    function keyStep(dx) {
-      var cores = page.tiles.map(function(t) { return t.core })
-      var i = cores.indexOf(page.selectedCore)
-      i = i < 0 ? (dx < 0 ? cores.length - 1 : 0) : Focus.moveIndex(i, cores.length, dx)
-      if (i >= 0) page.selectedCore = cores[i]
-    }
-    function keyActivate() {
-      page.selectedCore = page.selectedCore >= 0 || page.tiles.length === 0 ? -1 : page.tiles[0].core
-    }
-
-    CursorRing { visible: page.focused === coreBox; foreground: page.fg; accent: page.accent }
-
-    CoreGrid {
-      id: coreGrid
+    Row {
       width: parent.width
-      tiles: page.tiles
-      selected: page.selectedCore
-      hasDense: page.hasDense
-      best: page.bestCores
-      failed: page.tiles.filter(function(t) { return page.rowError("smu.co_cores." + t.core) !== "" && !t.staged }).map(function(t) { return t.core })
+      spacing: Style.space(8)
+      RowName { anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.co.all") }
+      Stepper {
+        id: coAllStepper
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === coAllStepper
+        value: page.coAllValue
+        from: -50
+        to: 30
+        clearText: page.strings.t("cpu.co.reset")
+        highlight: Model.stagedHas(page.stagedChanges, "smu.co_all")
+        warn: Model.coBeyondBios(page.coAllValue)
+        hint: coAllStepper.warn ? page.strings.t("cpu.co.beyond") : ""
+        enabled: page.smuOk
+        foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
+        sansFamily: page.sans; wordSize: page.noteSize
+        onChanged: function(v) { page.coEdit("smu.co_all", v) }
+        onCleared: page.coEdit("smu.co_all", null)
+      }
+      // The last apply was refused for it (the footer has the reason).
+      RowNote {
+        anchors.verticalCenter: parent.verticalCenter
+        text: page.rowError("smu.co_all") !== "" && !Model.stagedHas(page.stagedChanges, "smu.co_all")
+          ? page.strings.t("cpu.limit.failed") : ""
+        color: page.urgent
+      }
+    }
+
+    // The grid as one keyboard stop: ←/→ select the previous/next core (its
+    // stepper opens under the grid), Enter selects the first or deselects.
+    Item {
+      id: coreBox
+      visible: page.tiles.length > 0
       enabled: page.smuOk
-      okColor: page.root.okColor
-      dataColor: page.root.dataColor
-      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
+      width: parent.width
+      implicitHeight: coreGrid.implicitHeight
+
+      function keyStep(dx) {
+        var cores = page.tiles.map(function(t) { return t.core })
+        var i = cores.indexOf(page.selectedCore)
+        i = i < 0 ? (dx < 0 ? cores.length - 1 : 0) : Focus.moveIndex(i, cores.length, dx)
+        if (i >= 0) page.selectedCore = cores[i]
+      }
+      function keyActivate() {
+        page.selectedCore = page.selectedCore >= 0 || page.tiles.length === 0 ? -1 : page.tiles[0].core
+      }
+
+      CursorRing { visible: page.focused === coreBox; foreground: page.fg; accent: page.accent }
+
+      CoreGrid {
+        id: coreGrid
+        width: parent.width
+        tiles: page.tiles
+        selected: page.selectedCore
+        hasDense: page.hasDense
+        best: page.bestCores
+        failed: page.tiles.filter(function(t) { return page.rowError("smu.co_cores." + t.core) !== "" && !t.staged }).map(function(t) { return t.core })
+        enabled: page.smuOk
+        okColor: page.root.okColor
+        dataColor: page.root.dataColor
+        foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
+        onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
+      }
+    }
+
+    // The profile's test result (one all-core run per profile) under the
+    // grid, only when there is one. The daemon drops a result when the
+    // profile's tune changes, so a shown result is current; only staged
+    // edits can run ahead of it.
+    Caption {
+      id: gridLine
+      visible: page.tiles.length > 0 && page.testLine.state !== ""
+      text: page.testLine.state === ""
+        ? ""
+        : page.strings.t(page.testLine.state === "pass" ? "cpu.test.pass" : "cpu.test.fail")
+            .arg(page.testLine.duration).replace(/ · $/, "")
+          + (Model.stagedSmu(page.stagedChanges) ? " · " + page.strings.t("cpu.test.staged") : "")
+      color: page.testLine.state === "fail" ? page.urgent : page.dim
+    }
+
+    Row {
+      visible: page.selectedTile !== null
+      width: parent.width
+      spacing: Style.space(8)
+      RowName {
+        anchors.verticalCenter: parent.verticalCenter
+        text: page.strings.t("cpu.co.core").arg(page.selectedCore)
+      }
+      Stepper {
+        id: coreStepper
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === coreStepper
+        value: page.selectedTile ? page.selectedTile.co : 0
+        from: -50
+        to: 30
+        clearText: page.strings.t("cpu.co.reset")
+        highlight: !!(page.selectedTile && (page.selectedTile.override || page.selectedTile.staged))
+        warn: !!page.selectedTile && Model.coBeyondBios(page.selectedTile.co)
+        hint: coreStepper.warn ? page.strings.t("cpu.co.beyond") : ""
+        enabled: page.smuOk
+        foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
+        sansFamily: page.sans; wordSize: page.noteSize
+        onChanged: function(v) { page.coEdit("smu.co_cores." + page.selectedCore, v) }
+        onCleared: page.coEdit("smu.co_cores." + page.selectedCore, null)
+      }
+      // A refused write first; else only a per-core run says anything about
+      // one core.
+      RowNote {
+        readonly property bool failed: !!page.selectedTile && !page.selectedTile.staged
+          && page.rowError("smu.co_cores." + page.selectedCore) !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        text: failed ? page.strings.t("cpu.limit.failed")
+          : page.selectedTile && page.selectedTile.test !== null
+          ? page.strings.t(page.selectedTile.test === "pass" ? "core.pass" : "core.fail")
+          : ""
+        color: failed || (page.selectedTile && page.selectedTile.test === "fail") ? page.urgent : page.dim
+      }
     }
   }
 
-  // The profile's test result (one all-core run per profile) under the
-  // grid, only when there is one. The daemon drops a result when the
-  // profile's tune changes, so a shown result is current; only staged
-  // edits can run ahead of it.
-  Caption {
-    id: gridLine
-    visible: page.alive && page.tiles.length > 0 && page.testLine.state !== ""
-    text: page.testLine.state === ""
-      ? ""
-      : page.strings.t(page.testLine.state === "pass" ? "cpu.test.pass" : "cpu.test.fail")
-          .arg(page.testLine.duration).replace(/ · $/, "")
-        + (Model.stagedSmu(page.stagedChanges) ? " · " + page.strings.t("cpu.test.staged") : "")
-    color: page.testLine.state === "fail" ? page.urgent : page.dim
-  }
-
-  Row {
-    visible: page.alive && page.selectedTile !== null
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel {
-      root: page.root
-      anchors.verticalCenter: parent.verticalCenter
-      text: page.strings.t("cpu.co.core").arg(page.selectedCore)
-    }
-    Stepper {
-      id: coreStepper
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === coreStepper
-      value: page.selectedTile ? page.selectedTile.co : 0
-      from: -50
-      to: 30
-      clearText: page.strings.t("cpu.co.reset")
-      highlight: !!(page.selectedTile && (page.selectedTile.override || page.selectedTile.staged))
-      warn: !!page.selectedTile && Model.coBeyondBios(page.selectedTile.co)
-      hint: coreStepper.warn ? page.strings.t("cpu.co.beyond") : ""
-      enabled: page.smuOk
-      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.coEdit("smu.co_cores." + page.selectedCore, v) }
-      onCleared: page.coEdit("smu.co_cores." + page.selectedCore, null)
-    }
-    // A refused write first; else only a per-core run says anything about
-    // one core.
-    Text {
-      readonly property bool failed: !!page.selectedTile && !page.selectedTile.staged
-        && page.rowError("smu.co_cores." + page.selectedCore) !== ""
-      visible: text !== ""
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: failed ? page.strings.t("cpu.limit.failed")
-        : page.selectedTile && page.selectedTile.test !== null
-        ? page.strings.t(page.selectedTile.test === "pass" ? "core.pass" : "core.fail")
-        : ""
-      color: failed || (page.selectedTile && page.selectedTile.test === "fail") ? page.urgent : page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-  }
-
-  // ---- live knobs ----
-  SectionLabel {
+  // ---- History (the live chart) ----
+  // The GPU chart's anatomy for the CPU: clock (to the driver ceiling),
+  // temperature (to the Tctl limit) and package power (to PPT), three
+  // bands over the pushed history (Model.cpuChartSeries); the Clock band is
+  // the average with the fastest core as a dimmer line under it. Closed,
+  // the summary is the one reading shown nowhere else on the page, the
+  // board's Vcore ("Vcore 1.16 V"; the newest samples without the sensor);
+  // open, the hint is the session's peak clock, which the bands do not
+  // carry ("session peak 5147 MHz"). It opens by itself while a CPU test
+  // runs or a profile waits for Keep/Revert (Model.cpuLiveAuto), and goes
+  // back to the user's choice (root.cpuLiveOpen) after; a click meanwhile
+  // closes it for that stretch.
+  Section {
+    id: historySection
+    readonly property bool auto: Model.cpuLiveAuto(page.st)
+    readonly property var heading: Model.cpuLiveHeading(page.st)
+    onAutoChanged: expanded = auto || page.root.cpuLiveOpen
     visible: page.alive
     root: page.root
     width: parent.width
-    text: page.strings.t("cpu.state")
-    info: page.strings.t("cpu.state.info") + page.customInfo
+    hasCursor: page.focused === historySection.header
+    name: page.strings.t("cpu.history")
+    summaryParts: CpuLib.historySummary(heading.vcore, Model.cpuLiveSummary(page.st))
+    hint: heading.text
+    expanded: auto || page.root.cpuLiveOpen
+    onToggled: function(open) { if (!historySection.auto) page.root.cpuLiveOpen = open }
+
+    Chart {
+      id: cpuChart
+      visible: sampleCount > 1
+      width: parent.width
+      height: Style.space(150)
+      hasCursor: page.focused === cpuChart
+      dim2: page.root.dim2
+      // One data colour for the three lines; the temperature goes urgent
+      // only when actually hot.
+      series: Model.cpuChartSeries(page.st, page.tune,
+        { clock: String(page.root.dataColor), tempHot: String(page.urgent) },
+        { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
+          max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
+          spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core"), cores: page.strings.t("cpu.chart.cores") })
+      weights: [1.3, 1, 1]
+      tick: ChartLib.historyTick(page.st ? page.st.history : null)
+      nowText: page.strings.t("gpu.chart.now")
+      // The axis row reads the window once: "last 2 min … now".
+      note: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.live.hint").arg(Model.historySpan(page.st)) : ""
+      foreground: page.fg
+      accent: page.accent
+      fontFamily: page.fontFamily
+      sansFamily: page.sans
+      labelSize: page.noteSize
+      fillColor: "transparent"
+    }
   }
 
-  Row {
+  // ---- the per-core test ----
+  // Quiet and contextual: what the profile's last CPU run was and what the
+  // per-core test would check, and a Start that opens the Test page on
+  // the per-core kind (a sub-page: "‹ CPU" comes back here).
+  Item { visible: page.alive; width: 1; height: Style.space(20) }
+  Rectangle {
     visible: page.alive
     width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.mode") }
-    Segmented {
-      id: modeSeg
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === modeSeg
-      options: Model.modeOptions(page.knobs)
-      value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
-      enabled: page.knobs !== null
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.edit("cpu.pstate_mode", v) }
-    }
+    height: 1
+    color: page.root.lineColor
   }
-
-  // The governor: what passive and guided modes obey, and in active mode
-  // what decides whether EPP is free (performance pins it).
-  Row {
-    visible: page.alive && page.policy.showGovernor
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.governor") }
-    Segmented {
-      id: governorSeg
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === governorSeg
-      options: Model.governorOptions(page.knobs)
-      value: page.knobs ? String(page.knobs.governor || "") : ""
-      enabled: page.knobs !== null
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.edit("cpu.governor", v) }
-    }
-    RowNote {
-      anchors.verticalCenter: parent.verticalCenter
-      text: page.rowError("cpu.governor") !== "" ? page.strings.t("cpu.limit.failed") : ""
-      color: page.urgent
-    }
-  }
-
-  // EPP only acts in amd-pstate's active mode; while the performance
-  // governor pins it the row is not shown at all (the governor row is
-  // the control then). Off, with the reason, only when no governor row
-  // can take its place.
-  Row {
-    visible: page.alive && page.policy.showEpp && page.policy.eppHint !== "fixed"
-    width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.epp") }
-    Segmented {
-      id: eppSeg
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === eppSeg
-      options: Model.EPP_OPTIONS
-      value: page.knobs ? String(page.knobs.epp || "") : ""
-      enabled: page.knobs !== null && page.policy.eppEnabled
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.edit("cpu.epp", v) }
-    }
-    RowNote {
-      anchors.verticalCenter: parent.verticalCenter
-      readonly property bool failed: page.rowError("cpu.epp") !== ""
-      text: failed ? page.strings.t("cpu.limit.failed")
-        : page.policy.eppHint !== "" ? page.strings.t("cpu.epp." + page.policy.eppHint) : ""
-      color: failed ? page.urgent : page.dim
-    }
-  }
-
-  Row {
+  Item {
     visible: page.alive
     width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.cores") }
-    Row {
-      anchors.verticalCenter: parent.verticalCenter
-      // 12, not 14: leaves the C-state residency hint room at the end.
-      spacing: Style.space(12)
-      Toggle {
-        id: boostToggle
-        anchors.verticalCenter: parent.verticalCenter
-        hasCursor: page.focused === boostToggle
-        label: page.strings.t("cpu.boost")
-        checked: !!(page.knobs && page.knobs.boost)
-        enabled: page.knobs !== null
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onToggled: function(on) { page.edit("cpu.boost", on) }
+    implicitHeight: Math.max(testText.implicitHeight, testButton.implicitHeight + Style.space(4)) + Style.space(16)
+
+    Column {
+      id: testText
+      y: Style.space(16)
+      width: parent.width - testButton.width - Style.space(16)
+      spacing: Style.space(3)
+      Text {
+        width: parent.width
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: page.strings.t("cpu.test.title")
+        color: page.fg
+        font.family: page.sans
+        font.pixelSize: page.small
       }
-      Toggle {
-        id: smtToggle
-        anchors.verticalCenter: parent.verticalCenter
-        hasCursor: page.focused === smtToggle
-        label: page.strings.t("cpu.smt")
-        checked: !!(page.knobs && (page.knobs.smt_active === true || page.knobs.smt === "on"))
-        enabled: page.knobs !== null
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-        onToggled: function(on) { page.edit("cpu.smt", on) }
-      }
-      Row {
-        spacing: Style.space(6)
-        anchors.verticalCenter: parent.verticalCenter
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: page.strings.t("cpu.cstates")
-          color: page.dim
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-        Segmented {
-          id: cstateSeg
-          anchors.verticalCenter: parent.verticalCenter
-          hasCursor: page.focused === cstateSeg
-          options: page.cstateOptions
-          value: Model.idleMax(page.knobs) || "all"
-          enabled: page.knobs !== null
-          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-          onChanged: function(v) { page.edit("cpu.idle_max", v === "all" ? null : v) }
-        }
-        // The deepest state's share of the daemon's last window ("C3
-        // 82 %"); every state's share on hover. Only while it fits.
-        Text {
-          id: idleHint
-          readonly property real room: page.width - (parent.parent.x + parent.x + cstateSeg.x + cstateSeg.width + parent.spacing)
-          visible: text !== "" && implicitWidth <= room
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: page.idleView.text
-          color: page.dim
-          font.family: page.fontFamily
-          font.pixelSize: Style.font.caption
-          HoverHandler { id: idleHover }
-          Controls.ToolTip.visible: idleHover.hovered && page.idleView.tip !== ""
-          Controls.ToolTip.delay: 400
-          Controls.ToolTip.text: page.idleView.tip
-        }
+      Text {
+        visible: text !== ""
+        width: parent.width
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: CpuLib.testLine(page.profile, page.coAllValue, {
+          last: page.strings.t("cpu.test.last"), lastFail: page.strings.t("cpu.test.last_fail"),
+          none: page.strings.t("cpu.test.none"), at: page.strings.t("cpu.test.at"), each: page.strings.t("cpu.test.each") })
+        color: page.dim
+        font.family: page.sans
+        font.pixelSize: page.noteSize
       }
     }
+    ActionButton {
+      id: testButton
+      anchors.right: parent.right
+      y: Style.space(20)
+      primary: false
+      hasCursor: page.focused === testButton
+      // 󰂓 (Nerd Font flask) before the word.
+      iconText: "󰂓"
+      text: page.strings.t("cpu.test.start")
+      foreground: page.accent
+      accent: page.accent
+      fontFamily: page.sans
+      fontSize: page.small
+      onClicked: page.root.openPage("test", { kind: "percore" })
+    }
   }
-
 }

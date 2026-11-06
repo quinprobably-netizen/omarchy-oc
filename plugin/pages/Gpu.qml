@@ -6,11 +6,21 @@ import "../Model.js" as Model
 import "../lib/gpu.js" as Gpu
 import "../lib/chart.js" as ChartLib
 import "../lib/focus.js" as Focus
+import "../lib/tokens.js" as Tokens
+import "../lib/sections.js" as Sections
 import "../components"
 
-// GPU page: the live chart (clock, temperature, power), the PL1 slider
-// (live at or below stock, staged above), min/max clock sliders and the
-// power profile (live), and the programs using the GPU.
+// GPU page (the A+B layout): a header with the temperature and board
+// power, then four collapsed Sections that each read as one line and open
+// in place:
+//   Limits          the PL1 slider (live at or below stock, staged above)
+//                   and the min/max clock sliders (live)
+//   Power profile   xe's profile (live); its summary carries the throttle
+//                   state ("Default, no throttling")
+//   History         the live chart (clock, temperature, power)
+//   Using the GPU   the programs on the GPU, by VRAM
+// Every section starts closed; what the user opens stays open for the
+// session (lib/sections.js).
 Column {
   id: page
 
@@ -24,6 +34,10 @@ Column {
   readonly property color accent: root.accent
   readonly property color urgent: root.urgent
   readonly property string fontFamily: root.fontFamily
+  readonly property string sans: root.sansFamily
+  readonly property int small: root.typeSmall
+  readonly property int noteSize: Math.max(Style.font.caption, root.typeSmall - 1)
+  readonly property color labelColor: Qt.rgba(fg.r, fg.g, fg.b, 0.78)
 
   // info.json, fetched once per page load: vendor, PCIe link and ReBAR for
   // the caption. The page works without it.
@@ -89,14 +103,22 @@ Column {
   readonly property bool powerSet: Model.stagedHas(stagedChanges, "gpu.power_w") || !!(gpuTune && Model.num(gpuTune.power_w) !== null)
   readonly property bool maxSet: Gpu.clockSet("max", liveChanges, gpuTune, inflight)
   readonly property bool minSet: Gpu.clockSet("min", liveChanges, gpuTune, inflight)
+  readonly property var profileOptions: Gpu.profileOptions(knobs, { base: strings.t("gpu.profile.base") })
+  readonly property string profileValue: knobs ? String(knobs.power_profile || "") : ""
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
+  // Top to bottom: each Section's header, then (while it is open) its
+  // controls; a closed section's controls are not visible, so Tab goes
+  // from header to header.
   property int cursor: -1
-  // Controls first, the reading (the chart) last.
-  readonly property var focusables: [powerSlider, maxSlider, minSlider, profileSeg, chart]
+  readonly property var focusables: [].concat(
+    limitSection.keys([powerSlider, maxSlider, minSlider]),
+    profileSection.keys([profileSeg]),
+    historySection.keys([chart]),
+    clientSection.keys([]))
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -114,11 +136,13 @@ Column {
   Component.onCompleted: if (alive) fetchInfo()
   onAliveChanged: if (alive && info === null) fetchInfo()
 
-  spacing: Style.space(8)
+  spacing: 0
 
   // ---- header ----
   // The caption is hardware identity only; hovering the title and caption
   // shows the core voltage and what the PCIe link means (head.captionTip).
+  // The figure: temperature and board power ("40 °C  42 W"), urgent while
+  // the GPU throttles.
   Item {
     width: parent.width
     implicitHeight: header.implicitHeight
@@ -129,8 +153,7 @@ Column {
       width: parent.width
       title: page.strings.t("page.gpu")
       caption: page.st ? page.head.caption : page.strings.t("overview.offline")
-      value: page.shown ? page.head.value : ""
-      valueLabel: page.head.valueLabel
+      valueParts: page.shown ? Gpu.figure(page.st) : []
       valueUrgent: page.throttle !== ""
     }
     // Over the left (title and caption) part only; it takes no clicks.
@@ -146,6 +169,18 @@ Column {
     }
   }
 
+  Item { width: 1; height: Style.space(12) }
+
+  // ---- where edits go ----
+  // The CPU page's strip: "Changes save to co-test" and that profile's
+  // verdict, or "custom" while a built-in is active.
+  EditStrip {
+    id: stripBox
+    root: page.root
+    width: parent.width
+  }
+  Item { visible: stripBox.visible; width: 1; height: Style.space(14) }
+
   // ---- no GPU ----
   Text {
     visible: page.alive && !page.hasGpu
@@ -154,293 +189,315 @@ Column {
     textFormat: Text.PlainText
     text: page.strings.t("gpu.unavailable")
     color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    font.family: page.sans
+    font.pixelSize: page.small
   }
 
-  // ---- chart ----
-  // Three equal strips (clock, temperature, power); the window note
-  // comes from the pushed history's sample count and tick, not a
-  // constant. Hover (or the cursor, ←/→) reads a past sample.
-  Chart {
-    id: chart
-    visible: page.shown
-    hasCursor: page.focused === chart
-    dim2: page.root.dim2
-    tick: ChartLib.historyTick(page.st ? page.st.history : null)
-    accent: page.accent
-    width: parent.width
-    height: Style.space(184)
-    series: page.chartSeries
-    weights: Gpu.CHART_WEIGHTS
-    note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))
-    nowText: page.strings.t("gpu.chart.now")
-    foreground: page.fg
-    fontFamily: page.fontFamily
-  }
-
-  // ---- limits ----
-  SectionLabel {
+  // ---- Limits ----
+  // Instant but for a PL1 above stock: the info says so, and the PL1 row's
+  // readout says "staged" while one is raised or staged.
+  Section {
+    id: limitSection
     visible: page.shown
     root: page.root
     width: parent.width
-    text: page.strings.t("gpu.limits")
-    // Instant (no hint) but for a PL1 above stock: the "?" says so, and the
-    // PL1 row's readout says "staged" while one is raised or staged.
+    divider: false
+    hasCursor: page.focused === limitSection.header
+    name: page.strings.t("gpu.limits")
+    summaryParts: Gpu.limitsSummary({
+      power: page.powerShown, powerSet: page.powerSet, powerStaged: Model.stagedHas(page.stagedChanges, "gpu.power_w"),
+      powerStock: page.powerRow.stock, max: page.shownMax, maxSet: page.maxSet, min: page.shownMin, minSet: page.minSet
+    }, { stock: page.strings.t("gpu.stock") })
+    changed: page.powerSet || page.maxSet || page.minSet
     info: page.strings.t("gpu.limits.info")
+    expanded: Sections.isOpen("gpu.limits")
+    onToggled: function(open) { Sections.setOpen("gpu.limits", open) }
+    contentSpacing: Style.space(6)
+
+    LimitSlider {
+      id: powerSlider
+      width: parent.width
+      hasCursor: page.focused === powerSlider
+      wheelScrolls: page.root.scrollable
+      wheelHint: page.strings.t("slider.wheel")
+      onWheelPassed: page.root.wheelPassed()
+      label: page.strings.t("gpu.power")
+      value: page.ownValue(page.powerSet, page.powerShown, page.powerRow.stock)
+      readout: page.shownText(page.powerShown, " W")
+      staged: Model.stagedHas(page.stagedChanges, "gpu.power_w")
+      // The section is instant; only a PL1 above stock waits, and the row
+      // says so in the readout's second line while one is being raised or
+      // is staged.
+      stagedText: page.strings.t("gpu.staged")
+      stock: page.powerRow.stock
+      from: page.powerRow.min
+      to: page.powerRow.max
+      unit: " W"
+      showRange: true
+      // Past stock the track's tail is tinted: the card states no rated
+      // maximum, so stock is the line.
+      warnFrom: page.powerRow.stock
+      emptyText: page.strings.t("gpu.stock")
+      // Power above stock stages: the fill turns accent during a drag once
+      // it passes stock, before the release stages it.
+      stagedFrom: page.powerRow.stock
+      // "150 W" over "stock · 43 W now" (the live draw, in words: the chart's
+      // Power band has its history); off stock "150 W stock" and the reset
+      // link, or "held at 150 W" when the driver clamped the profile's PL1.
+      note: page.powerHeld !== "" ? page.powerHeld : Gpu.powerNote(page.powerRow.use, page.powerShown, stock, page.noteTexts)
+      resetText: Gpu.offStock(page.powerShown, stock) || (page.gpuTune && Model.num(page.gpuTune.power_w) !== null) ? page.strings.t("gpu.reset") : ""
+      readoutWidth: page.readoutWidth
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      sansFamily: page.sans; labelSize: page.small; noteSize: page.noteSize; labelColor: page.labelColor
+      labelWidth: page.root.labelWidth
+      fillColor: page.root.dataColor
+      stockColor: page.root.stockColor
+      onMoved: function(v) { page.edit("gpu.power_w", Math.round(v)) }
+      // A cleared key: the daemon writes the stock value back.
+      onReset: page.edit("gpu.power_w", null)
+    }
+
+    LimitSlider {
+      id: maxSlider
+      width: parent.width
+      hasCursor: page.focused === maxSlider
+      wheelScrolls: page.root.scrollable
+      wheelHint: page.strings.t("slider.wheel")
+      onWheelPassed: page.root.wheelPassed()
+      label: page.strings.t("gpu.max_clock")
+      value: page.ownValue(page.maxSet, page.shownMax, page.maxRow.stock)
+      readout: page.shownText(page.shownMax, " MHz")
+      stock: page.maxRow.stock
+      from: page.maxRow.min
+      to: page.maxRow.max
+      step: 50
+      unit: " MHz"
+      showRange: true
+      // The firmware moves its own ceiling and floor: the note says whether
+      // the value is stock, the profile's ("2400 MHz stock" after it) or the
+      // firmware's, and "reset" is offered only while the profile sets it.
+      note: Gpu.clockNote("max", page.shownMax, stock, page.maxSet, page.noteTexts)
+      resetText: page.maxSet ? page.strings.t("gpu.reset") : ""
+      readoutWidth: page.readoutWidth
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      sansFamily: page.sans; labelSize: page.small; noteSize: page.noteSize; labelColor: page.labelColor
+      labelWidth: page.root.labelWidth
+      fillColor: page.root.dataColor
+      stockColor: page.root.stockColor
+      onMoved: function(v) { page.edit("gpu.max_mhz", Gpu.clampClockEdit("max", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
+      onReset: page.edit("gpu.max_mhz", null)
+    }
+
+    LimitSlider {
+      id: minSlider
+      width: parent.width
+      hasCursor: page.focused === minSlider
+      wheelScrolls: page.root.scrollable
+      wheelHint: page.strings.t("slider.wheel")
+      onWheelPassed: page.root.wheelPassed()
+      label: page.strings.t("gpu.min_clock")
+      value: page.ownValue(page.minSet, page.shownMin, page.minRow.stock)
+      readout: page.shownText(page.shownMin, " MHz")
+      stock: page.minRow.stock
+      from: page.minRow.min
+      to: page.minRow.max
+      step: 50
+      unit: " MHz"
+      showRange: true
+      note: Gpu.clockNote("min", page.shownMin, stock, page.minSet, page.noteTexts)
+      resetText: page.minSet ? page.strings.t("gpu.reset") : ""
+      readoutWidth: page.readoutWidth
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      sansFamily: page.sans; labelSize: page.small; noteSize: page.noteSize; labelColor: page.labelColor
+      labelWidth: page.root.labelWidth
+      fillColor: page.root.dataColor
+      stockColor: page.root.stockColor
+      onMoved: function(v) { page.edit("gpu.min_mhz", Gpu.clampClockEdit("min", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
+      onReset: page.edit("gpu.min_mhz", null)
+    }
   }
 
-  LimitSlider {
-    id: powerSlider
+  // ---- Power profile + throttle state ----
+  // The summary: the profile and whether the GPU throttles ("Default, no
+  // throttling"; "throttling: PL1" urgent). Open: the profile's segments
+  // and the throttle line with the last latched throttle and, on hover,
+  // every reason's count since the daemon started.
+  Section {
+    id: profileSection
     visible: page.shown
+    root: page.root
     width: parent.width
-    hasCursor: page.focused === powerSlider
-    wheelScrolls: page.root.scrollable
-    wheelHint: page.strings.t("slider.wheel")
-    onWheelPassed: page.root.wheelPassed()
-    label: page.strings.t("gpu.power")
-    value: page.ownValue(page.powerSet, page.powerShown, page.powerRow.stock)
-    readout: page.shownText(page.powerShown, " W")
-    staged: Model.stagedHas(page.stagedChanges, "gpu.power_w")
-    // The section is instant; only a PL1 above stock waits, and the row
-    // says so in the readout's second line while one is being raised or
-    // is staged.
-    stagedText: page.strings.t("gpu.staged")
-    stock: page.powerRow.stock
-    from: page.powerRow.min
-    to: page.powerRow.max
-    unit: " W"
-    showRange: true
-    // Past stock the track's tail is tinted: the card states no rated
-    // maximum, so stock is the line.
-    warnFrom: page.powerRow.stock
-    emptyText: page.strings.t("gpu.stock")
-    // Power above stock stages: the fill turns accent during a drag once
-    // it passes stock, before the release stages it.
-    stagedFrom: page.powerRow.stock
-    // "150 W" over "stock · 43 W now" (the live draw, in words: the chart's
-    // Power band has its history); off stock "150 W stock" and the reset
-    // link, or "held at 150 W" when the driver clamped the profile's PL1.
-    note: page.powerHeld !== "" ? page.powerHeld : Gpu.powerNote(page.powerRow.use, page.powerShown, stock, page.noteTexts)
-    resetText: Gpu.offStock(page.powerShown, stock) || (page.gpuTune && Model.num(page.gpuTune.power_w) !== null) ? page.strings.t("gpu.reset") : ""
-    readoutWidth: page.readoutWidth
-    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-    labelWidth: page.root.labelWidth
-    stockColor: page.root.stockColor
-    onMoved: function(v) { page.edit("gpu.power_w", Math.round(v)) }
-    // A cleared key: the daemon writes the stock value back.
-    onReset: page.edit("gpu.power_w", null)
-  }
+    hasCursor: page.focused === profileSection.header
+    name: page.strings.t("gpu.profile")
+    summaryParts: Gpu.profileSummary(page.profileOptions, page.profileValue, page.throttle,
+      { none: page.strings.t("gpu.throttle.none"), on: page.strings.t("gpu.throttle") })
+    changed: !!(page.gpuTune && page.gpuTune.power_profile)
+    info: page.strings.t("gpu.profile.tip")
+    expanded: Sections.isOpen("gpu.profile")
+    onToggled: function(open) { Sections.setOpen("gpu.profile", open) }
 
-  LimitSlider {
-    id: maxSlider
-    visible: page.shown
-    width: parent.width
-    hasCursor: page.focused === maxSlider
-    wheelScrolls: page.root.scrollable
-    wheelHint: page.strings.t("slider.wheel")
-    onWheelPassed: page.root.wheelPassed()
-    label: page.strings.t("gpu.max_clock")
-    value: page.ownValue(page.maxSet, page.shownMax, page.maxRow.stock)
-    readout: page.shownText(page.shownMax, " MHz")
-    stock: page.maxRow.stock
-    from: page.maxRow.min
-    to: page.maxRow.max
-    step: 50
-    unit: " MHz"
-    showRange: true
-    // The firmware moves its own ceiling and floor: the note says whether
-    // the value is stock, the profile's ("2400 MHz stock" after it) or the
-    // firmware's, and "reset" is offered only while the profile sets it.
-    note: Gpu.clockNote("max", page.shownMax, stock, page.maxSet, page.noteTexts)
-    resetText: page.maxSet ? page.strings.t("gpu.reset") : ""
-    readoutWidth: page.readoutWidth
-    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-    labelWidth: page.root.labelWidth
-    stockColor: page.root.stockColor
-    onMoved: function(v) { page.edit("gpu.max_mhz", Gpu.clampClockEdit("max", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
-    onReset: page.edit("gpu.max_mhz", null)
-  }
-
-  LimitSlider {
-    id: minSlider
-    visible: page.shown
-    width: parent.width
-    hasCursor: page.focused === minSlider
-    wheelScrolls: page.root.scrollable
-    wheelHint: page.strings.t("slider.wheel")
-    onWheelPassed: page.root.wheelPassed()
-    label: page.strings.t("gpu.min_clock")
-    value: page.ownValue(page.minSet, page.shownMin, page.minRow.stock)
-    readout: page.shownText(page.shownMin, " MHz")
-    stock: page.minRow.stock
-    from: page.minRow.min
-    to: page.minRow.max
-    step: 50
-    unit: " MHz"
-    showRange: true
-    note: Gpu.clockNote("min", page.shownMin, stock, page.minSet, page.noteTexts)
-    resetText: page.minSet ? page.strings.t("gpu.reset") : ""
-    readoutWidth: page.readoutWidth
-    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-    labelWidth: page.root.labelWidth
-    stockColor: page.root.stockColor
-    onMoved: function(v) { page.edit("gpu.min_mhz", Gpu.clampClockEdit("min", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
-    onReset: page.edit("gpu.min_mhz", null)
-  }
-
-  // ---- power profile + throttle state ----
-  Item {
-    visible: page.shown
-    width: parent.width
-    implicitHeight: Math.max(profileRow.implicitHeight, throttleText.implicitHeight)
-
-    Row {
-      id: profileRow
-      anchors.left: parent.left
-      spacing: Style.space(8)
-      // What the profiles do, on the label and the segments alike (a
-      // HoverHandler sees the pointer over its children too).
-      HoverHandler { id: profileHover }
-      Controls.ToolTip.visible: profileHover.hovered
-      Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: page.strings.t("gpu.profile.tip")
-      RowLabel {
-        root: page.root
-        anchors.verticalCenter: parent.verticalCenter
-        text: page.strings.t("gpu.profile")
-      }
+    // The section's name is the row's: the segments stand alone, the
+    // throttle line right of them ("no throttling · last PL1, 4 min ago",
+    // wrapping when long; every reason's count and time on hover).
+    Item {
+      width: parent.width
+      implicitHeight: Math.max(profileSeg.implicitHeight, throttleText.implicitHeight)
       Segmented {
         id: profileSeg
         anchors.verticalCenter: parent.verticalCenter
         hasCursor: page.focused === profileSeg
         // The driver's "base" profile is its default, so the segment says so.
-        options: Gpu.profileOptions(page.knobs, { base: page.strings.t("gpu.profile.base") })
-        value: page.knobs ? String(page.knobs.power_profile || "") : ""
+        options: page.profileOptions
+        value: page.profileValue
         enabled: page.knobs !== null
-        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+        foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small
         onChanged: function(v) { page.edit("gpu.power_profile", v) }
       }
-    }
-
-    // "no throttling · last PL1, 4 min ago" on one line when it fits,
-    // else broken before "last" onto a second right-aligned line.
-    TextMetrics {
-      id: throttleMetrics
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-      text: page.throttleLine
-    }
-    Text {
-      id: throttleText
-      readonly property real room: Math.max(0, parent.width - profileRow.width - Style.space(10))
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      width: room
-      horizontalAlignment: Text.AlignRight
-      elide: Text.ElideLeft
-      maximumLineCount: 2
-      textFormat: Text.PlainText
-      text: throttleMetrics.advanceWidth <= room ? page.throttleLine : page.throttleLine.replace(" · ", "\n")
-      color: page.throttle === "" ? page.dim : page.urgent
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-      // Over the drawn text only, not the empty room left of it.
-      MouseArea {
+      Text {
+        id: throttleText
         anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: parent.contentWidth
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
-        Controls.ToolTip.visible: containsMouse && page.throttleTip !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(0, parent.width - profileSeg.width - Style.space(16))
+        horizontalAlignment: Text.AlignRight
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: page.throttleLine
+        color: page.throttle === "" ? page.dim : page.urgent
+        font.family: page.sans
+        font.pixelSize: page.noteSize
+        HoverHandler { id: throttleHover }
+        Controls.ToolTip.visible: throttleHover.hovered && page.throttleTip !== ""
         Controls.ToolTip.delay: 400
         Controls.ToolTip.text: page.throttleTip
       }
     }
   }
 
-  // ---- clients ----
-  // The bars are VRAM only (hint "VRAM"); the engine % stays text in the
-  // value. What the bar measures is in the "?".
-  SectionLabel {
+  // ---- History (the live chart) ----
+  // Three equal strips (clock, temperature, power); the window note
+  // comes from the pushed history's sample count and tick, not a
+  // constant. Hover (or the cursor, ←/→) reads a past sample. Closed, the
+  // clock and core voltage now ("700 MHz · 640 mV").
+  Section {
+    id: historySection
     visible: page.shown
     root: page.root
     width: parent.width
-    text: page.strings.t("gpu.clients")
+    hasCursor: page.focused === historySection.header
+    name: page.strings.t("gpu.history")
+    summaryParts: Gpu.historySummary(page.st, page.strings.t("gpu.idle"))
+    expanded: Sections.isOpen("gpu.history")
+    onToggled: function(open) { Sections.setOpen("gpu.history", open) }
+
+    Chart {
+      id: chart
+      hasCursor: page.focused === chart
+      dim2: page.root.dim2
+      tick: ChartLib.historyTick(page.st ? page.st.history : null)
+      accent: page.accent
+      width: parent.width
+      height: Style.space(184)
+      series: page.chartSeries
+      weights: Gpu.CHART_WEIGHTS
+      note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))
+      nowText: page.strings.t("gpu.chart.now")
+      foreground: page.fg
+      fontFamily: page.fontFamily
+      sansFamily: page.sans
+      labelSize: page.noteSize
+      fillColor: "transparent"
+    }
+  }
+
+  // ---- Using the GPU ----
+  // Closed, the program holding the most VRAM ("llama-server 6.7 GiB +2").
+  // Open, every program: the bars are VRAM only (hint "VRAM"); the engine
+  // % stays text in the value. What the bar measures is in the info.
+  Section {
+    id: clientSection
+    visible: page.shown
+    root: page.root
+    width: parent.width
+    hasCursor: page.focused === clientSection.header
+    name: page.strings.t("gpu.clients")
+    summaryParts: Gpu.clientsSummary(page.clients, { none: page.strings.t("gpu.clients.nothing") })
     hint: page.clients.length > 0 ? page.strings.t("gpu.clients.hint") : ""
     info: page.strings.t("gpu.clients.info").arg(Gpu.shareOf(page.st, page.info, {
       share: page.strings.t("gpu.clients.col.share"),
       of: page.strings.t("gpu.clients.col.share_of"), ofUsed: page.strings.t("gpu.clients.col.share_of_used") }))
-  }
+    expanded: Sections.isOpen("gpu.clients")
+    onToggled: function(open) { Sections.setOpen("gpu.clients", open) }
+    contentSpacing: Style.space(8)
 
-  Text {
-    visible: page.shown && page.clients.length === 0
-    width: parent.width
-    textFormat: Text.PlainText
-    text: page.strings.t("gpu.clients.none")
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
-
-  Repeater {
-    model: page.shown ? page.clients : []
-
-    // One row per program on the panel's meter grid: the name in the
-    // label column (root.labelWidth), the share bar (the program's VRAM
-    // as a share of the card's, Gpu.clientRows) from there to the value
-    // column, and "6.7 GiB · 3 %" right-aligned in root.meterValueWidth.
-    Item {
-      id: client
-      required property var modelData
+    Text {
+      visible: page.clients.length === 0
       width: parent.width
-      implicitHeight: Style.space(18)
+      textFormat: Text.PlainText
+      text: page.strings.t("gpu.clients.none")
+      color: page.dim
+      font.family: page.sans
+      font.pixelSize: page.small
+    }
 
-      Text {
-        id: clientName
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        width: page.root.labelWidth
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: String(client.modelData.name)
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
-      Rectangle {
-        id: clientBar
-        anchors.left: clientName.right
-        anchors.leftMargin: Style.space(8)
-        anchors.right: clientValue.left
-        anchors.rightMargin: Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        height: Style.space(6)
-        radius: height / 2
-        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
+    Repeater {
+      model: page.shown ? page.clients : []
 
-        Rectangle {
+      // One row per program on the panel's meter grid: the name in the
+      // label column (root.labelWidth), the share bar (the program's VRAM
+      // as a share of the card's, Gpu.clientRows) from there to the value
+      // column, and "6.7 GiB · 3 %" right-aligned (figures mono).
+      Item {
+        id: client
+        required property var modelData
+        width: parent.width
+        implicitHeight: Math.max(clientName.implicitHeight, clientValue.implicitHeight)
+
+        Text {
+          id: clientName
           anchors.left: parent.left
-          height: parent.height
-          radius: parent.radius
-          width: parent.width * client.modelData.share
-          color: page.root.dataColor
-          Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+          anchors.verticalCenter: parent.verticalCenter
+          width: page.root.labelWidth
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: String(client.modelData.name)
+          color: page.labelColor
+          font.family: page.sans
+          font.pixelSize: page.small
         }
-      }
-      Text {
-        id: clientValue
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        width: page.root.meterValueWidth
-        horizontalAlignment: Text.AlignRight
-        elide: Text.ElideLeft
-        textFormat: Text.PlainText
-        text: String(client.modelData.text)
-        color: page.fg
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.bodySmall
+        Rectangle {
+          id: clientBar
+          anchors.left: clientName.right
+          anchors.leftMargin: Style.space(8)
+          anchors.right: valueSlot.left
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          height: Math.max(3, Style.space(4))
+          radius: height / 2
+          color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
+
+          Rectangle {
+            anchors.left: parent.left
+            height: parent.height
+            radius: parent.radius
+            width: parent.width * client.modelData.share
+            color: page.root.dataColor
+            Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+          }
+        }
+        Item {
+          id: valueSlot
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.max(page.root.meterValueWidth, clientValue.implicitWidth)
+          height: clientValue.implicitHeight
+          Segments {
+            id: clientValue
+            anchors.right: parent.right
+            root: page.root
+            size: page.small
+            parts: Tokens.parts(String(client.modelData.text))
+          }
+        }
       }
     }
   }
