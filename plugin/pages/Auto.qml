@@ -13,8 +13,9 @@ import "../components"
 // "Default profile" base, apply-at-boot, the watchdog (trip points, errors,
 // fallback) and the Keep/Revert window. Everything here is a plain daemon
 // request that takes effect at once; nothing is staged. Every row is one
-// line, so its label sits level with its control. Explanations live in the
-// section "?" and the InfoTips beside the controls, not on screen.
+// line, so its label sits level with its control. Explanations live in
+// each section's one "?" (after its heading), never on screen or beside a
+// row.
 Column {
   id: page
 
@@ -36,7 +37,8 @@ Column {
   readonly property int cpuThrottleC: Auto.cpuThrottleC(st)
   readonly property int wdCpuC: Auto.watchdogShown(wdEdits, wd, "cpu_max_c")
   // A CPU trip point above the throttle point can never fire: the CPU
-  // holds its own temperature there. A broken safety state, drawn urgent.
+  // holds its own temperature there. Config advice (one dim line with the
+  // fix), not a fault. At or under the limit there is nothing to say.
   readonly property bool cpuTripAbove: Auto.cpuTripAbove(wdCpuC, cpuThrottleC)
   // The watchdog's last intervention ({state: "" | "never" | "trip"}) and
   // the kernel's error counts ({mce, gpu} or null): newer daemons only.
@@ -100,10 +102,11 @@ Column {
     pickingIndex = pickingIndex === index ? -1 : index
   }
 
-  // Esc closes an open profile picker, then the add-rule card, before it
-  // closes the panel (Panel.qml).
+  // Esc closes an open profile picker (a rule's, or the fallback's), then
+  // the add-rule card, before it closes the panel (Panel.qml).
   function cancel() {
     if (pickingIndex >= 0) { pickingIndex = -1; return true }
+    if (fallbackPick.picking) { fallbackPick.picking = false; return true }
     if (adding) { closeAdd(); return true }
     return false
   }
@@ -217,7 +220,7 @@ Column {
   readonly property var focusables: [
     autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
     bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, setTripButton, errorsToggle,
-    fallbackSeg, confirmSeg
+    fallbackPick, confirmSeg
   ]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
@@ -243,19 +246,17 @@ Column {
   // strip with seven names and their glyphs): then the control drops under
   // the label and takes the row's full width instead of running past the
   // edge. Otherwise it is a SettingRow. A `hint` sits after the control,
-  // or on the label's line in the control column once the row wraps; an
-  // `info` is the "?" after the label.
+  // or on the label's line in the control column once the row wraps.
   component WrapRow: Item {
     id: wrap
     property alias label: wrapLabel.text
     property alias hint: wrapHint.text
-    property alias info: wrapTip.text
     default property alias content: slot.data
     readonly property real slotWidth: slot.childrenRect.width
     readonly property real slotHeight: slot.childrenRect.height
     readonly property real hintSpace: wrapHint.text !== "" ? wrapHint.implicitWidth + Style.space(8) : 0
-    // Always label-above-control (the two profile pickers use it so they
-    // start at the same x whether or not either would fit inline).
+    // Always label-above-control (the Default profile strip, so it sits
+    // at the same x whether or not it would fit inline).
     property bool forceWrap: false
     readonly property bool wraps: forceWrap || slotWidth + hintSpace > width - page.controlX
     width: parent.width
@@ -266,13 +267,6 @@ Column {
       // On its own line the label has the row's width, not the column's.
       width: wrap.wraps ? wrap.width : page.root.labelWidth
       y: wrap.wraps ? 0 : Math.round((wrap.implicitHeight - implicitHeight) / 2)
-    }
-    // After the label's text (the label itself spans the label column).
-    InfoTip {
-      id: wrapTip
-      root: page.root
-      x: Math.min(wrapLabel.contentWidth, wrapLabel.width) + Style.space(4)
-      anchors.verticalCenter: wrapLabel.verticalCenter
     }
     Text {
       id: wrapHint
@@ -506,8 +500,9 @@ Column {
           id: addProfileSeg
           hasCursor: page.focused === addProfileSeg
           options: page.profiles
+          // The never-kept ring is a mark, not a fault: dim, as on a Chip.
           warnMarks: true
-          urgent: page.urgent
+          urgent: page.dim
           value: page.addProfile
           foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
           onChanged: function(v) { page.addProfile = v }
@@ -592,7 +587,7 @@ Column {
       hasCursor: page.focused === otherwiseSeg
       options: page.profiles
       warnMarks: true
-      urgent: page.urgent
+      urgent: page.dim
       value: page.base
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.root.applyProfile(v) }
@@ -601,16 +596,18 @@ Column {
 
   // ---- safety ----
   // Every control here is a plain daemon request that takes effect at
-  // once (boot, watchdog, confirm-seconds), hence "instant".
+  // once (boot, watchdog, confirm-seconds), hence "instant". The section's
+  // one "?" explains its rows (what "kept" is, what an error is, where a
+  // fallback lands and what it cannot undo, the Keep/Revert window).
   SectionLabel {
     visible: page.alive
     root: page.root
     width: parent.width
     text: page.strings.t("auto.safety")
     hint: page.strings.t("auto.instant")
+    info: Auto.safetyInfo(page.strings.t, page.st, page.cpuTripAbove, page.cpuThrottleC)
   }
 
-  // Kept profiles only, and what "kept" is (and is not): on hover.
   SettingRow {
     visible: page.alive
     label: page.strings.t("auto.boot")
@@ -622,7 +619,6 @@ Column {
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onToggled: function(on) { page.request("boot", { enabled: on }) }
     }
-    InfoTip { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("auto.boot.info") }
   }
 
   // The watchdog, written as the sentence it is: "Watchdog [on] · trips at
@@ -709,11 +705,12 @@ Column {
     }
   }
 
-  // A stored CPU trip point above the throttle point (an older daemon's
-  // default was 98 °C; the 8500G throttles at 95 °C): it can never fire.
-  // Config advice, not a fault, so one quiet dim line with the one-click
-  // fix beside it; what the fix means is on the "?" after the button (the
-  // GPU trip's note is its stepper's tooltip).
+  // A stored CPU trip point above the throttle point (a user's own value:
+  // the daemon migrates its old 98 °C default away, and the stepper stops
+  // at the limit): it can never fire. Config advice, not a fault, so one
+  // quiet dim line with the one-click fix at its end; what the fix means
+  // is in the section's "?" while the line shows (the GPU trip's note is
+  // its stepper's tooltip). At or under the limit the line does not exist.
   Row {
     visible: page.alive && page.cpuTripAbove
     x: page.controlX
@@ -722,12 +719,13 @@ Column {
     opacity: page.wdOn ? 1 : page.root.disabledOpacity
 
     Hint {
-      width: Math.min(implicitWidth, parent.width - setTripButton.width - tripTip.width - parent.spacing * 2)
+      width: Math.min(implicitWidth, parent.width - setTripButton.width - parent.spacing)
       text: page.strings.t("auto.watchdog.cpu.cant").arg(page.cpuThrottleC)
     }
     ActionButton {
       id: setTripButton
       primary: false
+      compact: true
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === setTripButton
       text: page.strings.t("auto.watchdog.cpu.set").arg(page.cpuThrottleC)
@@ -742,12 +740,6 @@ Column {
         if (Number(Auto.watchdogShown(page.wdEdits, page.wd, "seconds")) < Auto.SAFE_HOLD_S)
           page.stepWatchdog("seconds", Auto.SAFE_HOLD_S)
       }
-    }
-    InfoTip {
-      id: tripTip
-      root: page.root
-      anchors.verticalCenter: parent.verticalCenter
-      text: page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC)
     }
   }
 
@@ -765,9 +757,9 @@ Column {
     }
     // What the daemon counts as an error (daemon.rs watchdog): a machine
     // check or a GPU hang/reset, and only while a risky profile is active:
-    // on hover. A kernel count above 0 (status.health) is a real fault and
-    // names its kind, in urgent: "2 MCE · 1 GPU reset"; at 0 nothing is
-    // said (Auto.errorCountsShown).
+    // in the section's "?". A kernel count above 0 (status.health) is a
+    // real fault and names its kind, in urgent: "2 MCE · 1 GPU reset"; at
+    // 0 nothing is said (Auto.errorCountsShown).
     Hint {
       readonly property var counts: Auto.errorCountsShown(page.health)
       visible: text !== ""
@@ -777,28 +769,88 @@ Column {
       ].filter(function(s) { return s !== "" }).join(" · ")
       color: page.urgent
     }
-    InfoTip { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("auto.watchdog.errors.info") }
   }
 
-  // Where a trip or an error lands and, on this machine, what a fallback
-  // cannot undo: with no PM table the stock power limits were never read,
-  // so the daemon has nothing to put back (smu.rs needs_reboot); Curve
-  // Optimizer goes to 0 and the GPU's sysfs values to their originals
-  // regardless. Both on the "?" after the label.
-  WrapRow {
+  // Where a trip or an error lands: the choice as one pill (the rules'
+  // profile pill, so a pill means "click to pick" everywhere on the page).
+  // A click swaps the pick-one strip into its place; a pick, Esc, Enter or
+  // the pointer leaving puts the pill back. Keyboard: Enter opens and
+  // closes the strip, ←/→ step the choice whether it is open or not. What
+  // a fallback cannot undo on this machine is in the section's "?".
+  SettingRow {
     visible: page.alive
-    forceWrap: true
     label: page.strings.t("auto.watchdog.fallback")
-    info: page.strings.t("auto.watchdog.fallback.info")
-      + (Auto.limitsStickOnFallback(page.st) ? " " + page.strings.t("auto.watchdog.fallback.hint") : "")
-    Segmented {
-      id: fallbackSeg
-      hasCursor: page.focused === fallbackSeg
-      options: page.fallbackProfiles
-      value: page.fallback
+    Item {
+      id: fallbackPick
+      property bool picking: false
+      // The choice just made, shown at once until the status agrees (the
+      // daemon echoes it up to ~1 s later) or 1.5 s pass.
+      property string requested: ""
+      readonly property string shown: requested !== "" ? requested : page.fallback
+      readonly property bool keyEnabled: page.fallbackProfiles.length > 0
+      anchors.verticalCenter: parent.verticalCenter
+      width: picking ? fallbackSeg.implicitWidth : fallbackPill.implicitWidth
+      height: Math.max(fallbackPill.implicitHeight, fallbackSeg.implicitHeight)
       enabled: page.wdOn
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onChanged: function(v) { page.request("watchdog", { fallback: v }) }
+      opacity: enabled ? 1 : page.root.disabledOpacity
+
+      readonly property string live: page.fallback
+      onLiveChanged: if (live === requested) requested = ""
+      Timer { id: fallbackTimer; interval: 1500; onTriggered: fallbackPick.requested = "" }
+      function pick(v) {
+        picking = false
+        requested = v
+        fallbackTimer.restart()
+        page.request("watchdog", { fallback: v })
+      }
+      function keyActivate() { picking = !picking }
+      function keyStep(dx) {
+        var v = Focus.optionStep(Focus.optionValues(page.fallbackProfiles), shown, dx)
+        if (v !== null) pick(v)
+      }
+      HoverHandler { onHoveredChanged: if (!hovered) fallbackPick.picking = false }
+
+      Rectangle {
+        id: fallbackPill
+        visible: !fallbackPick.picking
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: fallbackText.implicitWidth + Style.space(18)
+        implicitHeight: fallbackText.implicitHeight + Style.space(6)
+        radius: height / 2
+        color: fallbackArea.containsMouse ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4)
+          : Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.25)
+        Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+        scale: fallbackArea.pressed ? page.root.pressScale : 1
+        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+        CursorRing { visible: page.focused === fallbackPick; baseRadius: fallbackPill.radius; foreground: page.fg; accent: page.accent }
+        Text {
+          id: fallbackText
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: Auto.optionLabel(page.fallbackProfiles, fallbackPick.shown)
+          color: page.fg
+          font.family: page.fontFamily
+          font.pixelSize: Style.font.caption
+          font.bold: true
+        }
+        MouseArea {
+          id: fallbackArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: fallbackPick.picking = true
+        }
+      }
+      Segmented {
+        id: fallbackSeg
+        visible: fallbackPick.picking
+        anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === fallbackPick
+        options: page.fallbackProfiles
+        value: fallbackPick.shown
+        foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+        onChanged: function(v) { fallbackPick.pick(v) }
+      }
     }
   }
 
@@ -817,6 +869,5 @@ Column {
         if (s !== null) page.request("confirm-seconds", { seconds: s })
       }
     }
-    InfoTip { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("auto.confirm.info") }
   }
 }

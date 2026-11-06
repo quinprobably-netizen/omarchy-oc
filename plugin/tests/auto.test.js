@@ -128,7 +128,9 @@ test("the watchdog's strings: the broken CPU trip line, its fix, and what an err
   const strings = require("../i18n/en.json")
   assert.equal(strings["auto.watchdog.cpu.cant"].replace("%1", A.CPU_TJMAX_C), "Can't fire: the CPU holds 95 °C")
   assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C · 30 s")
-  assert.match(strings["auto.watchdog.cpu.at"], /^Full load sits at %1 °C/)
+  // What Set does: in the Safety "?" while the line shows, not beside the button.
+  assert.match(strings["auto.watchdog.cpu.at"], /^Set puts the trip at %1 °C/)
+  assert.match(strings["auto.watchdog.cpu.at"], /30 s hold/)
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
   // Said on hover (the "?" after the toggle), not on screen.
   assert.match(strings["auto.watchdog.errors.info"], /MCE or a GPU reset/)
@@ -143,6 +145,35 @@ test("the broken CPU trip is config advice, not a fault: a dim line, the value i
   assert.ok(!/color: page\.urgent/.test(row), "the can't-fire line is not urgent")
   assert.ok(!/highlight: page\.cpuTripAbove/.test(page), "the stepper value keeps its normal colour")
   assert.ok(!/accent: page\.cpuTripAbove \? page\.urgent/.test(page))
+  // The line exists only for a trip above the limit, and carries no "?" of its own.
+  assert.match(row, /visible: page\.alive && page\.cpuTripAbove/)
+  assert.ok(!/id: tripTip/.test(page), "the Set button's explanation moved into the section's ?")
+})
+
+test("one '?' per section, in the heading: no InfoTip beside a row or a button", () => {
+  const fs = require("fs"), path = require("path")
+  for (const f of ["../pages/Auto.qml", "../pages/Fans.qml"]) {
+    const page = fs.readFileSync(path.join(__dirname, f), "utf8")
+    assert.equal((page.match(/InfoTip\s*\{/g) || []).length, 0, f + " draws its ? through SectionLabel.info only")
+  }
+  const page = fs.readFileSync(path.join(__dirname, "../pages/Auto.qml"), "utf8")
+  assert.equal((page.match(/^\s+info: /gm) || []).length, 2, "Rules and Safety: one info each")
+})
+
+test("safetyInfo: the Safety heading's ?, one line per row, the watchdog line only while the can't-fire line shows", () => {
+  const strings = require("../i18n/en.json")
+  const t = k => strings[k]
+  const stuck = { caps: { smu: true, pm_table: false }, smu: { stock: null } }
+  const lines = A.safetyInfo(t, stuck, false, 95).split("\n")
+  assert.deepEqual(lines.map(l => l.split(":")[0]), ["Apply at boot", "On errors", "Fall back to", "Keep/Revert"])
+  assert.equal(lines[0], "Apply at boot: kept profiles only. Kept: survived a Keep/Revert window, not a stress test.")
+  assert.match(lines[2], /trip or an error.*power limits stay until reboot/, "what a fallback cannot undo, on this machine")
+  assert.match(lines[3], /risky profile/)
+  const withSet = A.safetyInfo(t, stuck, true, 95).split("\n")
+  assert.equal(withSet.length, 5)
+  assert.equal(withSet[1], "Watchdog: set puts the trip at 95 °C, where full load sits, with a 30 s hold so tests run.")
+  const restores = A.safetyInfo(t, { caps: { smu: true, pm_table: true }, smu: { stock: {} } }, false, 95)
+  assert.ok(!/power limits stay/.test(restores), "stock limits known: nothing sticks")
 })
 
 test("hints are one short fact each (≤ 20 characters); explanations moved behind the '?'", () => {
@@ -352,8 +383,9 @@ test("errorCountsShown: zero counts stay out of the On errors row; a count above
 
 test("round 11 copy: the split trip captions stay one line, the counts pluralise", () => {
   const strings = require("../i18n/en.json")
-  // One line each in the ~59-character control column.
-  for (const k of ["auto.watchdog.cpu.at", "auto.watchdog.gpu.note"]) {
+  // One line in the ~59-character control column (the CPU note is hover
+  // text in the section's "?", so it has no such limit).
+  for (const k of ["auto.watchdog.gpu.note"]) {
     const s = strings[k].replace("%1", "95")
     assert.ok(s.length <= 56, k + " is " + s.length + " characters: " + s)
   }

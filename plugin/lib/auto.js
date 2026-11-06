@@ -181,6 +181,24 @@ function limitsStickOnFallback(st) {
   return !(st.smu && st.smu.stock)
 }
 
+// The Safety heading's "?": the section's one place for help prose, one
+// line per row with the row's label in front ("Apply at boot: kept
+// profiles only. …"). `t` is the page's translator (strings.t). The
+// watchdog line is there only while the page shows the can't-fire line
+// (a stored CPU trip above the throttle point): it says what Set does.
+function safetyInfo(t, st, cpuTripAbove, throttleC) {
+  function line(labelKey, text) {
+    var s = String(text)
+    return t(labelKey) + ": " + s.charAt(0).toLowerCase() + s.substring(1)
+  }
+  var lines = [line("auto.boot", t("auto.boot.info"))]
+  if (cpuTripAbove) lines.push(line("auto.watchdog", String(t("auto.watchdog.cpu.at")).replace("%1", String(throttleC))))
+  lines.push(line("auto.watchdog.errors", t("auto.watchdog.errors.info")))
+  lines.push(line("auto.watchdog.fallback", t("auto.watchdog.fallback.info") + (limitsStickOnFallback(st) ? " " + t("auto.watchdog.fallback.hint") : "")))
+  lines.push(line("auto.confirm", t("auto.confirm.info")))
+  return lines.join("\n")
+}
+
 // The edits the daemon has not caught up with yet.
 function watchdogSettled(edits, wd) {
   var out = {}
@@ -359,7 +377,7 @@ if (typeof module !== "undefined") {
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax, cpuTripAbove: cpuTripAbove,
-    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback,
+    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, safetyInfo: safetyInfo,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     rulesHint: rulesHint, neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,

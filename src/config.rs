@@ -214,7 +214,25 @@ impl Config {
         if !c.profile_exists(&c.base) {
             c.base = "stock".into();
         }
+        if c.migrate_watchdog() {
+            if let Err(e) = c.save(path) {
+                eprintln!("omarchy-ocd: {}: watchdog trip moved to 95 °C / 30 s but could not be saved: {e}", path.display());
+            }
+        }
         c
+    }
+
+    /// The old untouched default, 98 °C for 5 s, can never fire on a CPU
+    /// that holds itself at 95 °C: exactly that pair becomes the current
+    /// default (95 °C for 30 s). Any other pair is the user's and stands.
+    /// True when something changed (the caller persists it).
+    fn migrate_watchdog(&mut self) -> bool {
+        if self.watchdog.cpu_max_c == 98.0 && self.watchdog.seconds == 5 {
+            self.watchdog.cpu_max_c = 95.0;
+            self.watchdog.seconds = 30;
+            return true;
+        }
+        false
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -346,9 +364,52 @@ mod tests {
     fn watchdog_default_can_fire_on_a_cpu_that_holds_tjmax() {
         let w = Watchdog::default();
         assert_eq!((w.cpu_max_c, w.seconds), (95.0, 30), "at Tjmax, with a hold a stress test survives");
-        // A stored config is not migrated: its own values stand.
+        // Parsing keeps a stored config's own values; `load` is what migrates.
         let kept: Config = serde_json::from_str(r#"{"version":1,"watchdog":{"cpu_max_c":98,"seconds":5}}"#).unwrap();
         assert_eq!((kept.watchdog.cpu_max_c, kept.watchdog.seconds), (98.0, 5));
+    }
+
+    /// A config file with the given watchdog trip, loaded; returns what
+    /// `load` gave and what the file holds afterwards.
+    fn load_watchdog(tag: &str, cpu_max_c: &str, seconds: u32) -> ((f64, u32), (f64, u32), bool) {
+        let dir = std::env::temp_dir().join(format!("oc-cfg-wd-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("config.json");
+        let before = format!(r#"{{"version":1,"base":"stock","watchdog":{{"enabled":true,"cpu_max_c":{cpu_max_c},"gpu_max_c":100,"seconds":{seconds},"on_errors":true,"fallback":"stock"}}}}"#);
+        std::fs::write(&p, &before).unwrap();
+        let c = Config::load(&p);
+        let after = std::fs::read_to_string(&p).unwrap();
+        let stored: Config = serde_json::from_str(&after).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        ((c.watchdog.cpu_max_c, c.watchdog.seconds), (stored.watchdog.cpu_max_c, stored.watchdog.seconds), after != before)
+    }
+
+    #[test]
+    fn old_watchdog_default_migrates_and_is_persisted() {
+        let (loaded, stored, rewritten) = load_watchdog("old", "98.0", 5);
+        assert_eq!(loaded, (95.0, 30), "the untouched old default can never fire at Tjmax");
+        assert_eq!(stored, (95.0, 30), "persisted, so the next load does not do it again");
+        assert!(rewritten);
+    }
+
+    #[test]
+    fn custom_watchdog_trip_is_left_alone() {
+        let (loaded, stored, rewritten) = load_watchdog("custom", "97", 10);
+        assert_eq!(loaded, (97.0, 10));
+        assert_eq!(stored, (97.0, 10));
+        assert!(!rewritten, "the file is not touched");
+        // One of the pair matching the old default is not the old default.
+        assert_eq!(load_watchdog("half", "98", 10).0, (98.0, 10));
+        assert_eq!(load_watchdog("other", "90", 5).0, (90.0, 5));
+    }
+
+    #[test]
+    fn current_watchdog_default_is_left_alone() {
+        let (loaded, stored, rewritten) = load_watchdog("new", "95.0", 30);
+        assert_eq!(loaded, (95.0, 30));
+        assert_eq!(stored, (95.0, 30));
+        assert!(!rewritten);
     }
 
     #[test]

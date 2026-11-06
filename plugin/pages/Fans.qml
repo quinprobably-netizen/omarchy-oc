@@ -166,7 +166,7 @@ Column {
   // Tab walks the controls; the curve tabs are the strip above the editor,
   // so ←/→ on it switch curves.
   property int cursor: -1
-  readonly property var focusables: [fandCard, profileSeg, fanRepeater, curveTabSeg, curveEditor, calibrateButton, biosToggle]
+  readonly property var focusables: [fandCard, profileSeg, biosToggle, fanRepeater, curveTabSeg, curveEditor, calibrateButton]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -273,10 +273,13 @@ Column {
 
   // ---- fan curve (omarchy-fand's profile; "profile" on this panel means
   // a CPU/GPU profile) ----
+  // The curve in force, and at the row's end the alternative to any of
+  // them: the BIOS running the fans on its own curve (then no curve is
+  // selected and the caption says "BIOS mode").
   Item {
     visible: page.fansAlive
     width: parent.width
-    implicitHeight: Math.max(profileLabel.implicitHeight, profileSeg.implicitHeight)
+    implicitHeight: Math.max(profileLabel.implicitHeight, profileSeg.implicitHeight, biosToggle.implicitHeight)
 
     RowLabel { id: profileLabel; root: page.root; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("fans.profile") }
     Segmented {
@@ -290,6 +293,17 @@ Column {
       enabled: page.fansAlive && !page.calibrating
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.setProfile(v) }
+    }
+    Toggle {
+      id: biosToggle
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === biosToggle
+      label: page.strings.t("fans.bios")
+      checked: page.biosMode
+      enabled: page.fansAlive && !page.calibrating
+      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      onToggled: function(on) { page.setBios(on) }
     }
   }
 
@@ -435,8 +449,9 @@ Column {
 
   // ---- curve editor ----
   // Edits land on omarchy-fand as they are made ("instant"); how to edit,
-  // that an edit to a built-in curve saves as Custom, what 0 % does and how
-  // a role with several curves picks one are the heading's "?".
+  // that an edit to a built-in curve saves as Custom, what 0 % does, how
+  // a role with several curves picks one and what the BIOS switch does
+  // are the heading's "?".
   SectionLabel {
     visible: page.fansAlive && page.tab !== null
     root: page.root
@@ -448,6 +463,7 @@ Column {
       : page.strings.t("fans.curve.hint"))
       + (page.stopText !== "" ? " " + page.stopText : "")
       + (page.followsText !== "" ? " " + page.followsText + "." : "")
+      + " " + page.strings.t("fans.bios.info")
   }
 
   Segmented {
@@ -477,7 +493,7 @@ Column {
     currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
     liveTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).temp) : NaN
     axisLabel: Fans.axisLabel(page.fst, page.tab)
-    // The curve's % is a share of the calibrated range, not PWM duty.
+    // "fan %": the curve's share of the fan's calibrated range.
     yAxisLabel: page.strings.t("fans.curve.yaxis")
     stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
     stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
@@ -489,40 +505,23 @@ Column {
     onEdited: function(points) { page.saveCurve(points) }
   }
 
-  // ---- actions ----
-  Row {
+  // ---- calibrate ----
+  ActionButton {
+    id: calibrateButton
     visible: page.fansAlive
-    width: parent.width
-    spacing: Style.space(14)
-
-    ActionButton {
-      id: calibrateButton
-      primary: false
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === calibrateButton
-      iconText: page.calibrating ? "󰑓" : "󰔛"
-      iconSpinning: page.calibrating
-      text: page.calibrating
-        ? Fans.calibrationText(page.fst)
-        : page.strings.t(page.confirmCalibrate ? "fans.calibrate.confirm" : "fans.calibrate")
-      tooltipText: page.strings.t("fans.calibrate.tip")
-      foreground: page.confirmCalibrate ? page.urgent : page.fg
-      accent: page.accent
-      fontFamily: page.fontFamily
-      enabled: !page.calibrating
-      onClicked: page.calibrate()
-    }
-
-    Toggle {
-      id: biosToggle
-      anchors.verticalCenter: parent.verticalCenter
-      hasCursor: page.focused === biosToggle
-      label: page.strings.t("fans.bios")
-      checked: page.biosMode
-      enabled: page.fansAlive && !page.calibrating
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
-      onToggled: function(on) { page.setBios(on) }
-    }
+    primary: false
+    hasCursor: page.focused === calibrateButton
+    iconText: page.calibrating ? "󰑓" : "󰔛"
+    iconSpinning: page.calibrating
+    text: page.calibrating
+      ? Fans.calibrationText(page.fst)
+      : page.strings.t(page.confirmCalibrate ? "fans.calibrate.confirm" : "fans.calibrate")
+    tooltipText: page.strings.t("fans.calibrate.tip")
+    foreground: page.confirmCalibrate ? page.urgent : page.fg
+    accent: page.accent
+    fontFamily: page.fontFamily
+    enabled: !page.calibrating
+    onClicked: page.calibrate()
   }
 
   // omarchy-fand's own word: a rejected fan command, or its status message
