@@ -4,8 +4,10 @@ import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
 
-// "N changes to "custom" · Discard · Apply": the staged risky edits, read
-// from root.staged. Collapses to nothing while there is nothing staged.
+// "3 changes: PPT fast 65 W · Core 2 −15 · GPU power 190 W · Discard ·
+// Apply": the staged risky edits, read from root.staged and named
+// (Model.stagedSummary). The count leads so an elided line still says how
+// much is staged. Collapses to nothing while there is nothing staged.
 // Panel.qml wires apply() to root.applyStaged() and discard() to
 // root.discardStaged().
 Item {
@@ -17,6 +19,8 @@ Item {
   signal discard()
 
   readonly property int count: Model.stagedCount(root.staged)
+  readonly property string summary: Model.stagedSummary(root.staged)
+  readonly property string profile: root.staged ? Model.plain(String(root.staged.profile || "")) : ""
   readonly property bool shown: count > 0
   readonly property color fg: root.fg
   readonly property color accent: root.accent
@@ -58,7 +62,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: bar.root.strings.tn("stage.changes", bar.count).arg(bar.count).arg(bar.root.staged ? String(bar.root.staged.profile) : "")
+        text: bar.root.strings.tn("stage.changes", bar.count).arg(bar.count).arg(bar.summary)
         color: bar.fg
         font.family: bar.fontFamily
         font.pixelSize: Style.font.bodySmall
@@ -77,6 +81,7 @@ Item {
         id: applyButton
         anchors.verticalCenter: parent.verticalCenter
         text: bar.root.strings.t("stage.apply")
+        tooltipText: bar.profile !== "" ? bar.root.strings.t("stage.apply.to").arg(bar.profile) : ""
         fontSize: Style.font.caption
         foreground: bar.fg
         accent: bar.accent

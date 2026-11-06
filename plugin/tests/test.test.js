@@ -246,3 +246,48 @@ test("tileStates overlays the live results on the core tiles", () => {
   assert.deepEqual(T.tileStates(tiles, { cores: [{ core: 0, state: "run", errors: 0 }] }).map(t => t.test), ["run", null], "no result yet: no verdict")
   assert.deepEqual(T.tileStates(tiles, { cores: [] }).map(t => t.test), [null, null])
 })
+
+test("fmtDetail spells the tester's ISA tag the vendor way, and only that", () => {
+  assert.equal(T.fmtDetail("Avx512, 37878 blocks"), "AVX-512, 37878 blocks")
+  assert.equal(T.fmtDetail("avx512, 4800 blocks"), "AVX-512, 4800 blocks")
+  assert.equal(T.fmtDetail("avx2, 12 blocks"), "AVX2, 12 blocks")
+  assert.equal(T.fmtDetail("8889 GFLOPS, 417 GB/s"), "8889 GFLOPS, 417 GB/s")
+  assert.equal(T.fmtDetail("<b>avx512</b>"), "‹b›AVX-512‹/b›", "neutralised like plain()")
+  assert.equal(T.fmtDetail(null), "")
+})
+
+test("fmtAgo: a relative time from status.time", () => {
+  assert.equal(T.fmtAgo(1000, 990), "just now")
+  assert.equal(T.fmtAgo(1000, 1000 - 5 * 60), "5 min ago")
+  assert.equal(T.fmtAgo(1000 + 7300, 1000), "2 h ago")
+  assert.equal(T.fmtAgo(1000 + 3 * 86400 + 10, 1000), "3 d ago")
+  assert.equal(T.fmtAgo(1000, 1200), "just now", "a clock ahead of the daemon does not go negative")
+  assert.equal(T.fmtAgo(null, 1000), "")
+  assert.equal(T.fmtAgo(1000, 0), "", "no time recorded")
+})
+
+test("testHistory carries a relative time and the spelled-out detail", () => {
+  const st = { time: 1793939217, profiles: [
+    { name: "co-test", cpu_test: { passed: true, errors: 0, seconds: 120.3, time: 1793937709, detail: "Avx512, 37878 blocks" }, gpu_test: null },
+  ] }
+  const h = T.testHistory(st)
+  assert.equal(h.length, 1)
+  assert.equal(h[0].detail, "AVX-512, 37878 blocks")
+  assert.equal(h[0].ago, "25 min ago")
+  assert.equal(T.testHistory({ profiles: st.profiles })[0].ago, "", "no status time: no relative time")
+})
+
+test("perCoreSeconds splits the length over the cores, never under the minimum", () => {
+  assert.equal(T.perCoreSeconds(600, 6), 100)
+  assert.equal(T.perCoreSeconds(120, 6), 20)
+  assert.equal(T.perCoreSeconds(30, 6), T.MIN_CORE_SECONDS)
+  assert.equal(T.perCoreSeconds(600, 0), 600, "no cores known: one phase")
+  assert.equal(T.perCoreSeconds(null, 6), null)
+  assert.equal(T.totalSeconds("cpu-per-core", 600, 6), 600 + 6 * T.perCoreSeconds(600, 6), "the total is built from the same split")
+  assert.equal(T.fmtSpan(T.totalSeconds("cpu-per-core", 600, 6)), "20 min")
+  assert.equal(T.fmtSpan(T.perCoreSeconds(600, 6)), "100 s")
+  assert.equal(T.fmtSpan(T.totalSeconds("cpu-per-core", 3600, 6)), "2 h")
+  assert.equal(T.fmtSpan(T.perCoreSeconds(3600, 6)), "10 min")
+  assert.equal(T.fmtSpan(T.perCoreSeconds(120, 6)), "20 s")
+  assert.equal(T.fmtSpan(null), "")
+})

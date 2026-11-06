@@ -130,3 +130,19 @@ test("fallbackOptions offers only profiles without overclock settings", () => {
   assert.deepEqual(A.fallbackOptions(st, M.profileLabel).map(o => o.value), ["stock", "eco", "quiet"])
   assert.deepEqual(A.fallbackOptions(null, M.profileLabel), [])
 })
+
+test("cpuThrottleC reads the Tctl limit, else the applied one, else Tjmax", () => {
+  assert.equal(A.cpuThrottleC({ smu: { limits: { tctl_limit: 90 }, applied: { tctl_c: 85 } } }), 90)
+  assert.equal(A.cpuThrottleC({ smu: { limits: null, applied: { tctl_c: 85 } } }), 85)
+  assert.equal(A.cpuThrottleC({ smu: { limits: null, applied: { tctl_c: null } } }), A.CPU_TJMAX_C)
+  assert.equal(A.cpuThrottleC(null), 95)
+  assert.equal(A.cpuThrottleC({ smu: { limits: { tctl_limit: 0 } } }), 95, "a zero limit is unknown")
+})
+
+test("cpuTripMoot: a trip point at or above the throttle point rarely trips", () => {
+  assert.equal(A.cpuTripMoot(98, 95), true)
+  assert.equal(A.cpuTripMoot(95, 95), true)
+  assert.equal(A.cpuTripMoot(90, 95), false)
+  assert.equal(A.cpuTripMoot(NaN, 95), false)
+  assert.equal(A.cpuTripMoot(98, null), false)
+})
