@@ -64,6 +64,20 @@ test("curve request carries integer points for omarchy-fand", () => {
   assert.equal(F.curveRequest(null, [[1, 1]]), null)
 })
 
+test("fans copy: 'fan %' on the y axis, BIOS beside the curve strip, no on-screen 'profile' (a CPU/GPU word)", () => {
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["fans.curve.yaxis"], "fan %")
+  assert.equal(strings["fans.bios"], "BIOS", "short: it sits at the end of the Fan curve row")
+  assert.match(strings["fans.bios.info"], /motherboard's own curve/)
+  assert.equal(strings["fans.bios.tip"], undefined, "folded into the Curve heading's ?")
+  for (const k of Object.keys(strings)) {
+    if (k.indexOf("fans.") === 0 && typeof strings[k] === "string") assert.ok(!/profile/i.test(strings[k]), k + " must say curve, not profile")
+  }
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  const order = page.match(/readonly property var focusables: \[(.*)\]/)[1].split(",").map(s => s.trim())
+  assert.deepEqual(order.slice(0, 3), ["fandCard", "profileSeg", "biosToggle"], "Tab reaches BIOS right after the curve strip")
+})
+
 test("profile options are short enough for one segmented row", () => {
   assert.deepEqual(F.profileOptions(status), [
     { value: "silent", label: "Silent" },
@@ -95,7 +109,7 @@ test("rpm and percent text", () => {
   assert.equal(F.commandText({ percent: 35.3 }), "PWM 35 %", "the commanded duty: tooltip text only, no mark on the rpm bar")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
-  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature; the y axis title says % of range")
+  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature; the y axis title says fan %")
   assert.equal(F.liveReadoutText(65.4, 20.2, 61), "now 61 °C · smoothed 65 °C → 20 %", "the sensor now, in front, when it sits apart from the smoothed value")
   assert.equal(F.liveReadoutText(65.4, 20.2, 65.2), "smoothed 65 °C → 20 %", "within half a degree: one figure")
   assert.equal(F.liveReadoutText(65.4, 20.2, NaN), "smoothed 65 °C → 20 %")

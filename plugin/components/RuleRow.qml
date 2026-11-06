@@ -9,8 +9,8 @@ import "../lib/tokens.js" as Tokens
 // `profile` and `profiles`, act on `picked(name)` and `removed()`.
 // `label` is daemon text (a process name), so every sink is PlainText.
 // `warn` marks a profile the rule cannot apply yet (risky and never kept):
-// the pill carries Chip's urgent ring after the name and, on hover,
-// `warnTooltip`.
+// the pill carries Chip's dim ring after the name (a mark, not a fault)
+// and, on hover, `warnTooltip`. `urgent` is for the remove button only.
 Column {
   id: rule
 
@@ -92,7 +92,8 @@ Column {
           font.pixelSize: Style.font.caption
           font.bold: true
         }
-        // Risky and never kept: the urgent ring Chip draws (a mark, not a fill).
+        // Risky and never kept: the dim ring Chip draws (a mark, not a
+        // fill and not a fault).
         Rectangle {
           id: warnRing
           visible: rule.warn
@@ -104,7 +105,7 @@ Column {
           anchors.leftMargin: Style.space(4)
           color: "transparent"
           border.width: Math.max(1, Style.space(1.5))
-          border.color: rule.picking ? Commons.Color.background : rule.urgent
+          border.color: rule.picking ? Commons.Color.background : rule.dim
         }
         MouseArea {
           id: pillArea
@@ -195,9 +196,9 @@ Column {
       x: Style.space(8)
       y: Style.space(6)
       options: rule.profiles
-      // A never-kept risky profile: the urgent ring, as on the Overview.
+      // A never-kept risky profile: the dim ring, as on the Overview chips.
       warnMarks: true
-      urgent: rule.urgent
+      urgent: rule.dim
       value: rule.profile
       enabled: rule.enabled
       opacity: rule.picking ? 1 : 0

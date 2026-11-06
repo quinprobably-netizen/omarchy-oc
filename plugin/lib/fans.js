@@ -285,7 +285,7 @@ function readoutText(t, p) {
 // (`live`) sits apart from it, it goes in front: "now 61 °C · smoothed
 // 65 °C → 20 %" (the chart marks only the smoothed one). That the % is a
 // share of the fan's calibrated range, not PWM duty, the y axis title
-// says ("% of range").
+// says ("fan %").
 function liveReadoutText(held, p, live) {
   var l = Number(live)
   var apart = isFinite(l) && (!isFinite(Number(held)) || Math.abs(l - Number(held)) >= 0.5)

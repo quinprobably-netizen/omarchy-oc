@@ -28,10 +28,9 @@ Item {
   property real liveTemp: NaN
   // What the x axis measures: the sensor driving this curve ("GPU °C").
   property string axisLabel: ""
-  // What the y axis measures ("% of range": a share of the fan's
-  // calibrated speed range, not PWM duty). Drawn at the top-left of the
-  // readout band, over the "100 %" label, and hidden while the readout
-  // box sits on it.
+  // What the y axis measures ("fan %": a share of the fan's calibrated
+  // speed range, not PWM duty). Drawn at the top-left of the readout band,
+  // over the "100 %" label, and hidden while the readout box sits on it.
   property string yAxisLabel: ""
   // The 0 % region is shaded up to `stopEnd` (°C; NaN for none) and
   // labelled with what 0 % does to the fan ("off" / "slowest").
