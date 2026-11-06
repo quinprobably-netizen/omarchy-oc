@@ -130,10 +130,12 @@ test("the watchdog's strings: why the CPU trip sits above the limit, and what an
   // revert every overclock mid-load, so there is no "can't fire" advice or Set fix.
   assert.equal(strings["auto.watchdog.cpu.cant"], undefined)
   assert.equal(strings["auto.watchdog.cpu.set"], undefined)
-  assert.match(strings["safety.watchdog.note"], /holds itself at %1 °C under load, so a trip above that fires only if that limit stops holding/)
+  assert.match(strings["safety.watchdog.note"], /holds itself at %1 °C under load, so a trip above that fires only if that limit fails\.$/)
+  assert.equal(strings["safety.watchdog.note"].split(/[.!?](\s|$)/).filter(s => s && s.trim()).length, 1, "the note is one sentence")
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
-  // Said once, in the note under the watchdog's sentences.
-  assert.match(strings["safety.watchdog.note"], /machine check or a GPU reset while an overclock is on/)
+  // Said once, as the errors line's tooltip.
+  assert.match(strings["safety.watchdog.errors.tip"], /machine check or a GPU reset while an overclock is on/)
+  assert.equal(strings["safety.caption"], "Watchdog, boot and automation")
   assert.equal(strings["auto.watchdog.errors.hint"], undefined, "no on-screen hint")
   assert.equal(strings["auto.watchdog.errors.hint.short"], undefined)
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
@@ -155,6 +157,31 @@ test("Safety page: no '?' glyphs; the help is prose on the page (the watchdog no
   assert.ok(!/SectionLabel/.test(page), "no old section headings")
   assert.equal((page.match(/^\s+info: /gm) || []).length, 1, "the Automation Section's info only")
   assert.match(page, /Auto\.watchdogNote\(/, "the watchdog's explanation is on the card")
+  assert.match(page, /tooltipText: page\.strings\.t\("safety\.watchdog\.errors\.tip"\)/, "what an error is: on hover")
+})
+
+test("Safety page: words and units in the sans, figures in the mono; accent only for what is on", () => {
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
+  // Every stepper gets the sans for its unit and glyphs, at the revert strip's size.
+  assert.equal((page.match(/Stepper \{/g) || []).length, 3)
+  assert.equal((page.match(/sansFamily: page\.sans\n\s+\/\/ The revert window's strip's size[^\n]*\n\s+fontSize: page\.root\.typeSmall/g) || []).length, 3)
+  // The shield is a mark: the switch beside it carries the accent.
+  assert.ok(!/color: page\.wdOn \? page\.accent/.test(page))
+  // Prose with figures goes through monoFigures.
+  assert.match(page, /Auto\.monoFigures\(Auto\.watchdogNote\(/)
+  assert.match(page, /Auto\.monoFigures\(Auto\.tripLine\(/)
+})
+
+test("monoFigures: figures in the mono face, the rest escaped", () => {
+  assert.equal(A.monoFigures("The CPU holds itself at 95 °C under load.", "Mono"),
+    "The CPU holds itself at <font face=\"Mono\">95</font> °C under load.")
+  assert.equal(A.monoFigures("Last tripped 3 d ago · CPU 96 °C → ‹x›", "M"),
+    "Last tripped <font face=\"M\">3</font> d ago · CPU <font face=\"M\">96</font> °C → ‹x›")
+  assert.equal(A.monoFigures("2 MCE · 1 GPU reset", "M"), "<font face=\"M\">2</font> MCE · <font face=\"M\">1</font> GPU reset")
+  assert.equal(A.monoFigures("<b>&", "M"), "&lt;b&gt;&amp;", "markup in daemon text is escaped")
+  assert.equal(A.monoFigures("Zen4 x86", "M"), "Zen4 x86", "a figure inside a word stays")
+  assert.equal(A.monoFigures("", "M"), "")
+  assert.equal(A.monoFigures(null, "M"), "")
 })
 
 test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's sentences", () => {
@@ -162,7 +189,7 @@ test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's 
   const t = k => strings[k]
   const tn = (k, n) => { const v = strings[k]; return typeof v === "object" ? (n === 1 ? v.one : v.other) : v }
   assert.match(A.watchdogNote(t, 95), /^The CPU holds itself at 95 °C under load/)
-  assert.match(A.watchdogNote(t, 95), /machine check or a GPU reset/)
+  assert.ok(!/machine check/.test(A.watchdogNote(t, 95)), "one sentence: the error definition is the tooltip")
   assert.equal(A.tripLine(t, { state: "", text: "" }), "", "a daemon without a record: nothing")
   assert.equal(A.tripLine(t, { state: "never", text: "" }), "Never tripped")
   assert.equal(A.tripLine(t, { state: "trip", text: "3 d ago · CPU 96 °C → Stock" }), "Last tripped 3 d ago · CPU 96 °C → Stock")

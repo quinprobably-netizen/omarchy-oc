@@ -200,10 +200,24 @@ function limitsNoteShown(st) {
 // [98 °C] … fall back to [Stock]"), the revert window and boot apply as one
 // sentence each, and the Automation section (its rules) under them.
 
-// The prose under the watchdog's sentences: why the CPU trip sits above the
-// throttle point, and what counts as an error. `t` is strings.t.
+// The one sentence under the watchdog's settings: why the CPU trip sits
+// above the throttle point. (What counts as an error is the errors line's
+// tooltip, "safety.watchdog.errors.tip".) `t` is strings.t.
 function watchdogNote(t, throttleC) {
   return String(t("safety.watchdog.note")).replace("%1", String(throttleC))
+}
+
+// Prose with its figures in the mono, for a wrapping Text in StyledText:
+// the text HTML-escaped, each figure ("95", "−30", "1.5") wrapped in
+// <font face="`mono`">. The words and units stay in the Text's own font
+// (the sans). "The CPU throttles at 95 °C" → "The CPU throttles at <font
+// face="mono">95</font> °C".
+var FIGURE_RE = /(^|[\s(])([−\-+±]?\d[\d.,:]*)(?=$|[\s),;·%])/g
+function monoFigures(text, mono) {
+  var s = String(text === null || text === undefined ? "" : text)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  var face = String(mono || "monospace").replace(/["&<>]/g, "")
+  return s.replace(FIGURE_RE, function(m, lead, fig) { return lead + "<font face=\"" + face + "\">" + fig + "</font>" })
 }
 
 // The line under "Watchdog on": "Never tripped", "Last tripped 3 d ago ·
@@ -406,7 +420,7 @@ if (typeof module !== "undefined") {
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown,
-    watchdogNote: watchdogNote, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint,
+    watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,

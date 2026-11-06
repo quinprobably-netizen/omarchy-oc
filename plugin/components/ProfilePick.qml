@@ -69,8 +69,12 @@ Item {
     implicitWidth: pillRow.implicitWidth + Style.space(20)
     implicitHeight: pillRow.implicitHeight + Style.space(8)
     radius: Style.cornerRadius
-    color: area.containsMouse ? Qt.rgba(pick.accent.r, pick.accent.g, pick.accent.b, 0.32)
-      : Qt.rgba(pick.accent.r, pick.accent.g, pick.accent.b, 0.2)
+    // The neutral button (ActionButton primary: false): an outline, the
+    // hover fill under the pointer; accent is for the picked cell of the
+    // open strip only.
+    color: Qt.rgba(pick.foreground.r, pick.foreground.g, pick.foreground.b, area.containsMouse ? Tokens.HOVER_FILL : 0)
+    border.width: 1
+    border.color: Qt.rgba(pick.foreground.r, pick.foreground.g, pick.foreground.b, area.containsMouse ? 0.6 : 0.4)
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
     scale: area.pressed ? pick.pressScale : 1
     Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }

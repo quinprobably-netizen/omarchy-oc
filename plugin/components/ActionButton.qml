@@ -4,13 +4,16 @@ import qs.Commons
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
-// The panel's one button style.
+// The panel's buttons: exactly two styles, nothing else.
 //
-//   primary    accent fill, bold label in the background colour; lighter on
-//              hover, darker while pressed. One per decision: Keep, Apply,
-//              Start test.
-//   secondary  (primary: false) a bordered button on the rest fill, the
-//              hover fill under the pointer: Revert, Discard, Clear, Stop.
+//   primary    (primary: true) accent fill, bold label in the background
+//              colour; lighter on hover, darker while pressed. A page's ONE
+//              main action (Start test, Apply, Keep): at most one per page.
+//   neutral    (primary: false) the outlined button for every other action
+//              (Stop, Revert, Discard, Set, Add a rule, Cancel): no fill at
+//              rest, a thin foreground outline and a foreground label, the
+//              hover fill under the pointer. Never accent: give it the
+//              page's fg as `foreground`.
 //
 // Both shrink to the press scale while pressed. `hasCursor` rings it as
 // the keyboard cursor (a page's or the top bars'); Enter then sends
@@ -46,12 +49,12 @@ Rectangle {
   implicitWidth: content.implicitWidth + horizontalPadding * 2
   implicitHeight: content.implicitHeight + verticalPadding * 2
   radius: Style.cornerRadius
-  color: !primary ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.fillAlpha(hot))
+  color: !primary ? (hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.HOVER_FILL) : Qt.rgba(foreground.r, foreground.g, foreground.b, 0))
     : actionArea.pressed ? Qt.darker(accent, 1.2)
     : hot ? Qt.lighter(accent, 1.12)
     : accent
   border.width: primary ? 0 : 1
-  border.color: Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.5 : 0.35)
+  border.color: Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.6 : 0.4)
   opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
   Behavior on color { ColorAnimation { duration: Style.duration(120) } }
   scale: actionArea.pressed ? Tokens.PRESS_SCALE : 1

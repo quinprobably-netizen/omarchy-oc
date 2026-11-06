@@ -11,8 +11,8 @@ import "../lib/tokens.js" as Tokens
 // on `picked(name)` and `removed()`. `label` is daemon text (a process
 // name), so every sink is PlainText. `warn` marks a profile the rule cannot
 // apply yet (risky and never kept): a dim ring after the name (a mark, not
-// a fault) and, on hover, `warnTooltip`. `urgent` is for the remove button
-// only. `whenText` / `useText` are the sentence's words ("When", "runs,
+// a fault) and, on hover, `warnTooltip`. The pill is the neutral outlined
+// button; `urgent` is kept for callers but draws nothing. `whenText` / `useText` are the sentence's words ("When", "runs,
 // use"); `pillX` is where the pill starts, so the pills of every rule (and
 // the "Otherwise use" pick under them) form one column.
 Column {
@@ -102,9 +102,12 @@ Column {
       implicitWidth: pillRow.implicitWidth + Style.space(20)
       implicitHeight: pillRow.implicitHeight + Style.space(8)
       radius: Style.cornerRadius
-      color: rule.picking ? Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.45)
-        : pillArea.containsMouse ? Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.32)
-        : Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.2)
+      // The neutral button (ActionButton primary: false): an outline, the
+      // hover fill under the pointer (and while its picker is open);
+      // accent is for the picked cell of the strip only.
+      color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, rule.picking || pillArea.containsMouse ? Tokens.HOVER_FILL : 0)
+      border.width: 1
+      border.color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, rule.picking || pillArea.containsMouse ? 0.6 : 0.4)
       Behavior on color { ColorAnimation { duration: Style.duration(120) } }
       scale: pillArea.pressed ? Tokens.PRESS_SCALE : 1
       Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
@@ -177,7 +180,9 @@ Column {
       width: Style.space(24)
       height: Style.space(24)
       radius: Style.cornerRadius
-      color: removeArea.containsMouse ? Qt.rgba(rule.urgent.r, rule.urgent.g, rule.urgent.b, 0.18) : "transparent"
+      // A bare glyph that takes the hover fill: removing a rule is no
+      // fault, so no urgent.
+      color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, removeArea.containsMouse ? Tokens.HOVER_FILL : 0)
       Behavior on color { ColorAnimation { duration: Style.duration(120) } }
       scale: removeArea.pressed ? Tokens.PRESS_SCALE : 1
       Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
@@ -186,7 +191,7 @@ Column {
         anchors.centerIn: parent
         textFormat: Text.PlainText
         text: "✕"
-        color: removeArea.containsMouse ? rule.urgent : rule.dim
+        color: removeArea.containsMouse ? rule.foreground : rule.dim
         font.family: rule.fontFamily
         font.pixelSize: rule.fontSize
       }

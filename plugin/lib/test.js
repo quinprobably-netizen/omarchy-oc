@@ -625,16 +625,30 @@ function resultsTable(st, active, labelFn) {
   return out
 }
 
-// The History section's summary: "2 runs · last passed 7 h ago", "" with
-// none. `rows` is testHistory's (newest first); `words`: {runs: n =>
-// "%1 runs" form, pass: "last passed %1", fail: "last failed %1"}.
-function historySummary(rows, words) {
-  if (!rows || rows.length === 0) return ""
-  var n = rows.length
-  var last = rows[0]
-  var s = String(words.runs(n)).replace("%1", String(n))
-  var tail = String(last.passed ? words.pass : words.fail).replace("%1", String(last.ago || "")).trim()
-  return tail !== "" ? s + " · " + tail : s
+// The headline of a run that just ended, in the Results' verdict form:
+// "✓ 30 min", "✗ 2 min · 3 errors", "Stopped at 1:10", plus "· not
+// recorded" when the daemon kept no result. `done` is testView's done;
+// `seconds` the planned length (a pass ran all of it), `elapsed` how far
+// the run got (testView's elapsed; null unknown). `words`: {errors: n =>
+// "%1 errors" form, unrecorded: "not recorded", stopped: "Stopped at %1"}.
+// {state: "pass" | "fail" | "stopped" | "", glyph: "✓" | "✗" | "", text,
+// errors ("3 errors" or ""), note ("not recorded" or "")}: the page draws
+// the glyph in okColor / urgent, the text in fg, the errors urgent.
+function doneHeadline(done, seconds, elapsed, words) {
+  var w = words || {}
+  if (!done) return { state: "", glyph: "", text: "", errors: "", note: "" }
+  var errs = num(done.errors) || 0
+  var t = num(elapsed), planned = num(seconds)
+  var out = {
+    state: done.interrupted ? "stopped" : done.passed ? "pass" : "fail",
+    glyph: done.interrupted ? "" : done.passed ? "✓" : "✗",
+    text: "",
+    errors: errs > 0 && typeof w.errors === "function" ? String(w.errors(errs)).replace("%1", String(errs)) : "",
+    note: done.recorded ? "" : String(w.unrecorded || "")
+  }
+  if (done.interrupted) out.text = String(w.stopped || "Stopped at %1").replace("%1", t !== null ? fmtClock(t) : "").replace(/\s+$/, "").replace(/ at$/, "")
+  else out.text = fmtLength(done.passed && planned !== null ? planned : t !== null ? t : planned)
+  return out
 }
 
 // The test kind an opener asked for (root.pageArgs.kind): "percore",
@@ -745,16 +759,59 @@ function errorShares(times, total) {
   return (times || []).map(function(t) { return Math.max(0, Math.min(1, Number(t) / T)) })
 }
 
-// The trace chart's bands, by `key`, from the CPU's or the GPU's chart
-// series: the temperature, the clock and the power against its limit (the
-// PPT, or its 88 W spec) for a CPU run; the temperature and the power
-// against the PL1 for a GPU run (`gpu`), whose clock a stress kernel pins
-// and rc6 blips muddy.
-function traceBands(series, gpu) {
+// The trace chart's two bands, temperature then clock, from the CPU's or
+// the GPU's chart series (Model.cpuChartSeries / Gpu.chartSeries): the
+// questions a stress run asks are "how hot" and "does it hold its clock".
+// Power is the headline's text (tracePower), not a band. Each band is a
+// copy with its floor raised so the throttling shows instead of a flat
+// line near the top: the temperature from TRACE_TEMP_FLOOR_C, the clock
+// from half its ceiling (`limitAt`, else half the scale top). `colors`
+// {temp, clock} (optional) recolours them: the page draws the temperature
+// neutral (also when hot; the limit line says where hot is) and the clock
+// in the data tint.
+var TRACE_TEMP_FLOOR_C = 30
+function traceBands(series, gpu, colors) {
   var list = series || []
+  var c = colors || {}
   var pick = function(key) { for (var i = 0; i < list.length; i++) if (list[i] && list[i].key === key) return list[i]; return null }
-  var keys = gpu ? ["temp", "power"] : ["temp", "clock", "power"]
-  return keys.map(pick).filter(function(s) { return s !== null })
+  var out = []
+  var temp = pick("temp"), clock = pick("clock")
+  var copy = function(s) { var o = {}; for (var k in s) o[k] = s[k]; return o }
+  if (temp !== null) {
+    var t = copy(temp)
+    var tTop = num(t.max)
+    t.min = tTop !== null && tTop <= TRACE_TEMP_FLOOR_C ? num(temp.min) : TRACE_TEMP_FLOOR_C
+    if (c.temp) t.color = c.temp
+    out.push(t)
+  }
+  if (clock !== null) {
+    var k = copy(clock)
+    var ceiling = num(k.limitAt), cTop = num(k.max)
+    var floor = ceiling !== null && ceiling > 0 ? ceiling / 2 : cTop !== null && cTop > 0 ? cTop / 2 : null
+    if (floor !== null) k.min = Math.round(floor / 100) * 100
+    if (c.clock) {
+      k.color = c.clock
+      if (k.extra) { k.extra = copy(k.extra); k.extra.color = c.clock }
+    }
+    out.push(k)
+  }
+  return out
+}
+
+// The loaded part's power now, for the running headline: "84 W" from the
+// power series' newest sample, "" when there is none.
+function tracePower(series) {
+  var list = series || []
+  for (var i = 0; i < list.length; i++) {
+    var s = list[i]
+    if (!s || s.key !== "power") continue
+    var vals = s.values || []
+    for (var j = vals.length - 1; j >= 0; j--) {
+      var v = num(vals[j])
+      if (v !== null && isFinite(v)) return Math.round(v) + " W"
+    }
+  }
+  return ""
 }
 
 if (typeof module !== "undefined") {
@@ -766,7 +823,8 @@ if (typeof module !== "undefined") {
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
-    resultsTable: resultsTable, historySummary: historySummary, kindArg: kindArg,
+    TRACE_TEMP_FLOOR_C: TRACE_TEMP_FLOOR_C, tracePower: tracePower, doneHeadline: doneHeadline,
+    resultsTable: resultsTable, kindArg: kindArg,
     peaksLine: peaksLine, profileCrashes: profileCrashes, tierClocks: tierClocks, resultCoreTiles: resultCoreTiles, peaksParts: peaksParts, resultLines: resultLines, listOf: listOf
   }
 }

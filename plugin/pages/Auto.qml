@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -280,7 +281,14 @@ Column {
     property alias textColor: sentenceText.color
     default property alias control: slot.data
     property real padding: Style.space(7)
+    // Shown over the words on hover: a definition with no room on the
+    // row ("An error is a machine check or …").
+    property string tooltipText: ""
     width: parent ? parent.width : 0
+    HoverHandler { id: sentenceHover; enabled: sentence.tooltipText !== "" }
+    Controls.ToolTip.visible: sentenceHover.hovered && tooltipText !== ""
+    Controls.ToolTip.delay: 400
+    Controls.ToolTip.text: tooltipText
     implicitHeight: Math.max(words.implicitHeight, slot.childrenRect.height) + 2 * padding
     Column {
       id: words
@@ -345,7 +353,8 @@ Column {
     lineHeight: 1.1
   }
 
-  // A pill in the add-rule picker.
+  // A program in the add-rule picker: the neutral outlined button
+  // (ActionButton primary: false), smaller.
   component Pick: Rectangle {
     id: pick
     property string label: ""
@@ -353,8 +362,10 @@ Column {
     signal clicked()
     implicitWidth: pickText.implicitWidth + Style.space(20)
     implicitHeight: pickText.implicitHeight + Style.space(8)
-    radius: height / 2
-    color: pickArea.containsMouse ? page.root.hoverFill : page.root.restFill
+    radius: Style.cornerRadius
+    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, pickArea.containsMouse ? Tokens.HOVER_FILL : 0)
+    border.width: 1
+    border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, pickArea.containsMouse ? 0.6 : 0.4)
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
     scale: pickArea.pressed ? page.root.pressScale : 1
     Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
@@ -422,7 +433,8 @@ Column {
           anchors.verticalCenter: titleBlock.verticalCenter
           textFormat: Text.PlainText
           text: "󰕥"
-          color: page.wdOn ? page.accent : page.dim
+          // The switch beside it carries the accent; the shield is a mark.
+          color: page.wdOn ? page.fg : page.dim
           font.family: page.fontFamily
           font.pixelSize: Math.round(page.root.typeTitle * 1.35)
         }
@@ -449,8 +461,9 @@ Column {
             visible: text !== ""
             width: parent.width
             wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: Auto.tripLine(page.strings.t, page.lastTrip)
+            // Figures in the mono, words and units in the sans.
+            textFormat: Text.StyledText
+            text: Auto.monoFigures(Auto.tripLine(page.strings.t, page.lastTrip), page.fontFamily)
             color: page.dim
             font.family: page.sans
             font.pixelSize: page.root.typeSmall
@@ -490,12 +503,14 @@ Column {
           Stepper {
             id: cpuTripStepper
             hasCursor: page.focused === cpuTripStepper
-            valueWidth: Style.space(58)
+            valueWidth: Style.space(52)
             value: page.wdCpuC
             valueText: Auto.fmtTempC(value)
             from: Auto.WATCHDOG_BOUNDS.cpu_max_c[0]
             to: Auto.cpuTripMax(page.st)
-            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+            // The revert window's strip's size: the two read as one kind.
+            fontSize: page.root.typeSmall
             onChanged: function(v) { page.stepWatchdog("cpu_max_c", v) }
           }
         }
@@ -504,7 +519,7 @@ Column {
           Stepper {
             id: gpuTripStepper
             hasCursor: page.focused === gpuTripStepper
-            valueWidth: Style.space(58)
+            valueWidth: Style.space(52)
             value: Auto.watchdogShown(page.wdEdits, page.wd, "gpu_max_c")
             valueText: Auto.fmtTempC(value)
             from: Auto.WATCHDOG_BOUNDS.gpu_max_c[0]
@@ -512,7 +527,9 @@ Column {
             // The trip works, but xe reports no throttle point to check it
             // against: said on hover.
             tooltipText: page.strings.t("auto.watchdog.gpu.note")
-            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+            // The revert window's strip's size: the two read as one kind.
+            fontSize: page.root.typeSmall
             onChanged: function(v) { page.stepWatchdog("gpu_max_c", v) }
           }
         }
@@ -521,30 +538,33 @@ Column {
           Stepper {
             id: secondsStepper
             hasCursor: page.focused === secondsStepper
-            valueWidth: Style.space(58)
+            valueWidth: Style.space(52)
             value: Auto.watchdogShown(page.wdEdits, page.wd, "seconds")
             valueText: value + " s"
             from: Auto.WATCHDOG_BOUNDS.seconds[0]
             to: Auto.WATCHDOG_BOUNDS.seconds[1]
-            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+            // The revert window's strip's size: the two read as one kind.
+            fontSize: page.root.typeSmall
             onChanged: function(v) { page.stepWatchdog("seconds", v) }
           }
         }
-        // What the daemon counts as an error is in the note under the
-        // card. A kernel count above 0 (status.health) is a real fault and
-        // names its kind, in urgent, beside the switch: "2 MCE · 1 GPU reset".
+        // What the daemon counts as an error is the line's tooltip. A
+        // kernel count above 0 (status.health) is a real fault and names
+        // its kind, in urgent, beside the switch: "2 MCE · 1 GPU reset".
         Sentence {
           text: page.strings.t("safety.watchdog.errors")
+          tooltipText: page.strings.t("safety.watchdog.errors.tip")
           Row {
             spacing: Style.space(10)
             Text {
               visible: text !== ""
               anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: page.errorCounts === null ? "" : [
+              textFormat: Text.StyledText
+              text: page.errorCounts === null ? "" : Auto.monoFigures([
                 page.errorCounts.mce > 0 ? page.strings.t("auto.health.mce").arg(page.errorCounts.mce) : "",
                 page.errorCounts.gpu > 0 ? page.strings.tn("auto.health.gpu", page.errorCounts.gpu).arg(page.errorCounts.gpu) : ""
-              ].filter(function(s) { return s !== "" }).join(" · ")
+              ].filter(function(s) { return s !== "" }).join(" · "), page.fontFamily)
               color: page.urgent
               font.family: page.sans
               font.pixelSize: page.root.typeSmall
@@ -578,7 +598,11 @@ Column {
         }
 
         Item { width: 1; height: Style.space(6) }
-        Note { text: Auto.watchdogNote(page.strings.t, page.cpuThrottleC) }
+        // One sentence: why the CPU trip sits above the throttle point.
+        Note {
+          textFormat: Text.StyledText
+          text: Auto.monoFigures(Auto.watchdogNote(page.strings.t, page.cpuThrottleC), page.fontFamily)
+        }
       }
     }
   }
