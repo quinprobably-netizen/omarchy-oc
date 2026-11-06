@@ -5,16 +5,19 @@ import "../lib/auto.js" as Auto
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 
-// The page's one compact "pick a profile" control: a square-cornered pill
-// showing the current choice. A click swaps the pick-one strip into its
-// place; a pick, Esc, Enter or the pointer leaving puts the pill back.
+// The Safety page's one compact "pick a profile" control: a pill showing
+// the current choice and a chevron. A click swaps the pick-one strip into
+// its place; a pick, Esc, Enter or the pointer leaving puts the pill back.
 // Keyboard (lib/focus.js): Enter opens and closes the strip, Left/Right
 // step the choice whether it is open or not.
 //
 // `options` is Auto.profileOptions-shaped ({value, label[, warn]}); `live`
 // is the real value. The caller acts on `picked(value)`; the choice just
 // made shows at once until `live` agrees (the daemon echoes it up to ~1 s
-// later) or 1.5 s pass.
+// later) or 1.5 s pass. `fontFamily` / `fontSize` set the label (the sans
+// and root.typeSmall on the A+B pages); `glyphFamily` the chevron's font
+// (the bar's mono, a Nerd Font). Anchored by its right edge, the open
+// strip grows leftwards.
 Item {
   id: pick
 
@@ -24,6 +27,8 @@ Item {
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
   property string fontFamily: Style.font.family
+  property real fontSize: Style.font.caption
+  property string glyphFamily: Style.font.family
   property bool hasCursor: false
   property bool warnMarks: false
   property real pressScale: Tokens.PRESS_SCALE
@@ -34,6 +39,7 @@ Item {
   property string requested: ""
   readonly property string shown: requested !== "" ? requested : live
   readonly property bool keyEnabled: options.length > 0
+  readonly property color dim: Qt.darker(foreground, 1.4)
 
   implicitWidth: picking ? strip.implicitWidth : pill.implicitWidth
   implicitHeight: Math.max(pill.implicitHeight, strip.implicitHeight)
@@ -60,24 +66,37 @@ Item {
     id: pill
     visible: !pick.picking
     anchors.verticalCenter: parent.verticalCenter
-    implicitWidth: pillText.implicitWidth + Style.space(18)
-    implicitHeight: pillText.implicitHeight + Style.space(6)
+    implicitWidth: pillRow.implicitWidth + Style.space(20)
+    implicitHeight: pillRow.implicitHeight + Style.space(8)
     radius: Style.cornerRadius
-    color: area.containsMouse ? Qt.rgba(pick.accent.r, pick.accent.g, pick.accent.b, 0.4)
-      : Qt.rgba(pick.accent.r, pick.accent.g, pick.accent.b, 0.25)
+    color: area.containsMouse ? Qt.rgba(pick.accent.r, pick.accent.g, pick.accent.b, 0.32)
+      : Qt.rgba(pick.accent.r, pick.accent.g, pick.accent.b, 0.2)
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
     scale: area.pressed ? pick.pressScale : 1
     Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     CursorRing { visible: pick.hasCursor; baseRadius: pill.radius; foreground: pick.foreground; accent: pick.accent }
-    Text {
-      id: pillText
+    // The choice, then a chevron: the pill says "click to pick".
+    Row {
+      id: pillRow
       anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: Auto.optionLabel(pick.options, pick.shown)
-      color: pick.foreground
-      font.family: pick.fontFamily
-      font.pixelSize: Style.font.caption
-      font.bold: true
+      spacing: Style.space(6)
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: Auto.optionLabel(pick.options, pick.shown)
+        color: pick.foreground
+        font.family: pick.fontFamily
+        font.pixelSize: pick.fontSize
+        font.weight: Font.Medium
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: "󰅀"
+        color: pick.dim
+        font.family: pick.glyphFamily
+        font.pixelSize: Math.round(pick.fontSize * 0.9)
+      }
     }
     MouseArea {
       id: area
@@ -96,7 +115,7 @@ Item {
     value: pick.shown
     warnMarks: pick.warnMarks
     urgent: pick.urgent
-    foreground: pick.foreground; accent: pick.accent; fontFamily: pick.fontFamily
+    foreground: pick.foreground; accent: pick.accent; fontFamily: pick.fontFamily; fontSize: pick.fontSize
     onChanged: function(v) { pick.choose(v) }
   }
 }

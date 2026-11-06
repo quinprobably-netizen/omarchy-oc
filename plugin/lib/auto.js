@@ -194,22 +194,46 @@ function limitsNoteShown(st) {
   return limitsStickOnFallback(st) && activeSetsSmuLimits(st)
 }
 
-// The Safety heading's "?": the section's one place for help prose, one
-// line per row with the row's label in front ("Apply at boot: kept
-// profiles only. …", "Revert after: how long a risky profile runs …").
-// `t` is the page's translator (strings.t). The watchdog line says why
-// the CPU trip sits above the throttle point.
-function safetyInfo(t, st, throttleC) {
-  function line(labelKey, text) {
-    var s = String(text)
-    return t(labelKey) + ": " + s.charAt(0).toLowerCase() + s.substring(1)
-  }
-  var lines = [line("auto.boot", t("auto.boot.info"))]
-  lines.push(line("auto.watchdog", String(t("auto.watchdog.cpu.at")).replace("%1", String(throttleC))))
-  lines.push(line("auto.watchdog.errors", t("auto.watchdog.errors.info")))
-  lines.push(line("auto.watchdog.fallback", t("auto.watchdog.fallback.info") + (limitsStickOnFallback(st) ? " " + t("auto.watchdog.fallback.hint") : "")))
-  lines.push(line("auto.confirm", t("auto.confirm.info")))
-  return lines.join("\n")
+// ---- the Safety page -------------------------------------------------------
+//
+// The page reads as sentences: the watchdog card ("If the CPU stays above
+// [98 °C] … fall back to [Stock]"), the revert window and boot apply as one
+// sentence each, and the Automation section (its rules) under them.
+
+// The prose under the watchdog's sentences: why the CPU trip sits above the
+// throttle point, and what counts as an error. `t` is strings.t.
+function watchdogNote(t, throttleC) {
+  return String(t("safety.watchdog.note")).replace("%1", String(throttleC))
+}
+
+// The line under "Watchdog on": "Never tripped", "Last tripped 3 d ago ·
+// CPU 96 °C → Stock", or "" (a daemon that keeps no record). `last` is
+// lastTrip(); `t` is strings.t.
+function tripLine(t, last) {
+  if (!last || last.state === "") return ""
+  if (last.state === "never") return String(t("safety.watchdog.never"))
+  return String(t("safety.watchdog.tripped")).replace("%1", String(last.text))
+}
+
+// The Automation section's summary: "No rules · Auto off", "2 rules · Auto
+// on", "1 rule · Auto → Max" (a rule's profile is in force). `t`/`tn` are
+// strings.t / strings.tn; `autoLabel` is the auto profile's shown name.
+function automationSummary(t, tn, st, autoLabel) {
+  var n = st && st.rules && st.rules.length !== undefined ? st.rules.length : 0
+  var on = !!(st && st.auto_switch)
+  var count = n > 0 ? String(tn("safety.rules", n)).replace("%1", String(n)) : String(t("safety.rules.none"))
+  var state = !on ? t("safety.auto.off")
+    : st.auto_profile && autoLabel ? String(t("safety.auto.to")).replace("%1", String(autoLabel))
+    : t("safety.auto.on")
+  return count + " · " + state
+}
+
+// The boot sentence's hint: which profile boot applies (the default
+// profile, `base`) and that it must have been kept. "" without a status.
+function bootHint(t, st, baseLabel) {
+  if (!st) return ""
+  if (String(st.base || "stock") === "stock") return String(t("safety.boot.stock"))
+  return String(t("safety.boot.hint")).replace("%1", String(baseLabel))
 }
 
 // The edits the daemon has not caught up with yet.
@@ -381,7 +405,8 @@ if (typeof module !== "undefined") {
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
     watchdogLine: watchdogLine, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
-    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown, safetyInfo: safetyInfo,
+    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown,
+    watchdogNote: watchdogNote, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,

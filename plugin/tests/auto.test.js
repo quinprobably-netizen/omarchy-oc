@@ -130,10 +130,10 @@ test("the watchdog's strings: why the CPU trip sits above the limit, and what an
   // revert every overclock mid-load, so there is no "can't fire" advice or Set fix.
   assert.equal(strings["auto.watchdog.cpu.cant"], undefined)
   assert.equal(strings["auto.watchdog.cpu.set"], undefined)
-  assert.match(strings["auto.watchdog.cpu.at"], /above the %1 °C limit.*only if that limit stops holding/)
+  assert.match(strings["safety.watchdog.note"], /holds itself at %1 °C under load, so a trip above that fires only if that limit stops holding/)
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
-  // Said on hover (the "?" after the toggle), not on screen.
-  assert.match(strings["auto.watchdog.errors.info"], /MCE or a GPU reset/)
+  // Said once, in the note under the watchdog's sentences.
+  assert.match(strings["safety.watchdog.note"], /machine check or a GPU reset while an overclock is on/)
   assert.equal(strings["auto.watchdog.errors.hint"], undefined, "no on-screen hint")
   assert.equal(strings["auto.watchdog.errors.hint.short"], undefined)
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
@@ -145,36 +145,43 @@ test("no can't-fire line: a trip above the throttle point is the intended settin
   assert.ok(!/highlight: page\.cpuTrip/.test(page), "the stepper value keeps its normal colour")
 })
 
-test("one '?' per section, in the heading: no InfoTip beside a row or a button", () => {
+test("Safety page: no '?' glyphs; the help is prose on the page (the watchdog note, the Automation well)", () => {
   const fs = require("fs"), path = require("path")
   for (const f of ["../pages/Auto.qml", "../pages/Fans.qml"]) {
     const page = fs.readFileSync(path.join(__dirname, f), "utf8")
-    assert.equal((page.match(/InfoTip\s*\{/g) || []).length, 0, f + " draws its ? through SectionLabel.info only")
+    assert.equal((page.match(/InfoTip\s*\{/g) || []).length, 0, f + " has no loose InfoTip")
   }
   const page = fs.readFileSync(path.join(__dirname, "../pages/Auto.qml"), "utf8")
-  assert.equal((page.match(/^\s+info: /gm) || []).length, 2, "Rules and Safety: one info each")
+  assert.ok(!/SectionLabel/.test(page), "no old section headings")
+  assert.equal((page.match(/^\s+info: /gm) || []).length, 1, "the Automation Section's info only")
+  assert.match(page, /Auto\.watchdogNote\(/, "the watchdog's explanation is on the card")
 })
 
-test("safetyInfo: the Safety heading's ?, one line per row", () => {
+test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's sentences", () => {
   const strings = require("../i18n/en.json")
   const t = k => strings[k]
-  const stuck = { caps: { smu: true, pm_table: false }, smu: { stock: null } }
-  const lines = A.safetyInfo(t, stuck, 95).split("\n")
-  assert.deepEqual(lines.map(l => l.split(":")[0]), ["Apply at boot", "Watchdog", "On MCE / GPU reset", "Fall back to", "Revert unkept after"])
-  assert.equal(lines[0], "Apply at boot: kept profiles only. Kept: Keep pressed before its revert window ran out; a stress test does not count.")
-  assert.match(lines[4], /^Revert unkept after: how long a risky profile runs before it reverts on its own, unless Keep is pressed/, "the row's explanation is in the ?")
-  assert.equal(lines[1], "Watchdog: the CPU trip sits above the 95 °C limit the CPU holds under load, so it fires only if that limit stops holding.")
-  assert.match(lines[3], /trip or an error.*power limits stay until reboot/, "what a fallback cannot undo, on this machine")
-  assert.match(lines[4], /risky profile/)
-  const restores = A.safetyInfo(t, { caps: { smu: true, pm_table: true }, smu: { stock: {} } }, 95)
-  assert.ok(!/power limits stay/.test(restores), "stock limits known: nothing sticks")
+  const tn = (k, n) => { const v = strings[k]; return typeof v === "object" ? (n === 1 ? v.one : v.other) : v }
+  assert.match(A.watchdogNote(t, 95), /^The CPU holds itself at 95 °C under load/)
+  assert.match(A.watchdogNote(t, 95), /machine check or a GPU reset/)
+  assert.equal(A.tripLine(t, { state: "", text: "" }), "", "a daemon without a record: nothing")
+  assert.equal(A.tripLine(t, { state: "never", text: "" }), "Never tripped")
+  assert.equal(A.tripLine(t, { state: "trip", text: "3 d ago · CPU 96 °C → Stock" }), "Last tripped 3 d ago · CPU 96 °C → Stock")
+  assert.equal(A.automationSummary(t, tn, { rules: [], auto_switch: false }, ""), "No rules · Auto off")
+  assert.equal(A.automationSummary(t, tn, { rules: [{}, {}], auto_switch: true }, ""), "2 rules · Auto on")
+  assert.equal(A.automationSummary(t, tn, { rules: [{}], auto_switch: true, auto_profile: "max" }, "Max"), "1 rule · Auto → Max")
+  assert.equal(A.automationSummary(t, tn, null, ""), "No rules · Auto off")
+  assert.equal(A.bootHint(t, null, ""), "")
+  assert.equal(A.bootHint(t, { base: "stock" }, "Stock"), strings["safety.boot.stock"])
+  assert.equal(A.bootHint(t, { base: "performance" }, "Perf"), "Perf, if you kept it; a passed test doesn't count")
+  // The fallback hint is the sentence's, only where limits stick.
+  assert.match(strings["auto.watchdog.fallback.hint"], /power limits stay until reboot/)
+  assert.equal(A.safetyInfo, undefined, "the one '?' paragraph is gone")
 })
 
 test("hints are one short fact each (≤ 20 characters); explanations moved behind the '?'", () => {
   const strings = require("../i18n/en.json")
   // "instant" is the default: no heading carries it.
   assert.equal(strings["auto.instant"], undefined)
-  assert.ok(strings["auto.watchdog.fallback.note"].length <= 30)
   // Gone from the screen: on-screen explanations and the "applies now" variant.
   for (const k of ["auto.rules.hint", "auto.add.hint", "auto.boot.hint", "auto.boot.note", "auto.safety.hint", "auto.confirm.hint",
     "auto.otherwise.hint", "auto.watchdog.fallback.when"]) {
@@ -183,10 +190,10 @@ test("hints are one short fact each (≤ 20 characters); explanations moved behi
   // Their content lives in the info texts.
   assert.match(strings["auto.rules.info"], /first match wins/)
   assert.match(strings["auto.rules.info"], /running/)
-  assert.match(strings["auto.boot.info"], /^Kept profiles only\. Kept: Keep pressed before its revert window ran out; a stress test does not count\.$/)
-  assert.match(strings["auto.confirm.info"], /risky profile/)
-  assert.match(strings["auto.watchdog.fallback.info"], /trip or an error/)
-  assert.equal(strings["auto.otherwise"], "Default profile")
+  // The rest is said by the sentences themselves (and their hints).
+  assert.match(strings["safety.boot.hint"], /if you kept it/)
+  assert.match(strings["safety.revert"], /risky profile/)
+  assert.equal(strings["safety.watchdog.fallback"], "fall back to")
   assert.equal(strings["auto.rules.none"], "No rules yet")
 })
 
@@ -199,31 +206,33 @@ test("the profile pickers are pick-one strips, not the Overview's apply chips", 
   for (const m of page.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
 })
 
-test("the Auto switch is the Rules heading's right side; the header's right slot and the rules hints are gone", () => {
+test("Safety page layout: the watchdog card, two sentences, then Automation; the header's right slot is empty", () => {
   const strings = require("../i18n/en.json")
   assert.equal(A.rulesHint, undefined, "the switch itself says whether the rules run")
   assert.equal(strings["auto.rules.hint.off"], undefined)
   assert.equal(strings["auto.rules.hint"], undefined, "'first match wins' lives in auto.rules.info")
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
-  const header = page.slice(page.indexOf("PageHeader {"), page.indexOf("// ---- rules ----"))
+  const header = page.slice(page.indexOf("PageHeader {"), page.indexOf("// ---- the watchdog card"))
   assert.ok(!/Toggle/.test(header), "nothing in the header's right slot")
-  const rulesAt = page.indexOf("// ---- rules ----")
-  const rules = page.slice(rulesAt, page.indexOf("id: ruleRepeater", rulesAt))
-  assert.match(rules, /SectionLabel \{[^]*id: autoToggle[^]*anchors\.right: parent\.right/, "the Auto toggle inside the Rules SectionLabel, on its right")
-  assert.ok(!/hint:/.test(rules), "no hint beside the switch")
-  // The caption takes the Overview strip's form: the base, then the state.
-  assert.equal(strings["auto.caption.off"], "%1 · Auto off")
-  assert.equal(strings["auto.caption.idle"], "%1 · Auto on")
-  assert.equal(strings["auto.caption.on"], "Auto → %1")
-  assert.equal(strings["auto.confirm"], "Revert unkept after")
+  const order = ["id: watchdogToggle", "id: cpuTripStepper", "id: gpuTripStepper", "id: secondsStepper", "id: errorsToggle",
+    "id: fallbackPick", "id: confirmSeg", "id: bootToggle", "id: autoSection", "id: autoToggle", "id: ruleRepeater", "id: otherwisePick", "id: addButton"]
+  const at = order.map(k => page.indexOf(k))
+  assert.ok(at.every(i => i > 0), "every control is still on the page")
+  assert.deepEqual(at.slice().sort((a, b) => a - b), at, "reading order: safety net first, rules second")
+  // The labels are sentences now, not terse (and elided) labels.
+  assert.equal(strings["safety.watchdog.cpu"], "If the CPU stays above")
+  assert.equal(strings["safety.revert"], "Revert a risky profile unless kept within")
+  assert.equal(strings["safety.otherwise"], "Otherwise use")
+  for (const k of ["auto.otherwise", "auto.confirm", "auto.watchdog.errors", "auto.safety", "auto.watchdog.trips"]) {
+    assert.equal(strings[k], undefined, k + " (a terse label) is gone")
+  }
 })
 
 test("boot vocabulary: kept, never confirmed, with the info saying what kept means", () => {
   const strings = require("../i18n/en.json")
-  assert.match(strings["auto.boot.info"], /^Kept profiles only/)
-  assert.match(strings["auto.boot.info"], /Kept: Keep pressed before its revert window ran out; a stress test does not count\./)
+  assert.match(strings["safety.boot.hint"], /^%1, if you kept it; a passed test doesn't count$/)
   for (const k of Object.keys(strings)) {
-    if (k.indexOf("auto.") === 0) assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
+    if (k.indexOf("auto.") === 0 || k.indexOf("safety.") === 0) assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
   }
 })
 

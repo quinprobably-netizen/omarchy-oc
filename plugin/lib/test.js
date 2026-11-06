@@ -593,6 +593,61 @@ function testHistory(st, labelFn) {
   return out
 }
 
+// The Results table: one line per profile with a recorded result, each
+// with its CPU and GPU result (resultRow, or null), the active profile
+// first (listed even untested, unless it is Stock, the baseline), the rest
+// newest result first. [{name, label, active, cpu, gpu, ago, crashes}];
+// `ago` is the newest result's.
+function resultsTable(st, active, labelFn) {
+  var profiles = st && st.profiles ? st.profiles : []
+  var now = st ? st.time : null
+  var out = []
+  for (var i = 0; i < profiles.length; i++) {
+    var p = profiles[i]
+    if (!p) continue
+    var cpu = p.cpu_test && typeof p.cpu_test === "object" ? resultRow(p, "cpu", p.cpu_test, now, labelFn) : null
+    var gpu = p.gpu_test && typeof p.gpu_test === "object" ? resultRow(p, "gpu", p.gpu_test, now, labelFn) : null
+    var isActive = String(p.name) === String(active)
+    if (cpu === null && gpu === null && !(isActive && String(p.name) !== "stock")) continue
+    var newest = cpu === null ? gpu : gpu === null ? cpu : (gpu.time > cpu.time ? gpu : cpu)
+    out.push({
+      name: String(p.name),
+      label: plain(typeof labelFn === "function" ? labelFn(p.name) : p.name),
+      active: isActive,
+      cpu: cpu,
+      gpu: gpu,
+      time: newest ? newest.time : 0,
+      ago: newest ? newest.ago : "",
+      crashes: profileCrashes(st, p.name)
+    })
+  }
+  out.sort(function(a, b) { return a.active !== b.active ? (a.active ? -1 : 1) : b.time - a.time })
+  return out
+}
+
+// The History section's summary: "2 runs · last passed 7 h ago", "" with
+// none. `rows` is testHistory's (newest first); `words`: {runs: n =>
+// "%1 runs" form, pass: "last passed %1", fail: "last failed %1"}.
+function historySummary(rows, words) {
+  if (!rows || rows.length === 0) return ""
+  var n = rows.length
+  var last = rows[0]
+  var s = String(words.runs(n)).replace("%1", String(n))
+  var tail = String(last.passed ? words.pass : words.fail).replace("%1", String(last.ago || "")).trim()
+  return tail !== "" ? s + " · " + tail : s
+}
+
+// The test kind an opener asked for (root.pageArgs.kind): "percore",
+// "per-core" or "cpu-per-core" is the per-core CPU test, "cpu"/"all" the
+// all-core one, "gpu" the GPU one; anything else "" (the profile's default).
+function kindArg(args) {
+  var k = args && typeof args === "object" && args.kind !== undefined && args.kind !== null ? String(args.kind).toLowerCase() : ""
+  if (k === "percore" || k === "per-core" || k === "cpu-per-core") return "cpu-per-core"
+  if (k === "cpu" || k === "all" || k === "allcore" || k === "all-core") return "cpu"
+  if (k === "gpu") return "gpu"
+  return ""
+}
+
 // ---- the live trace (components/RunBar.qml and the chart over it) ----------
 
 // The phases of a `cpu-per-core` run on its progress bar, as shares of
@@ -711,6 +766,7 @@ if (typeof module !== "undefined") {
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
+    resultsTable: resultsTable, historySummary: historySummary, kindArg: kindArg,
     peaksLine: peaksLine, profileCrashes: profileCrashes, tierClocks: tierClocks, resultCoreTiles: resultCoreTiles, peaksParts: peaksParts, resultLines: resultLines, listOf: listOf
   }
 }

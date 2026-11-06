@@ -4,13 +4,17 @@ import qs.Commons
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
-// One automation rule: "‹when›   [profile]   ✕". Clicking the profile pill
-// unfolds a picker under the row. The caller owns the values: bind `label`,
-// `profile` and `profiles`, act on `picked(name)` and `removed()`.
-// `label` is daemon text (a process name), so every sink is PlainText.
-// `warn` marks a profile the rule cannot apply yet (risky and never kept):
-// the pill carries Chip's dim ring after the name (a mark, not a fault)
-// and, on hover, `warnTooltip`. `urgent` is for the remove button only.
+// One automation rule, read as the sentence it is: "When ‹Any Steam game›
+// runs, use [Max ⌄]  ✕". No box: the rule sits in the Automation section's
+// well. Clicking the profile pill unfolds a pick-one strip under the row.
+// The caller owns the values: bind `label`, `profile` and `profiles`, act
+// on `picked(name)` and `removed()`. `label` is daemon text (a process
+// name), so every sink is PlainText. `warn` marks a profile the rule cannot
+// apply yet (risky and never kept): a dim ring after the name (a mark, not
+// a fault) and, on hover, `warnTooltip`. `urgent` is for the remove button
+// only. `whenText` / `useText` are the sentence's words ("When", "runs,
+// use"); `pillX` is where the pill starts, so the pills of every rule (and
+// the "Otherwise use" pick under them) form one column.
 Column {
   id: rule
 
@@ -21,10 +25,15 @@ Column {
   property string removeTooltip: ""
   property bool warn: false
   property string warnTooltip: ""
+  property string whenText: "When"
+  property string useText: "runs, use"
+  property real pillX: Style.space(260)
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
   property string fontFamily: Style.font.family
+  property real fontSize: Style.font.bodySmall
+  property string glyphFamily: Style.font.family
   // Owned by the caller too (the page keeps which row is open, so a
   // rebuilt delegate comes back open): bind it and act on `toggled()`.
   property bool picking: false
@@ -40,150 +49,176 @@ Column {
   spacing: 0
   opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
-  Rectangle {
+  Item {
+    id: line
     width: parent.width
-    implicitHeight: line.implicitHeight + Style.space(10)
-    radius: Style.cornerRadius
-    color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, Tokens.REST_FILL)
+    implicitHeight: Math.max(pill.implicitHeight, words.implicitHeight) + Style.space(10)
 
-    CursorRing { visible: rule.hasCursor; baseRadius: parent.radius; foreground: rule.foreground; accent: rule.accent }
+    CursorRing { visible: rule.hasCursor; baseRadius: Style.cornerRadius; foreground: rule.foreground; accent: rule.accent }
 
+    // "When ‹program› runs, use": the program in fg medium, the joining
+    // words dim; the program elides before the pill's column.
     Row {
-      id: line
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.margins: Style.space(8)
+      id: words
       anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(8)
-
+      width: rule.pillX - Style.space(10)
+      spacing: Style.space(5)
       Text {
-        width: parent.width - pill.width - remove.width - parent.spacing * 2
+        id: whenWord
         anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: rule.whenText
+        color: rule.dim
+        font.family: rule.fontFamily
+        font.pixelSize: rule.fontSize
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, words.width - whenWord.implicitWidth - useWord.implicitWidth - 2 * words.spacing)
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: rule.label
         color: rule.foreground
         font.family: rule.fontFamily
-        font.pixelSize: Style.font.bodySmall
+        font.pixelSize: rule.fontSize
+        font.weight: Font.Medium
       }
-
-      // The profile pill: accent fill, opens the picker.
-      Rectangle {
-        id: pill
+      Text {
+        id: useWord
         anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: pillText.implicitWidth + Style.space(18) + (rule.warn ? warnRing.width + Style.space(4) : 0)
-        implicitHeight: pillText.implicitHeight + Style.space(6)
-        radius: Style.cornerRadius
-        color: rule.picking ? rule.accent
-          : pillArea.containsMouse ? Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.4)
-          : Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.25)
-        Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-        scale: pillArea.pressed ? Tokens.PRESS_SCALE : 1
-        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+        textFormat: Text.PlainText
+        text: rule.useText
+        color: rule.dim
+        font.family: rule.fontFamily
+        font.pixelSize: rule.fontSize
+      }
+    }
 
+    // The profile pill: opens the picker.
+    Rectangle {
+      id: pill
+      x: rule.pillX
+      anchors.verticalCenter: parent.verticalCenter
+      implicitWidth: pillRow.implicitWidth + Style.space(20)
+      implicitHeight: pillRow.implicitHeight + Style.space(8)
+      radius: Style.cornerRadius
+      color: rule.picking ? Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.45)
+        : pillArea.containsMouse ? Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.32)
+        : Qt.rgba(rule.accent.r, rule.accent.g, rule.accent.b, 0.2)
+      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      scale: pillArea.pressed ? Tokens.PRESS_SCALE : 1
+      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+
+      Row {
+        id: pillRow
+        anchors.centerIn: parent
+        spacing: Style.space(6)
         Text {
-          id: pillText
           anchors.verticalCenter: parent.verticalCenter
-          x: Style.space(9)
           textFormat: Text.PlainText
           text: rule.profileLabel
-          color: rule.picking ? Commons.Color.background : rule.foreground
+          color: rule.foreground
           font.family: rule.fontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: true
+          font.pixelSize: rule.fontSize
+          font.weight: Font.Medium
         }
         // Risky and never kept: the dim ring Chip draws (a mark, not a
         // fill and not a fault).
         Rectangle {
-          id: warnRing
           visible: rule.warn
+          anchors.verticalCenter: parent.verticalCenter
           width: Style.space(8)
           height: width
           radius: width / 2
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.left: pillText.right
-          anchors.leftMargin: Style.space(4)
           color: "transparent"
           border.width: Math.max(1, Style.space(1.5))
-          border.color: rule.picking ? Commons.Color.background : rule.dim
+          border.color: rule.dim
         }
-        MouseArea {
-          id: pillArea
-          anchors.fill: parent
-          enabled: rule.enabled
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: rule.toggled()
-        }
-        ToolTip {
-          visible: rule.warn && rule.warnTooltip !== "" && pillArea.containsMouse
-          text: rule.warnTooltip
-          delay: 400
-          contentItem: Text {
-            textFormat: Text.PlainText
-            text: rule.warnTooltip
-            color: Commons.Color.tooltip.text
-            font.family: rule.fontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-          background: Rectangle {
-            color: Commons.Color.tooltip.background
-            border.width: 1
-            border.color: Commons.Color.tooltip.border
-          }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: rule.picking ? "󰅃" : "󰅀"
+          color: rule.dim
+          font.family: rule.glyphFamily
+          font.pixelSize: Math.round(rule.fontSize * 0.9)
         }
       }
-
-      Rectangle {
-        id: remove
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(22)
-        height: Style.space(22)
-        radius: Style.cornerRadius
-        color: removeArea.containsMouse ? Qt.rgba(rule.urgent.r, rule.urgent.g, rule.urgent.b, 0.18) : "transparent"
-        Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-        scale: removeArea.pressed ? Tokens.PRESS_SCALE : 1
-        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-
-        Text {
-          anchors.centerIn: parent
+      MouseArea {
+        id: pillArea
+        anchors.fill: parent
+        enabled: rule.enabled
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: rule.toggled()
+      }
+      ToolTip {
+        visible: rule.warn && rule.warnTooltip !== "" && pillArea.containsMouse
+        text: rule.warnTooltip
+        delay: 400
+        contentItem: Text {
           textFormat: Text.PlainText
-          text: "✕"
-          color: removeArea.containsMouse ? rule.urgent : rule.dim
+          text: rule.warnTooltip
+          color: Commons.Color.tooltip.text
           font.family: rule.fontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: true
+          font.pixelSize: Style.font.bodySmall
         }
-        MouseArea {
-          id: removeArea
-          anchors.fill: parent
-          enabled: rule.enabled
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: rule.removed()
+        background: Rectangle {
+          color: Commons.Color.tooltip.background
+          border.width: 1
+          border.color: Commons.Color.tooltip.border
         }
-        ToolTip {
-          visible: rule.removeTooltip !== "" && removeArea.containsMouse
+      }
+    }
+
+    Rectangle {
+      id: remove
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(24)
+      height: Style.space(24)
+      radius: Style.cornerRadius
+      color: removeArea.containsMouse ? Qt.rgba(rule.urgent.r, rule.urgent.g, rule.urgent.b, 0.18) : "transparent"
+      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      scale: removeArea.pressed ? Tokens.PRESS_SCALE : 1
+      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+
+      Text {
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: "✕"
+        color: removeArea.containsMouse ? rule.urgent : rule.dim
+        font.family: rule.fontFamily
+        font.pixelSize: rule.fontSize
+      }
+      MouseArea {
+        id: removeArea
+        anchors.fill: parent
+        enabled: rule.enabled
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: rule.removed()
+      }
+      ToolTip {
+        visible: rule.removeTooltip !== "" && removeArea.containsMouse
+        text: rule.removeTooltip
+        delay: 400
+        contentItem: Text {
+          textFormat: Text.PlainText
           text: rule.removeTooltip
-          delay: 400
-          contentItem: Text {
-            textFormat: Text.PlainText
-            text: rule.removeTooltip
-            color: Commons.Color.tooltip.text
-            font.family: rule.fontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-          background: Rectangle {
-            color: Commons.Color.tooltip.background
-            border.width: 1
-            border.color: Commons.Color.tooltip.border
-          }
+          color: Commons.Color.tooltip.text
+          font.family: rule.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
+        background: Rectangle {
+          color: Commons.Color.tooltip.background
+          border.width: 1
+          border.color: Commons.Color.tooltip.border
         }
       }
     }
   }
 
-  // The picker unfolds under the row (Style.duration, ease-out).
+  // The picker unfolds under the row, under the pill's column.
   Item {
     width: parent.width
     implicitHeight: rule.picking ? picker.implicitHeight + Style.space(6) : 0
@@ -193,8 +228,8 @@ Column {
 
     Segmented {
       id: picker
-      x: Style.space(8)
-      y: Style.space(6)
+      x: Math.max(0, Math.min(rule.pillX, parent.width - implicitWidth))
+      y: Style.space(2)
       options: rule.profiles
       // A never-kept risky profile: the dim ring, as on the Overview chips.
       warnMarks: true
@@ -203,7 +238,7 @@ Column {
       enabled: rule.enabled
       opacity: rule.picking ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: Style.duration(rule.picking ? 160 : 120); easing.type: Easing.OutCubic } }
-      foreground: rule.foreground; accent: rule.accent; fontFamily: rule.fontFamily
+      foreground: rule.foreground; accent: rule.accent; fontFamily: rule.fontFamily; fontSize: Math.round(rule.fontSize * 0.87)
       onChanged: function(v) { rule.picked(v) }
     }
   }
