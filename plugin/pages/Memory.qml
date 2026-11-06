@@ -3,6 +3,8 @@ import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../lib/memory.js" as Mem
+import "../lib/test.js" as T
+import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 import "../components"
 
@@ -12,9 +14,10 @@ import "../components"
 // right edge, where the table's Part column and the section lines end);
 // the percent is each row's tooltip, never on a bar. Then the fitted
 // modules (SMBIOS, root only) and SPD profiles when the daemon can read
-// them, with the one paragraph on what this page cannot show. Nothing
-// here is tunable; the page reads `info` once and the status stream after
-// that.
+// them, with the one paragraph on what this page cannot show, and the
+// memory's last stability verdict at the speed it runs now (its Test opens
+// the Test page's Memory tab). Nothing here is tunable; the page reads
+// `info` once and the status stream after that.
 // A full bar is not a fault (a full VRAM is llama-server working as
 // intended), so nothing on this page is urgent.
 Column {
@@ -46,12 +49,23 @@ Column {
   // Each populated module's sensor reading ("43 °C"), "" without one.
   readonly property var dimmTemps: Mem.dimmTemps(st, populated.length)
 
-  // Keyboard (lib/focus.js, routed by Panel.qml): nothing here is a
-  // control, so Tab and Enter have nothing to land on (Esc goes back).
+  // The memory test's verdict (status.mem.test at the speed it runs now):
+  // "Memory test passed 30 min, 2 h ago", "Memory untested at 6400 MT/s".
+  readonly property var memTest: T.memTestLine(st, {
+    pass: strings.t("memory.test.pass"), fail: strings.t("memory.test.fail"),
+    none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare")
+  })
+
+  // Keyboard (lib/focus.js, routed by Panel.qml): the memory test's Test
+  // is the one control; Esc goes back.
   property int cursor: -1
-  readonly property var focusables: []
-  function tabRequested(direction) {}
-  function activate() {}
+  readonly property var focusables: [memTestButton]
+  readonly property var focused: Focus.current(focusables, cursor)
+  function tabRequested(direction) {
+    cursor = Focus.next(focusables, cursor, direction)
+    Focus.enter(Focus.current(focusables, cursor))
+  }
+  function activate() { Focus.activate(focused) }
 
   // The slot column is as wide as its widest name ("A1", or a long
   // locator on a board without channels); the part column takes the rest
@@ -319,7 +333,49 @@ Column {
       }
     }
 
-    Item { width: 1; height: Style.space(4) }
+    // The memory's last stability verdict, one line beside the modules it
+    // is about: ✓ / ✗ in okColor / urgent, the words in fg (dim while
+    // untested), and Test, which opens the Test page's Memory tab.
+    Item {
+      width: parent.width
+      implicitHeight: Math.max(memTestText.implicitHeight, memTestButton.implicitHeight) + Style.space(6)
+      Text {
+        id: memTestGlyph
+        visible: page.memTest.state !== ""
+        anchors.left: parent.left
+        anchors.baseline: memTestText.baseline
+        textFormat: Text.PlainText
+        text: page.memTest.state === "pass" ? "✓" : "✗"
+        color: page.memTest.state === "pass" ? page.root.okColor : page.root.urgent
+        font.family: page.sans
+        font.pixelSize: page.root.typeSmall
+        font.weight: Font.DemiBold
+      }
+      Segments {
+        id: memTestText
+        anchors.left: memTestGlyph.visible ? memTestGlyph.right : parent.left
+        anchors.leftMargin: memTestGlyph.visible ? Style.space(5) : 0
+        anchors.verticalCenter: parent.verticalCenter
+        root: page.root
+        size: page.root.typeSmall
+        maxWidth: parent.width - memTestButton.width - Style.space(24)
+        parts: Tokens.parts(page.memTest.text)
+        wordColor: page.memTest.state === "" ? page.dim : page.fg
+      }
+      ActionButton {
+        id: memTestButton
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        primary: false
+        compact: true
+        hasCursor: page.focused === memTestButton
+        text: page.strings.t("memory.test.run")
+        foreground: page.fg
+        accent: page.root.accent
+        fontFamily: page.sans
+        onClicked: page.root.openPage("test", { kind: "mem" })
+      }
+    }
 
     // Where the data comes from, why there are no timings and what a
     // single channel costs.

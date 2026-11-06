@@ -7,9 +7,12 @@
 // cores:[{core, cpus, blocks, errors, seconds}], done, passed, isa,
 // message}, phase "reference" | "all cores" | "core N" | "done". A GPU line:
 // {t, mode, phase, iterations, errors, gflops, vram_gbps, adapter,
-// message?}. The daemon adds `kind` and `event`.
+// message?}. A memory line is memtest::Progress: {t, phase "allocate" |
+// "test" | "done", mib, threads, passes, pattern, gbps, gib, errors,
+// first_errors?, interrupted, message, summary?}. The daemon adds `kind`
+// and `event`.
 
-var KINDS = ["cpu", "cpu-per-core", "gpu"]
+var KINDS = ["cpu", "cpu-per-core", "gpu", "mem"]
 
 // Segmented values are strings; the request takes the integer.
 var LENGTHS = [
@@ -201,12 +204,14 @@ function suggestion(bad, tune) {
   return { core: c.core, errors: c.errors, from: from, co: to }
 }
 
-// "9877 GFLOPS" / "412 GB/s" for the GPU, "40 blocks/s" for the CPU.
+// "9877 GFLOPS" / "412 GB/s" for the GPU, "40 blocks/s" for the CPU,
+// "38 GB/s" for the memory.
 function rateText(ev) {
   if (!ev) return ""
-  var g = num(ev.gflops), v = num(ev.vram_gbps)
+  var g = num(ev.gflops), v = num(ev.vram_gbps), m = num(ev.gbps)
   if (g !== null && g > 0) return Math.round(g) + " GFLOPS"
   if (v !== null && v > 0) return Math.round(v) + " GB/s"
+  if (m !== null && m > 0) return Math.round(m) + " GB/s"
   var b = num(ev.blocks_per_s)
   if (b !== null && b > 0) return Math.round(b) + " blocks/s"
   return ""
@@ -221,7 +226,8 @@ function rateText(ev) {
 // null unknown), total (the planned length, null unknown), errors, rate, message,
 // cores:[{core, state:"ok"|"bad"|"run"|"idle", errors}], suggestion:{core,
 // errors, from, co}|null, done:{passed, errors, interrupted, recorded,
-// detail}|null, gpu:{iterations, gflops, vram_gbps}|null}.
+// detail}|null, gpu:{iterations, gflops, vram_gbps}|null, mem:{mib, passes,
+// gbps, allocating}|null}.
 //
 // A core is "bad" once it made an error, "run" while its phase runs (every
 // core in the all-core phase), "ok" once its last phase ended clean, else
@@ -283,6 +289,9 @@ function testView(events, ctx) {
 
   var gpu = null
   if (kind === "gpu" && last !== null) gpu = { iterations: num(last.iterations) || 0, gflops: num(last.gflops), vram_gbps: num(last.vram_gbps) }
+  var mem = null
+  if (kind === "mem" && last !== null)
+    mem = { mib: num(last.mib), passes: num(last.passes) || 0, gbps: num(last.gbps), allocating: String(last.phase) === "allocate" }
 
   return {
     running: running,
@@ -298,7 +307,8 @@ function testView(events, ctx) {
     cores: cores,
     suggestion: suggestion(bad, c.tune),
     done: done,
-    gpu: gpu
+    gpu: gpu,
+    mem: mem
   }
 }
 
@@ -496,6 +506,9 @@ function profileCrashes(st, name) {
 function resultRow(p, kind, r, now, labelFn) {
   var short = isShort(r.seconds)
   var passed = r.passed === true
+  // A memory run's peaks are the CPU's, which say nothing about the DIMM:
+  // its line is the tester's figure alone.
+  var pk = kind === "mem" ? null : r.peaks
   return {
     // The profile's display name ("Max", "Perf") when the page passes
     // Model.profileLabel; the raw name otherwise.
@@ -510,9 +523,9 @@ function resultRow(p, kind, r, now, labelFn) {
     ago: fmtAgo(now, r.time),
     short: short,
     coHint: kind === "cpu" && passed && short && hasCo(p.tune),
-    peaks: peaksLine(r.peaks, kind),
-    peakPart: peaksParts(r.peaks, kind).peak,
-    clockPart: peaksParts(r.peaks, kind).clock,
+    peaks: peaksLine(pk, kind),
+    peakPart: peaksParts(pk, kind).peak,
+    clockPart: peaksParts(pk, kind).clock,
     // The recorded result itself (resultCoreTiles reads its per-core clocks).
     result: r
   }
@@ -528,6 +541,7 @@ function profileResults(st, name, labelFn) {
     var out = []
     if (p.cpu_test && typeof p.cpu_test === "object") out.push(resultRow(p, "cpu", p.cpu_test, st.time, labelFn))
     if (p.gpu_test && typeof p.gpu_test === "object") out.push(resultRow(p, "gpu", p.gpu_test, st.time, labelFn))
+    if (p.mem_test && typeof p.mem_test === "object") out.push(resultRow(p, "mem", p.mem_test, st.time, labelFn))
     return out
   }
   return []
@@ -580,7 +594,7 @@ function testHistory(st, labelFn) {
   var now = st ? st.time : null
   for (var i = 0; i < profiles.length; i++) {
     var p = profiles[i]
-    var pair = [["cpu", p.cpu_test], ["gpu", p.gpu_test]]
+    var pair = [["cpu", p.cpu_test], ["gpu", p.gpu_test], ["mem", p.mem_test]]
     for (var j = 0; j < pair.length; j++) {
       var r = pair[j][1]
       if (!r || typeof r !== "object") continue
@@ -594,10 +608,10 @@ function testHistory(st, labelFn) {
 }
 
 // The Results table: one line per profile with a recorded result, each
-// with its CPU and GPU result (resultRow, or null), the active profile
-// first (listed even untested, unless it is Stock, the baseline), the rest
-// newest result first. [{name, label, active, cpu, gpu, ago, crashes}];
-// `ago` is the newest result's.
+// with its CPU, GPU and memory result (resultRow, or null), the active
+// profile first (listed even untested, unless it is Stock, the baseline),
+// the rest newest result first. [{name, label, active, cpu, gpu, mem, ago,
+// crashes}]; `ago` is the newest result's.
 function resultsTable(st, active, labelFn) {
   var profiles = st && st.profiles ? st.profiles : []
   var now = st ? st.time : null
@@ -607,15 +621,17 @@ function resultsTable(st, active, labelFn) {
     if (!p) continue
     var cpu = p.cpu_test && typeof p.cpu_test === "object" ? resultRow(p, "cpu", p.cpu_test, now, labelFn) : null
     var gpu = p.gpu_test && typeof p.gpu_test === "object" ? resultRow(p, "gpu", p.gpu_test, now, labelFn) : null
+    var mem = p.mem_test && typeof p.mem_test === "object" ? resultRow(p, "mem", p.mem_test, now, labelFn) : null
     var isActive = String(p.name) === String(active)
-    if (cpu === null && gpu === null && !(isActive && String(p.name) !== "stock")) continue
-    var newest = cpu === null ? gpu : gpu === null ? cpu : (gpu.time > cpu.time ? gpu : cpu)
+    if (cpu === null && gpu === null && mem === null && !(isActive && String(p.name) !== "stock")) continue
+    var newest = [cpu, gpu, mem].reduce(function(a, r) { return r !== null && (a === null || r.time > a.time) ? r : a }, null)
     out.push({
       name: String(p.name),
       label: plain(typeof labelFn === "function" ? labelFn(p.name) : p.name),
       active: isActive,
       cpu: cpu,
       gpu: gpu,
+      mem: mem,
       time: newest ? newest.time : 0,
       ago: newest ? newest.ago : "",
       crashes: profileCrashes(st, p.name)
@@ -659,7 +675,29 @@ function kindArg(args) {
   if (k === "percore" || k === "per-core" || k === "cpu-per-core") return "cpu-per-core"
   if (k === "cpu" || k === "all" || k === "allcore" || k === "all-core") return "cpu"
   if (k === "gpu") return "gpu"
+  if (k === "mem" || k === "memory" || k === "ram") return "mem"
   return ""
+}
+
+// The Memory page's one line on the memory's own last verdict
+// (status.mem.test, any profile, with the DIMM speed it ran at; the speed
+// now is status.mem.mts): {state: "pass" | "fail" | "", text}. A result at
+// another speed says nothing about this one: untested. When either speed
+// is unknown the result stands. `words`: {pass: "Memory test passed %1,
+// %2", fail: "Memory test failed %1, %2", none: "Memory untested at %1
+// MT/s", noneBare: "Memory untested"}: %1 the length, %2 how long ago.
+function memTestLine(st, words) {
+  var w = words || {}
+  var m = st && st.mem && typeof st.mem === "object" ? st.mem : null
+  var r = m && m.test && typeof m.test === "object" ? m.test : null
+  var now = num(m ? m.mts : null)
+  var then = r ? num(r.mts) : null
+  var untested = { state: "", text: now !== null ? String(w.none || "Memory untested at %1 MT/s").replace("%1", String(now)) : String(w.noneBare || "Memory untested") }
+  if (r === null || (now !== null && then !== null && now !== then)) return untested
+  var passed = r.passed === true
+  var text = String(passed ? w.pass || "Memory test passed %1, %2" : w.fail || "Memory test failed %1, %2")
+    .replace("%1", fmtLength(r.seconds)).replace("%2", fmtAgo(st.time, r.time))
+  return { state: passed ? "pass" : "fail", text: text.replace(/,\s*$/, "") }
 }
 
 // ---- the live trace (components/RunBar.qml and the chart over it) ----------
@@ -824,7 +862,7 @@ if (typeof module !== "undefined") {
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
     TRACE_TEMP_FLOOR_C: TRACE_TEMP_FLOOR_C, tracePower: tracePower, doneHeadline: doneHeadline,
-    resultsTable: resultsTable, kindArg: kindArg,
+    resultsTable: resultsTable, kindArg: kindArg, memTestLine: memTestLine,
     peaksLine: peaksLine, profileCrashes: profileCrashes, tierClocks: tierClocks, resultCoreTiles: resultCoreTiles, peaksParts: peaksParts, resultLines: resultLines, listOf: listOf
   }
 }

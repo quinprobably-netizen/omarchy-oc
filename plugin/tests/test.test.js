@@ -229,7 +229,7 @@ test("formatting helpers", () => {
   assert.equal(T.fmtCo(-15), "−15")
   assert.equal(T.fmtCo(0), "0")
   assert.deepEqual(T.LENGTHS.map(l => l.value), ["120", "600", "1800", "3600"])
-  assert.deepEqual(T.KINDS, ["cpu", "cpu-per-core", "gpu"])
+  assert.deepEqual(T.KINDS, ["cpu", "cpu-per-core", "gpu", "mem"])
 })
 
 test("the Test page is wired into the rail", () => {

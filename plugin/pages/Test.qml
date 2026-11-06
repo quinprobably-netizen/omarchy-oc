@@ -16,15 +16,15 @@ import "../components"
 // { kind: "percore" }). Two jobs, top to bottom:
 //
 //   prove      the run card, the page's dominant element: what to prove as
-//              tabs (CPU all cores · CPU per core · GPU) over a well that
+//              tabs (CPU all cores · CPU per core · GPU · Memory) over a well that
 //              says in one sentence what that test does, then "Run for
 //              [length]" and Start on one row. While a test runs the same
 //              card is the live run: headline (with the power draw), the
 //              loaded part's temperature and clock trace, progress with
 //              error ticks, the per-core verdicts and Stop. A failing
 //              core's safer Curve Optimizer value follows the card.
-//   read       Results: one line per profile with its CPU and GPU verdict
-//              ("✓ 40 min", "✗ 2 min · 3 errors"), the active profile
+//   read       Results: one line per profile with its CPU, GPU and memory verdict
+//              ("✓ 40 min", "✗ 3 errors"), the active profile
 //              first ("Perf active") with what its last run measured. Each
 //              profile keeps one result per part, so this is the whole
 //              record (no separate history).
@@ -75,7 +75,12 @@ Column {
     }
   }
   property var run: null
-  onLiveRunChanged: if (liveRun !== null) run = liveRun
+  // The run's tab stays lit once it ends, over its verdict (also for a run
+  // the page did not start: a memory test opened from the Memory page).
+  onLiveRunChanged: if (liveRun !== null) {
+    run = liveRun
+    if (T.KINDS.indexOf(liveRun.kind) >= 0) pickedKind = liveRun.kind
+  }
 
   // The current test's lines, one per phase (T.pushEvent). A new test
   // drops the previous verdict.
@@ -193,6 +198,9 @@ Column {
     var parts = [s.t("test.running")]
     if (run && run.seconds === null) parts.push(s.t("test.cli"))
     else if (v.phase === "") parts.push(s.t("test.starting"))
+    // A memory run: the buffer being mapped in, then its size and pass.
+    else if (v.mem !== null && v.mem.allocating) parts.push(s.t("test.phase.allocate").arg(v.mem.mib))
+    else if (v.mem !== null) parts.push(s.t("test.mem.passes").arg(v.mem.mib).arg(v.mem.passes))
     else if (v.phase === "reference") parts.push(s.t("test.phase.reference"))
     else if (v.phase === "all cores") parts.push(s.t("test.phase.all"))
     else if (v.core !== null) parts.push(s.t("test.phase.core").arg(v.core))
@@ -277,33 +285,30 @@ Column {
   }
 
   // One recorded result in a Results cell: "✓ 40 min" (the glyph in
-  // okColor), "✗ 2 min · 3 errors" (urgent), "—" when none.
+  // okColor), "✗ 3 errors" (urgent; the length is in the active profile's
+  // line below, and three columns leave no room for both), "✗ 2 min" for a
+  // failure without errors (the watchdog stepped in), "—" when none.
   component ResultCell: Row {
+    id: cell
     property var result: null
+    readonly property bool hasErrors: result !== null && result.errors > 0
     spacing: Style.space(5)
     Text {
       anchors.baseline: lengthText.baseline
       textFormat: Text.PlainText
-      text: parent.result === null ? "—" : parent.result.passed ? "✓" : "✗"
-      color: parent.result === null ? page.dim : parent.result.passed ? page.okColor : page.urgent
+      text: cell.result === null ? "—" : cell.result.passed ? "✓" : "✗"
+      color: cell.result === null ? page.dim : cell.result.passed ? page.okColor : page.urgent
       font.family: page.sans
       font.pixelSize: page.root.typeBody
     }
     Segments {
       id: lengthText
-      visible: parent.result !== null
+      visible: cell.result !== null
       root: page.root
-      parts: parent.result === null ? [] : Tokens.parts(parent.result.length)
-      wordColor: page.dim
-    }
-    Text {
-      visible: parent.result !== null && parent.result.errors > 0
-      anchors.baseline: lengthText.baseline
-      textFormat: Text.PlainText
-      text: parent.result !== null && parent.result.errors > 0 ? "· " + page.strings.tn("test.errors", parent.result.errors).arg(parent.result.errors) : ""
-      color: page.urgent
-      font.family: page.sans
-      font.pixelSize: page.root.typeSmall
+      parts: cell.result === null ? []
+        : cell.hasErrors ? Tokens.parts(page.strings.tn("test.errors", cell.result.errors).arg(cell.result.errors), "u", "u")
+        : Tokens.parts(cell.result.length)
+      wordColor: cell.hasErrors ? page.urgent : page.dim
     }
   }
 
@@ -692,8 +697,9 @@ Column {
     visible: page.alive && !page.running
     width: parent.width
     implicitHeight: Style.space(30)
-    readonly property real cpuX: Math.round(width * 0.33)
-    readonly property real gpuX: Math.round(width * 0.67)
+    readonly property real cpuX: Math.round(width * 0.3)
+    readonly property real gpuX: Math.round(width * 0.5)
+    readonly property real memX: Math.round(width * 0.7)
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -723,6 +729,16 @@ Column {
       font.family: page.sans
       font.pixelSize: page.root.typeSmall
     }
+    Text {
+      visible: page.results.length > 0
+      x: resultsHead.memX
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: page.strings.t("test.results.mem")
+      color: page.dim
+      font.family: page.sans
+      font.pixelSize: page.root.typeSmall
+    }
   }
 
   Note {
@@ -741,6 +757,7 @@ Column {
       spacing: 0
       readonly property var cpu: modelData.cpu
       readonly property var gpu: modelData.gpu
+      readonly property var mem: modelData.mem
 
       Item {
         width: parent.width
@@ -778,11 +795,12 @@ Column {
         }
         ResultCell { x: resultsHead.cpuX; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
         ResultCell { x: resultsHead.gpuX; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
+        ResultCell { x: resultsHead.memX; anchors.verticalCenter: parent.verticalCenter; result: resultRow.mem }
         Text {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
-          text: resultRow.cpu === null && resultRow.gpu === null ? page.strings.t("test.results.untested") : resultRow.modelData.ago
+          text: resultRow.cpu === null && resultRow.gpu === null && resultRow.mem === null ? page.strings.t("test.results.untested") : resultRow.modelData.ago
           color: page.dim
           font.family: page.sans
           font.pixelSize: page.root.typeSmall
@@ -801,7 +819,7 @@ Column {
         bottomPadding: Style.space(10)
 
         Repeater {
-          model: resultRow.modelData.active ? [resultRow.cpu, resultRow.gpu].filter(function(r) { return r !== null }) : []
+          model: resultRow.modelData.active ? [resultRow.cpu, resultRow.gpu, resultRow.mem].filter(function(r) { return r !== null }) : []
           Column {
             id: lastRun
             required property var modelData

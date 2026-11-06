@@ -514,13 +514,25 @@ pub const STOPPED: &str = "stopped before the end";
 /// went wrong.
 pub fn detail(p: &Progress) -> String {
     if p.errors > 0 {
-        let first = p.first_errors.first().map(|e| format!(": first at {} ({}, bits {})", e.addr, e.pattern, e.flipped)).unwrap_or_default();
+        let first = p.first_errors.first().map(|e| format!(": first at {} ({}, {})", e.addr, e.pattern, bits_text(&e.flipped))).unwrap_or_default();
         return format!("{} memory error{}{first}", p.errors, if p.errors == 1 { "" } else { "s" });
     }
     if let Some(m) = &p.message {
         return m.clone();
     }
     format!("{} MiB · {} pass{} · {:.0} GB/s", p.mib, p.passes, if p.passes == 1 { "" } else { "es" }, p.gbps)
+}
+
+/// The flipped bits of a [`MemError`] (its hex XOR) for a person: "bit 7",
+/// "bits 3, 9", or "bits 0x…" past four.
+pub fn bits_text(flipped: &str) -> String {
+    let Ok(x) = u64::from_str_radix(flipped.trim_start_matches("0x"), 16) else { return format!("bits {flipped}") };
+    let set: Vec<String> = (0..64).filter(|b| x >> b & 1 == 1).map(|b: u32| b.to_string()).collect();
+    match set.len() {
+        1 => format!("bit {}", set[0]),
+        2..=4 => format!("bits {}", set.join(", ")),
+        _ => format!("bits {x:#x}"),
+    }
 }
 
 /// Run the test, calling `report` about once a second.
@@ -793,6 +805,9 @@ mod tests {
         assert_eq!(r.first_errors[0].pattern, "random");
         assert_eq!(r.first_errors[0].flipped, "0x0000000000000080");
         assert!(r.message.as_deref().unwrap().contains("memory error"), "{:?}", r.message);
+        assert!(detail(&r).contains("(random, bit 7)"), "{}", detail(&r));
+        assert_eq!(bits_text("0x0000000000000208"), "bits 3, 9");
+        assert_eq!(bits_text("0x00000000000000ff"), "bits 0xff");
         assert!(!r.interrupted);
     }
 
