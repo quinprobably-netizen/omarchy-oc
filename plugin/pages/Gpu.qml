@@ -17,7 +17,7 @@ import "../components"
 //                   and the min/max clock sliders (live)
 //   Power profile   xe's profile (live); its summary carries the throttle
 //                   state ("Default, no throttling")
-//   History         the live chart (clock, temperature, power)
+//   Live charts     the live chart (clock, temperature, power)
 //   Using the GPU   the programs on the GPU, by VRAM
 // Every section starts closed; what the user opens stays open for the
 // session (lib/sections.js).
@@ -72,11 +72,12 @@ Column {
   readonly property string throttleTip: Gpu.throttleTip(st)
   readonly property string throttleLine: throttle !== "" ? page.strings.t("gpu.throttle").arg(throttle)
     : page.strings.t("gpu.throttle.none") + (throttleLast !== "" ? " · " + page.strings.t("gpu.throttle.last").arg(throttleLast) : "")
-  // The chart in the panel's data colour, all three lines; the temperature
+  // The clock in the panel's data tint, temperature and power neutral
+  // (tempColor / powerColor, as on the CPU and Test pages); the temperature
   // goes urgent only while the GPU is hot (throttling, or at 90 °C). Runs
   // of up to two 0 MHz rc6 blips are held at the clock before them.
   readonly property var chartSeries: Gpu.chartSeries(st,
-    { clock: String(root.dataColor), tempHot: String(root.urgent) },
+    { clock: String(root.dataColor), temp: String(root.tempColor), tempHot: String(root.urgent), power: String(root.powerColor) },
     { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
       idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max"),
       trip: strings.t("gpu.chart.trip"), req: strings.t("gpu.chart.req"), vram: strings.t("gpu.vram") },
@@ -204,9 +205,10 @@ Column {
     divider: false
     hasCursor: page.focused === limitSection.header
     name: page.strings.t("gpu.limits")
+    // "PL1 150 W · 1000–2400 MHz" (", stock" while the profile sets none).
     summaryParts: Gpu.limitsSummary({
       power: page.powerShown, powerSet: page.powerSet, powerStaged: Model.stagedHas(page.stagedChanges, "gpu.power_w"),
-      powerStock: page.powerRow.stock, max: page.shownMax, maxSet: page.maxSet, min: page.shownMin, minSet: page.minSet
+      max: page.shownMax, maxSet: page.maxSet, min: page.shownMin, minSet: page.minSet
     }, { stock: page.strings.t("gpu.stock") })
     changed: page.powerSet || page.maxSet || page.minSet
     info: page.strings.t("gpu.limits.info")
@@ -373,11 +375,12 @@ Column {
     }
   }
 
-  // ---- History (the live chart) ----
+  // ---- Live charts (Section "History" in the code) ----
   // Three equal strips (clock, temperature, power); the window note
   // comes from the pushed history's sample count and tick, not a
   // constant. Hover (or the cursor, ←/→) reads a past sample. Closed, the
-  // clock and core voltage now ("700 MHz · 640 mV").
+  // clock and core voltage now ("700 MHz · 0.64 V", volts as on the CPU
+  // page).
   Section {
     id: historySection
     visible: page.shown
@@ -410,7 +413,8 @@ Column {
   }
 
   // ---- Using the GPU ----
-  // Closed, the program holding the most VRAM ("llama-server 6.7 GiB +2").
+  // Closed, the program holding the most VRAM ("llama-server 6.7 GiB +2
+  // more").
   // Open, every program: the bars are VRAM only (hint "VRAM"); the engine
   // % stays text in the value. What the bar measures is in the info.
   Section {
@@ -420,7 +424,7 @@ Column {
     width: parent.width
     hasCursor: page.focused === clientSection.header
     name: page.strings.t("gpu.clients")
-    summaryParts: Gpu.clientsSummary(page.clients, { none: page.strings.t("gpu.clients.nothing") })
+    summaryParts: Gpu.clientsSummary(page.clients, { none: page.strings.t("gpu.clients.nothing"), more: page.strings.t("gpu.clients.more") })
     hint: page.clients.length > 0 ? page.strings.t("gpu.clients.hint") : ""
     info: page.strings.t("gpu.clients.info").arg(Gpu.shareOf(page.st, page.info, {
       share: page.strings.t("gpu.clients.col.share"),

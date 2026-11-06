@@ -42,6 +42,14 @@ function fmt(v, digits, unit) {
   return n.toFixed(digits || 0) + (unit || "")
 }
 
+// A core voltage in volts, the CPU page's unit: 653 mV → "0.65 V"
+// (`unit` false: the figure alone, "0.65"); "" when unknown or 0.
+function fmtVolts(mv, unit) {
+  var n = num(mv)
+  if (n === null || n <= 0) return ""
+  return (n / 1000).toFixed(2) + (unit === false ? "" : " V")
+}
+
 function gpu(st) { return st && st.gpu ? st.gpu : null }
 function knobs(st) { var g = gpu(st); return g && g.knobs ? g.knobs : null }
 function reading(st) { var g = gpu(st); return g && g.reading ? g.reading : null }
@@ -280,7 +288,7 @@ function pcieNote(link, cpuModelName) {
 // The page header: caption "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB"
 // (hardware identity only, so it never wraps), the headline figure
 // "38 °C" and one word under it, "GPU". `captionTip` carries the core
-// voltage ("Core 630 mV") and what the PCIe link means (pcieNote). The
+// voltage ("Core 0.63 V") and what the PCIe link means (pcieNote). The
 // caption needs info.json (vendor, link, ReBAR); the status alone gives
 // the name.
 function gpuHeadline(st, info) {
@@ -306,7 +314,7 @@ function gpuHeadline(st, info) {
   // the chart's Power and Temp bands' own values, not repeated here.
   var label = "GPU"
   var tip = []
-  if (r && num(r.voltage_mv) !== null) tip.push("Core " + fmt(r.voltage_mv, 0, " mV"))
+  if (r && fmtVolts(r.voltage_mv) !== "") tip.push("Core " + fmtVolts(r.voltage_mv))
   var note = pcieNote(ig ? ig.pcie_link : null, st && st.cpu ? st.cpu.model : info && info.cpu ? info.cpu.model : "")
   if (note !== "") tip.push(note)
   return { caption: parts.join(" · "), value: value, valueLabel: label, captionTip: tip.join("\n") }
@@ -386,9 +394,9 @@ function chartSeries(st, colors, labels, hold) {
   var tag = function(name, top) { return name + " · " + top }
   var trip = tripC(st)
   // The core voltage the clock runs at, live only (no history): "700 MHz
-  // · 628 mV".
-  var mv = r ? num(r.voltage_mv) : null
-  var mvText = mv !== null && mv > 0 ? " · " + fmt(mv, 0, " mV") : ""
+  // · 0.63 V".
+  var volts = fmtVolts(r ? r.voltage_mv : null)
+  var mvText = volts !== "" ? " · " + volts : ""
   // The memory temperature in the Temp band's value only, "56 °C · VRAM
   // 64 °C" (every number carries its unit): one line in the band, the
   // core's, so the plot stays one thing.
@@ -398,7 +406,7 @@ function chartSeries(st, colors, labels, hold) {
     // Like Temp and Power, the ceiling is a tagged line inside the band
     // (rp0, the top clock), not a number in the header.
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
-      // Like values share one unit at the end: "2150 · req 2400 MHz · 633 mV".
+      // Like values share one unit at the end: "2150 · req 2400 MHz · 0.63 V".
       value: (idle ? (l.idle || "idle") : (reqText !== "" ? fmt(lastMhz, 0) : fmt(lastMhz, 0, " MHz")) + reqText) + mvText, min: 0, max: Math.round(clockTop * CLOCK_BAND_RATIO), fill: true,
       limit: (l.clockMax || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop,
       unit: " MHz", digits: 0, idle: l.idle || "idle" },
@@ -584,7 +592,9 @@ function throttleTip(st) {
 
 // ---- the A+B page: header figure and Section summaries ----------------------
 // Parts for components/Segments.qml: [text, kind], kinds w word, f word
-// in fg, n figure, a accent (a value the profile sets), h hint, u urgent.
+// in fg, n figure, h hint, u urgent. A summary value is plain text even
+// when the profile sets it: the Section's left bar is the one "changed
+// from stock" mark.
 
 // The header's corner figure, temperature then board power: [["40","n"],
 // ["°C","w"],["  42","n"],["W","w"]]; either alone; [] with neither.
@@ -598,62 +608,57 @@ function figure(st) {
   return out
 }
 
-// Limits: "PL1 150 W stock, max 2400 MHz", the min clock after max only
-// while the profile sets it ("max 2400 min 1000 MHz"); a value the profile
-// sets or a staged one in accent. `v`: {power, powerSet, powerStaged,
-// powerStock, max, maxSet, min, minSet}; `words`: {stock}. [] with no
-// figure at all.
+// Limits: the PL1 and the clock range, "PL1 150 W · 1000–2400 MHz"; ",
+// stock" after it while the profile sets none of the three and nothing is
+// staged. `v`: {power, powerSet, powerStaged, max, maxSet, min, minSet};
+// `words`: {stock}. [] with no figure at all.
 function limitsSummary(v, words) {
   var x = v || {}
   var w = words || {}
   var out = []
   var p = num(x.power)
-  if (p !== null) {
-    var changed = !!(x.powerSet || x.powerStaged)
-    var atStock = !changed && num(x.powerStock) !== null && Math.abs(p - num(x.powerStock)) < 0.5
-    out.push(["PL1", "w"], [fmt(p, 0), changed ? "a" : "n"], ["W" + (atStock ? " " + (w.stock || "stock") : ""), "w"])
-  }
+  if (p !== null) out.push(["PL1", "w"], [fmt(p, 0), "n"], ["W", "w"])
   var hi = num(x.max), lo = num(x.min)
-  var clocks = []
-  if (hi !== null) clocks.push(["max", "w"], [fmt(hi, 0), x.maxSet ? "a" : "n"])
-  if (lo !== null && x.minSet) clocks.push(["min", "w"], [fmt(lo, 0), "a"])
-  if (clocks.length) {
-    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + ",", "w"]
-    out = out.concat(clocks, [["MHz", "w"]])
+  if (hi !== null || lo !== null) {
+    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + " ·", "w"]
+    out.push([hi === null ? fmt(lo, 0) : lo === null ? fmt(hi, 0) : fmt(lo, 0) + "–" + fmt(hi, 0), "n"], ["MHz", "w"])
   }
+  if (out.length && !(x.powerSet || x.powerStaged || x.maxSet || x.minSet))
+    out.push([out.pop()[0] + ",", "w"], [w.stock || "stock", "w"])
   return out
 }
 
 // History while closed: the clock now and the core voltage, "700 MHz ·
-// 640 mV"; `idleText` ("idle") for a 0 MHz (rc6) clock. [] with neither.
+// 0.64 V"; `idleText` ("idle") for a 0 MHz (rc6) clock. [] with neither.
 function historySummary(st, idleText) {
   var r = reading(st)
   if (!r) return []
   var out = []
   var mhz = num(r.act_mhz)
-  var mv = num(r.voltage_mv)
+  var volts = fmtVolts(r.voltage_mv, false)
   if (mhz !== null) {
     if (mhz <= 0) out.push([idleText || "idle", "w"])
     else out.push([fmt(mhz, 0), "n"], ["MHz", "w"])
   }
-  if (mv !== null && mv > 0) {
+  if (volts !== "") {
     if (out.length) out[out.length - 1] = [out[out.length - 1][0] + " ·", "w"]
-    out.push([fmt(mv, 0), "n"], ["mV", "w"])
+    out.push([volts, "n"], ["V", "w"])
   }
   return out
 }
 
 // Using the GPU: the program holding the most VRAM and how much,
-// "llama-server 6.7 GiB", then "+2" for the rest. `rows` from clientRows
-// (sorted by VRAM); `words`: {none}.
+// "llama-server 6.7 GiB", then "+2 more" for the rest. `rows` from
+// clientRows (sorted by VRAM); `words`: {none, more ("+%1 more")}.
 function clientsSummary(rows, words) {
+  var w = words || {}
   var list = rows || []
-  if (list.length === 0) return [[(words && words.none) || "none", "w"]]
+  if (list.length === 0) return [[w.none || "none", "w"]]
   var top = list[0]
   var out = [[plain(top.name), "w"]]
   var vram = fmtVram(top.vram).split(" ")
   if (vram.length === 2) out.push([vram[0], "n"], [vram[1], "w"])
-  if (list.length > 1) out.push(["+" + (list.length - 1), "h"])
+  if (list.length > 1) out.push([String(w.more || "+%1 more").replace("%1", list.length - 1), "h"])
   return out
 }
 
@@ -685,6 +690,6 @@ if (typeof module !== "undefined") {
     windowSeconds: windowSeconds, windowText: windowText,
     offStock: offStock, powerNote: powerNote, heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText,
     cpuGpuLanes: cpuGpuLanes, pcieNote: pcieNote, reasonLabel: reasonLabel, ago: ago, throttleLast: throttleLast, throttleLastWhen: throttleLastWhen,
-    fmtSeconds: fmtSeconds, throttleTip: throttleTip
+    fmtSeconds: fmtSeconds, throttleTip: throttleTip, fmtVolts: fmtVolts
   }
 }

@@ -7,20 +7,21 @@ import "../lib/focus.js" as Focus
 import "../lib/chart.js" as ChartLib
 import "../lib/cpu.js" as CpuLib
 import "../lib/sections.js" as Sections
+import "../lib/tokens.js" as Tokens
 import "../components"
 
 // CPU page (the A+B layout): a header, the "Changes save to …" strip, and
-// five collapsed Sections that each read as one line ("Clocks  max 5273
-// min 2394 MHz") and open in place into today's controls:
+// five collapsed Sections that each read as one line ("Clocks  2394–5273
+// MHz") and open in place into today's controls:
 //   Power state      amd-pstate mode, governor, EPP, boost, SMT, C-states (live)
 //   Clocks           the clock limits (live, or staged per the risk rule)
 //   Power limits     SMU limits with the stock tick (staged)
 //   Curve Optimizer  the core grid (staged, a reset too)
-//   History          the live chart
+//   Live charts      the live chart (Section "History" in the code)
 // then a line that opens the per-core stability test. Every section starts
 // closed; what the user opens stays open for the session (lib/sections.js;
-// History keeps root.cpuLiveOpen, and opens by itself while a CPU test runs
-// or a profile waits for Keep/Revert).
+// the charts keep root.cpuLiveOpen, and open by themselves while a CPU test
+// runs or a profile waits for Keep/Revert).
 Column {
   id: page
 
@@ -471,9 +472,11 @@ Column {
     width: parent.width
     hasCursor: page.focused === limitSection.header
     name: page.strings.t("cpu.limits")
+    // "15 / 88 W PPT": the package power now against the PPT limit.
     summaryParts: CpuLib.limitsSummary(page.limitViews, page.smuReason, {
       stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable"),
-      held: page.strings.t("cpu.summary.held") })
+      held: page.strings.t("cpu.summary.held"), more: page.strings.t("cpu.summary.more") },
+      page.st && page.st.cpu && page.st.cpu.reading ? page.st.cpu.reading.package_w : null)
     changed: CpuLib.limitsChanged(page.limitViews)
     hint: page.strings.t("cpu.limits." + page.limitsHint)
     // What the caps are; that without a PM table there is no live readout
@@ -579,11 +582,10 @@ Column {
       stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable") })
     changed: CpuLib.coChanged(page.coAllValue, page.tiles)
     hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable") : page.strings.t("cpu.co.hint")
-    // How to reach a core's own offset, what a bold id means on a hybrid
-    // part, and what the ★ on a tile means (only when the status carries
-    // preferred-core rankings).
+    // How to reach a core's own offset and what the ★ on a tile means
+    // (only when the status carries preferred-core rankings); the grid
+    // names its tiers itself.
     info: [page.strings.t("cpu.co.info"),
-      page.hasDense ? page.strings.t("cpu.co.tap") : "",
       page.bestCores.length > 0 ? page.strings.t("cpu.co.best") : ""].filter(function(s) { return s !== "" }).join(" ")
     expanded: Sections.isOpen("cpu.co")
     onToggled: function(open) { Sections.setOpen("cpu.co", open) }
@@ -619,8 +621,9 @@ Column {
       }
     }
 
-    // The grid as one keyboard stop: ←/→ select the previous/next core (its
-    // stepper opens under the grid), Enter selects the first or deselects.
+    // The grid as one keyboard stop: ←/→ select the previous/next core in
+    // the grid's order (Zen 4 first, then Zen 4c; its stepper opens under
+    // the grid), Enter selects the first or deselects.
     Item {
       id: coreBox
       visible: page.tiles.length > 0
@@ -629,13 +632,13 @@ Column {
       implicitHeight: coreGrid.implicitHeight
 
       function keyStep(dx) {
-        var cores = page.tiles.map(function(t) { return t.core })
+        var cores = coreGrid.order
         var i = cores.indexOf(page.selectedCore)
         i = i < 0 ? (dx < 0 ? cores.length - 1 : 0) : Focus.moveIndex(i, cores.length, dx)
         if (i >= 0) page.selectedCore = cores[i]
       }
       function keyActivate() {
-        page.selectedCore = page.selectedCore >= 0 || page.tiles.length === 0 ? -1 : page.tiles[0].core
+        page.selectedCore = page.selectedCore >= 0 || coreGrid.order.length === 0 ? -1 : coreGrid.order[0]
       }
 
       CursorRing { visible: page.focused === coreBox; foreground: page.fg; accent: page.accent }
@@ -650,8 +653,8 @@ Column {
         failed: page.tiles.filter(function(t) { return page.rowError("smu.co_cores." + t.core) !== "" && !t.staged }).map(function(t) { return t.core })
         enabled: page.smuOk
         okColor: page.root.okColor
-        dataColor: page.root.dataColor
         foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
+        sansFamily: page.sans
         onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
       }
     }
@@ -745,10 +748,12 @@ Column {
       height: Style.space(150)
       hasCursor: page.focused === cpuChart
       dim2: page.root.dim2
-      // One data colour for the three lines; the temperature goes urgent
-      // only when actually hot.
+      // The clock in the data tint, temperature and power neutral (the
+      // panel's tempColor / powerColor, as on the Test page); the
+      // temperature goes urgent only when actually hot.
       series: Model.cpuChartSeries(page.st, page.tune,
-        { clock: String(page.root.dataColor), tempHot: String(page.urgent) },
+        { clock: String(page.root.dataColor), temp: String(page.root.tempColor), tempHot: String(page.urgent),
+          power: String(page.root.powerColor) },
         { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
           max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
           spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core"), cores: page.strings.t("cpu.chart.cores") })
@@ -767,9 +772,10 @@ Column {
   }
 
   // ---- the per-core test ----
-  // Quiet and contextual: what the profile's last CPU run was and what the
-  // per-core test would check, and a Start that opens the Test page on
-  // the per-core kind (a sub-page: "‹ CPU" comes back here).
+  // Quiet and contextual: the name, one line on what the per-core test
+  // checks ("Checks each core in turn at −5"), and "Open test", the
+  // panel's outlined neutral button, which opens the Test page on the
+  // per-core kind (a sub-page: "‹ CPU" comes back here).
   Item { visible: page.alive; width: 1; height: Style.space(20) }
   Rectangle {
     visible: page.alive
@@ -780,7 +786,7 @@ Column {
   Item {
     visible: page.alive
     width: parent.width
-    implicitHeight: Math.max(testText.implicitHeight, testButton.implicitHeight + Style.space(4)) + Style.space(16)
+    implicitHeight: Math.max(testText.implicitHeight, testButton.implicitHeight) + Style.space(16)
 
     Column {
       id: testText
@@ -796,29 +802,24 @@ Column {
         font.family: page.sans
         font.pixelSize: page.small
       }
-      Text {
-        visible: text !== ""
-        width: parent.width
-        wrapMode: Text.Wrap
-        textFormat: Text.PlainText
-        text: CpuLib.testLine(page.profile, page.coAllValue, {
-          last: page.strings.t("cpu.test.last"), lastFail: page.strings.t("cpu.test.last_fail"),
-          none: page.strings.t("cpu.test.none"), at: page.strings.t("cpu.test.at"), each: page.strings.t("cpu.test.each") })
-        color: page.dim
-        font.family: page.sans
-        font.pixelSize: page.noteSize
+      // One line: the figure mono, the words sans.
+      Segments {
+        root: page.root
+        size: page.noteSize
+        maxWidth: parent.width
+        parts: Tokens.parts(CpuLib.testLine(page.coAllValue, {
+          at: page.strings.t("cpu.test.at"), each: page.strings.t("cpu.test.each") }))
+        numberColor: page.dim
       }
     }
     ActionButton {
       id: testButton
       anchors.right: parent.right
-      y: Style.space(20)
+      anchors.verticalCenter: testText.verticalCenter
       primary: false
       hasCursor: page.focused === testButton
-      // 󰂓 (Nerd Font flask) before the word.
-      iconText: "󰂓"
       text: page.strings.t("cpu.test.start")
-      foreground: page.accent
+      foreground: page.fg
       accent: page.accent
       fontFamily: page.sans
       fontSize: page.small

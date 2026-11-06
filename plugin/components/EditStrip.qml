@@ -1,18 +1,23 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import qs.Commons
+import "../Model.js" as Model
 import "../lib/cpu.js" as CpuLib
+import "../lib/tokens.js" as Tokens
 
 // Where an edit on a tuning page goes, under the page header (the A+B
 // mockup's strip):
 //
-//   󰒓  Changes save to co-test                 󰄬 kept and tested 7 h ago
+//   󰒓  Changes save to co-test                 ✓ kept and tested 7 h ago
+//   󰒓  Changes save to custom                  (a built-in is active)
 //
-// The target is the active profile, or "custom" when the active one is a
-// built-in (Model.editNote's rule: the first edit forks it); on the right
-// what is known about that profile (lib/cpu.js editStrip): accent with a
-// check when its tests passed, urgent when one failed, dim otherwise.
-// Hidden without a status or an active profile the status lists.
+// The target is the active profile by its display label (Model.profileLabel),
+// or "custom" when the active one is a built-in (Model.editNote's rule: the
+// first edit forks it); on the right, for a profile of the user's own, what
+// is known about it (lib/cpu.js editStrip): normal text with a ✓ when its
+// tests passed, urgent when one failed, dim otherwise. Nothing on the right
+// for a built-in. Hidden without a status or an active profile the status
+// lists.
 //
 //   root   required: the panel (colours, type, status, active, strings)
 Rectangle {
@@ -21,12 +26,12 @@ Rectangle {
   required property var root
   readonly property var strings: root.strings
   readonly property var view: CpuLib.editStrip(root.status, root.active, {
-    fork: strings.t("cpu.strip.fork"), keptTested: strings.t("cpu.strip.kept_tested"),
+    keptTested: strings.t("cpu.strip.kept_tested"),
     tested: strings.t("cpu.strip.tested"), failed: strings.t("cpu.strip.failed"),
     kept: strings.t("cpu.strip.kept"), unkept: strings.t("cpu.strip.unkept"), untested: strings.t("cpu.strip.untested")
-  })
+  }, Model.profileLabel)
   readonly property string verdictState: view ? view.state : ""
-  readonly property color tone: verdictState === "pass" ? root.accent : verdictState === "fail" ? root.urgent : root.dim
+  readonly property color tone: verdictState === "pass" ? root.okColor : verdictState === "fail" ? root.urgent : root.dim
   readonly property int noteSize: Math.max(Style.font.caption, root.typeSmall - 1)
 
   visible: root.alive && view !== null
@@ -47,9 +52,10 @@ Rectangle {
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      // 󰒓 (Nerd Font), the profile tiles' "other" glyph.
+      // 󰒓 (Nerd Font), the profile tiles' "other" glyph; dim: the accent
+      // is for state.
       text: "󰒓"
-      color: strip.root.accent
+      color: strip.root.dim
       font.family: strip.root.fontFamily
       font.pixelSize: strip.root.typeBody
     }
@@ -64,7 +70,7 @@ Rectangle {
     }
     Text {
       anchors.baseline: lead.baseline
-      width: Math.max(0, Math.min(implicitWidth, strip.width - leftRow.x - lead.width - Style.space(40) - rightRow.width))
+      width: Math.max(0, Math.min(implicitWidth, strip.width - leftRow.x - lead.width - Style.space(40) - (rightRow.visible ? rightRow.width : 0)))
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: strip.view ? strip.view.target : ""
@@ -76,6 +82,7 @@ Rectangle {
   }
   Row {
     id: rightRow
+    visible: !!strip.view && strip.view.verdict !== ""
     anchors.right: parent.right
     anchors.rightMargin: Style.space(12)
     anchors.verticalCenter: parent.verticalCenter
@@ -90,13 +97,14 @@ Rectangle {
       font.family: strip.root.fontFamily
       font.pixelSize: strip.root.typeSmall
     }
-    Text {
+    // "kept and tested 3 h ago": the figure mono, the words sans.
+    Segments {
       anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: strip.view ? strip.view.verdict : ""
-      color: strip.tone
-      font.family: strip.root.sansFamily
-      font.pixelSize: strip.noteSize
+      root: strip.root
+      size: strip.noteSize
+      parts: Tokens.parts(strip.view ? strip.view.verdict : "")
+      wordColor: strip.tone
+      numberColor: strip.tone
     }
   }
 }

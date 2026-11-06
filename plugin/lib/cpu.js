@@ -3,8 +3,9 @@
 // types and no .import, so tests/cpu.test.js loads it under node; the page
 // hands in what Model.js already computed (limit and clock views, the
 // policy view, the idle cap) and gets back strings or Segments parts
-// ([text, kind]; kinds in lib/tokens.js: w word, n figure, a accent for a
-// value the profile changes, h hint, u urgent).
+// ([text, kind]; kinds in lib/tokens.js: w word, n figure, h hint, u
+// urgent). A summary value is plain text even when the profile changes it:
+// the Section's left bar is the one "changed from stock" mark.
 
 function num(value) {
   if (typeof value === "number") return isFinite(value) ? value : null
@@ -97,24 +98,27 @@ function profileOf(st, name) {
 // Where an edit on a tuning page lands, and what is known about that
 // profile (Model.editNote's rule: a built-in forks into "custom" on the
 // first edit; any other profile takes the edit itself). null without a
-// status or an active profile the status lists.
-//   target   the profile the edit is saved to ("co-test", "custom")
+// status or an active profile the status lists. `label` (Model.profileLabel)
+// gives a profile's display name; without it, the name itself.
+//   target   the profile the edit is saved to, by its label ("co-test",
+//            "custom")
 //   fork     the active profile is a built-in: the edit goes to custom
+//            (no verdict then: custom is what the edit makes)
 //   verdict  the target's state in words, `words` keys:
-//              fork        "%1 stays as it is" (the built-in's name)
 //              keptTested  "kept and tested %1" (when)
 //              tested      "tested %1"
 //              failed      "test failed %1"
 //              kept        "kept, not tested"
 //              unkept      "not kept yet" (risky, never confirmed)
 //              untested    "not tested"
-//   state    "pass" (accent, ✓) | "fail" (urgent) | "" (dim)
-function editStrip(st, active, words) {
+//   state    "pass" (✓) | "fail" (urgent) | "" (dim)
+function editStrip(st, active, words, label) {
   var w = words || {}
   var p = profileOf(st, active)
   if (!p) return null
   var say = function(key, arg) { return String(w[key] || key).replace("%1", arg === undefined ? "" : arg).trim() }
-  if (p.builtin) return { target: "custom", fork: true, verdict: say("fork", sentence(plain(p.name))), state: "" }
+  var named = function(n) { return plain(typeof label === "function" ? label(n) : n) }
+  if (p.builtin) return { target: named("custom"), fork: true, verdict: "", state: "" }
   var newest = null
   var tests = [p.cpu_test, p.gpu_test]
   var failed = false
@@ -125,7 +129,7 @@ function editStrip(st, active, words) {
     if (newest === null || (num(r.time) || 0) > (num(newest.time) || 0)) newest = r
   }
   var when = newest ? ago(newest.time, st.time) : ""
-  var out = { target: plain(p.name), fork: false, verdict: "", state: "" }
+  var out = { target: named(p.name), fork: false, verdict: "", state: "" }
   if (failed) { out.verdict = say("failed", when); out.state = "fail" }
   else if (newest && p.risky && p.confirmed) { out.verdict = say("keptTested", when); out.state = "pass" }
   else if (newest) { out.verdict = say("tested", when); out.state = "pass" }
@@ -173,24 +177,21 @@ function stateChanged(tune) {
   return false
 }
 
-// A view's figure as a part: accent when the profile sets it or it is
-// staged, else plain.
-function figurePart(view, digits) {
+// A view's figure: the value in force, else the stock one; null with
+// neither.
+function figureOf(view) {
   var v = view ? num(view.value) : null
   if (v === null && view) v = num(view.stock)
-  if (v === null) return null
-  return [fmt(v, digits || 0), view && (view.set || view.staged) ? "a" : "n"]
+  return v
 }
 
-// Clocks: "max 5273 min 2394 MHz" from Model.cpuClockView's max and min;
-// a set or staged clock in accent. [] with neither figure.
+// Clocks: the range, "2394–5273 MHz" (min–max, from Model.cpuClockView's
+// min and max), one figure when only one is known. [] with neither.
 function clocksSummary(maxView, minView) {
-  var out = []
-  var hi = figurePart(maxView), lo = figurePart(minView)
-  if (hi) out.push(["max", "w"], hi)
-  if (lo) out.push(["min", "w"], lo)
-  if (out.length) out.push(["MHz", "w"])
-  return out
+  var hi = figureOf(maxView), lo = figureOf(minView)
+  if (hi === null && lo === null) return []
+  var text = hi === null ? fmt(lo, 0) : lo === null ? fmt(hi, 0) : fmt(lo, 0) + "–" + fmt(hi, 0)
+  return [[text, "n"], ["MHz", "w"]]
 }
 
 function clocksChanged(views) {
@@ -199,8 +200,8 @@ function clocksChanged(views) {
   return false
 }
 
-// The limits as the summary names them, most telling first: the package
-// power, the temperature, then the current and mobile limits.
+// The limits a profile can set, in the order the summary counts them;
+// PPT (fast) is the one it shows.
 var LIMIT_ORDER = [
   { stem: "fast", label: "PPT", unit: "W" },
   { stem: "slow", label: "PPT slow", unit: "W" },
@@ -209,18 +210,19 @@ var LIMIT_ORDER = [
   { stem: "edc", label: "EDC", unit: "A" },
   { stem: "stapm", label: "STAPM", unit: "W" }
 ]
-var LIMITS_SHOWN = 2
 
-// Power limits. `views`: {fast, slow, stapm, tctl, tdc, edc} from
-// Model.limitView; `reason` Model.smuDisabledReason ("" when usable).
+// Power limits: the package power now against the PPT limit, "15 / 88 W
+// PPT". `views`: {fast, slow, stapm, tctl, tdc, edc} from Model.limitView;
+// `reason` Model.smuDisabledReason ("" when usable); `live` the package
+// power now (status cpu.reading.package_w; without it no "15 /").
 //   unusable            [unavailable h]
 //   a value held        [held until reboot u] (only a reboot restores it)
-//   nothing set         "stock, PPT 88 W" (the PPT figure plain)
-//   set or staged       "PPT 120 W, Temp 95 °C +1": the first two in
-//                       accent, a count of the rest; a set PPT fast
-//                       stands for the PPT pair (slow is not repeated)
-// `words`: {stock, unavailable, held}.
-function limitsSummary(views, reason, words) {
+//   nothing set         "15 / 88 W PPT, stock"
+//   set or staged       "15 / 120 W PPT", then "+2 more" for the other
+//                       limits set or staged (PPT slow counts only while
+//                       PPT itself is not set: the pair reads as one)
+// `words`: {stock, unavailable, held, more ("+%1 more")}.
+function limitsSummary(views, reason, words, live) {
   var w = words || {}
   var v = views || {}
   if (reason) return [[w.unavailable || "unavailable", "h"]]
@@ -231,24 +233,22 @@ function limitsSummary(views, reason, words) {
   var changed = []
   for (var i = 0; i < LIMIT_ORDER.length; i++) {
     var lv = v[LIMIT_ORDER[i].stem]
-    if (lv && (lv.set || lv.staged) && num(lv.value) !== null) changed.push({ row: LIMIT_ORDER[i], view: lv })
+    if (lv && (lv.set || lv.staged) && num(lv.value) !== null) changed.push(LIMIT_ORDER[i].stem)
   }
-  // "PPT" (fast) stands for the pair: slow shows only on its own.
-  if (changed.length > 1 && changed[0].row.stem === "fast" && changed[1].row.stem === "slow") changed.splice(1, 1)
+  var pptSet = changed.indexOf("fast") >= 0
+  var others = changed.filter(function(stem) { return stem !== "fast" && !(pptSet && stem === "slow") })
+  var ppt = figureOf(v.fast), now = num(live)
+  var out = []
+  if (ppt !== null) {
+    if (now !== null) out.push([fmt(now, 0), "n"], ["/", "w"])
+    out.push([fmt(ppt, 0), "n"], ["W PPT", "w"])
+  }
+  if (others.length > 0) out.push([String(w.more || "+%1 more").replace("%1", others.length), "h"])
   if (changed.length === 0) {
-    var ppt = figurePart(v.fast)
-    var out = [[(w.stock || "stock") + (ppt ? "," : ""), "w"]]
-    if (ppt) out.push(["PPT", "h"], ppt, ["W", "w"])
-    return out
+    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + ",", out[out.length - 1][1]]
+    out.push([w.stock || "stock", "w"])
   }
-  var parts = []
-  var n = Math.min(LIMITS_SHOWN, changed.length)
-  for (var j = 0; j < n; j++) {
-    var c = changed[j]
-    parts.push([c.row.label, "w"], [fmt(c.view.value, 0), "a"], [c.row.unit + (j < n - 1 ? "," : ""), "w"])
-  }
-  if (changed.length > n) parts.push(["+" + (changed.length - n), "h"])
-  return parts
+  return out
 }
 
 function limitsChanged(views) {
@@ -257,8 +257,8 @@ function limitsChanged(views) {
   return false
 }
 
-// Curve Optimizer: "all cores −5" (the offset in accent while not 0),
-// then ", 2 per core" when cores have their own; "stock" with neither.
+// Curve Optimizer: "all cores −5", then ", 2 per core" when cores have
+// their own; "stock" with neither.
 // `all` is Model.coAll, `tiles` Model.coreTiles. `words`: {all, perCore
 // ("%1 per core"), stock, unavailable}; `reason` as limitsSummary.
 function coSummary(all, tiles, reason, words) {
@@ -269,10 +269,10 @@ function coSummary(all, tiles, reason, words) {
   for (var i = 0; i < list.length; i++) if (list[i] && (list[i].override || list[i].staged)) own++
   var a = num(all) || 0
   if (a === 0 && own === 0) return [[w.stock || "stock", "w"]]
-  var out = [[w.all || "all cores", "w"], [fmtCo(a), a !== 0 ? "a" : "n"]]
+  var out = [[w.all || "all cores", "w"], [fmtCo(a), "n"]]
   if (own > 0) {
     out[1] = [out[1][0] + ",", out[1][1]]
-    out.push([String(own), "a"], [String(w.perCore || "%1 per core").replace("%1", "").trim(), "w"])
+    out.push([String(own), "n"],[String(w.perCore || "%1 per core").replace("%1", "").trim(), "w"])
   }
   return out
 }
@@ -313,28 +313,14 @@ function partsOf(text) {
 
 // ---- the per-core test line ------------------------------------------------
 
-// The prose under "Test Curve Optimizer per core": what the profile's last
-// CPU run was, and what the per-core test would check. `profile` is the
-// status' profile entry (its cpu_test), `co` the all-core offset shown.
-// `words`: {last: "%1’s last CPU run was %2 on all cores.", lastFail:
-// "%1’s last CPU run failed after %2 on all cores.", none: "%1 has no CPU
-// run yet.", at: "The per-core test checks each core at %1.", each: "The
-// per-core test checks each core in turn."}.
-function testLine(profile, co, words) {
+// The one-line caption by "Open test": what the per-core test checks, at
+// the all-core offset shown while it is not 0 (the profile's last all-core
+// run is under the core grid). `words`: {at: "Checks each core in turn at
+// %1", each: "Checks each core in turn"}.
+function testLine(co, words) {
   var w = words || {}
-  var name = profile ? plain(profile.name) : ""
-  if (profile && profile.builtin) name = sentence(name)
-  var r = profile && profile.cpu_test && typeof profile.cpu_test === "object" ? profile.cpu_test : null
-  var s = r ? num(r.seconds) : null
-  var dur = s === null ? "" : s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : (Math.round(s / 360) / 10) + " h"
-  var first = ""
-  if (name !== "") {
-    if (r && dur !== "") first = String(r.passed ? w.last : w.lastFail || w.last || "").replace("%1", name).replace("%2", dur)
-    else if (!r) first = String(w.none || "").replace("%1", name)
-  }
   var n = num(co) || 0
-  var second = n !== 0 ? String(w.at || "").replace("%1", fmtCo(n)) : String(w.each || "")
-  return [first, second].filter(function(x) { return x !== "" }).join(" ")
+  return n !== 0 ? String(w.at || "").replace("%1", fmtCo(n)) : String(w.each || "")
 }
 
 if (typeof module !== "undefined") {
