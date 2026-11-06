@@ -99,6 +99,10 @@ Panel {
   // Layout and colour roles shared by every page. Colours derive from the
   // theme so the panel follows it; each role means one thing everywhere.
   readonly property real labelWidth: Style.space(96)
+  // The one grid for every label · bar · value row (Memory usage, fan
+  // rows, GPU clients): label column labelWidth, then the bar, then a
+  // right-aligned value column this wide.
+  readonly property real meterValueWidth: Style.space(120)
   // The right margin the body keeps while the scroll bar shows.
   readonly property real scrollGutter: Style.space(8)
   // Data marks (sparklines, bars, slider fills) are a tinted accent so the
