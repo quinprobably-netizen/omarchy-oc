@@ -19,9 +19,10 @@
 // (root.fontFamily) only for numbers, units next to them, and values.
 // Three sizes, all derived from the shell's Style.font so `[font]
 // base-size` scales them:
-//   typeTitle  round(Style.font.body × TITLE_SCALE)  page title (18 at 12)
-//   typeBody   Style.font.subtitle                    names, rows    (13)
-//   typeSmall  Style.font.bodySmall                   secondary, dim (11)
+//   typeTitle  round(Style.font.body × TITLE_SCALE)  page title (20 at 12)
+//   typeBody   round(Style.font.body × BODY_SCALE)   names, rows    (15)
+//   typeSmall  Style.font.subtitle                    secondary, dim (13)
+// The sizes of the approved A+B mockups (scratchpad/mockups/T.js).
 
 var REST_FILL = 0.06
 var HOVER_FILL = 0.12
@@ -32,7 +33,8 @@ var WELL_FILL = 0.045
 var LINE_ALPHA = 0.11
 
 var SANS_FAMILY = "Adwaita Sans"
-var TITLE_SCALE = 1.5
+var TITLE_SCALE = 1.667
+var BODY_SCALE = 1.25
 
 // The fill alpha for a surface: hover wins over rest.
 function fillAlpha(hot) { return hot ? HOVER_FILL : REST_FILL }
@@ -138,7 +140,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     REST_FILL: REST_FILL, HOVER_FILL: HOVER_FILL, PRESS_SCALE: PRESS_SCALE,
     DISABLED_OPACITY: DISABLED_OPACITY, WELL_FILL: WELL_FILL, LINE_ALPHA: LINE_ALPHA,
-    SANS_FAMILY: SANS_FAMILY, TITLE_SCALE: TITLE_SCALE, KINDS: KINDS,
+    SANS_FAMILY: SANS_FAMILY, TITLE_SCALE: TITLE_SCALE, BODY_SCALE: BODY_SCALE, KINDS: KINDS,
     fillAlpha: fillAlpha, titleSize: titleSize, isNumber: isNumber, part: part, partMono: partMono,
     normalize: normalize, parts: parts, summaryParts: summaryParts
   }

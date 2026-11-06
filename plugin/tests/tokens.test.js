@@ -16,12 +16,13 @@ test("surface tokens: a faint well, a hairline", () => {
   assert.ok(T.LINE_ALPHA > 0 && T.LINE_ALPHA < 0.2)
 })
 
-test("type tokens: Adwaita Sans, title 1.5 × body", () => {
+test("type tokens: Adwaita Sans, title 1.667 × body, body 1.25 × body (the A+B mockup sizes 20/15)", () => {
   assert.equal(T.SANS_FAMILY, "Adwaita Sans")
-  assert.equal(T.titleSize(12), 18)
-  assert.equal(T.titleSize(14), 21)
-  assert.equal(T.titleSize(undefined), 18)
-  assert.equal(T.titleSize(0), 18)
+  assert.equal(T.titleSize(12), 20)
+  assert.equal(T.titleSize(14), 23)
+  assert.equal(T.titleSize(undefined), 20)
+  assert.equal(T.titleSize(0), 20)
+  assert.equal(Math.round(12 * T.BODY_SCALE), 15)
 })
 
 test("isNumber: figures, signs, decimals, clocks, percent", () => {
