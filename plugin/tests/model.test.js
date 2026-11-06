@@ -1498,18 +1498,29 @@ test("cpuChartRefs: limits in force win over stock and spec; hot within 5 °C of
   assert.equal(h[1].color, "h")
 })
 
-test("coreClockShare / coBar: the core tile's clock bar and its centred Curve Optimizer bar", () => {
+test("coreClockShare: a core's clock as a share of the ceiling", () => {
   assert.equal(M.coreClockShare(2636.5, 5273), 0.5)
   assert.equal(M.coreClockShare(6000, 5273), 1)
   assert.equal(M.coreClockShare(null, 5273), null)
   assert.equal(M.coreClockShare(3000, null), null)
   assert.equal(M.coreClockShare(3000, 0), null)
-  assert.equal(M.coBar(0), null)
-  assert.equal(M.coBar(null), null)
-  assert.deepEqual(M.coBar(-30), { from: 0, to: 0.5 })
-  assert.deepEqual(M.coBar(-15), { from: 0.25, to: 0.5 })
-  assert.deepEqual(M.coBar(30), { from: 0.5, to: 1 })
-  assert.deepEqual(M.coBar(-45), { from: 0, to: 0.5 })
+  assert.equal(M.coBar, undefined, "the core tile prints its offset: no bar under it")
+})
+
+test("coreGroups: the core grid's tiers, Zen 4 first, each in core order", () => {
+  const tiles = [0, 1, 2, 3, 4, 5].map((c) => ({ core: c, tier: c === 0 || c === 4 ? "fast" : "dense" }))
+  const g = M.coreGroups(tiles, true)
+  assert.deepEqual(g.map((x) => [x.tier, x.label, x.tiles.map((t) => t.core)]),
+    [["fast", "Zen 4", [0, 4]], ["dense", "Zen 4c", [1, 2, 3, 5]]])
+  // No dense cores, or the part says it has none: one run, no caption.
+  assert.deepEqual(M.coreGroups(tiles, false).map((x) => [x.label, x.tiles.length]), [["", 6]])
+  const allFast = tiles.map((t) => ({ ...t, tier: "fast" }))
+  assert.deepEqual(M.coreGroups(allFast, true).map((x) => [x.label, x.tiles.length]), [["", 6]])
+  // A tile without a known tier stays with the fast ones.
+  const odd = [{ core: 0, tier: "fast" }, { core: 1 }, { core: 2, tier: "dense" }]
+  assert.deepEqual(M.coreGroups(odd, true).map((x) => x.tiles.map((t) => t.core)), [[0, 1], [2]])
+  assert.deepEqual(M.coreGroups([], true), [])
+  assert.deepEqual(M.coreGroups(null, true), [])
 })
 
 test("profile tiles: a crashed profile says so, the active tile does nothing", () => {
@@ -1667,7 +1678,8 @@ test("fmtMhz: a core tile's clock in MHz like the rest of the CPU page", () => {
 test("CPU page copy: the held-own note, the History heading, and every key the page asks for", () => {
   const strings = require("../i18n/en.json")
   assert.equal(strings["cpu.limit.held_own"], "until reboot")
-  assert.equal(strings["cpu.history"], "History")
+  assert.equal(strings["cpu.history"], "Live charts", "the section is named for what it holds")
+  assert.equal(strings["gpu.history"], "Live charts")
   assert.equal(strings["cpu.clock.dense_tip"], undefined, "the Zen 4c track ends at its rating: nothing to explain")
   assert.equal(strings["gpu.staged"], "staged", "a staged row says staged, never needs Apply")
   assert.equal(strings["gpu.power.apply"], undefined)

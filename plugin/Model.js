@@ -1142,18 +1142,6 @@ function coreClockShare(mhz, ceilingMhz) {
   return Math.max(0, Math.min(1, m / c))
 }
 
-// The small centred bar under a core's Curve Optimizer value: {from, to}
-// as shares of its track, 0 at the centre (0.5), −30 at the left end and
-// +30 at the right (CO_BAR_SPAN; deeper values pin to the end). Null at 0,
-// where there is nothing to draw.
-var CO_BAR_SPAN = 30
-function coBar(co) {
-  var v = num(co)
-  if (v === null || v === 0) return null
-  var f = Math.max(-1, Math.min(1, v / CO_BAR_SPAN)) / 2
-  return f < 0 ? { from: 0.5 + f, to: 0.5 } : { from: 0.5, to: 0.5 + f }
-}
-
 // The profile's last CPU test as one line under the core grid:
 // {state: "pass"|"fail"|"", duration: "10 min", errors}. "" when untested.
 function cpuTestSummary(cpuTest) {
@@ -1176,6 +1164,27 @@ function tierLabel(tier, hasDense) {
   if (tier === "fast") return "Zen 4"
   if (tier === "dense") return "Zen 4c"
   return String(tier || "")
+}
+
+// The core grid's tiers: [{tier, label, tiles}], Zen 4 first, then Zen
+// 4c, each in core order, so the grid draws them apart with their names
+// ("Zen 4", "Zen 4c"). One group with no label on a part without dense
+// cores (or with only one tier among the tiles). `tiles` are coreTiles'.
+function coreGroups(tiles, hasDense) {
+  var list = tiles || []
+  var fast = [], dense = [], other = []
+  for (var i = 0; i < list.length; i++) {
+    var t = list[i]
+    if (!t) continue
+    if (t.tier === "dense") dense.push(t)
+    else if (t.tier === "fast") fast.push(t)
+    else other.push(t)
+  }
+  if (!hasDense || dense.length === 0 || fast.length + other.length === 0)
+    return list.length ? [{ tier: "", label: "", tiles: list.filter(function(t) { return !!t }) }] : []
+  var out = [{ tier: "fast", label: tierLabel("fast", true), tiles: fast.concat(other) },
+    { tier: "dense", label: tierLabel("dense", true), tiles: dense }]
+  return out
 }
 
 // The deepest C-state still enabled, or null when none is disabled.
@@ -2024,7 +2033,7 @@ if (typeof module !== "undefined") {
     cpuClockView: cpuClockView, clampCpuClock: clampCpuClock, rowErrors: rowErrors, coStageNoop: coStageNoop, bestCores: bestCores,
     SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply,
     cpuChartRefs: cpuChartRefs, cpuChartSeries: cpuChartSeries, CPU_CHART_RATIO: CPU_CHART_RATIO,
-    coreClockShare: coreClockShare, coBar: coBar, CO_BAR_SPAN: CO_BAR_SPAN,
+    coreClockShare: coreClockShare, coreGroups: coreGroups,
     profileTests: profileTests, tileVerdict: tileVerdict, profileChange: profileChange, profileChangeItems: profileChangeItems, fitItems: fitItems, activeTestLine: activeTestLine,
     readout: readout, setsCo: setsCo, profileSummaryParts: profileSummaryParts, lastSample: lastSample
   }

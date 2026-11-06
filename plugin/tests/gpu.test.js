@@ -127,11 +127,11 @@ test("gpuHeadline: the caption is hardware identity; one word under the figure; 
   assert.equal(h.caption, "ASRock Arc A580 · PCIe 4.0 ×4 · ReBAR 8 GiB", "no live reading in the caption: it never wraps")
   assert.equal(h.value, "38 °C")
   assert.equal(h.valueLabel, "GPU", "the draw and the VRAM temperature are the chart bands' values")
-  assert.equal(h.captionTip, "Core 630 mV", "an unknown CPU: no lane note")
+  assert.equal(h.captionTip, "Core 0.63 V", "an unknown CPU: no lane note")
   const apu = { ...status, cpu: { model: "AMD Ryzen 5 8500G w/ Radeon 740M Graphics" } }
-  assert.equal(G.gpuHeadline(apu, info).captionTip, "Core 630 mV\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault")
+  assert.equal(G.gpuHeadline(apu, info).captionTip, "Core 0.63 V\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault")
   assert.equal(G.gpuHeadline({ gpu: status.gpu }, { ...info, cpu: { model: "AMD Ryzen 5 8500G" } }).captionTip,
-    "Core 630 mV\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault", "the CPU model from info.json when the status has none")
+    "Core 0.63 V\nPCIe 4.0 ×4: the 8500G's lane limit, not a fault", "the CPU model from info.json when the status has none")
   assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 38, power_w: 41.9 } } }, null).valueLabel, "GPU")
   assert.equal(G.gpuHeadline({ gpu: { reading: { temp: 38, power_w: 41.9 } } }, null).captionTip, "")
   assert.equal(G.gpuHeadline(status, null).caption, "Arc A580")
@@ -163,11 +163,11 @@ test("clock band: the requested clock beside the actual when they differ", () =>
   const labels = { idle: "idle", req: "req" }
   const at = (act, cur) => ({ ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, act_mhz: act, cur_mhz: cur } },
     history: { series: { gpu_mhz: [act], gpu_temp: [40], gpu_w: [40] } } })
-  assert.equal(G.chartSeries(at(700, 2400), {}, labels)[0].value, "700 · req 2400 MHz · 630 mV")
-  assert.equal(G.chartSeries(at(700, 700), {}, labels)[0].value, "700 MHz · 630 mV", "the same: only the actual")
-  assert.equal(G.chartSeries(at(0, 700), {}, labels)[0].value, "idle · 630 mV", "asleep in rc6: the request means nothing")
+  assert.equal(G.chartSeries(at(700, 2400), {}, labels)[0].value, "700 · req 2400 MHz · 0.63 V")
+  assert.equal(G.chartSeries(at(700, 700), {}, labels)[0].value, "700 MHz · 0.63 V", "the same: only the actual")
+  assert.equal(G.chartSeries(at(0, 700), {}, labels)[0].value, "idle · 0.63 V", "asleep in rc6: the request means nothing")
   assert.equal(G.chartSeries({ ...at(700, 2400), gpu: { ...at(700, 2400).gpu, reading: { act_mhz: 700 } } }, {}, labels)[0].value, "700 MHz", "an older daemon: no request")
-  assert.equal(G.chartSeries(at(700, 2400), {}, {})[0].value, "700 · req 2400 MHz · 630 mV", "default word")
+  assert.equal(G.chartSeries(at(700, 2400), {}, {})[0].value, "700 · req 2400 MHz · 0.63 V", "default word")
 })
 
 test("throttle: reasons in the panel's words, the last one latched, counts in the tooltip", () => {
@@ -215,7 +215,7 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   // A null sample is a gap; the clock scale is 0..rp0, no limit line.
   assert.deepEqual(s[0].values, [600, 600, NaN, 2400])
   assert.equal(s[0].color, "#b57bff")
-  assert.equal(s[0].value, "2400 MHz · 630 mV", "the core voltage beside the clock")
+  assert.equal(s[0].value, "2400 MHz · 0.63 V", "the core voltage beside the clock")
   assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit, s[0].limitAt], [0, 2400, true, "max 2400 MHz", 2400])
   // The temperature scale is 0..100 with the hot threshold as the limit
   // line; at 40 °C and not throttling the line is the neutral colour.
@@ -479,29 +479,37 @@ test("figure: temperature then board power", () => {
   assert.deepEqual(G.figure(null), [])
 })
 
-test("limitsSummary: PL1 and the max clock; set values in accent; min only when set", () => {
+test("limitsSummary: PL1 and the clock range, plain figures; stock while nothing is set", () => {
   const w = { stock: "stock" }
-  assert.deepEqual(G.limitsSummary({ power: 150, powerStock: 150, max: 2400, min: 600 }, w),
-    [["PL1", "w"], ["150", "n"], ["W stock,", "w"], ["max", "w"], ["2400", "n"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 120, powerSet: true, powerStock: 150, max: 2000, maxSet: true, min: 1000, minSet: true }, w),
-    [["PL1", "w"], ["120", "a"], ["W,", "w"], ["max", "w"], ["2000", "a"], ["min", "w"], ["1000", "a"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 190, powerStaged: true, powerStock: 150, max: 2400 }, w)[1], ["190", "a"])
-  // No stock figure: no "stock" word.
-  assert.deepEqual(G.limitsSummary({ power: 150 }, w), [["PL1", "w"], ["150", "n"], ["W", "w"]])
-  assert.deepEqual(G.limitsSummary({ max: 2400 }, w), [["max", "w"], ["2400", "n"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 600 }, w),
+    [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["600–2400", "n"], ["MHz,", "w"], ["stock", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 1000, minSet: true }, w),
+    [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["1000–2400", "n"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 120, powerSet: true, max: 2000, maxSet: true, min: 1000, minSet: true }, w),
+    [["PL1", "w"], ["120", "n"], ["W ·", "w"], ["1000–2000", "n"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 190, powerStaged: true, max: 2400 }, w),
+    [["PL1", "w"], ["190", "n"], ["W ·", "w"], ["2400", "n"], ["MHz", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 150 }, w), [["PL1", "w"], ["150", "n"], ["W,", "w"], ["stock", "w"]])
+  assert.deepEqual(G.limitsSummary({ max: 2400, maxSet: true }, w), [["2400", "n"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({}, w), [])
 })
 
-test("historySummary: the clock and core voltage now; idle at 0 MHz", () => {
-  assert.deepEqual(G.historySummary(status, "idle"), [["600", "n"], ["MHz ·", "w"], ["630", "n"], ["mV", "w"]])
+test("historySummary: the clock and core voltage (in volts) now; idle at 0 MHz", () => {
+  assert.deepEqual(G.historySummary(status, "idle"), [["600", "n"], ["MHz ·", "w"], ["0.63", "n"], ["V", "w"]])
   assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 0 } } }, "idle"), [["idle", "w"]])
-  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 640 } } }, "idle"), [["idle ·", "w"], ["640", "n"], ["mV", "w"]])
+  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 1000, voltage_mv: 653 } } }, "idle"), [["1000", "n"], ["MHz ·", "w"], ["0.65", "n"], ["V", "w"]])
+  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 640 } } }, "idle"), [["idle ·", "w"], ["0.64", "n"], ["V", "w"]])
   assert.deepEqual(G.historySummary(null, "idle"), [])
+  assert.equal(G.fmtVolts(653), "0.65 V")
+  assert.equal(G.fmtVolts(653, false), "0.65")
+  assert.equal(G.fmtVolts(0), "")
+  assert.equal(G.fmtVolts(null), "")
 })
 
 test("clientsSummary: the program holding the most VRAM, then a count", () => {
   const rows = G.clientRows(status, info)
-  assert.deepEqual(G.clientsSummary(rows, { none: "nothing" }), [["llama-server", "w"], ["6.7", "n"], ["GiB", "w"], ["+5", "h"]])
+  assert.deepEqual(G.clientsSummary(rows, { none: "nothing", more: "+%1 more" }), [["llama-server", "w"], ["6.7", "n"], ["GiB", "w"], ["+5 more", "h"]])
+  assert.deepEqual(G.clientsSummary(rows, { none: "nothing" })[3], ["+5 more", "h"], "default word")
   assert.deepEqual(G.clientsSummary(rows.slice(0, 1), {}), [["llama-server", "w"], ["6.7", "n"], ["GiB", "w"]])
   assert.deepEqual(G.clientsSummary([], { none: "nothing" }), [["nothing", "w"]])
 })
