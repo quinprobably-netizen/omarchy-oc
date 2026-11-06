@@ -1393,6 +1393,7 @@ test("session peaks: a tile's sub-line peak and tooltip", () => {
   assert.deepEqual(M.tilePeaks(status, "cpu"), { sub: "", tip: "" }, "an older daemon: nothing")
   assert.deepEqual(M.tilePeaks({ ...st, peaks: { since: 1, cpu_temp: null } }, "cpu"), { sub: "", tip: "" }, "no peak yet: nothing")
   assert.deepEqual(M.tilePeaks(null, "cpu"), { sub: "", tip: "" })
+})
 
 // ---- round 11: CPU page ------------------------------------------------------
 
