@@ -475,17 +475,4 @@ Column {
     }
   }
 
-  // The daemon's last message ("cpu test stopped on "stock"") or a failed
-  // request of the panel's.
-  Text {
-    readonly property string msg: page.root.error !== "" ? page.root.error : (page.st ? String(page.st.message || "") : "")
-    visible: msg !== ""
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: msg
-    color: page.root.error !== "" ? page.urgent : page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
-  }
 }

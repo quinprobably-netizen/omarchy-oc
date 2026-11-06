@@ -32,11 +32,17 @@ Item {
   property string disabledReason: ""
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
-  property color stockColor: "#e8c26a"
-  property color useColor: "#8fd694"
+  property color stockColor: foreground
+  property color useColor: Qt.tint(foreground, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
+  // The shown value is staged (waits for Apply): the readout says so.
+  property bool staged: false
+  property string stagedText: "staged"
+  // Range ends printed small under the track so an unset limit still has
+  // a scale to aim at.
+  property bool showRange: false
   property string fontFamily: Style.font.family
-  property real labelWidth: Style.space(78)
-  property real readoutWidth: Style.space(62)
+  property real labelWidth: Style.space(84)
+  property real readoutWidth: Style.space(70)
 
   signal moved(real v)
 
@@ -59,7 +65,7 @@ Item {
     return Math.max(from, Math.min(to, v))
   }
 
-  implicitHeight: Style.space(30)
+  implicitHeight: showRange ? Style.space(34) : Style.space(30)
   opacity: active ? 1 : 0.45
 
   Text {
@@ -93,7 +99,7 @@ Item {
       y: Style.space(7)
       height: Style.space(6)
       radius: height / 2
-      color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, 0.1)
+      color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, slider.hasValue ? 0.1 : 0.06)
 
       Rectangle {
         id: fill
@@ -161,6 +167,44 @@ Item {
       }
     }
 
+    // No value (limit unknown / left to firmware): a hollow knob parked at
+    // the stock tick or the left end, so the row still reads as an input.
+    Rectangle {
+      visible: !slider.hasValue && slider.active
+      width: slider.knobSize
+      height: slider.knobSize
+      radius: width / 2
+      anchors.verticalCenter: track.verticalCenter
+      x: track.x + track.width * (Model.num(slider.stock) !== null ? slider.frac(slider.stock) : 0) - width / 2
+      color: Commons.Color.popups.background
+      border.width: Math.max(1, Style.space(1.5))
+      border.color: Qt.rgba(slider.foreground.r, slider.foreground.g, slider.foreground.b, mouse.containsMouse ? 0.9 : 0.5)
+    }
+
+    // Range ends.
+    Text {
+      visible: slider.showRange
+      anchors.left: track.left
+      y: track.y + track.height + Style.space(6)
+      textFormat: Text.PlainText
+      text: Model.fmt(slider.from, 0) + slider.unit
+      color: slider.dim
+      opacity: 0.8
+      font.family: slider.fontFamily
+      font.pixelSize: Style.font.caption - 1
+    }
+    Text {
+      visible: slider.showRange
+      anchors.right: track.right
+      y: track.y + track.height + Style.space(6)
+      textFormat: Text.PlainText
+      text: Model.fmt(slider.to, 0) + slider.unit
+      color: slider.dim
+      opacity: 0.8
+      font.family: slider.fontFamily
+      font.pixelSize: Style.font.caption - 1
+    }
+
     MouseArea {
       id: mouse
       anchors.fill: parent
@@ -196,20 +240,36 @@ Item {
     }
   }
 
-  Text {
+  Column {
     id: readoutText
     width: slider.readoutWidth
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
-    horizontalAlignment: Text.AlignRight
-    elide: Text.ElideLeft
-    textFormat: Text.PlainText
-    text: slider.readout !== "" ? slider.readout
-      : slider.hasValue ? Model.fmt(slider.shownValue, 0) + slider.unit
-      : slider.emptyText
-    color: slider.foreground
-    font.family: slider.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    spacing: 0
+
+    Text {
+      width: parent.width
+      horizontalAlignment: Text.AlignRight
+      elide: Text.ElideLeft
+      textFormat: Text.PlainText
+      text: slider.readout !== "" ? slider.readout
+        : slider.hasValue ? Model.fmt(slider.shownValue, 0) + slider.unit
+        : slider.emptyText
+      color: slider.staged ? slider.accent : slider.hasValue ? slider.foreground : slider.dim
+      font.family: slider.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      font.bold: slider.staged
+    }
+    Text {
+      visible: slider.staged
+      width: parent.width
+      horizontalAlignment: Text.AlignRight
+      textFormat: Text.PlainText
+      text: slider.stagedText
+      color: slider.accent
+      font.family: slider.fontFamily
+      font.pixelSize: Style.font.caption - 1
+    }
   }
 
   // Why the control is off, on hover.

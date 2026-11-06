@@ -38,14 +38,28 @@ Item {
       visible: toggle.label !== ""
     }
 
-    ToggleSwitch {
+    // On: accent-filled track, knob right. Off: outlined dim track, knob
+    // left. Readable at a glance without the label.
+    Rectangle {
+      id: track
       anchors.verticalCenter: parent.verticalCenter
-      checked: toggle.checked
-      interactive: false
-      cursorRing: false
-      trackHeight: Style.space(16)
-      foreground: toggle.foreground
-      accent: toggle.accent
+      width: Style.space(30)
+      height: Style.space(16)
+      radius: Style.cornerRadius > 0 ? height / 2 : 0
+      color: toggle.checked ? toggle.accent : "transparent"
+      border.width: toggle.checked ? 0 : 1
+      border.color: Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, mouse.containsMouse ? 0.6 : 0.35)
+      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+
+      Rectangle {
+        width: parent.height - Style.space(6)
+        height: width
+        radius: Style.cornerRadius > 0 ? width / 2 : 0
+        anchors.verticalCenter: parent.verticalCenter
+        x: toggle.checked ? parent.width - width - Style.space(3) : Style.space(3)
+        color: toggle.checked ? Commons.Color.background : Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, 0.55)
+        Behavior on x { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+      }
     }
   }
 

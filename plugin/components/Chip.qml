@@ -4,7 +4,8 @@ import qs.Commons
 import qs.Commons as Commons
 
 // A profile pill. `on` is the active profile; `warn` marks a risky profile
-// that has never been kept through its Keep/Revert window.
+// that has never been kept through its Keep/Revert window, drawn as a small
+// dot after the name (not as error colour: untested is not broken).
 Rectangle {
   id: chip
 
@@ -23,14 +24,12 @@ Rectangle {
   readonly property bool hot: mouseArea.containsMouse
   readonly property color warnColor: urgent
 
-  implicitWidth: label.implicitWidth + Style.space(20)
+  implicitWidth: label.implicitWidth + Style.space(16) + (warn ? warnDot.width + Style.space(5) : 0)
   implicitHeight: label.implicitHeight + Style.space(8)
   radius: height / 2
   color: on ? accent
     : hot ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
     : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
-  border.width: warn && !on ? 1 : 0
-  border.color: Qt.rgba(warnColor.r, warnColor.g, warnColor.b, 0.7)
 
   Behavior on color { ColorAnimation { duration: Style.duration(120) } }
   scale: mouseArea.pressed ? 0.97 : 1
@@ -40,13 +39,26 @@ Rectangle {
 
   Text {
     id: label
-    anchors.centerIn: parent
+    anchors.verticalCenter: parent.verticalCenter
+    x: Style.space(8)
     textFormat: Text.PlainText
     text: (chip.icon !== "" ? chip.icon + " " : "") + chip.text
-    color: chip.on ? Commons.Color.background : (chip.warn ? chip.warnColor : chip.foreground)
+    color: chip.on ? Commons.Color.background : chip.foreground
     font.family: chip.fontFamily
     font.pixelSize: Style.font.bodySmall
     font.bold: chip.on
+  }
+
+  Rectangle {
+    id: warnDot
+    visible: chip.warn
+    width: Style.space(6)
+    height: width
+    radius: width / 2
+    anchors.verticalCenter: parent.verticalCenter
+    anchors.left: label.right
+    anchors.leftMargin: Style.space(5)
+    color: chip.on ? Commons.Color.background : chip.warnColor
   }
 
   ToolTip {

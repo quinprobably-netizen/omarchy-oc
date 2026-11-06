@@ -13,7 +13,7 @@ import "components"
 // a CLI. The panel is an icon rail on the left and one page on the right;
 // pages live in pages/ and get this item as `root`.
 //
-//   left click    open the panel, or keep pending settings while they count down
+//   left click    open the panel (Keep/Revert for pending settings is inside)
 //   right click   cycle the favourite profiles
 Panel {
   id: root
@@ -63,6 +63,23 @@ Panel {
   readonly property color dim: Qt.darker(fg, 1.4)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
+  // Layout and colour roles shared by every page. Colours derive from the
+  // theme so the panel follows it; each role means one thing everywhere.
+  readonly property real labelWidth: Style.space(84)
+  readonly property color clockColor: accent                         // clocks, the main series
+  readonly property color tempColor: urgent                          // temperatures
+  readonly property color powerColor: Qt.tint(fg, Qt.rgba(accent.r, accent.g, accent.b, 0.35)) // live draw / use
+  readonly property color stockColor: fg                             // the stock tick on a track
+  readonly property color okColor: accent                            // passed, healthy
+
+  // The footer line under every page: an error stays until the next request;
+  // a daemon message ("Applied "stock"") shows for a few seconds after it
+  // changes, then clears, so it never reads as a stale status.
+  property string recentMessage: ""
+  property string _lastMessage: ""
+  readonly property string footerText: error !== "" ? error : recentMessage
+  Timer { id: messageTimer; interval: 6000; onTriggered: root.recentMessage = "" }
+
   // A dropped connection fails in-flight requests with Model.DISCONNECTED;
   // the offline hint covers that, so it never becomes an error line.
   function requestDone(ok, r) {
@@ -100,7 +117,16 @@ Panel {
 
   // Each status settles the in-flight keys the active profile's tune now
   // carries; a drop forgets them all (nothing sent can be trusted after it).
-  onStatusChanged: if (status) inflightChanges = Model.settleInflight(inflightChanges, status)
+  onStatusChanged: {
+    if (!status) return
+    inflightChanges = Model.settleInflight(inflightChanges, status)
+    var m = String(status.message || "")
+    if (m !== _lastMessage) {
+      _lastMessage = m
+      recentMessage = m
+      if (m !== "") messageTimer.restart()
+    }
+  }
 
   onAliveChanged: {
     if (!alive) { inflightChanges = {}; return }
@@ -196,8 +222,10 @@ Panel {
   implicitHeight: iconOnly ? iconButton.implicitHeight : textButton.implicitHeight
 
   function barPressed(b) {
+    // A left click never commits a pending overclock: it opens the panel,
+    // where Keep and Revert sit under the page (Enter keeps).
     if (b === Qt.RightButton) root.applyProfile(Model.nextFavourite(root.favourites, root.active))
-    else if (root.pending) root.keep()
+    else if (root.pending && !root.opened) root.open()
     else root.toggle()
   }
 
@@ -237,7 +265,8 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(540))
-    contentHeight: panel.fittedContentHeight(body.implicitHeight)
+    // One frame for every page: short pages don't shrink the popover.
+    contentHeight: panel.fittedContentHeight(Math.max(body.implicitHeight, Style.space(440)))
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -301,6 +330,17 @@ Panel {
             root: root
             onApply: root.applyStaged()
             onDiscard: root.discardStaged()
+          }
+
+          Text {
+            visible: root.footerText !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: root.footerText
+            color: root.error !== "" ? root.urgent : root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
       }

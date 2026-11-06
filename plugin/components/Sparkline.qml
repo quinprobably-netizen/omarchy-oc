@@ -1,11 +1,22 @@
 import QtQuick
 
 // A filled line over the last N samples. Gaps (NaN) break the line.
+//
+// Pin the scale with `min`/`max` (both set) so the height means magnitude:
+// a 68 % line sits at 68 % of the height, not wherever the last two
+// minutes' range puts it. Unset, it falls back to the data's own range.
+// Runs shorter than `minRun` samples draw as a dot, not a filled slat.
 Canvas {
   id: canvas
 
   property var values: []
   property color color: "white"
+  property var min: null
+  property var max: null
+  property int minRun: 4
+
+  onMinChanged: requestPaint()
+  onMaxChanged: requestPaint()
 
   onValuesChanged: requestPaint()
   onColorChanged: requestPaint()
@@ -26,12 +37,17 @@ Canvas {
       if (v < lo) lo = v
       if (v > hi) hi = v
     }
-    if (finite < 2) return
-    if (hi - lo < 1e-9) { lo -= 1; hi += 1 }
+    if (finite < 1) return
+    var pinned = min !== null && max !== null && isFinite(Number(min)) && isFinite(Number(max)) && Number(max) > Number(min)
+    if (pinned) { lo = Number(min); hi = Number(max) }
+    else if (hi - lo < 1e-9) { lo -= 1; hi += 1 }
     var pad = 1.5
     var span = hi - lo
     var xOf = function(i) { return i / (n - 1) * width }
-    var yOf = function(v) { return height - pad - (v - lo) / span * (height - pad * 2) }
+    var yOf = function(v) {
+      var f = Math.max(0, Math.min(1, (v - lo) / span))
+      return height - pad - f * (height - pad * 2)
+    }
 
     // Fill each unbroken run down to the baseline, then stroke the line.
     ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.18)
@@ -44,7 +60,16 @@ Canvas {
       if (ok && runStart < 0) runStart = j
       if (!ok && runStart >= 0) {
         var end = j - 1
-        if (end > runStart) {
+        if (end - runStart + 1 < canvas.minRun) {
+          // A blip: a dot per sample, no fill.
+          ctx.fillStyle = color
+          for (var d = runStart; d <= end; d++) {
+            ctx.beginPath()
+            ctx.arc(xOf(d), yOf(Number(vals[d])), 1.2, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          ctx.fillStyle = Qt.rgba(color.r, color.g, color.b, 0.18)
+        } else {
           ctx.beginPath()
           ctx.moveTo(xOf(runStart), height)
           for (var k = runStart; k <= end; k++) ctx.lineTo(xOf(k), yOf(Number(vals[k])))
