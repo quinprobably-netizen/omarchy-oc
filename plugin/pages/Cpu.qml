@@ -11,21 +11,21 @@ import "../lib/sections.js" as Sections
 import "../lib/tokens.js" as Tokens
 import "../components"
 
-// CPU page (the A+B layout): a header, the "Changes save to …" strip, and
-// five collapsed Sections that each read as one line ("Clocks  2394–5273
-// MHz") and open in place into today's controls:
+// CPU page (the A+B layout): a header, the "Editing …" strip, and five
+// collapsed Sections that each read as one line ("Clocks  min 2394 MHz ·
+// max stock"; a value off stock in accent, the stock one in its tooltip)
+// and open in place into today's controls:
 //   Power state      amd-pstate mode, governor, EPP, boost, SMT, C-states (live)
 //   Clocks           the clock limits (live, or staged per the risk rule)
 //   Power limits     SMU limits with the stock tick (staged)
-//   Curve Optimizer  the core grid (staged, a reset too), and at its foot
-//                    the Curve Optimizer search's line ("Find the best
-//                    offsets automatically · ~2 h", Optimize… opens the
-//                    Test page on it)
+//   Curve Optimizer  the core grid (staged, a reset too)
 //   Live charts      the live chart (Section "History" in the code)
-// then a line that opens the per-core stability test. Every section starts
-// closed; what the user opens stays open for the session (lib/sections.js;
-// the charts keep root.cpuLiveOpen, and open by themselves while a CPU test
-// runs or a profile waits for Keep/Revert).
+// then two lines that open the Test page: "Test Curve Optimizer per core ›"
+// (the per-core kind) and "Search for candidate offsets ›" (the CO search
+// tab, with the search's state on the line while one runs). Every section
+// starts closed; what the user opens stays open for the session
+// (lib/sections.js; the charts keep root.cpuLiveOpen, and open by
+// themselves while a CPU test runs or a profile waits for Keep/Revert).
 Column {
   id: page
 
@@ -46,6 +46,9 @@ Column {
   readonly property color labelColor: Qt.rgba(fg.r, fg.g, fg.b, 0.78)
 
   readonly property var knobs: st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
+  // The knobs before the daemon's first write (a newer daemon only): what
+  // "changed" is measured against.
+  readonly property var cpuStock: st && st.cpu && st.cpu.stock ? st.cpu.stock : null
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var tune: profile && profile.tune ? profile.tune : null
   readonly property var stagedChanges: root.staged ? root.staged.changes : null
@@ -67,6 +70,12 @@ Column {
   // under the grid, not on every core.
   readonly property var tiles: Model.coreTiles(st, tune, null, stagedChanges)
   readonly property var testLine: Model.cpuTestSummary(profile ? profile.cpu_test : null)
+  // The Curve Optimizer search (lib/optimize.js cpuLine), null when the
+  // daemon has none: its state goes on the search line while it runs.
+  readonly property var optLine: OptLib.cpuLine(st, {
+    find: strings.t("cpu.opt.find"), searching: strings.t("cpu.opt.searching"),
+    searchingAt: strings.t("cpu.opt.searching_at"), paused: strings.t("cpu.opt.paused"),
+    done: strings.t("cpu.opt.done") })
   readonly property bool hasDense: !!(knobs && knobs.has_dense)
   readonly property var readoutWords: ({
     held: strings.t("cpu.limit.held"), heldUnknown: strings.t("cpu.limit.held_unknown"),
@@ -171,9 +180,9 @@ Column {
     stateSection.keys([modeSeg, governorSeg, eppSeg, boostToggle, smtToggle, cstateSeg]),
     clockSection.keys(clockItems),
     limitSection.keys(limitItems),
-    coSection.keys([coAllStepper, coreBox, coreStepper, optButton]),
+    coSection.keys([coAllStepper, coreBox, coreStepper]),
     historySection.keys([cpuChart]),
-    [testButton])
+    [testRow, searchRow])
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -200,6 +209,82 @@ Column {
     color: page.dim
     font.family: page.sans
     font.pixelSize: page.noteSize
+  }
+
+  // A door to another page, one line between hairlines (Home's door
+  // line): the name (sans, body size, fg) left; on the right an optional
+  // dim state and the chevron.
+  component DoorRow: Item {
+    id: door
+    property string name: ""
+    property string summary: ""
+    property bool hasCursor: false
+    readonly property bool hot: doorMouse.containsMouse || hasCursor
+    signal opened()
+    function keyActivate() { opened() }
+
+    width: parent.width
+    implicitHeight: Style.space(44)
+
+    Rectangle {
+      visible: doorMouse.containsMouse
+      x: -page.root.wellBleed
+      y: 1
+      width: parent.width + 2 * page.root.wellBleed
+      height: parent.height - 1
+      radius: Style.cornerRadius
+      color: page.root.restFill
+    }
+    Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
+    Item {
+      x: -page.root.wellBleed + Style.space(3)
+      y: Style.space(4)
+      width: parent.width + 2 * page.root.wellBleed - 2 * Style.space(3)
+      height: parent.height - Style.space(8)
+      CursorRing { visible: door.hasCursor; baseRadius: Style.cornerRadius; foreground: page.fg; accent: page.accent }
+    }
+    Text {
+      id: doorName
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(implicitWidth, parent.width - doorChevron.width - Style.space(16))
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: door.name
+      color: page.fg
+      font.family: page.sans
+      font.pixelSize: page.root.typeBody
+    }
+    Segments {
+      anchors.right: doorChevron.left
+      anchors.rightMargin: Style.space(10)
+      anchors.baseline: doorName.baseline
+      root: page.root
+      size: page.small
+      maxWidth: Math.max(0, door.width - doorName.width - doorChevron.width - Style.space(36))
+      parts: Tokens.parts(door.summary)
+      wordColor: door.hot ? page.fg : page.dim
+    }
+    // 󰅂, Home's door mark (Nerd Font, the bar's mono).
+    Text {
+      id: doorChevron
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: String.fromCodePoint(0xF0142)
+      color: door.hot ? page.fg : page.dim
+      font.family: page.fontFamily
+      font.pixelSize: page.root.typeSmall
+    }
+    MouseArea {
+      id: doorMouse
+      x: -page.root.wellBleed
+      width: parent.width + 2 * page.root.wellBleed
+      height: parent.height
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: door.opened()
+    }
   }
 
   // The name of a control row, in the slider labels' column.
@@ -269,8 +354,9 @@ Column {
     divider: false
     hasCursor: page.focused === stateSection.header
     name: page.strings.t("cpu.state")
-    summary: CpuLib.stateSummary(page.knobs, page.policy, Model.idleMax(page.knobs))
-    changed: CpuLib.stateChanged(page.tune)
+    summaryParts: CpuLib.stateSummary(page.knobs, page.policy, Model.idleMax(page.knobs), page.cpuStock, page.tune)
+    changed: CpuLib.stateChanged(page.knobs, page.policy, Model.idleMax(page.knobs), page.cpuStock, page.tune)
+    stock: CpuLib.stateStockText(page.cpuStock)
     info: page.strings.t("cpu.state.info") + page.customInfo
     expanded: Sections.isOpen("cpu.state")
     onToggled: function(open) { Sections.setOpen("cpu.state", open) }
@@ -413,8 +499,14 @@ Column {
     width: parent.width
     hasCursor: page.focused === clockSection.header
     name: page.strings.t("cpu.clocks")
-    summaryParts: CpuLib.clocksSummary(page.clockViews.max, page.clockViews.min)
-    changed: CpuLib.clocksChanged([page.clockViews.max, page.clockViews.max_dense, page.clockViews.min])
+    // "min 2394 MHz · max stock": the limits set, "stock" at the driver's
+    // maximum; Max Zen 4c only on a part that has one.
+    readonly property var views: page.hasDense ? page.clockViews : { min: page.clockViews.min, max: page.clockViews.max }
+    readonly property var words: ({ min: page.strings.t("cpu.summary.min"), max: page.strings.t("cpu.summary.max"),
+      maxDense: page.strings.t("cpu.summary.max_dense"), stock: page.strings.t("cpu.summary.stock") })
+    summaryParts: CpuLib.clocksSummary(views, words)
+    changed: CpuLib.clocksChanged(views)
+    stock: CpuLib.clocksStockText(views, words)
     hint: page.clocksRisky ? page.strings.t("cpu.clocks.apply") : ""
     info: page.strings.t("cpu.clocks.info") + (page.clocksRisky ? "" : page.customInfo)
     expanded: Sections.isOpen("cpu.clocks")
@@ -486,6 +578,7 @@ Column {
       held: page.strings.t("cpu.summary.held"), more: page.strings.t("cpu.summary.more") },
       page.st && page.st.cpu && page.st.cpu.reading ? page.st.cpu.reading.package_w : null)
     changed: CpuLib.limitsChanged(page.limitViews)
+    stock: CpuLib.limitsStockText(page.limitViews)
     hint: page.strings.t("cpu.limits." + page.limitsHint)
     // What the caps are; that without a PM table there is no live readout
     // and a changed limit stays until reboot; that STAPM is a mobile
@@ -589,6 +682,7 @@ Column {
       all: page.strings.t("cpu.co.all_cores"), perCore: page.strings.t("cpu.co.per_core"),
       stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable") })
     changed: CpuLib.coChanged(page.coAllValue, page.tiles)
+    stock: page.strings.t("cpu.summary.co_stock")
     hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable") : page.strings.t("cpu.co.hint")
     // How to reach a core's own offset and what the ★ on a tile means
     // (only when the status carries preferred-core rankings); the grid
@@ -720,45 +814,6 @@ Column {
         color: failed || (page.selectedTile && page.selectedTile.test === "fail") ? page.urgent : page.dim
       }
     }
-
-    // The Curve Optimizer search (lib/optimize.js cpuLine), when the daemon
-    // has one: what it would do and how long ("Find the best offsets
-    // automatically · ~2 h"), or where a search stands; the outlined
-    // "Optimize…" opens the Test page on it ("‹ CPU" comes back).
-    Item {
-      id: optLine
-      readonly property var line: OptLib.cpuLine(page.st, {
-        find: page.strings.t("cpu.opt.find"), searching: page.strings.t("cpu.opt.searching"),
-        searchingAt: page.strings.t("cpu.opt.searching_at"), paused: page.strings.t("cpu.opt.paused"),
-        done: page.strings.t("cpu.opt.done") })
-      visible: line !== null && page.smuOk
-      width: parent.width
-      implicitHeight: Math.max(optText.implicitHeight, optButton.implicitHeight) + Style.space(4)
-      Segments {
-        id: optText
-        root: page.root
-        anchors.left: parent.left
-        anchors.verticalCenter: optButton.verticalCenter
-        size: page.noteSize
-        maxWidth: parent.width - optButton.width - Style.space(16)
-        parts: Tokens.parts(optLine.line ? optLine.line.text : "")
-        wordColor: optLine.line && optLine.line.active ? page.fg : page.dim
-        numberColor: optLine.line && optLine.line.active ? page.fg : page.dim
-      }
-      ActionButton {
-        id: optButton
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        primary: false
-        hasCursor: page.focused === optButton
-        text: page.strings.t("cpu.opt.open")
-        foreground: page.fg
-        accent: page.accent
-        fontFamily: page.sans
-        fontSize: page.small
-        onClicked: page.root.openPage("test", { kind: "optimize" })
-      }
-    }
   }
 
   // ---- History (the live chart) ----
@@ -792,7 +847,9 @@ Column {
       id: cpuChart
       visible: sampleCount > 1
       width: parent.width
-      height: Style.space(150)
+      // The GPU chart's height and equal bands, so both pages draw their
+      // readings at one scale (lib/chart.js).
+      height: Style.space(ChartLib.LIVE_HEIGHT)
       hasCursor: page.focused === cpuChart
       dim2: page.root.dim2
       // The clock in the data tint, temperature and power neutral (the
@@ -804,7 +861,7 @@ Column {
         { clock: page.strings.t("cpu.chart.clock"), temp: page.strings.t("gpu.chart.temp"), power: page.strings.t("gpu.chart.power"),
           max: page.strings.t("gpu.chart.max"), tctl: page.strings.t("cpu.chart.tctl"), ppt: page.strings.t("cpu.chart.ppt"),
           spec: page.strings.t("cpu.chart.spec"), peakCore: page.strings.t("cpu.chart.peak_core"), cores: page.strings.t("cpu.chart.cores") })
-      weights: [1.3, 1, 1]
+      weights: ChartLib.BAND_WEIGHTS
       tick: ChartLib.historyTick(page.st ? page.st.history : null)
       nowText: page.strings.t("gpu.chart.now")
       // The axis row reads the window once: "last 2 min … now".
@@ -818,59 +875,25 @@ Column {
     }
   }
 
-  // ---- the per-core test ----
-  // Quiet and contextual: the name, one line on what the per-core test
-  // checks ("Checks each core in turn at −5"), and "Open test", the
-  // panel's outlined neutral button, which opens the Test page on the
-  // per-core kind (a sub-page: "‹ CPU" comes back here).
+  // ---- the Test page's doors ----
+  // Two lines under the sections, each a door to the Test page (a
+  // sub-page: "‹ CPU" comes back here): the per-core test, and the Curve
+  // Optimizer search (its state on the right while one runs or is done:
+  // "Searching · core 3 at −20"; the search's own wording, lib/optimize.js).
   Item { visible: page.alive; width: 1; height: Style.space(20) }
-  Rectangle {
+  DoorRow {
+    id: testRow
     visible: page.alive
-    width: parent.width
-    height: 1
-    color: page.root.lineColor
+    hasCursor: page.focused === testRow
+    name: page.strings.t("cpu.test.title")
+    onOpened: page.root.openPage("test", { kind: "percore" })
   }
-  Item {
-    visible: page.alive
-    width: parent.width
-    implicitHeight: Math.max(testText.implicitHeight, testButton.implicitHeight) + Style.space(16)
-
-    Column {
-      id: testText
-      y: Style.space(16)
-      width: parent.width - testButton.width - Style.space(16)
-      spacing: Style.space(3)
-      Text {
-        width: parent.width
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: page.strings.t("cpu.test.title")
-        color: page.fg
-        font.family: page.sans
-        font.pixelSize: page.small
-      }
-      // One line: the figure mono, the words sans.
-      Segments {
-        root: page.root
-        size: page.noteSize
-        maxWidth: parent.width
-        parts: Tokens.parts(CpuLib.testLine(page.coAllValue, {
-          at: page.strings.t("cpu.test.at"), each: page.strings.t("cpu.test.each") }))
-        numberColor: page.dim
-      }
-    }
-    ActionButton {
-      id: testButton
-      anchors.right: parent.right
-      anchors.verticalCenter: testText.verticalCenter
-      primary: false
-      hasCursor: page.focused === testButton
-      text: page.strings.t("cpu.test.start")
-      foreground: page.fg
-      accent: page.accent
-      fontFamily: page.sans
-      fontSize: page.small
-      onClicked: page.root.openPage("test", { kind: "percore" })
-    }
+  DoorRow {
+    id: searchRow
+    visible: page.alive && page.optLine !== null && page.smuOk
+    hasCursor: page.focused === searchRow
+    name: page.strings.t("cpu.test.search")
+    summary: page.optLine && (page.optLine.active || OptLib.job(page.st) && OptLib.job(page.st).state === "done") ? page.optLine.text : ""
+    onOpened: page.root.openPage("test", { kind: "optimize" })
   }
 }

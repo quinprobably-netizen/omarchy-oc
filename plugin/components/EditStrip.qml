@@ -8,12 +8,12 @@ import "../lib/tokens.js" as Tokens
 // Where an edit on a tuning page goes, under the page header (the A+B
 // mockup's strip):
 //
-//   󰒓  Changes save to co-test                 ✓ kept and tested 7 h ago
-//   󰒓  Changes save to custom                  (a built-in is active)
+//   󰒓  Editing Co-test                         ✓ kept and tested 7 h ago
+//   󰒓  Editing Perf saves as Custom            (a built-in is active)
 //
-// The target is the active profile by its display label (Model.profileLabel),
-// or "custom" when the active one is a built-in (Model.editNote's rule: the
-// first edit forks it); on the right, for a profile of the user's own, what
+// Profiles by their display label (Model.profileLabel), capitalised: the
+// active one, and while it is a built-in "saves as Custom" (Model.editNote's
+// rule: the first edit forks it); on the right, for a profile of the user's own, what
 // is known about it (lib/cpu.js editStrip): normal text with a ✓ when its
 // tests passed, urgent when one failed, dim otherwise. Nothing on the right
 // for a built-in. Hidden without a status or an active profile the status
@@ -34,6 +34,12 @@ Rectangle {
   readonly property string verdictState: view ? view.state : ""
   readonly property color tone: verdictState === "pass" ? root.okColor : verdictState === "fail" ? root.urgent : root.dim
   readonly property int noteSize: Math.max(Style.font.caption, root.typeSmall - 1)
+  readonly property bool forks: !!view && view.fork
+  readonly property color leadColor: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.78)
+  // What a profile name may take before it elides: the row's room after
+  // the icon, the words and the verdict, split between the two names.
+  readonly property real nameRoom: Math.max(Style.space(40), (width - leftRow.x - Style.space(120)
+    - (rightRow.visible ? rightRow.width : 0)) / (forks ? 2 : 1))
 
   visible: root.alive && view !== null
   implicitHeight: Style.space(36)
@@ -64,14 +70,36 @@ Rectangle {
       id: lead
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: strip.strings.t("cpu.strip.saves")
-      color: Qt.rgba(strip.root.fg.r, strip.root.fg.g, strip.root.fg.b, 0.78)
+      text: strip.strings.t("cpu.strip.editing")
+      color: strip.leadColor
       font.family: strip.root.sansFamily
       font.pixelSize: strip.root.typeSmall
     }
     Text {
       anchors.baseline: lead.baseline
-      width: Math.max(0, Math.min(implicitWidth, strip.width - leftRow.x - lead.width - Style.space(40) - (rightRow.visible ? rightRow.width : 0)))
+      width: Math.min(implicitWidth, strip.nameRoom)
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: strip.view ? strip.view.active : ""
+      color: strip.root.fg
+      font.family: strip.root.sansFamily
+      font.pixelSize: strip.root.typeSmall
+      font.weight: Font.DemiBold
+    }
+    Text {
+      id: savesAs
+      visible: strip.forks
+      anchors.baseline: lead.baseline
+      textFormat: Text.PlainText
+      text: strip.strings.t("cpu.strip.saves_as")
+      color: strip.leadColor
+      font.family: strip.root.sansFamily
+      font.pixelSize: strip.root.typeSmall
+    }
+    Text {
+      visible: strip.forks
+      anchors.baseline: lead.baseline
+      width: Math.min(implicitWidth, strip.nameRoom)
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: strip.view ? strip.view.target : ""

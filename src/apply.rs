@@ -56,6 +56,12 @@ impl Applier {
         self.sys.read(path).map(|s| normalize(&s))
     }
 
+    /// A knob's stock value: the snapshot taken before its first write,
+    /// else the value now (a file the daemon never wrote is still stock).
+    pub fn stock(&self, path: &str) -> Option<String> {
+        self.originals.get(path).cloned().or_else(|| self.read(path))
+    }
+
     /// Record the current value of every path not yet snapshotted.
     pub fn snapshot(&mut self, paths: &[String]) {
         let mut added = false;
@@ -180,6 +186,13 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("k/gov")).unwrap(), "performance");
         assert_eq!(a.originals["/k/gov"], "powersave");
         assert_eq!(a.originals["/k/prof"], "base");
+        // Stock is the snapshot while a knob is changed, the value now for
+        // one never written.
+        std::fs::write(dir.join("k/epp"), "[balance_power] power\n").unwrap();
+        assert_eq!(a.stock("/k/gov").as_deref(), Some("powersave"));
+        assert_eq!(a.stock("/k/prof").as_deref(), Some("base"));
+        assert_eq!(a.stock("/k/epp").as_deref(), Some("balance_power"));
+        assert_eq!(a.stock("/k/missing"), None);
         // None restores the snapshot.
         a.execute(&[Write::new("/k/gov".into(), None)]);
         assert_eq!(std::fs::read_to_string(dir.join("k/gov")).unwrap(), "powersave");

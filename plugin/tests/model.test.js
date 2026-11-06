@@ -867,13 +867,13 @@ test("the CPU page is wired into the rail", () => {
   assert.equal(M.pageSource("cpu"), "pages/Cpu.qml")
 })
 
-test("Zen 4 / Zen 4c clocks: each core type's, in GHz, on the CPU page header and the Home readout", () => {
+test("Zen 4 / Zen 4c clocks: each core type's, in MHz, on the CPU page header and the Home readout", () => {
   const hybrid = { ...status, cpu: { ...status.cpu, reading: { ...status.cpu.reading, tier_mhz: { fast: 5087, dense: 3712 } } } }
-  const parts = [["Zen 4", "w"], ["5.1", "n"], ["·", "w"], ["Zen 4c", "w"], ["3.7", "n"], ["GHz", "w"]]
+  const parts = [["Zen 4", "w"], ["5087", "n"], ["·", "w"], ["Zen 4c", "w"], ["3712", "n"], ["MHz", "w"]]
   assert.deepEqual(M.cpuTierClocks(hybrid), parts)
   // A tier with no reading is left out; an older daemon or no reading: none.
   const one = { ...hybrid, cpu: { ...hybrid.cpu, reading: { ...hybrid.cpu.reading, tier_mhz: { fast: 4960, dense: null } } } }
-  assert.deepEqual(M.cpuTierClocks(one), [["Zen 4", "w"], ["5.0", "n"], ["GHz", "w"]])
+  assert.deepEqual(M.cpuTierClocks(one), [["Zen 4", "w"], ["4960", "n"], ["MHz", "w"]])
   assert.deepEqual(M.cpuTierClocks(status), [], "no tier_mhz")
   assert.deepEqual(M.cpuTierClocks({ ...status, cpu: { ...status.cpu, reading: null } }), [])
   assert.deepEqual(M.cpuTierClocks(null), [])
@@ -1447,12 +1447,17 @@ test("cpuChartSeries: the GPU chart's three bands for the CPU, each against its 
     { clock: "Clock", temp: "Temp", power: "Power", max: "max", tctl: "Tctl limit", ppt: "PPT", spec: "%1 spec" })
   assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
   assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
-  // Clock: the driver ceiling as the line, the scale 1.2 × it.
+  // Clock: the max clock in force now as the line, the scale 1.2 × it
+  // (every band, as on the GPU chart: lib/chart.js LIMIT_RATIO).
+  assert.equal(M.CPU_CHART_RATIO, require("../lib/chart.js").LIMIT_RATIO)
   assert.deepEqual([s[0].limit, s[0].limitAt, s[0].min, s[0].max], ["max 5273 MHz", 5273, 0, 6328])
+  const capped = JSON.parse(JSON.stringify(cpuChartStatus))
+  capped.cpu.knobs.max_mhz = 4500
+  assert.deepEqual(M.cpuChartSeries(capped, null, {}, {})[0].limit, "max 4500 MHz", "the limit as it is now")
   assert.equal(s[0].value, "2954 MHz")
   assert.deepEqual(s[0].values.slice(0, 3).map(String), ["3244", "3248", "NaN"])
   // Temp: the Tctl limit (the 8500G's 95 °C spec), inside its band.
-  assert.deepEqual([s[1].limit, s[1].limitAt, s[1].max], ["Tctl limit 95 °C", 95, 120])
+  assert.deepEqual([s[1].limit, s[1].limitAt, s[1].max], ["Tctl limit 95 °C", 95, 114])
   assert.equal(s[1].hot, false)
   assert.equal(s[1].color, "t")
   // Power: the PPT spec when the PM table is unreadable.

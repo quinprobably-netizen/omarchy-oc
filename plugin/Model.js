@@ -786,9 +786,10 @@ function readout(figure, unit, groups) {
 }
 
 // Each core type's clock now on a hybrid part (cpu.reading.tier_mhz, a
-// newer daemon: each tier's fastest thread), Zen 4 first, in GHz with
-// the unit once: [["Zen 4","w"],["5.1","n"],["·","w"],["Zen 4c","w"],
-// ["3.7","n"],["GHz","w"]] (Segments parts: words sans, figures mono). A
+// newer daemon: each tier's fastest thread), Zen 4 first, in MHz (as
+// every clock on the panel) with the unit once: [["Zen 4","w"],["5087","n"],
+// ["·","w"],["Zen 4c","w"],["3712","n"],["MHz","w"]] (Segments parts:
+// words sans, figures mono). A
 // tier without a reading is left out; [] on a uniform part, an older
 // daemon or without a reading.
 function cpuTierClocks(st) {
@@ -801,15 +802,15 @@ function cpuTierClocks(st) {
     var v = num(m[tiers[i]])
     if (v === null || v <= 0) continue
     if (out.length) out.push(["·", "w"])
-    out.push([tierLabel(tiers[i], true), "w"], [(v / 1000).toFixed(1), "n"])
+    out.push([tierLabel(tiers[i], true), "w"], [fmt(v, 0), "n"])
   }
-  if (out.length) out.push(["GHz", "w"])
+  if (out.length) out.push(["MHz", "w"])
   return out
 }
 
 // CPU: the package temperature, then its draw and the clock. On a hybrid
 // part each core type's clock is a line of its own under the figure
-// (`sub`, cpuTierClocks: "52 °C  19 W" over "Zen 4 5.1 · Zen 4c 3.7 GHz";
+// (`sub`, cpuTierClocks: "52 °C  19 W" over "Zen 4 5087 · Zen 4c 3712 MHz";
 // on one line it would not fit the readout); else the busiest core's
 // (the newest cpu_mhz_max sample, else the reading's mhz_max: the CPU
 // page's "busiest core"), "52 °C  19 W  5273 MHz", `sub` [].
@@ -871,7 +872,9 @@ function homeMemory(st) {
 //             when it is AMD's spec figure, not one the SMU reported
 function cpuChartRefs(st, tune) {
   var k = st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
-  var ceiling = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
+  // The ceiling now: the max clock in force (scaling_max), else the
+  // driver's maximum.
+  var ceiling = k ? (num(k.max_mhz) || num(k.hw_max_mhz)) : null
   var spec = cpuSpec(st)
   var t = limitView(st, "tctl", "smu.tctl_c", tune, null)
   var tctl = t.value !== null ? t.value : t.stock !== null ? t.stock : spec && num(spec.tjmax) !== null ? num(spec.tjmax) : null
@@ -880,6 +883,8 @@ function cpuChartRefs(st, tune) {
   return { ceiling: ceiling, tctl: tctl, ppt: ppt, pptSpec: f.value === null && f.stockSpec }
 }
 
+// Every band's scale top over its limit: lib/chart.js LIMIT_RATIO (no
+// imports here; tests/chart.test.js keeps the two equal).
 var CPU_CHART_RATIO = 1.2
 var CPU_TEMP_MAX_C = 100
 
@@ -933,7 +938,7 @@ function cpuChartSeries(st, tune, colors, labels) {
       extra: hasPeak ? { values: peakMhz, color: c.clock || "#b57bff", label: peakWord } : null,
       limit: (l.max || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop, unit: " MHz", digits: 0 },
     { key: "temp", values: temp, color: hot ? (c.tempHot || "#ff6b8b") : (c.temp || c.clock || "#b57bff"), label: l.temp || "Temp",
-      value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.ceil(refs.tctl * CPU_CHART_RATIO / 10) * 10 : CPU_TEMP_MAX_C, fill: true,
+      value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.round(refs.tctl * CPU_CHART_RATIO) : CPU_TEMP_MAX_C, fill: true,
       limit: refs.tctl !== null ? (l.tctl || "Tctl limit") + " " + fmt(refs.tctl, 0, " °C") : "",
       limitAt: refs.tctl, hot: hot, unit: " °C", digits: 0 },
     { key: "power", values: w, color: c.power || c.clock || "#b57bff",

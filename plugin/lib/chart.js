@@ -1,6 +1,16 @@
 // Pure helpers for components/Chart.qml. No QML types here so
 // tests/chart.test.js can load this file under node.
 
+// The CPU and GPU pages' live charts share one geometry so a reading looks
+// the same on both: equal bands, the same height (Style.space units), and
+// every band's scale top at LIMIT_RATIO × the limit in force, so the
+// limit's dashed line sits at the same height in every band (Model.js
+// CPU_CHART_RATIO and lib/gpu.js CHART_RATIO are this figure; those files
+// take no imports, tests/chart.test.js keeps them equal).
+var LIMIT_RATIO = 1.2
+var BAND_WEIGHTS = [1, 1, 1]
+var LIVE_HEIGHT = 184
+
 function finite(v) {
   if (v === null || v === undefined || v === "") return null
   var n = Number(v)
@@ -296,6 +306,7 @@ function extraAt(s, i) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    LIMIT_RATIO: LIMIT_RATIO, BAND_WEIGHTS: BAND_WEIGHTS, LIVE_HEIGHT: LIVE_HEIGHT,
     scaleOf: scaleOf, sampleCount: sampleCount, segments: segments, bridge: bridge, bandY: bandY, bands: bands,
     lastFinite: lastFinite, holdBlips: holdBlips, limitY: limitY,
     indexAt: indexAt, xAt: xAt, secondsAgo: secondsAgo, agoText: agoText, timeTicks: timeTicks, midMark: midMark,

@@ -106,6 +106,16 @@ Column {
   readonly property bool minSet: Gpu.clockSet("min", liveChanges, gpuTune, inflight)
   readonly property var profileOptions: Gpu.profileOptions(knobs, { base: strings.t("gpu.profile.base") })
   readonly property string profileValue: knobs ? String(knobs.power_profile || "") : ""
+  // Off stock (the setting the card booted with, Gpu.stockProfile /
+  // clockRow / powerRow): the Sections' values in accent, the stock in
+  // their tooltip. A limit counts only while the profile sets it.
+  readonly property string profileStock: Gpu.stockProfile(st)
+  readonly property bool profileOff: Gpu.profileChanged(profileValue, profileStock)
+  readonly property var limitsOff: ({
+    power: page.powerShown, powerOff: Gpu.limitOff(page.powerSet, page.powerShown, page.powerRow.stock),
+    max: page.shownMax, maxOff: Gpu.limitOff(page.maxSet, page.shownMax, page.maxRow.stock),
+    min: page.shownMin, minOff: Gpu.limitOff(page.minSet, page.shownMin, page.minRow.stock)
+  })
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
@@ -205,12 +215,10 @@ Column {
     divider: false
     hasCursor: page.focused === limitSection.header
     name: page.strings.t("gpu.limits")
-    // "PL1 150 W · 1000–2400 MHz" (", stock" while the profile sets none).
-    summaryParts: Gpu.limitsSummary({
-      power: page.powerShown, powerSet: page.powerSet, powerStaged: Model.stagedHas(page.stagedChanges, "gpu.power_w"),
-      max: page.shownMax, maxSet: page.maxSet, min: page.shownMin, minSet: page.minSet
-    }, { stock: page.strings.t("gpu.stock") })
-    changed: page.powerSet || page.maxSet || page.minSet
+    // "PL1 150 W · 1000–2400 MHz" (", stock" while none is off stock).
+    summaryParts: Gpu.limitsSummary(page.limitsOff, { stock: page.strings.t("gpu.stock") })
+    changed: Gpu.limitsChanged(page.limitsOff)
+    stock: Gpu.limitsStockText(page.powerRow.stock, page.maxRow.stock, page.minRow.stock)
     info: page.strings.t("gpu.limits.info")
     expanded: Sections.isOpen("gpu.limits")
     onToggled: function(open) { Sections.setOpen("gpu.limits", open) }
@@ -332,8 +340,9 @@ Column {
     hasCursor: page.focused === profileSection.header
     name: page.strings.t("gpu.profile")
     summaryParts: Gpu.profileSummary(page.profileOptions, page.profileValue, page.throttle,
-      { none: page.strings.t("gpu.throttle.none"), on: page.strings.t("gpu.throttle") })
-    changed: !!(page.gpuTune && page.gpuTune.power_profile)
+      { none: page.strings.t("gpu.throttle.none"), on: page.strings.t("gpu.throttle") }, page.profileOff)
+    changed: page.profileOff
+    stock: Gpu.profileLabel(page.profileOptions, page.profileStock)
     info: page.strings.t("gpu.profile.tip")
     expanded: Sections.isOpen("gpu.profile")
     onToggled: function(open) { Sections.setOpen("gpu.profile", open) }
@@ -399,9 +408,10 @@ Column {
       tick: ChartLib.historyTick(page.st ? page.st.history : null)
       accent: page.accent
       width: parent.width
-      height: Style.space(184)
+      // The CPU chart's height and equal bands (lib/chart.js).
+      height: Style.space(ChartLib.LIVE_HEIGHT)
       series: page.chartSeries
-      weights: Gpu.CHART_WEIGHTS
+      weights: ChartLib.BAND_WEIGHTS
       note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))
       nowText: page.strings.t("gpu.chart.now")
       foreground: page.fg

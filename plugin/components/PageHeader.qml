@@ -15,7 +15,7 @@ import "../lib/tokens.js" as Tokens
 //                e.g. [["52","n"],["°C","w"],["19","n"],["W","w"]]
 //   valueLabel   a small dim word under the figure ("CPU")
 //   valueLabelParts  instead of `valueLabel`, rich segments in the small
-//                size (the CPU page's "Zen 4 5.1 · Zen 4c 3.7 GHz")
+//                size (the CPU page's "Zen 4 5087 · Zen 4c 3712 MHz")
 //   backText     a back link over the title on a sub-page ("‹ Home"). It
 //                follows root.backText (Panel.qml sets it while a sub-page
 //                is shown), so a page needs no wiring; set it to override.
@@ -76,7 +76,7 @@ Item {
         id: backLabel
         textFormat: Text.PlainText
         text: head.backText
-        color: backMouse.containsMouse || head.backCursor ? head.root.fg : head.root.dim
+        color: backMouse.containsMouse || head.backCursor ? head.root.fg : Qt.rgba(head.root.fg.r, head.root.fg.g, head.root.fg.b, 0.78)
         font.family: head.root.sansFamily
         font.pixelSize: head.root.typeSmall
       }

@@ -834,13 +834,16 @@ impl Core {
                 "gpu": self.gpu.is_some(),
                 "fans": self.fans.available(),
             },
+            // `stock`: the knobs as they were before the daemon's first
+            // write (the panel marks a setting that differs from them).
             "cpu": {"model": self.cpu.ident.model, "reading": self.cpu.reading, "knobs": self.cpu.knobs(), "idle": self.cpu.idle.share,
+                    "stock": self.cpu.stock_knobs(&|p| self.applier.stock(p)),
                     "cores": self.cpu.threads.iter().filter(|t| t.cpu == *self.cpu.threads.iter().filter(|u| u.core == t.core).map(|u| &u.cpu).min().unwrap_or(&t.cpu)).map(|t| json!({"core": t.core, "tier": t.tier, "cpu": t.cpu})).collect::<Vec<_>>()},
             "smu": {"limits": self.pm, "stock": self.smu_stock, "applied": self.smu_applied, "needs_reboot": self.needs_reboot},
             "gpu": self.gpu.as_ref().map(|g| {
                 let (throttle_last, throttle_counts, throttle_seconds) = g.throttle.json();
                 json!({"name": g.ident["name"], "reading": g.reading, "knobs": g.knobs(), "procs": g.procs,
-                       "stock_power_w": self.stock_gpu_w(),
+                       "stock_power_w": self.stock_gpu_w(), "stock": g.stock_knobs(&|p| self.applier.stock(p)),
                        "throttle_last": throttle_last, "throttle_counts": throttle_counts, "throttle_seconds": throttle_seconds})
             }),
             // `test`: the last memory test (any profile) with the speed it

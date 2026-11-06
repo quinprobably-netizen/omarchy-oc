@@ -10,7 +10,7 @@ import "../lib/tokens.js" as Tokens
 // A list of these replaces the always-open forms: a page reads as a few
 // lines, and the one being tuned opens in place.
 //
-//   ┃ Power limits                       stock, PPT 88 W  ⌄
+//   Power limits                       14 / 120 W PPT  ⌄   (120 in accent)
 //   ───────────────────────────────────────────────────────
 //
 // API (pages build on these names; keep them):
@@ -23,7 +23,11 @@ import "../lib/tokens.js" as Tokens
 //                 kinds w, f, n, a (accent: a changed value), h, u — see
 //                 Segments.qml; Tokens.parts("max 5273 min 2394 MHz") builds
 //                 them from a plain string
-//   changed       the setting differs from stock: an accent bar to the left
+//   changed       the setting differs from stock: the summary's values
+//                 draw in accent (all of its figures and fg words, unless
+//                 the parts already mark the changed ones with kind a)
+//   stock         the stock setting in the same words ("Power saving"):
+//                 while changed, hovering the summary shows "stock: …"
 //   expanded      open. A click on the header, or Enter on it, toggles it;
 //                 Right opens and Left closes. The section sets it itself
 //                 (a page binding is replaced on the first click): to keep
@@ -63,6 +67,7 @@ Item {
   property string summaryValue: ""
   property var summaryParts: []
   property bool changed: false
+  property string stock: ""
   property bool expanded: false
   property string hint: ""
   property string info: ""
@@ -94,8 +99,7 @@ Item {
   // The header, then `inner` (this section's controls in visual order).
   function keys(inner) { return [head].concat(inner || []) }
 
-  // How far the well reaches past the column on each side, and where the
-  // changed bar sits (in the gutter left of the column).
+  // How far the well reaches past the column on each side.
   readonly property real bleed: root && root.wellBleed !== undefined ? root.wellBleed : Style.space(8)
   readonly property real rowHeight: Style.space(44)
   readonly property real bottomPad: Style.space(14)
@@ -103,7 +107,18 @@ Item {
 
   readonly property var shownParts: expanded && hint !== ""
     ? [{ text: hint, kind: "h" }]
-    : Tokens.summaryParts(summary, summaryValue, summaryParts)
+    : accentParts(Tokens.summaryParts(summary, summaryValue, summaryParts), changed)
+
+  // A changed section's summary in accent: as given when some part is
+  // already kind a (the page marked the changed values), else every
+  // figure and word (hints and urgent parts keep their kind).
+  function accentParts(list, on) {
+    if (!on) return list
+    for (var i = 0; i < list.length; i++) if (list[i].kind === "a") return list
+    return list.map(function(p) {
+      return p.kind === "n" || p.kind === "f" || p.kind === "w" ? { text: p.text, kind: "a" } : p
+    })
+  }
 
   // The visible sibling just above is an open Section: its well ends
   // where this hairline would be.
@@ -161,17 +176,6 @@ Item {
       color: sec.root.restFill
     }
 
-    Rectangle {
-      id: changedBar
-      visible: sec.changed
-      x: -Style.space(12)
-      anchors.verticalCenter: parent.verticalCenter
-      width: Math.max(2, Style.space(3))
-      height: Style.space(22)
-      radius: width / 2
-      color: sec.root.accent
-    }
-
     Text {
       id: nameText
       anchors.left: parent.left
@@ -195,6 +199,16 @@ Item {
       maxWidth: Math.max(0, parent.width - nameText.width - chevron.width - Style.space(10) - Style.space(16))
       wordColor: sec.hot ? sec.root.fg : sec.root.dim
       hintColor: sec.root.dim
+    }
+
+    // A changed value's stock setting, over the summary: "stock: Power
+    // saving" (the header's MouseArea takes the hover; its x says where).
+    ToolTip {
+      readonly property real px: mouse.x + mouse.mouseX
+      visible: mouse.containsMouse && sec.changed && sec.stock !== "" && !(sec.expanded && sec.hint !== "")
+        && px >= summaryRow.x - Style.space(4) && px <= summaryRow.x + summaryRow.width + Style.space(4)
+      delay: 400
+      text: sec.root.strings ? sec.root.strings.t("section.stock").arg(sec.stock) : "stock: " + sec.stock
     }
 
     Text {

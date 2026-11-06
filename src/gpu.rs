@@ -421,6 +421,18 @@ impl Gpu {
         self.plan(&GpuTune::default()).into_iter().map(|w| w.path).collect()
     }
 
+    /// The profile and clock limits at stock, for the panel's "changed
+    /// from stock" mark: `stock(path)` as in Cpu::stock_knobs. The PL1's
+    /// stock is the status' `stock_power_w`.
+    pub fn stock_knobs(&self, stock: &dyn Fn(&str) -> Option<String>) -> Value {
+        let mhz = |n: &str| stock(&self.real(&self.freq.join(n))).and_then(|s| s.parse::<u32>().ok());
+        json!({
+            "min_mhz": mhz("min_freq"),
+            "max_mhz": mhz("max_freq"),
+            "power_profile": stock(&self.real(&self.freq.join("power_profile"))),
+        })
+    }
+
     pub fn stock_power_w(&self, originals: &BTreeMap<String, String>) -> Option<f64> {
         let pl = self.hwfile("pkg", "power", "_max").or_else(|| self.hwfile("card", "power", "_max"))?;
         let v = originals.get(&self.real(&pl)).and_then(|s| s.parse::<f64>().ok()).or_else(|| read_num::<f64>(&pl))?;
