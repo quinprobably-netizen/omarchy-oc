@@ -45,15 +45,21 @@ Column {
   // it is asked once per panel open, and again now and then while open.
   property var fanMax: null
   // omarchy-fand's profiles ({id, label}), asked with the maximum: the
-  // fans tile names the curve in force by its own label ("Silent").
+  // fans tile names the curve in force as the Fans page chip does.
   property var fanProfiles: null
+  readonly property string fanCurve: {
+    if (!st || !st.fans || !fanProfiles) return ""
+    var opts = Fans.profileOptions({ profiles: fanProfiles })
+    for (var i = 0; i < opts.length; i++) if (opts[i].value === String(st.fans.profile)) return opts[i].label
+    return ""
+  }
 
   readonly property var cpu: Model.cpuTile(st)
   readonly property var gpu: Model.gpuTile(st, strings.t("gpu.idle"))
   readonly property var mem: Model.memTile(st)
-  readonly property var fans: Model.fansTile(st, fanMax,
-    st && st.fans && fanProfiles ? Fans.profileLabel({ profiles: fanProfiles, profile: st.fans.profile }) : "")
-  // Session peaks per tile (status.peaks; absent from older daemons).
+  readonly property var fans: Model.fansTile(st, fanMax, fanCurve)
+  // Session peaks per tile (status.peaks; absent from older daemons), the
+  // tiles' tooltips.
   readonly property var cpuPeaks: Model.tilePeaks(st, "cpu")
   readonly property var gpuPeaks: Model.tilePeaks(st, "gpu")
   readonly property var fansPeaks: Model.tilePeaks(st, "fans")
@@ -143,13 +149,12 @@ Column {
   }
 
   // ---- header ----
+  // No caption while online: the strip under it names the profile.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("page.overview")
-    caption: page.st
-      ? Model.plain(Model.profileLabel(page.st.active)) + (page.st.auto_switch && page.st.auto_profile ? " · " + page.strings.t("overview.auto") : "")
-      : page.strings.t("overview.offline")
+    caption: page.st ? "" : page.strings.t("overview.offline")
     value: page.st ? Model.fmt(page.cpuTemp, 0, " °C") : ""
     valueLabel: page.strings.t("page.cpu")
     valueUrgent: page.cpuMax !== null && Model.num(page.cpuTemp) !== null && page.cpuTemp >= page.cpuMax
@@ -323,7 +328,7 @@ Column {
       width: grid.cell
       sparkHeight: Style.space(40)
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
-      subExtra: page.cpuPeaks.sub; tooltip: page.cpuPeaks.tip
+      tooltip: page.cpuPeaks.tip
       values: Model.tileSeries(page.st, page.cpu)
       min: page.cpu.min; max: page.cpu.max
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.cpu, v, page.strings.t("gpu.idle")) }
@@ -335,7 +340,7 @@ Column {
       width: grid.cell
       sparkHeight: Style.space(40)
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
-      subExtra: page.gpuPeaks.sub; tooltip: page.gpuPeaks.tip
+      tooltip: page.gpuPeaks.tip
       values: Model.tileSeries(page.st, page.gpu)
       min: page.gpu.min; max: page.gpu.max
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.gpu, v, page.strings.t("gpu.idle")) }
@@ -358,7 +363,7 @@ Column {
       width: grid.cell
       sparkHeight: Style.space(40)
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
-      subExtra: page.fansPeaks.sub; tooltip: page.fansPeaks.tip
+      tooltip: page.fansPeaks.tip
       values: Model.tileSeries(page.st, page.fans)
       min: page.fans.min; max: page.fans.max
       tick: page.tick; formatSample: function(v) { return Model.tileSampleText(page.fans, v, page.strings.t("gpu.idle")) }

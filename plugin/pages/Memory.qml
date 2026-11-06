@@ -84,11 +84,11 @@ Column {
     return String(row[key] || "")
   }
 
-  // The dim tag after a cell: "OC" after a speed above the part's rating;
-  // "· 43 °C" after the part when the module's temperature sensor reads
-  // (Mem.dimmTemps; the `i`th populated row).
+  // The dim tag after a cell: "above 6000 rating" after a speed past the
+  // part's; "· 43 °C" after the part when the module's temperature sensor
+  // reads (Mem.dimmTemps; the `i`th populated row).
   function cellTag(row, key, i) {
-    if (key === "speed") return row.oc ? page.strings.t("memory.dimm.oc") : ""
+    if (key === "speed") return row.oc ? page.strings.t("memory.dimm.oc").arg(row.rated) : ""
     if (key === "part") return i < dimmTemps.length && dimmTemps[i] !== "" ? "· " + dimmTemps[i] : ""
     return ""
   }
@@ -190,16 +190,16 @@ Column {
   }
 
   // ---- DIMM table ----
-  // The slot count is in the header caption ("1 DIMM in 4 slots"); the
-  // table lists the fitted ones. Where the data comes from and why there
-  // are no timings is the heading's "?".
+  // The table lists the fitted modules (the channels they make are in the
+  // header caption). Where the data comes from, why there are no timings
+  // and what a single channel costs is the heading's "?".
   SectionLabel {
     visible: page.alive
     root: page.root
     width: parent.width
     text: page.strings.t("memory.dimms")
     hint: page.dimms.length > 0 ? page.strings.t("memory.dimms.hint") : ""
-    info: page.strings.t("memory.timings")
+    info: page.strings.t("memory.timings") + (page.singleChannel ? "\n" + page.strings.t("memory.single") : "")
   }
 
   Body {
@@ -248,7 +248,7 @@ Column {
         Repeater {
           model: page.columns
           // A cell: its text in fg (the slot name dim) and, after it, a
-          // dim tag when the row carries one ("OC" after the speed).
+          // dim tag when the row carries one ("above 6000 rating" after the speed).
           Item {
             id: cellItem
             required property var modelData
@@ -290,18 +290,6 @@ Column {
           }
         }
       }
-    }
-
-    // One DIMM on one channel: half the bandwidth of a pair.
-    Text {
-      visible: page.singleChannel
-      width: parent.width
-      wrapMode: Text.Wrap
-      textFormat: Text.PlainText
-      text: page.strings.t("memory.single")
-      color: page.dim
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
     }
   }
 

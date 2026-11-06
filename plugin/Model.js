@@ -446,10 +446,23 @@ function historySpan(st) {
 // 5000 MHz when the knobs have not been read.
 var CPU_MHZ_FALLBACK = 5000
 
+// The last finite sample of a history series, null without one.
+function lastSample(st, name) {
+  var vals = series(st, name)
+  for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
+  return null
+}
+
+// The headline is the busiest core's clock, the figure the CPU page's
+// Clock band names ("busiest core 5147 MHz"): the newest cpu_mhz_max
+// sample, else the reading's mhz_max. The sparkline follows it when the
+// daemon pushes that series, else it draws the all-core mean.
 function cpuTile(st) {
   var r = reading(st, "cpu")
-  var cores = st && st.cpu && st.cpu.cores ? st.cpu.cores.length : 0
   var k = st && st.cpu ? st.cpu.knobs : null
+  var hasMax = series(st, "cpu_mhz_max").some(function(v) { return isFinite(v) })
+  var busiest = hasMax ? lastSample(st, "cpu_mhz_max") : null
+  if (busiest === null && r) busiest = num(r.mhz_max)
   var sub = fmt(r ? r.temp : null, 0, " °C")
   var w = r ? num(r.package_w) : null
   if (w !== null) {
@@ -465,12 +478,11 @@ function cpuTile(st) {
   var hw = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
   var rated = spec && num(spec.fmax) ? num(spec.fmax) : null
   var ceiling = rated !== null && hw !== null ? Math.max(rated, hw) : rated !== null ? rated : hw
-  // The value is the mean over all cores (mhz_avg), and the title says so.
   return {
-    title: "CPU" + (cores ? " · " + cores + "c" : "") + " · avg clock",
-    value: r && num(r.mhz_avg) !== null ? fmt(r.mhz_avg, 0, " MHz") : "—",
+    title: "CPU · busiest core",
+    value: busiest !== null ? fmt(busiest, 0, " MHz") : "—",
     sub: sub,
-    seriesName: "cpu_mhz",
+    seriesName: hasMax ? "cpu_mhz_max" : "cpu_mhz",
     min: 0,
     max: ceiling || CPU_MHZ_FALLBACK
   }
@@ -560,10 +572,13 @@ function cpuChartSeries(st, tune, colors, labels) {
   ]
 }
 
-// xe reports act_mhz 0 while the GT sleeps in rc6: the tile reads
-// `idleText` then. The sparkline keeps those zeros as a flat floor (0 MHz
-// is a true clock, not a missing sample) and runs 0 to rp0, the hardware
-// maximum, so a 700 MHz idle sits low and a 2400 MHz load fills the tile.
+// xe reports act_mhz 0 while the GT sleeps in rc6: the headline keeps the
+// last clock the series saw (the 700 MHz it parks at) and `idleText`
+// opens the sub-line; with no clock in the window the headline is
+// `idleText` itself. The sparkline keeps those zeros as a flat floor
+// (0 MHz is a true clock, not a missing sample) and runs 0 to rp0, the
+// hardware maximum, so a 700 MHz idle sits low and a 2400 MHz load fills
+// the tile.
 function gpuTile(st, idleText) {
   var g = st ? st.gpu : null
   var r = g ? g.reading : null
@@ -580,10 +595,17 @@ function gpuTile(st, idleText) {
   }
   var mhz = r ? num(r.act_mhz) : null
   var idle = mhz === 0
+  var value = mhz !== null ? fmt(mhz, 0, " MHz") : "—"
+  if (idle) {
+    var vals = series(st, "gpu_mhz"), last = null
+    for (var i = vals.length - 1; i >= 0 && last === null; i--) if (isFinite(vals[i]) && vals[i] > 0) last = vals[i]
+    value = last !== null ? fmt(last, 0, " MHz") : (idleText || "idle")
+    if (last !== null) sub = (idleText || "idle") + (sub !== "" ? " · " + sub : "")
+  }
   var ceiling = g && g.knobs ? (num(g.knobs.rp0_mhz) || num(g.knobs.max_mhz)) : null
   return {
     title: "GPU" + (g && g.name ? " · " + plain(g.name) : ""),
-    value: idle ? (idleText || "idle") : mhz !== null ? fmt(mhz, 0, " MHz") : "—",
+    value: value,
     sub: sub,
     idle: idle,
     seriesName: "gpu_mhz",
@@ -624,7 +646,7 @@ function tileSampleText(tile, v, idleText) {
   var n = num(v)
   if (n === null) return "—"
   var name = tile ? tile.seriesName : ""
-  if (name === "cpu_mhz") return (n / 1000).toFixed(1) + " GHz"
+  if (name === "cpu_mhz" || name === "cpu_mhz_max") return (n / 1000).toFixed(1) + " GHz"
   if (name === "gpu_mhz") return n === 0 ? (idleText || "idle") : fmt(n, 0, " MHz")
   if (name === "mem_used_pct") return fmt(n, 0, " %")
   if (name === "fan_cpu") return n === 0 ? "off" : fmt(n, 0, " rpm")
@@ -658,32 +680,27 @@ function fanName(f) {
   return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
 }
 
-// The other fans on one line, "Sys1 903 · Sys2 289 rpm · GPU fan off":
-// the unit once, after the last spinning fan, so three fans fit a tile
+// The other fans on one line, "Sys1 903 · Sys2 289 · GPU fan off": no
+// unit (the headline above carries "rpm"), so three fans fit a tile
 // without eliding the last state; a resting fan says "fan off" in full,
 // so "GPU off" never reads as the GPU itself.
 function fanList(fans) {
-  var parts = [], lastSpin = -1
-  for (var i = 0; i < fans.length; i++) {
-    var rpm = num(fans[i].rpm)
-    if (rpm !== 0) lastSpin = i
-    parts.push({ name: fanName(fans[i]), rpm: rpm })
-  }
-  return parts.map(function(p, j) {
-    if (p.rpm === 0) return p.name + " fan off"
-    return p.name + " " + fmt(p.rpm, 0) + (j === lastSpin ? " rpm" : "")
+  return fans.map(function(f) {
+    var rpm = num(f.rpm)
+    return rpm === 0 ? fanName(f) + " fan off" : fanName(f) + " " + fmt(rpm, 0)
   }).join(" · ")
 }
 
 // The headline is the CPU fan's speed ("507 rpm"); the title names the fan
-// it is and the curve in force ("Fans · CPU · silent curve"), so it does
+// it is and the curve in force ("Fans · CPU · Perf curve"), so it does
 // not read as a second active OC profile. The other fans line up under it
 // by name, a resting fan as "off". `maxRpm` is the CPU fan's calibrated maximum
 // (omarchy-fand knows it; the pushed status does not), the sparkline's
 // ceiling; unknown, the ceiling is the series' own peak rounded up, with
 // the floor still pinned at 0.
-// `profileLabel` is omarchy-fand's own name for the curve in force
-// ("Silent"; lib/fans.js profileLabel), else the token in sentence case.
+// `profileLabel` is the curve's name as the Fans page chip prints it
+// ("Perf"; lib/fans.js profileOptions), else the token in sentence case,
+// shortened the same way.
 function fansTile(st, maxRpm, profileLabel) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
@@ -711,11 +728,14 @@ function fansTile(st, maxRpm, profileLabel) {
   }
 }
 
+// lib/fans.js PROFILE_SHORT: the one name the chip row cannot fit.
+var FAN_PROFILE_SHORT = { performance: "Perf" }
+
 function fanProfileName(token, label) {
   var l = plain(label || "")
   if (l !== "") return l
   var t = plain(token)
-  return t.charAt(0).toUpperCase() + t.substring(1)
+  return FAN_PROFILE_SHORT[t] || t.charAt(0).toUpperCase() + t.substring(1)
 }
 
 // ---- Overview: health and session peaks -----------------------------------
@@ -790,32 +810,30 @@ function healthTip(st) {
 }
 
 // Session peaks (status.peaks, since the daemon started) per tile: the
-// tooltip lists them with when each was reached; `sub` is the one the
-// tile's sub-line carries when it fits ("peak 71 °C"). Empty without peaks.
+// tile's tooltip lists them with when each was reached. Nothing on the
+// tile itself: a session peak under a "last 2 min" heading reads as a
+// window figure. "" without peaks.
 var PEAK_ROWS = {
   cpu: [["cpu_temp", "Temp", " °C"], ["cpu_mhz_max", "Clock", " MHz"], ["cpu_w", "Power", " W"]],
   gpu: [["gpu_mhz", "Clock", " MHz"], ["gpu_temp", "Temp", " °C"], ["gpu_w", "Power", " W"]],
   fans: [["fan_cpu_rpm", "CPU fan", " rpm"]]
 }
-var PEAK_SUB = { cpu: "cpu_temp", gpu: "gpu_mhz", fans: "fan_cpu_rpm" }
 
 function tilePeaks(st, which) {
   var p = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
   var rows = PEAK_ROWS[which]
-  if (!p || !rows) return { sub: "", tip: "" }
-  var lines = [], sub = ""
+  if (!p || !rows) return { tip: "" }
+  var lines = []
   for (var i = 0; i < rows.length; i++) {
     var e = p[rows[i][0]]
     var v = e && typeof e === "object" ? num(e.value) : num(e)
     if (v === null) continue
     var when = e && typeof e === "object" ? ago(e.time, st.time) : ""
-    var text = fmt(v, 0, rows[i][2])
-    lines.push(rows[i][1] + " " + text + (when !== "" ? " · " + when : ""))
-    if (rows[i][0] === PEAK_SUB[which]) sub = "peak " + text
+    lines.push(rows[i][1] + " " + fmt(v, 0, rows[i][2]) + (when !== "" ? " · " + when : ""))
   }
-  if (lines.length === 0) return { sub: "", tip: "" }
+  if (lines.length === 0) return { tip: "" }
   var since = ago(p.since, st.time)
-  return { sub: sub, tip: "Peaks since the daemon started" + (since !== "" ? " " + since : "") + "\n" + lines.join("\n") }
+  return { tip: "Peaks since the daemon started" + (since !== "" ? " " + since : "") + "\n" + lines.join("\n") }
 }
 
 function offlineHint(socketPath) {
