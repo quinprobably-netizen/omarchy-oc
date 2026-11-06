@@ -95,15 +95,21 @@ test("rpm and percent text", () => {
   assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "the command column: text only, no mark on the rpm bar")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
-  assert.equal(F.liveReadoutText(65.4, 20.2), "held 65 °C → 20 %", "the live box names the held temperature the curve is read at")
+  assert.equal(F.liveReadoutText(65.4, 20.2), "smoothed 65 °C → 20 %", "the live readout names the smoothed temperature the curve is read at")
 })
 
-test("the meter is measured rpm over the calibrated max; the command is a share only for fans without a max", () => {
+test("the meter is measured rpm over the calibrated max; a fan without a max has an empty meter", () => {
   assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: 1000 }), 0.5, "rpm share, not the command")
   assert.equal(F.speedShare({ percent: null, rpm: 500, max_rpm: 1000 }), 0.5, "BIOS mode: still the rpm share")
-  assert.equal(F.speedShare({ percent: 35, rpm: 500 }), 0.35, "no calibrated max (GPU fan): the command stands in")
-  assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: null }), 0.35)
+  assert.equal(F.speedShare({ percent: 35, rpm: 500 }), 0, "no calibrated max (GPU fan): no other quantity stands in")
+  assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: null }), 0)
+  assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: 0 }), 0)
   assert.equal(F.speedShare({ percent: null, rpm: 500 }), 0)
+  assert.equal(F.speedShare(null), 0)
+  assert.equal(F.hasMax({ max_rpm: 1650 }), true)
+  assert.equal(F.hasMax({ max_rpm: 0 }), false)
+  assert.equal(F.hasMax({}), false)
+  assert.equal(F.hasMax(null), false)
   assert.equal(F.speedShare({ percent: 35, rpm: 1500, max_rpm: 1000 }), 1, "clamped")
   assert.equal(F.commandShare({ percent: 35 }), 0.35)
   assert.equal(F.commandShare({ percent: null }), 0)
@@ -136,8 +142,9 @@ test("the profile row's note says what an edit does; the caption stays identity 
 })
 
 test("header caption (sentence case) and calibration text", () => {
-  assert.equal(F.caption(status, true), "Balanced · curve · omarchy-fand")
-  assert.equal(F.caption({ ...status, mode: "auto" }, true), "Balanced · BIOS · omarchy-fand")
+  assert.equal(F.caption(status, true), "Balanced · curve mode")
+  assert.equal(F.caption({ ...status, mode: "auto" }, true), "Balanced · BIOS mode")
+  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true), "Balanced · calibrating 40 %")
   assert.equal(F.caption(null, true), "Offline")
   assert.equal(F.calibrationText(status), "")
   assert.equal(F.calibrationText({ ...status, calibration: { kind: "calibrate", step: "CPU fan: finding start", progress: 0.3 } }), "CPU fan: finding start · 30 %")
@@ -208,7 +215,7 @@ test("curve section: source, axis label, stop zone and what 0 % means", () => {
   assert.equal(F.stopText(st, null), "")
 })
 
-test("a role with several curves follows the highest, and the hint names the sensor now winning", () => {
+test("a role with several curves follows the highest; one dim line says so without naming the curves again", () => {
   const sensors = [{ id: "cpu", label: "CPU" }, { id: "gpu", label: "GPU" }, { id: "vram", label: "VRAM" }]
   const st = {
     curves: { cpu: { cpu: [[40, 0], [85, 100]] }, gpu: { gpu: [[55, 0], [93, 100]], vram: [[80, 0], [100, 100]] }, case: { cpu: [[1, 1]], gpu: [[1, 1]], nvme: [[1, 1]] } },
@@ -220,12 +227,12 @@ test("a role with several curves follows the highest, and the hint names the sen
     ],
   }
   const tabs = F.curveTabs(st)
-  assert.equal(F.followsText(st, F.findTab(tabs, "gpu:gpu")), "The GPU fan follows the higher of the GPU and VRAM curves · now VRAM")
-  assert.equal(F.followsText(st, F.findTab(tabs, "gpu:vram")), "The GPU fan follows the higher of the GPU and VRAM curves · now VRAM")
-  assert.equal(F.followsText(st, F.findTab(tabs, "case:cpu")), "Case fans follow the higher of the CPU and GPU curves · now CPU", "a curve whose sensor is missing (nvme) does not count")
+  assert.equal(F.followsText(st, F.findTab(tabs, "gpu:gpu")), "The GPU fan follows the higher of its curves")
+  assert.equal(F.followsText(st, F.findTab(tabs, "gpu:vram")), "The GPU fan follows the higher of its curves")
+  assert.equal(F.followsText(st, F.findTab(tabs, "case:cpu")), "Case fans follow the higher of their curves", "a curve whose sensor is missing (nvme) does not count")
   assert.equal(F.followsText(st, F.findTab(tabs, "cpu:cpu")), "", "one curve: nothing to say")
-  const noReason = { ...st, fans: st.fans.map(f => ({ ...f, reason: "" })) }
-  assert.equal(F.followsText(noReason, F.findTab(tabs, "gpu:gpu")), "The GPU fan follows the higher of the GPU and VRAM curves")
+  const three = { ...st, sensors: [...sensors, { id: "nvme", label: "NVMe" }] }
+  assert.equal(F.followsText(three, F.findTab(F.curveTabs(three), "case:cpu")), "Case fans follow the highest of their curves")
   assert.equal(F.followsText(null, tabs[0]), "")
 })
 
@@ -270,7 +277,8 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
   }
   assert.deepEqual(F.connectedFans(st).map(f => f.id), ["it/pwm1", "xe/gpu"])
   assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU fan", "GPU fan", "GPU · VRAM temp"])
-  assert.equal(F.fanTag(st.fans[1]), "", "the name already says GPU")
+  assert.equal(F.fanTag(st.fans[1]), "no max", "no calibrated max: the meter is empty and the command column says why")
+  assert.equal(F.fanTag({ ...st.fans[1], max_rpm: 3000 }), "", "with a max the GPU fan reads like any other")
 })
 
 test("fan labels from the daemon are shown as plain text, markup neutralised", () => {

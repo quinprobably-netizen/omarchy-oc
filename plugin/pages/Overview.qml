@@ -17,9 +17,10 @@ import "../components"
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
 // until reboot and Keep/Revert cannot undo them. The first click arms the
-// chip (an urgent outline; the section hint says why and asks for the
-// second click, so the chip's label never changes and the row never
-// reflows) for 4 s or until another chip is clicked; the second applies.
+// chip (an urgent outline; a full-width urgent caption under the chip row
+// says why and asks for the second click, in a line kept for it so the
+// chips never move and their labels never change) for 6 s or until
+// another chip is clicked; the second applies.
 // Same pattern as Calibrate fans on the Fans page, so Enter needs two
 // presses too.
 Column {
@@ -70,7 +71,7 @@ Column {
     root.applyProfile(name)
   }
 
-  Timer { id: armTimer; interval: 4000; onTriggered: page.armed = "" }
+  Timer { id: armTimer; interval: 6000; onTriggered: page.armed = "" }
 
   onAliveChanged: if (!alive) { fanMax = null; armed = "" }
 
@@ -224,8 +225,8 @@ Column {
   }
 
   // ---- automation line (a door to the Auto page) ----
-  // Two Texts: the line, then a fault segment in urgent ("watchdog: CPU
-  // trip can't fire") that keeps its width while the line elides.
+  // Two Texts: the line, then a fault segment in urgent ("watchdog
+  // can't fire") that keeps its width while the line elides.
   Rectangle {
     id: autoLine
     visible: page.alive
@@ -324,7 +325,7 @@ Column {
 
     Tile {
       width: grid.cell
-      sparkHeight: Style.space(52)
+      sparkHeight: Style.space(40)
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
       values: Model.tileSeries(page.st, page.cpu)
       min: page.cpu.min; max: page.cpu.max; ceiling: page.cpu.ceiling
@@ -334,7 +335,7 @@ Column {
     }
     Tile {
       width: grid.cell
-      sparkHeight: Style.space(52)
+      sparkHeight: Style.space(40)
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
       values: Model.tileSeries(page.st, page.gpu)
       min: page.gpu.min; max: page.gpu.max; ceiling: page.gpu.ceiling
@@ -344,7 +345,7 @@ Column {
     }
     Tile {
       width: grid.cell
-      sparkHeight: Style.space(52)
+      sparkHeight: Style.space(40)
       title: page.mem.title; value: page.mem.value; sub: page.mem.sub
       values: Model.tileSeries(page.st, page.mem)
       min: page.mem.min; max: page.mem.max; ceiling: page.mem.ceiling
@@ -354,7 +355,7 @@ Column {
     }
     Tile {
       width: grid.cell
-      sparkHeight: Style.space(52)
+      sparkHeight: Style.space(40)
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
       values: Model.tileSeries(page.st, page.fans)
       min: page.fans.min; max: page.fans.max; ceiling: page.fans.ceiling
@@ -370,10 +371,7 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("overview.profiles")
-    hint: page.armed !== ""
-      ? page.strings.t("overview.profiles.armed").arg(Model.plain(Model.profileLabel(page.armed)))
-      : page.strings.t("overview.profiles.hint")
-    hintColor: page.armed !== "" ? page.urgent : page.dim
+    hint: page.strings.t("overview.profiles.hint")
   }
 
   Flow {
@@ -423,4 +421,31 @@ Column {
     }
   }
 
+  // The armed chip's warning: a full-width urgent caption directly under
+  // the chips. Its line is always kept, so it appears and disappears
+  // without moving anything.
+  Item {
+    visible: page.alive
+    width: parent.width
+    // Pulled up into the page spacing so it sits close under the chips.
+    implicitHeight: Math.max(0, armedMetrics.height - Style.space(4))
+
+    TextMetrics {
+      id: armedMetrics
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+      text: "0"
+    }
+    Text {
+      y: -Style.space(4)
+      width: parent.width
+      visible: page.armed !== ""
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: page.armed !== "" ? page.strings.t("overview.profiles.armed").arg(Model.plain(Model.profileLabel(page.armed))) : ""
+      color: page.urgent
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
 }

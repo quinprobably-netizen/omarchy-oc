@@ -196,11 +196,18 @@ function ignoresPwm(f) {
   return !!f && f.connected === true && f.responsive === false
 }
 
+// Whether the fan has a calibrated maximum to measure its rpm against.
+function hasMax(f) {
+  var max = f ? Number(f.max_rpm) : NaN
+  return isFinite(max) && max > 0
+}
+
 // Short: it sits in the row's command column (the hint under the row says
-// the BIOS drives a PWM-deaf fan).
+// the BIOS drives a PWM-deaf fan). A GPU fan with no calibrated maximum
+// says so: its meter is an empty outline, not a different quantity.
 function fanTag(f) {
   if (ignoresPwm(f)) return "ignores PWM"
-  if (f && f.kind === "gpu") return ""
+  if (f && f.kind === "gpu") return hasMax(f) ? "" : "no max"
   return f && f.connected && !f.calibrated ? "uncalibrated" : ""
 }
 
@@ -248,10 +255,11 @@ function forkNote(st) {
   return p === "" ? "" : "edits fork " + p + " into Custom"
 }
 
-// Under the title, sentence case: "Balanced · curve · omarchy-fand".
+// Under the title, sentence case, profile identity only: "Balanced ·
+// curve mode", "Balanced · BIOS mode", "Balanced · calibrating 40 %".
 function caption(st, alive) {
   if (!st || !alive) return "Offline"
-  return profileLabel(st) + " · " + modeLabel(st, alive) + " · omarchy-fand"
+  return profileLabel(st) + " · " + modeLabel(st, alive) + (st.calibration ? "" : " mode")
 }
 
 function capitalise(s) {
@@ -286,11 +294,11 @@ function readoutText(t, p) {
   return Math.round(Number(t)) + " °C → " + Math.round(Number(p)) + " %"
 }
 
-// The live readout: omarchy-fand feeds its curves the HELD temperature
-// (smoothed, with hysteresis), which trails the sensor, so the box says
-// which one it reads: "held 65 °C → 20 %".
+// The live readout: omarchy-fand feeds its curves a smoothed temperature
+// (with hysteresis), which trails the sensor, so the readout says which
+// one it reads: "smoothed 65 °C → 20 %".
 function liveReadoutText(held, p) {
-  return "held " + readoutText(held, p)
+  return "smoothed " + readoutText(held, p)
 }
 
 // The temperature up to which the curve commands 0 % (its stop zone), or
@@ -346,24 +354,17 @@ function stopText(st, tab) {
 // omarchy-fand drives a fan at the highest demand of its role's curves
 // (profiles.rs: "A fan's demand is the max over its role's curves") and
 // reports the winning sensor as the fan's `reason`. For a role with more
-// than one curve: "Follows the higher of the GPU and VRAM curves · now VRAM".
+// than one curve (the tabs already name them): "Case fans follow the
+// higher of their curves"; "" for a role with one.
 function followsText(st, tab) {
   if (!st || !tab || !st.curves || !st.curves[tab.role]) return ""
   var ids = Object.keys(st.curves[tab.role]).filter(function(sid) { return sensor(st, sid) !== null })
   if (ids.length < 2) return ""
-  var names = ids.map(function(sid) { var s = sensor(st, sid); return plain(s.label || sid) })
   var head = roleNoun(tab.role)
   head = head.charAt(0).toUpperCase() + head.substring(1)
   var which = ids.length === 2 ? "higher" : "highest"
-  var list = names.length === 2 ? names.join(" and ") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
-  var text = head + (tab.role === "case" ? " follow" : " follows") + " the " + which + " of the " + list + " curves"
-  var fans = roleFans(st, tab.role)
-  var now = null
-  for (var i = 0; i < fans.length; i++) {
-    if (fans[i].reason && ids.indexOf(fans[i].reason) >= 0) { now = sensor(st, fans[i].reason); break }
-  }
-  if (now) text += " · now " + plain(now.label || now.id)
-  return text
+  var plural = tab.role === "case"
+  return head + (plural ? " follow" : " follows") + " the " + which + " of " + (plural ? "their" : "its") + " curves"
 }
 
 // The listed fans (omarchy-fand's connected ones) with the live reading
@@ -416,12 +417,12 @@ function clamp01(s) {
 
 // Fill of the speed bar: what the fan measurably does, its rpm as a share
 // of its calibrated maximum. A fan without a calibrated maximum (the GPU
-// fan, whose driver reports no ceiling) falls back to its commanded share.
+// fan, whose driver reports no ceiling) has nothing to fill it with: 0,
+// and the page draws its track as an empty outline (the command is a
+// different quantity, so it does not stand in).
 function speedShare(f) {
-  if (!f) return 0
-  var max = Number(f.max_rpm)
-  if (isFinite(max) && max > 0 && f.rpm !== null && f.rpm !== undefined) return clamp01(Number(f.rpm) / max)
-  return commandShare(f)
+  if (!hasMax(f) || f.rpm === null || f.rpm === undefined) return 0
+  return clamp01(Number(f.rpm) / Number(f.max_rpm))
 }
 
 // The commanded duty as a share; 0 when omarchy-fand is not commanding
@@ -452,7 +453,7 @@ if (typeof module !== "undefined") {
     plain: plain, sensor: sensor, sensorTemp: sensorTemp, formatTemp: formatTemp, connectedFans: connectedFans,
     curveTabs: curveTabs, findTab: findTab, interp: interp, clonePoints: clonePoints, movePoint: movePoint,
     addPoint: addPoint, removePoint: removePoint, pointsArg: pointsArg, curveRequest: curveRequest,
-    ignoresPwm: ignoresPwm, fanTag: fanTag, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
+    ignoresPwm: ignoresPwm, hasMax: hasMax, fanTag: fanTag, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
     profileLabel: profileLabel, profileOptions: profileOptions, caption: caption, calibrationText: calibrationText,
     fanRows: fanRows, rpmText: rpmText, percentText: percentText, speedShare: speedShare, hasStall: hasStall,
     hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,

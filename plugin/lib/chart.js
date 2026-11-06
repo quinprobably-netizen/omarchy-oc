@@ -126,11 +126,18 @@ function lastFinite(vals) {
 // carries that sample instead; a longer run is real idle and stays at 0.
 // Unlike Model.tileSeries the trailing run is held too, so the line's end
 // and the value read from it (lastFinite) agree: the readout says idle
-// only once the current run of zeros is longer than `maxRun`.
+// only once the current run of zeros is longer than `maxRun`. A blip at
+// the very start of the window (its busy sample before it has scrolled
+// off) has nothing to hold, so a leading run of at most `maxRun` zeros
+// takes the first non-zero sample after it instead: the line starts
+// level, not with a ramp up from 0.
 function holdBlips(vals, maxRun) {
   var list = vals || []
   var span = Math.max(0, Number(maxRun) || 0)
   var out = list.slice()
+  var lead = 0
+  while (lead < out.length && finite(out[lead]) === 0) lead++
+  if (lead > 0 && lead <= span && finite(out[lead]) > 0) for (var h = 0; h < lead; h++) out[h] = out[lead]
   for (var i = 1; i < out.length; i++) {
     if (finite(out[i]) !== 0 || !(finite(out[i - 1]) > 0)) continue
     var j = i

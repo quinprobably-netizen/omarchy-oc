@@ -371,7 +371,9 @@ function heldUntilReboot(st) {
 // cpuThrottleC; the page passes it). A CPU trip point above it can never
 // fire: that is a fault, so the watchdog segment comes back separately
 // (`fault`) for the page to draw in urgent. `text` is the rest of the line
-// (it ends with the separator when a fault follows).
+// (it ends with the separator when a fault follows). With a fault the line
+// is kept short enough not to elide: the fault is "watchdog can't fire"
+// and "no rules" is left out of the neutral part.
 function automationParts(st, cpuThrottleC) {
   if (!st) return { text: "", fault: "" }
   var rules = st.rules ? st.rules.length : 0
@@ -379,12 +381,13 @@ function automationParts(st, cpuThrottleC) {
   var wd = "watchdog off", fault = ""
   if (st.watchdog && st.watchdog.enabled) {
     var trip = num(st.watchdog.cpu_max_c), throttle = num(cpuThrottleC)
-    if (trip !== null && throttle !== null && throttle > 0 && trip > throttle) { wd = ""; fault = "watchdog: CPU trip can't fire" }
+    if (trip !== null && throttle !== null && throttle > 0 && trip > throttle) { wd = ""; fault = "watchdog can't fire" }
     else wd = "watchdog on"
   }
   var head
   if (st.auto_switch && st.auto_profile) head = "Auto → " + profileLabel(st.auto_profile)
   else head = (st.auto_switch ? "Auto on" : "Auto off") + " · base " + profileLabel(st.base)
+  if (fault !== "") return { text: head + " · " + (rules === 0 ? "" : ruleText + " · "), fault: fault }
   return { text: head + " · " + ruleText + " · " + wd, fault: fault }
 }
 
@@ -432,7 +435,11 @@ function cpuTile(st) {
     var lim = st.smu && st.smu.limits ? num(st.smu.limits.fast_limit) : null
     sub += " · " + fmt(w, 0, " W") + (lim !== null ? " of " + fmt(lim, 0, " W") : "")
   }
-  var ceiling = k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
+  // The part's rated Fmax when CPU_SPECS knows it (the boost ceiling AMD
+  // states, not the 5273 MHz a core's sysfs max may read), else the
+  // hardware max.
+  var spec = cpuSpec(st)
+  var ceiling = spec && num(spec.fmax) ? num(spec.fmax) : k ? (num(k.hw_max_mhz) || num(k.max_mhz)) : null
   // The value is the mean over all cores (mhz_avg), and the title says so.
   return {
     title: "CPU" + (cores ? " · " + cores + "c" : "") + " · avg clock",
@@ -494,11 +501,16 @@ function gpuTile(st, idleText) {
 // A GPU in rc6 reads 0 MHz for a sample or two between frames even under
 // load; on a 2-minute sparkline those blips draw as a comb of spikes. A run
 // of at most two zeros between busy samples holds the previous clock; a
-// longer run is real idle and stays at 0.
+// longer run is real idle and stays at 0. A blip at the very start of the
+// window (its busy sample has scrolled off) takes the first clock after
+// it, so the line does not open with a ramp up from 0.
 function tileSeries(st, tile) {
   var vals = series(st, tile ? tile.seriesName : "")
   if (!tile || !tile.holdBlips) return vals
   var out = vals.slice()
+  var lead = 0
+  while (lead < out.length && out[lead] === 0) lead++
+  if (lead > 0 && lead <= 2 && out[lead] > 0) for (var h = 0; h < lead; h++) out[h] = out[lead]
   for (var i = 1; i < out.length; i++) {
     if (out[i] !== 0 || !(out[i - 1] > 0)) continue
     var j = i

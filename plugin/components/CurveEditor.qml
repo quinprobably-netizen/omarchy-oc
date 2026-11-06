@@ -16,11 +16,11 @@ Item {
   id: root
 
   property var points: []
-  // What the curve is evaluated at: omarchy-fand's held (smoothed)
-  // temperature. The readout names it "held".
+  // What the curve is evaluated at: omarchy-fand's smoothed (held)
+  // temperature. The readout names it "smoothed".
   property real currentTemp: NaN
-  // The sensor's reading now, which the held value trails: a fainter
-  // dashed line labelled "now" when the two are apart.
+  // The sensor's reading now, which the smoothed value trails: a fainter
+  // dashed line labelled "now" at its top when the two are apart.
   property real liveTemp: NaN
   // What the x axis measures: the sensor driving this curve ("GPU °C").
   property string axisLabel: ""
@@ -174,20 +174,29 @@ Item {
       ctx.strokeStyle = ac
       ctx.stroke()
 
-      // the sensor now: a fainter dashed line with "now" at its foot,
-      // only when it sits apart from the held temperature
+      // the sensor now: a fainter dashed line with "now" at its top, just
+      // under the readout band (its foot is where the handles sit), only
+      // when it sits apart from the smoothed temperature. It drops a line
+      // when it would run into the axis title.
       if (isFinite(root.liveTemp) && (!isFinite(root.currentTemp) || Math.abs(root.liveTemp - root.currentTemp) >= 0.5)) {
         var lt = Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.liveTemp))
         var lx = root.xOf(lt)
+        var nowY = root.padT + Style.space(3)
+        var nowHalf = ctx.measureText("now").width / 2
+        if (root.axisLabel !== "") {
+          var titleEnd = root.padL + Style.space(4) + ctx.measureText(root.axisLabel + " →").width + Style.space(4)
+          if (lx - nowHalf < titleEnd) nowY += Style.font.caption + Style.space(4)
+        }
+        ctx.fillStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.45)
+        ctx.textAlign = "center"
+        ctx.textBaseline = "top"
+        ctx.fillText("now", lx, nowY)
+        // The line starts under its label.
         ctx.setLineDash([2, 4])
         ctx.lineWidth = 1
         ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.28)
-        ctx.beginPath(); ctx.moveTo(lx, root.padT); ctx.lineTo(lx, root.padT + root.plotH); ctx.stroke()
+        ctx.beginPath(); ctx.moveTo(lx, nowY + Style.font.caption + Style.space(3)); ctx.lineTo(lx, root.padT + root.plotH); ctx.stroke()
         ctx.setLineDash([])
-        ctx.fillStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.45)
-        ctx.textAlign = "center"
-        ctx.textBaseline = "bottom"
-        ctx.fillText("now", lx, root.padT + root.plotH - Style.space(2))
       }
 
       // live operating point: the held temperature, where the curve is read
@@ -224,11 +233,12 @@ Item {
   }
 
   // Value readout: the point under the cursor (or being dragged) above its
-  // handle; with nothing hovered, the live operating point at the top of
-  // its dashed line ("held 57 °C → 12 %": the held temperature the curve
-  // is read at, and what it commands there). It lives in the band above
-  // the plot (padT reserves its height), so even a point at 100 % keeps it
-  // clear of the handle. Its size is kept while hidden: padT depends on it.
+  // handle, boxed like a tooltip; with nothing hovered, the live operating
+  // point as plain dim text at the top of its dashed line ("smoothed 57 °C
+  // → 12 %": the smoothed temperature the curve is read at, and what it
+  // commands there). It lives in the band above the plot (padT reserves
+  // its height), so even a point at 100 % keeps it clear of the handle.
+  // Its size is kept while hidden: padT depends on it.
   Rectangle {
     id: readout
     readonly property int idx: root.dragIndex >= 0 ? root.dragIndex : root.hoverIndex
@@ -238,9 +248,9 @@ Item {
     readonly property real liveT: live ? Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp)) : 0
     readonly property real liveP: live ? Fans.interp(root.shown, root.currentTemp) : 0
     visible: has || live
-    color: Color.tooltip.background
+    color: has ? Color.tooltip.background : "transparent"
     border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.3)
-    border.width: 1
+    border.width: has ? 1 : 0
     radius: Style.cornerRadius
     width: readoutText.implicitWidth + Style.space(10)
     height: readoutText.implicitHeight + Style.space(4)
@@ -255,10 +265,10 @@ Item {
       // band's height steady.
       text: readout.has ? Fans.readoutText(readout.pt[0], readout.pt[1])
         : readout.live ? Fans.liveReadoutText(root.currentTemp, readout.liveP) : Fans.liveReadoutText(0, 0)
-      color: Color.tooltip.text
+      color: readout.has ? Color.tooltip.text : Qt.darker(root.foreground, 1.4)
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
-      font.bold: true
+      font.bold: readout.has
     }
   }
 

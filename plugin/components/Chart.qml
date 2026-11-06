@@ -6,13 +6,14 @@ import "../lib/chart.js" as ChartLib
 // Stacked strips: one band per series, each on its own pinned scale, so
 // a clock in MHz, a temperature and a power draw stack in one box without
 // their heights pretending to be comparable. Each band starts with one
-// header row: its tag (the name and the scale top, "Clock · 2400 MHz")
-// on the left in dim text and its live value on the right in the series
-// colour, both on one baseline, so the three readouts line up. The plot
-// fills the rest of the band. A series with a real ceiling inside its
-// scale (`limitAt`) gets a faint dashed line there; its label sits in a
-// gap at the line's right end, on the line, so it reads as the line's
-// name and never hangs into the data. Thin separators divide the bands. Under
+// header row: its tag (the name, plus the scale top when no limit line
+// states a scale: "Clock · 2400 MHz", "Temp") on the left in dim text and
+// its live value on the right in the series colour, both on one baseline,
+// so the three readouts line up. The plot fills the rest of the band. A
+// series with a real ceiling inside its scale (`limitAt`) gets a faint
+// dashed line there; its label ("90 °C", "PL1 150 W") sits in a gap at
+// the line's LEFT end, on the line, so it reads as the line's name and
+// the right-hand column holds only the live value. Thin separators divide the bands. Under
 // them one thin axis row reads `note` (the time window, "last 2 min") on
 // the left and `nowText` ("now") on the right: the direction of time.
 //
@@ -140,8 +141,8 @@ Rectangle {
         var yOf = function(v) { return ChartLib.bandY(v, sc, top, h, chart.padTop, chart.padBottom) }
 
         // The limit line: at `limitAt` on the scale, else (a label with
-        // no value) at the top of the scale. The dashes stop short of the
-        // label at the right end.
+        // no value) at the top of the scale. The dashes start after the
+        // label at the left end.
         var limitY = ChartLib.limitY(s, sc, top, h, chart.padTop, chart.padBottom)
         if (limitY !== null) {
           var label = String(s.limit || "")
@@ -149,7 +150,7 @@ Rectangle {
           var gap = label !== "" ? ctx.measureText(label).width + Style.space(8) : 0
           ctx.strokeStyle = rgba(fg, 0.3)
           ctx.lineWidth = 1
-          dashed(ctx, x0, Math.max(x0, x1 - gap), Math.round(limitY) + 0.5)
+          dashed(ctx, Math.min(x1, x0 + gap), x1, Math.round(limitY) + 0.5)
         }
 
         if (sc === null || n < 2) continue
@@ -192,7 +193,7 @@ Rectangle {
   }
 
   // Per band: the header row (tag left, value right, one baseline) and
-  // the limit's label at the right end of its dashed line.
+  // the limit's label at the left end of its dashed line.
   Repeater {
     model: chart.list
 
@@ -239,8 +240,8 @@ Rectangle {
 
       Rectangle {
         visible: limitText.text !== "" && band.limitY !== null
-        anchors.right: parent.right
-        anchors.rightMargin: chart.padX - Style.space(2)
+        anchors.left: parent.left
+        anchors.leftMargin: chart.padX - Style.space(2)
         y: band.limitY === null ? 0 : Math.max(0, Math.min(band.geom.height - height, Math.round(band.limitY - height / 2)))
         width: limitText.width + Style.space(4)
         height: limitText.height

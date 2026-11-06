@@ -317,6 +317,10 @@ Column {
       readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
       readonly property string tag: Fans.fanTag(modelData)
       readonly property bool resting: !modelData.stalled && Model.num(modelData.rpm) === 0
+      // No calibrated maximum (the GPU fan): nothing to measure the rpm
+      // against, so the track is an empty outline and the command column
+      // says "no max".
+      readonly property bool hasMax: Fans.hasMax(modelData)
       width: parent.width
       implicitHeight: line.implicitHeight + (fanHint.visible ? Style.space(2) + fanHint.implicitHeight : 0)
 
@@ -339,6 +343,8 @@ Column {
         // only: a duty mark on an rpm track is a different scale and reads
         // as a fault (omarchy-fand's status carries no floor rpm, so the
         // rpm a duty should give cannot be placed). The tooltip says so.
+        // A fan with no calibrated maximum gets a hollow 1 px outline and
+        // no fill: nothing else stands in for the missing scale.
         Rectangle {
           id: track
           anchors.left: nameLabel.right
@@ -348,8 +354,11 @@ Column {
           anchors.verticalCenter: parent.verticalCenter
           height: Style.space(6)
           radius: height / 2
-          color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
+          color: fanRow.hasMax ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1) : "transparent"
+          border.width: fanRow.hasMax ? 0 : 1
+          border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.22)
           Rectangle {
+            visible: fanRow.hasMax || fanRow.modelData.stalled
             anchors.left: parent.left
             height: parent.height
             radius: parent.radius
@@ -367,7 +376,7 @@ Column {
             acceptedButtons: Qt.NoButton
             Controls.ToolTip.visible: containsMouse
             Controls.ToolTip.delay: 400
-            Controls.ToolTip.text: page.strings.t("fans.bar.tip")
+            Controls.ToolTip.text: page.strings.t(fanRow.hasMax ? "fans.bar.tip" : "fans.bar.nomax.tip")
           }
         }
 
@@ -391,8 +400,8 @@ Column {
           }
 
           // The command ("cmd 7 %"), or why there is none to compare with
-          // ("uncalibrated", "ignores PWM": then the meter is the command
-          // itself or the BIOS's).
+          // ("uncalibrated", "ignores PWM", "no max": the meter has no
+          // scale to fill).
           Text {
             id: cmd
             width: Style.space(80)
@@ -470,14 +479,14 @@ Column {
     onChanged: function(v) { page.tabKey = v }
   }
 
-  // A role with several curves (the GPU fan: GPU and VRAM) runs at the
-  // highest of them; omarchy-fand names the one winning now.
+  // A role with several curves (the case fans, the GPU fan) runs at the
+  // highest of them: one dim line under the tabs says so.
   Hint {
     visible: page.fansAlive && page.followsText !== ""
     text: page.followsText
   }
 
-  // The curve is fed omarchy-fand's HELD temperature (smoothed, with
+  // The curve is fed omarchy-fand's smoothed temperature (with
   // hysteresis), which trails the sensor the header shows; the editor
   // marks both so the two readings never look like a disagreement.
   CurveEditor {
