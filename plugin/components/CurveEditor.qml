@@ -18,8 +18,9 @@ import "../lib/tokens.js" as Tokens
 // omarchy-fand through the daemon's `fans` proxy, and omarchy-fand forks the
 // active profile into "custom" (shown as "Edited") on the first edit.
 //
-// The live operating point is a dot on the curve with a dashed line; its
-// figures ("now 41 °C → 38 %") are the page's, in the card's heading. The
+// The live operating point is a dot on the curve (over the handles) with a
+// dashed line; its figures ("held 41 °C → 38 %") are the page's, in the
+// card's heading. The
 // ticks ("100%", "40°") and the readout follow the type rule: figures in
 // the mono (`fontFamily`), units and words in the sans (`sansFamily`).
 Item {
@@ -258,17 +259,15 @@ Item {
         ctx.beginPath(); ctx.moveTo(px, root.padT); ctx.lineTo(px, root.padT + root.plotH); ctx.stroke()
       }
 
-      // live operating point: the held temperature, where the curve is read
+      // live operating point: the held temperature, where the curve is
+      // read; the dashed line here, the dot over the handles (liveDot)
       if (isFinite(root.currentTemp)) {
-        var ct = Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp))
-        var cx = root.xOf(ct), cy = root.yOf(Fans.interp(pts, root.currentTemp))
+        var cx = root.xOf(Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp)))
         ctx.setLineDash([3, 3])
         ctx.lineWidth = 1
         ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.45)
         ctx.beginPath(); ctx.moveTo(cx, root.padT); ctx.lineTo(cx, root.padT + root.plotH); ctx.stroke()
         ctx.setLineDash([])
-        ctx.fillStyle = fg
-        ctx.beginPath(); ctx.arc(cx, cy, Style.space(5), 0, Math.PI * 2); ctx.fill()
       }
     }
   }
@@ -303,6 +302,24 @@ Item {
         border.color: Style.focusBorderFor(root.foreground, root.accent)
       }
     }
+  }
+
+  // The live operating point's dot: drawn over the handles (a later
+  // sibling), so it stays visible when the curve is read right at or next
+  // to a point; a ring in the chart's surface colour sets it off from the
+  // handle under it. Under the readout, and it takes no input.
+  Rectangle {
+    id: liveDot
+    readonly property real at: Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp))
+    visible: isFinite(root.currentTemp) && root.shown.length > 0
+    width: Style.space(10) + 2 * border.width
+    height: width
+    radius: width / 2
+    x: root.xOf(at) - width / 2
+    y: root.yOf(visible ? Fans.interp(root.shown, root.currentTemp) : 0) - height / 2
+    color: root.foreground
+    border.width: Math.max(2, Style.space(2))
+    border.color: root.handleFill
   }
 
   // Value readout: the point under the pointer, being dragged or held by

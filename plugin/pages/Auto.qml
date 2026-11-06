@@ -20,10 +20,10 @@ import "../components"
 //                       [5 s] / or the hardware reports an error [on] /
 //                       fall back to [Stock ⌄]" — and one dim paragraph on
 //                       why the trip sits above the throttle point
-//   two sentences       "Revert a risky profile unless kept within [10 s |
-//                       20 s | 60 s]" and "At boot, apply the default
-//                       profile [on]"
-//   Automation          a Section ("2 rules · Auto on"): the Auto switch,
+//   two sentences       "Revert a risky profile after [10 s | 20 s | 60 s]
+//                       / unless you press Keep" and "At boot, apply the default
+//                       profile [on] / Perf (once kept)"
+//   Automation          a Section ("2 rules · Auto on", "No rules"): the Auto switch,
 //                       the rules as sentences ("When Steam runs, use
 //                       [Max ⌄] ✕"), "Otherwise use [Perf ⌄]" (the default
 //                       profile) and "Add a rule" with its program picker
@@ -80,6 +80,9 @@ Column {
   // Where every profile pill of the Automation section starts (the rules'
   // and "Otherwise use"), so they form one column.
   readonly property real pillX: Math.round(width * 0.56)
+  // Every stepper, pick-one strip and profile pill here: the panel's
+  // secondary control height, as its outlined buttons.
+  readonly property real controlHeight: Style.space(28)
 
   // ---- add-rule picker ----
   property bool adding: false
@@ -361,7 +364,7 @@ Column {
     property bool hasCursor: false
     signal clicked()
     implicitWidth: pickText.implicitWidth + Style.space(20)
-    implicitHeight: pickText.implicitHeight + Style.space(8)
+    implicitHeight: page.controlHeight
     radius: Style.cornerRadius
     color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, pickArea.containsMouse ? Tokens.HOVER_FILL : 0)
     border.width: 1
@@ -504,6 +507,7 @@ Column {
             id: cpuTripStepper
             hasCursor: page.focused === cpuTripStepper
             valueWidth: Style.space(52)
+            stripHeight: page.controlHeight
             value: page.wdCpuC
             valueText: Auto.fmtTempC(value)
             from: Auto.WATCHDOG_BOUNDS.cpu_max_c[0]
@@ -520,6 +524,7 @@ Column {
             id: gpuTripStepper
             hasCursor: page.focused === gpuTripStepper
             valueWidth: Style.space(52)
+            stripHeight: page.controlHeight
             value: Auto.watchdogShown(page.wdEdits, page.wd, "gpu_max_c")
             valueText: Auto.fmtTempC(value)
             from: Auto.WATCHDOG_BOUNDS.gpu_max_c[0]
@@ -541,6 +546,7 @@ Column {
             id: vramTripStepper
             hasCursor: page.focused === vramTripStepper
             valueWidth: Style.space(52)
+            stripHeight: page.controlHeight
             value: Auto.watchdogShown(page.wdEdits, page.wd, "vram_max_c")
             valueText: Auto.fmtTempC(value)
             from: Auto.WATCHDOG_BOUNDS.vram_max_c[0]
@@ -557,6 +563,7 @@ Column {
             id: secondsStepper
             hasCursor: page.focused === secondsStepper
             valueWidth: Style.space(52)
+            stripHeight: page.controlHeight
             value: Auto.watchdogShown(page.wdEdits, page.wd, "seconds")
             valueText: value + " s"
             from: Auto.WATCHDOG_BOUNDS.seconds[0]
@@ -611,6 +618,7 @@ Column {
             foreground: page.fg; accent: page.accent
             fontFamily: page.sans; fontSize: page.root.typeSmall; glyphFamily: page.fontFamily
             pressScale: page.root.pressScale
+            stripHeight: page.controlHeight
             onPicked: function(v) { page.request("watchdog", { fallback: v }) }
           }
         }
@@ -633,6 +641,8 @@ Column {
   Sentence {
     visible: page.alive
     padding: Style.space(10)
+    // "Revert a risky profile after [10 s | 20 s | 60 s] / unless you
+    // press Keep".
     text: page.strings.t("safety.revert")
     hint: page.strings.t("safety.revert.hint")
     Segmented {
@@ -640,6 +650,9 @@ Column {
       hasCursor: page.focused === confirmSeg
       options: Auto.CONFIRM_OPTIONS
       value: Auto.confirmValue(page.st)
+      stripHeight: page.controlHeight
+      // "20 s": the figure in the mono, the unit in the sans.
+      figureFamily: page.fontFamily
       foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.root.typeSmall
       onChanged: function(v) {
         var s = Auto.confirmSeconds(v)
@@ -659,6 +672,8 @@ Column {
       id: bootSentence
       padding: Style.space(10)
       text: page.strings.t("safety.boot")
+      // "Perf (once kept)" under it; what kept means is the tooltip.
+      tooltipText: page.st && String(page.st.base || "stock") !== "stock" ? page.strings.t("safety.boot.tip") : ""
       hint: Auto.bootHint(page.strings.t, page.st, Model.plain(Model.profileLabel(page.base)))
       Toggle {
         id: bootToggle
@@ -741,6 +756,7 @@ Column {
         whenText: page.strings.t("safety.rule.when")
         useText: page.strings.t("safety.rule.runs")
         pillX: page.pillX
+        stripHeight: page.controlHeight
         foreground: page.fg; accent: page.accent; urgent: page.urgent
         fontFamily: page.sans; fontSize: page.root.typeBody; glyphFamily: page.fontFamily
         picking: page.pickingIndex === modelData.index
@@ -793,6 +809,7 @@ Column {
         foreground: page.fg; accent: page.accent
         fontFamily: page.sans; fontSize: page.root.typeBody; glyphFamily: page.fontFamily
         pressScale: page.root.pressScale
+        stripHeight: page.controlHeight
         onPicked: function(v) { page.root.applyProfile(v) }
       }
     }
@@ -884,6 +901,7 @@ Column {
           // The never-kept ring is a mark, not a fault: dim, as on a Chip.
           warnMarks: true
           urgent: page.dim
+          stripHeight: page.controlHeight
           value: page.addProfile
           foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: Math.round(page.root.typeSmall * 0.92)
           onChanged: function(v) { page.addProfile = v }
@@ -924,11 +942,12 @@ Column {
           Text {
             visible: text !== ""
             // A pill's height, so the count sits level with the pills.
-            height: implicitHeight + Style.space(8)
+            height: page.controlHeight
             verticalAlignment: Text.AlignVCenter
-            textFormat: Text.PlainText
-            text: page.pickView.more > 0 ? page.strings.t("auto.add.more").arg(page.pickView.more)
-              : page.filterText.trim() !== "" && pickRepeater.count === 0 ? page.strings.t("auto.add.nomatch")
+            // "+118 more": the figure in the mono.
+            textFormat: Text.StyledText
+            text: page.pickView.more > 0 ? Auto.monoFigures(page.strings.t("auto.add.more").arg(page.pickView.more), page.fontFamily)
+              : page.filterText.trim() !== "" && pickRepeater.count === 0 ? Auto.monoFigures(page.strings.t("auto.add.nomatch"), page.fontFamily)
               : ""
             color: page.dim
             font.family: page.sans

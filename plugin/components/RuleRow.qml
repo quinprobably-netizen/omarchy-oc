@@ -39,6 +39,9 @@ Column {
   property bool picking: false
   // The page's keyboard cursor rings the row.
   property bool hasCursor: false
+  // The pill's and the picker strip's height when set (> 0): the panel's
+  // secondary control height (Style.space(28) on the Safety page).
+  property real stripHeight: 0
 
   signal toggled()
   signal picked(string profile)
@@ -100,7 +103,7 @@ Column {
       x: rule.pillX
       anchors.verticalCenter: parent.verticalCenter
       implicitWidth: pillRow.implicitWidth + Style.space(20)
-      implicitHeight: pillRow.implicitHeight + Style.space(8)
+      implicitHeight: rule.stripHeight > 0 ? rule.stripHeight : pillRow.implicitHeight + Style.space(8)
       radius: Style.cornerRadius
       // The neutral button (ActionButton primary: false): an outline, the
       // hover fill under the pointer (and while its picker is open);
@@ -239,6 +242,7 @@ Column {
       // A never-kept risky profile: the dim ring, as on the Overview chips.
       warnMarks: true
       urgent: rule.dim
+      stripHeight: rule.stripHeight
       value: rule.profile
       enabled: rule.enabled
       opacity: rule.picking ? 1 : 0
