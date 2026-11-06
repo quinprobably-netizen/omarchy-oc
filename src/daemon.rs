@@ -12,12 +12,12 @@
 //! * settings are re-applied after suspend (the SMU forgets them).
 
 use crate::apply::{Applier, Report};
-use crate::config::{Config, Rule, Stability, TestResult, glob, valid_name};
+use crate::config::{Config, Rule, Stability, TestPeaks, TestResult, Trip, glob, valid_name};
 use crate::cpu::Cpu;
 use crate::fans::Fans;
 use crate::gpu::Gpu;
 use crate::health::Health;
-use crate::history::{History, SERIES};
+use crate::history::{History, SERIES, SessionPeaks};
 use crate::mem::Mem;
 use crate::platform::Platform;
 use crate::smu::{PmLimits, Smu, SmuIo};
@@ -105,6 +105,8 @@ pub struct Core {
     pub message: String,
     alert: Option<String>,
     history: History,
+    /// Highest readings since the daemon started.
+    peaks: SessionPeaks,
     health: Arc<Health>,
     health_base: (u64, u64),
     stress: Option<StressState>,
@@ -214,6 +216,7 @@ impl Core {
             message: String::new(),
             alert: None,
             history: History::new(3600),
+            peaks: SessionPeaks::new(now()),
             health,
             health_base: (0, 0),
             stress: None,
@@ -548,13 +551,18 @@ impl Core {
         }
     }
 
-    fn fallback(&mut self, reason: String) {
+    /// Switch to the fallback profile. `kind` ("cpu_temp", "gpu_temp",
+    /// "mce", "gpu_hang") and `value` (°C, or the error count) go in
+    /// `watchdog.last_trip`.
+    fn fallback(&mut self, reason: String, kind: &str, value: f64) {
         let fb = self.fallback_profile();
         self.set_pending(None);
         if let Some(a) = self.auto_profile.clone() {
             self.auto_blocked = Some(a);
         }
         let prev = self.active.clone();
+        // Saved with the config by the apply below.
+        self.cfg.watchdog.last_trip = Some(Trip { time: round1(now()), reason: kind.to_string(), value: round1(value), from: prev.clone(), to: fb.clone() });
         // Safety beats the test: a run the watchdog had to cut short is a
         // failed verdict for the profile it ran on.
         if let Some(st) = &self.stress {
@@ -645,6 +653,7 @@ impl Core {
             .as_array()
             .and_then(|a| a.iter().find(|f| f["role"] == "cpu").and_then(|f| f["rpm"].as_f64()));
         let mem_pct = self.mem.reading()["used_pct"].as_f64();
+        let vram_pct = self.gpu.as_ref().and_then(Gpu::vram_used_pct);
         let vals: [Option<f64>; SERIES.len()] = [
             Some(c.mhz_avg),
             Some(c.mhz_max),
@@ -660,7 +669,9 @@ impl Core {
             gpu_fan,
             mem_pct,
             fan_cpu,
+            vram_pct,
         ];
+        self.peaks.update(t, &vals);
         self.history.push(t, vals);
     }
 
@@ -675,8 +686,9 @@ impl Core {
         let hot = ct >= wd.cpu_max_c || gt >= wd.gpu_max_c;
         self.hot_secs = if hot { self.hot_secs + 1 } else { 0 };
         if self.hot_secs >= wd.seconds.max(1) {
-            let what = if ct >= wd.cpu_max_c { format!("CPU at {ct:.0} °C") } else { format!("GPU at {gt:.0} °C") };
-            self.fallback(format!("{what} for {} s", wd.seconds));
+            let (what, kind, value) =
+                if ct >= wd.cpu_max_c { (format!("CPU at {ct:.0} °C"), "cpu_temp", ct) } else { (format!("GPU at {gt:.0} °C"), "gpu_temp", gt) };
+            self.fallback(format!("{what} for {} s", wd.seconds), kind, value);
             return;
         }
         if wd.on_errors {
@@ -684,9 +696,11 @@ impl Core {
             if self.risky(&tune) {
                 let (m, g) = self.health.counts();
                 if m > self.health_base.0 {
-                    self.fallback("the kernel logged a machine check (hardware) error".into());
+                    let n = (m - self.health_base.0) as f64;
+                    self.fallback("the kernel logged a machine check (hardware) error".into(), "mce", n);
                 } else if g > self.health_base.1 {
-                    self.fallback("the GPU hung or reset".into());
+                    let n = (g - self.health_base.1) as f64;
+                    self.fallback("the GPU hung or reset".into(), "gpu_hang", n);
                 }
             }
         }
@@ -784,8 +798,12 @@ impl Core {
             "cpu": {"model": self.cpu.ident.model, "reading": self.cpu.reading, "knobs": self.cpu.knobs(),
                     "cores": self.cpu.threads.iter().filter(|t| t.cpu == *self.cpu.threads.iter().filter(|u| u.core == t.core).map(|u| &u.cpu).min().unwrap_or(&t.cpu)).map(|t| json!({"core": t.core, "tier": t.tier, "cpu": t.cpu})).collect::<Vec<_>>()},
             "smu": {"limits": self.pm, "stock": self.smu_stock, "applied": self.smu_applied, "needs_reboot": self.needs_reboot},
-            "gpu": self.gpu.as_ref().map(|g| json!({"name": g.ident["name"], "reading": g.reading, "knobs": g.knobs(), "procs": g.procs,
-                                                   "stock_power_w": self.stock_gpu_w()})),
+            "gpu": self.gpu.as_ref().map(|g| {
+                let (throttle_last, throttle_counts, throttle_seconds) = g.throttle.json();
+                json!({"name": g.ident["name"], "reading": g.reading, "knobs": g.knobs(), "procs": g.procs,
+                       "stock_power_w": self.stock_gpu_w(),
+                       "throttle_last": throttle_last, "throttle_counts": throttle_counts, "throttle_seconds": throttle_seconds})
+            }),
             "mem": {"reading": self.mem.reading()},
             "platform": {"reading": self.platform.reading, "knobs": self.platform.knobs()},
             "fans": self.fans.summary(),
@@ -795,7 +813,9 @@ impl Core {
             "metrics": {"http": self.cfg.metrics.http, "listen": self.cfg.metrics.listen, "serving": self.metrics_serving},
             "confirm_seconds": self.cfg.confirm_seconds,
             "stress": self.stress.as_ref().map(|s| json!({"kind": s.kind, "started": s.started, "profile": s.profile, "seconds": s.seconds})),
-            "health": {"mce": mce, "gpu_hangs": hangs, "recent": self.health.last.lock().map(|v| v.clone()).unwrap_or_default()},
+            "health": {"mce": mce, "gpu_hangs": hangs, "recent": self.health.last.lock().map(|v| v.clone()).unwrap_or_default(),
+                       "recent_events": self.health.recent_events()},
+            "peaks": self.peaks.json(),
             "last_report": self.last_report,
             "history": self.history.tail(history),
         })
@@ -880,6 +900,7 @@ impl Core {
             passed,
             errors,
             detail,
+            peaks: self.test_peaks(kind, st.started),
         };
         let recorded = completed || !passed;
         if recorded && let Some(t) = self.cfg.profile(&st.profile) {
@@ -893,6 +914,30 @@ impl Core {
         self.clear_dirty();
         self.save_cfg();
         Ok(json!({"profile": st.profile, "result": res, "recorded": recorded}))
+    }
+
+    /// Peaks over a test that started at `from`, from the 1 Hz history: a
+    /// GPU run gets peak temperature and power and mean clock; a CPU run
+    /// peak temperature and package power, mean and lowest effective clock.
+    /// None when the window holds no sample.
+    fn test_peaks(&self, kind: &str, from: f64) -> Option<TestPeaks> {
+        let h = &self.history;
+        let max = |s: &str| h.stats(s, from).map(|x| round1(x.max));
+        let avg = |s: &str| h.stats(s, from).map(|x| round1(x.avg));
+        let n = |s: &str| h.stats(s, from).map_or(0, |x| x.n);
+        let p = if kind == "gpu" {
+            TestPeaks { gpu_temp: max("gpu_temp"), gpu_w: max("gpu_w"), gpu_mhz_avg: avg("gpu_mhz"), samples: n("gpu_mhz").max(n("gpu_temp")), ..Default::default() }
+        } else {
+            TestPeaks {
+                cpu_temp: max("cpu_temp"),
+                cpu_w: max("cpu_w"),
+                cpu_mhz_avg: avg("cpu_mhz"),
+                cpu_mhz_min: h.stats("cpu_mhz", from).map(|x| round1(x.min)),
+                samples: n("cpu_mhz"),
+                ..Default::default()
+            }
+        };
+        (p.samples > 0).then_some(p)
     }
 
     /// Each tick: relay the daemon-run test's progress lines as

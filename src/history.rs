@@ -4,10 +4,20 @@
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
-pub const SERIES: [&str; 14] = [
+pub const SERIES: [&str; 15] = [
     "cpu_mhz", "cpu_mhz_max", "cpu_util", "cpu_temp", "cpu_w", "ppt_w", "gpu_mhz", "gpu_temp", "gpu_vram_temp", "gpu_w", "gpu_busy",
-    "gpu_fan", "mem_used_pct", "fan_cpu",
+    "gpu_fan", "mem_used_pct", "fan_cpu", "vram_used_pct",
 ];
+
+/// Max, min and mean of one series over a window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stats {
+    pub max: f64,
+    pub min: f64,
+    pub avg: f64,
+    /// Samples with a value.
+    pub n: usize,
+}
 
 pub struct History {
     cap: usize,
@@ -32,6 +42,27 @@ impl History {
 
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
+    }
+
+    /// Stats of series `name` over the samples taken at or after `from`
+    /// (gaps skipped); None when the window holds no value.
+    pub fn stats(&self, name: &str, from: f64) -> Option<Stats> {
+        let i = SERIES.iter().position(|s| *s == name)?;
+        let (mut max, mut min, mut sum, mut n) = (f64::MIN, f64::MAX, 0.0, 0usize);
+        // Newest first: stop at the window's start.
+        for (t, vals) in self.rows.iter().rev() {
+            if *t < from {
+                break;
+            }
+            if let Some(v) = vals[i] {
+                let v = v as f64;
+                max = max.max(v);
+                min = min.min(v);
+                sum += v;
+                n += 1;
+            }
+        }
+        (n > 0).then(|| Stats { max, min, avg: sum / n as f64, n })
     }
 
     /// The last `n` samples as {"t": [...], "series": {name: [...]}}.
@@ -69,6 +100,57 @@ impl History {
     }
 }
 
+/// Status `peaks` keys and the history series each one follows.
+pub const PEAKS: [(&str, &str); 7] = [
+    ("cpu_temp", "cpu_temp"),
+    ("cpu_mhz_max", "cpu_mhz_max"),
+    ("cpu_w", "cpu_w"),
+    ("gpu_temp", "gpu_temp"),
+    ("gpu_w", "gpu_w"),
+    ("gpu_mhz", "gpu_mhz"),
+    ("fan_cpu_rpm", "fan_cpu"),
+];
+
+/// Highest value of each [`PEAKS`] series since the daemon started, with
+/// the time it was seen.
+pub struct SessionPeaks {
+    pub since: f64,
+    best: [Option<(f64, f64)>; PEAKS.len()],
+    idx: [usize; PEAKS.len()],
+}
+
+impl SessionPeaks {
+    pub fn new(since: f64) -> SessionPeaks {
+        let idx = PEAKS.map(|(_, s)| SERIES.iter().position(|x| *x == s).expect("a peak follows a history series"));
+        SessionPeaks { since, best: [None; PEAKS.len()], idx }
+    }
+
+    /// One sample row (the [`SERIES`] order) taken at `t`. Only a strictly
+    /// higher value moves a peak, so its time is when it was first reached.
+    pub fn update(&mut self, t: f64, vals: &[Option<f64>; SERIES.len()]) {
+        for (k, i) in self.idx.iter().enumerate() {
+            if let Some(v) = vals[*i].filter(|v| v.is_finite())
+                && self.best[k].is_none_or(|(b, _)| v > b)
+            {
+                self.best[k] = Some((v, t));
+            }
+        }
+    }
+
+    /// {"since": t, name: {"value", "time"} | null, ...}
+    pub fn json(&self) -> Value {
+        let mut m = serde_json::Map::new();
+        m.insert("since".into(), json!((self.since * 10.0).round() / 10.0));
+        for (k, (name, _)) in PEAKS.iter().enumerate() {
+            let v = self.best[k]
+                .map(|(v, t)| json!({"value": (v * 10.0).round() / 10.0, "time": (t * 10.0).round() / 10.0}))
+                .unwrap_or(Value::Null);
+            m.insert(name.to_string(), v);
+        }
+        Value::Object(m)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +170,54 @@ mod tests {
         let csv = h.csv(None);
         assert!(csv.starts_with("time,cpu_mhz,"));
         assert_eq!(csv.lines().count(), 4);
+    }
+
+    #[test]
+    fn window_stats() {
+        let mut h = History::new(100);
+        let temp = SERIES.iter().position(|s| *s == "cpu_temp").unwrap();
+        // t=0..9; temp = 50 + t, with a gap at t=7.
+        for i in 0..10 {
+            let mut v = [None; SERIES.len()];
+            if i != 7 {
+                v[temp] = Some(50.0 + i as f64);
+            }
+            h.push(i as f64, v);
+        }
+        let s = h.stats("cpu_temp", 5.0).unwrap();
+        // Window 5, 6, 8, 9 (7 is a gap).
+        assert_eq!(s.n, 4);
+        assert_eq!(s.max, 59.0);
+        assert_eq!(s.min, 55.0);
+        assert!((s.avg - (55.0 + 56.0 + 58.0 + 59.0) / 4.0).abs() < 1e-9);
+        assert_eq!(h.stats("cpu_temp", f64::MIN).unwrap().n, 9);
+        // A window after the last sample, an empty series, an unknown name.
+        assert_eq!(h.stats("cpu_temp", 10.0), None);
+        assert_eq!(h.stats("gpu_temp", 0.0), None);
+        assert_eq!(h.stats("nope", 0.0), None);
+    }
+
+    #[test]
+    fn session_peaks() {
+        let col = |n: &str| SERIES.iter().position(|s| *s == n).unwrap();
+        let mut p = SessionPeaks::new(100.0);
+        let j = p.json();
+        assert_eq!(j["since"], json!(100.0));
+        assert_eq!(j["cpu_temp"], Value::Null);
+        assert_eq!(j["fan_cpu_rpm"], Value::Null);
+        let row = |temp: f64, fan: Option<f64>| {
+            let mut v = [None; SERIES.len()];
+            v[col("cpu_temp")] = Some(temp);
+            v[col("fan_cpu")] = fan;
+            v
+        };
+        p.update(101.0, &row(60.0, Some(900.0)));
+        p.update(102.0, &row(75.0, None));
+        p.update(103.0, &row(75.0, Some(800.0))); // a tie keeps the first time
+        p.update(104.0, &row(70.0, Some(f64::NAN)));
+        let j = p.json();
+        assert_eq!(j["cpu_temp"], json!({"value": 75.0, "time": 102.0}));
+        assert_eq!(j["fan_cpu_rpm"], json!({"value": 900.0, "time": 101.0}));
+        assert_eq!(j["gpu_w"], Value::Null);
     }
 }

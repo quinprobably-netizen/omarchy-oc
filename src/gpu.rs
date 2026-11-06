@@ -25,6 +25,39 @@ pub struct Gpu {
     pub reading: Value,
     pub procs: Vec<Value>,
     pub vram_used_mib: Option<f64>,
+    pub throttle: ThrottleLatch,
+}
+
+/// Remembers GPU throttling between samples: the last moment any reason
+/// was active, and per reason since daemon start how many times it came on
+/// (`counts`) and in how many samples it was active (`seconds`, at 1 Hz).
+#[derive(Default, Debug)]
+pub struct ThrottleLatch {
+    pub last: Option<(f64, Vec<String>)>,
+    pub counts: BTreeMap<String, u64>,
+    pub seconds: BTreeMap<String, u64>,
+    prev: Vec<String>,
+}
+
+impl ThrottleLatch {
+    pub fn update(&mut self, t: f64, reasons: &[String]) {
+        for r in reasons {
+            if !self.prev.contains(r) {
+                *self.counts.entry(r.clone()).or_insert(0) += 1;
+            }
+            *self.seconds.entry(r.clone()).or_insert(0) += 1;
+        }
+        if !reasons.is_empty() {
+            self.last = Some((t, reasons.to_vec()));
+        }
+        self.prev = reasons.to_vec();
+    }
+
+    /// The status fields: `throttle_last`, `throttle_counts`, `throttle_seconds`.
+    pub fn json(&self) -> (Value, Value, Value) {
+        let last = self.last.as_ref().map(|(t, r)| json!({"time": crate::util::round1(*t), "reasons": r})).unwrap_or(Value::Null);
+        (last, json!(self.counts), json!(self.seconds))
+    }
 }
 
 fn device_name(dev: u32) -> &'static str {
@@ -104,6 +137,7 @@ impl Gpu {
                 reading: Value::Null,
                 procs: Vec::new(),
                 vram_used_mib: None,
+                throttle: ThrottleLatch::default(),
             };
             g.ident = g.identify();
             out.push(g);
@@ -220,6 +254,7 @@ impl Gpu {
         let reasons: Vec<String> = read_trim(&throttle.join("reasons"))
             .map(|s| s.split_whitespace().filter(|w| *w != "none").map(String::from).collect())
             .unwrap_or_default();
+        self.throttle.update(t, &reasons);
         if scan_procs && t - self.last_fdinfo >= 1.9 {
             self.last_fdinfo = t;
             self.scan_fdinfo(t);
@@ -236,8 +271,25 @@ impl Gpu {
             "throttled": read_trim(&throttle.join("status")).as_deref() == Some("1"),
             "throttle_reasons": reasons,
             "vram_used_mib": self.vram_used_mib,
+            "vram_total_mib": self.vram_total_mib(),
+            "vram_used_pct": self.vram_used_pct(),
             "idle": read_trim(&self.gt.join("gtidle/idle_status")),
         });
+    }
+
+    /// VRAM size in MiB. xe has no sysfs file for it; with Resizable BAR
+    /// the BAR2 aperture covers all of VRAM, so its size is used. None
+    /// without Resizable BAR (the aperture is then only 256 MiB).
+    pub fn vram_total_mib(&self) -> Option<f64> {
+        if self.ident["resizable_bar"] != json!(true) {
+            return None;
+        }
+        self.ident["vram_bar_gib"].as_f64().filter(|g| *g > 0.0).map(|g| (g * 1024.0).round())
+    }
+
+    /// VRAM in use (sum of the clients' fdinfo) as % of [`Self::vram_total_mib`].
+    pub fn vram_used_pct(&self) -> Option<f64> {
+        vram_pct(self.vram_used_mib, self.vram_total_mib())
     }
 
     /// Per-process VRAM and engine use from DRM fdinfo (root sees all).
@@ -376,6 +428,11 @@ impl Gpu {
     }
 }
 
+fn vram_pct(used_mib: Option<f64>, total_mib: Option<f64>) -> Option<f64> {
+    let (u, t) = (used_mib?, total_mib.filter(|t| *t > 0.0)?);
+    Some(crate::util::round1((100.0 * u / t).clamp(0.0, 100.0)))
+}
+
 /// fdinfo memory values: "123", "123 KiB", "4 MiB".
 fn parse_mem(v: &str) -> Option<f64> {
     let mut it = v.split_whitespace();
@@ -391,6 +448,40 @@ fn parse_mem(v: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use super::ThrottleLatch;
+    use serde_json::json;
+
+    #[test]
+    fn throttle_latch() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut l = ThrottleLatch::default();
+        let (last, counts, secs) = l.json();
+        assert_eq!(last, serde_json::Value::Null);
+        assert_eq!(counts, json!({}));
+        assert_eq!(secs, json!({}));
+        l.update(1.0, &v(&[]));
+        assert!(l.last.is_none());
+        l.update(2.0, &v(&["reason_pl1"]));
+        l.update(3.0, &v(&["reason_pl1", "reason_thermal"]));
+        l.update(4.0, &v(&[]));
+        l.update(5.0, &v(&["reason_pl1"]));
+        l.update(6.0, &v(&[]));
+        let (last, counts, secs) = l.json();
+        // The last active moment stays latched through idle samples.
+        assert_eq!(last, json!({"time": 5.0, "reasons": ["reason_pl1"]}));
+        assert_eq!(counts, json!({"reason_pl1": 2, "reason_thermal": 1}), "onsets");
+        assert_eq!(secs, json!({"reason_pl1": 3, "reason_thermal": 1}), "active samples");
+    }
+
+    #[test]
+    fn vram_percent() {
+        assert_eq!(super::vram_pct(Some(2048.0), Some(8192.0)), Some(25.0));
+        assert_eq!(super::vram_pct(Some(9000.0), Some(8192.0)), Some(100.0));
+        assert_eq!(super::vram_pct(None, Some(8192.0)), None);
+        assert_eq!(super::vram_pct(Some(1.0), None), None);
+        assert_eq!(super::vram_pct(Some(1.0), Some(0.0)), None);
+    }
+
     #[test]
     fn mem_units() {
         assert_eq!(super::parse_mem("4 MiB"), Some(4194304.0));

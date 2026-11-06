@@ -587,3 +587,97 @@ fn cli_stress_whose_process_runs_stays() {
     c.tick();
     assert_eq!(c.status(1)["stress"]["kind"], json!("cpu"));
 }
+
+// ---- read-only status additions: trip log, test peaks, throttle latch, session peaks ----
+
+const GPU_DEV: &str = "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0";
+
+#[test]
+fn watchdog_trip_is_logged_and_persisted() {
+    let f = Fake::new("wd-trip-log");
+    let mut c = f.core();
+    assert_eq!(c.status(1)["watchdog"]["last_trip"], Value::Null, "no trip yet");
+    call(&mut c, json!({"cmd": "watchdog", "gpu_max_c": 60, "seconds": 1})).unwrap();
+    call(&mut c, json!({"cmd": "apply", "profile": "performance"})).unwrap();
+    w(&f.root, &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input"), "71000");
+    c.tick();
+    assert_eq!(c.active, "stock");
+    let trip = c.status(1)["watchdog"]["last_trip"].clone();
+    assert_eq!(trip["reason"], json!("gpu_temp"), "{trip}");
+    assert_eq!(trip["value"], json!(71.0));
+    assert_eq!(trip["from"], json!("performance"));
+    assert_eq!(trip["to"], json!("stock"));
+    assert!(trip["time"].as_f64().unwrap() > 1.0e9);
+    // On disk: a restarted daemon still knows.
+    drop(c);
+    let c = f.core();
+    assert_eq!(c.status(1)["watchdog"]["last_trip"], trip);
+}
+
+#[test]
+fn stability_test_records_peaks_over_its_window() {
+    let f = Fake::new("test-peaks");
+    let mut c = f.core();
+    let cur = |c: u32| format!("/sys/devices/system/cpu/cpu{c}/cpufreq/scaling_cur_freq");
+    // Before the run: a high clock that must not count.
+    w(&f.root, &cur(0), "5000000");
+    w(&f.root, &cur(1), "5000000");
+    c.tick();
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
+    for khz in ["4000000", "3000000", "3500000"] {
+        w(&f.root, &cur(0), khz);
+        w(&f.root, &cur(1), khz);
+        c.tick();
+    }
+    let res = call(&mut c, json!({"cmd": "stress-end", "kind": "cpu", "passed": true, "errors": 0, "seconds": 3.0})).unwrap();
+    let peaks = &res["result"]["peaks"];
+    assert_eq!(peaks["cpu_mhz_avg"], json!(3500.0), "{peaks}");
+    assert_eq!(peaks["cpu_mhz_min"], json!(3000.0));
+    assert_eq!(peaks["samples"], json!(3));
+    assert!(peaks.get("cpu_temp").is_none(), "no CPU sensor in the fake: left out");
+    assert!(peaks.get("gpu_temp").is_none(), "a CPU run carries no GPU figures");
+    assert_eq!(profile_status(&c, "stock")["cpu_test"]["peaks"], *peaks, "in the profile's status entry");
+
+    // A GPU run.
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+    for (mhz, temp) in [("2000", "70000"), ("2400", "82000")] {
+        w(&f.root, &format!("{GPU_DEV}/tile0/gt0/freq0/act_freq"), mhz);
+        w(&f.root, &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input"), temp);
+        c.tick();
+    }
+    let res = call(&mut c, json!({"cmd": "stress-end", "kind": "gpu", "passed": true, "errors": 0, "seconds": 2.0})).unwrap();
+    let peaks = &res["result"]["peaks"];
+    assert_eq!(peaks["gpu_temp"], json!(82.0), "{peaks}");
+    assert_eq!(peaks["gpu_mhz_avg"], json!(2200.0));
+    assert!(peaks.get("cpu_mhz_avg").is_none());
+    assert_eq!(profile_status(&c, "stock")["gpu_test"]["peaks"]["gpu_temp"], json!(82.0));
+}
+
+#[test]
+fn status_carries_throttle_latch_session_peaks_and_vram() {
+    let f = Fake::new("status-latch");
+    let mut c = f.core();
+    let reasons = format!("{GPU_DEV}/tile0/gt0/freq0/throttle/reasons");
+    w(&f.root, &reasons, "reason_pl1 reason_thermal");
+    w(&f.root, &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input"), "77000");
+    c.tick();
+    w(&f.root, &reasons, "none");
+    w(&f.root, &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input"), "60000");
+    c.tick();
+    let st = c.status(5);
+    let g = &st["gpu"];
+    assert_eq!(g["throttle_last"]["reasons"], json!(["reason_pl1", "reason_thermal"]), "{g}");
+    assert!(g["throttle_last"]["time"].is_number());
+    assert_eq!(g["throttle_counts"], json!({"reason_pl1": 1, "reason_thermal": 1}));
+    assert_eq!(g["throttle_seconds"], json!({"reason_pl1": 1, "reason_thermal": 1}));
+    assert_eq!(st["peaks"]["gpu_temp"]["value"], json!(77.0), "{}", st["peaks"]);
+    assert!(st["peaks"]["gpu_temp"]["time"].is_number());
+    assert_eq!(st["peaks"]["cpu_mhz_max"]["value"], json!(3000.0));
+    assert_eq!(st["peaks"]["cpu_temp"], Value::Null, "never read");
+    assert!(st["peaks"]["since"].is_number());
+    // 8 GiB Resizable BAR in the fake; no DRM clients, so nothing in use is known.
+    assert_eq!(g["reading"]["vram_total_mib"], json!(8192.0));
+    assert_eq!(g["reading"]["vram_used_pct"], Value::Null);
+    assert!(st["history"]["series"]["vram_used_pct"].is_array());
+    assert_eq!(st["health"]["recent_events"], json!([]));
+}

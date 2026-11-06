@@ -26,12 +26,29 @@ pub struct Watchdog {
     /// hang while a risky profile is active.
     pub on_errors: bool,
     pub fallback: String,
+    /// The last time the watchdog stepped in (kept across restarts).
+    pub last_trip: Option<Trip>,
 }
 
 impl Default for Watchdog {
     fn default() -> Self {
-        Watchdog { enabled: true, cpu_max_c: 98.0, gpu_max_c: 100.0, seconds: 5, on_errors: true, fallback: "stock".into() }
+        Watchdog { enabled: true, cpu_max_c: 98.0, gpu_max_c: 100.0, seconds: 5, on_errors: true, fallback: "stock".into(), last_trip: None }
     }
+}
+
+/// One watchdog intervention.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Trip {
+    pub time: f64,
+    /// "cpu_temp" | "gpu_temp" | "mce" | "gpu_hang".
+    pub reason: String,
+    /// The temperature (°C) for a heat trip; the number of new kernel
+    /// errors since the profile was applied for an error trip.
+    pub value: f64,
+    /// Profile it switched from, and to.
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -54,6 +71,34 @@ pub struct TestResult {
     pub passed: bool,
     pub errors: u64,
     pub detail: String,
+    /// Sensor peaks over the run, from the 1 Hz history. Absent in results
+    /// recorded before this existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peaks: Option<TestPeaks>,
+}
+
+/// What the hardware did during a stability test. A CPU run fills the
+/// `cpu_*` fields, a GPU run the `gpu_*` ones; a series with no samples in
+/// the window is left out.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct TestPeaks {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_temp: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_w: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_mhz_avg: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_mhz_min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_temp: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_w: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_mhz_avg: Option<f64>,
+    /// Samples the figures come from.
+    pub samples: usize,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -253,6 +298,41 @@ mod tests {
         let q = dir.join("none.json");
         assert_eq!(Config::load(&q).base, "stock");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_config_without_new_fields_loads() {
+        let old = br#"{"version":1,"base":"stock","watchdog":{"enabled":true,"cpu_max_c":95,"gpu_max_c":100,"seconds":30,"on_errors":true,"fallback":"stock"},
+            "stability":{"custom":{"fingerprint":"x","confirmed":true,"cpu":{"time":1.0,"seconds":120.0,"passed":true,"errors":0,"detail":"avx2"},"crashes":1}}}"#;
+        let c: Config = serde_json::from_slice(old).unwrap();
+        assert_eq!(c.watchdog.last_trip, None);
+        assert_eq!(c.watchdog.cpu_max_c, 95.0);
+        let r = c.stability["custom"].cpu.as_ref().unwrap();
+        assert!(r.passed && r.peaks.is_none());
+        // A result without peaks writes no "peaks" key.
+        let v = serde_json::to_value(r).unwrap();
+        assert!(v.get("peaks").is_none(), "{v}");
+    }
+
+    #[test]
+    fn last_trip_round_trips() {
+        let dir = std::env::temp_dir().join(format!("oc-cfg-trip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("c.json");
+        let mut c = Config::default();
+        let trip = Trip { time: 1700000000.5, reason: "cpu_temp".into(), value: 99.0, from: "max".into(), to: "stock".into() };
+        c.watchdog.last_trip = Some(trip.clone());
+        let peaks = TestPeaks { cpu_temp: Some(91.5), cpu_mhz_avg: Some(4800.0), samples: 3, ..Default::default() };
+        c.stability_mut("custom", &Tune::default()).cpu =
+            Some(TestResult { time: 1.0, seconds: 3.0, passed: true, errors: 0, detail: String::new(), peaks: Some(peaks.clone()) });
+        c.save(&p).unwrap();
+        let d = Config::load(&p);
+        assert_eq!(d.watchdog.last_trip, Some(trip));
+        assert_eq!(d.stability["custom"].cpu.as_ref().unwrap().peaks, Some(peaks));
+        let v = serde_json::to_value(&d.watchdog).unwrap();
+        assert_eq!(v["last_trip"]["reason"], "cpu_temp");
+        assert!(v["last_trip"]["value"].is_number());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

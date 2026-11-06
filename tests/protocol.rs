@@ -103,6 +103,10 @@ fn subscribe_pushes_status() {
         assert_eq!(ev["event"], json!("status"), "{ev}");
         assert_eq!(ev["active"], json!("stock"));
         assert!(ev["history"]["t"].as_array().unwrap().len() <= 120);
+        // The panel reads these from the pushed status, not a one-shot request.
+        assert!(ev["health"]["recent"].is_array() && ev["health"]["recent_events"].is_array(), "{}", ev["health"]);
+        assert!(ev["peaks"]["since"].is_number(), "{}", ev["peaks"]);
+        assert!(ev["watchdog"].get("last_trip").is_some());
     }
 }
 

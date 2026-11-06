@@ -11,6 +11,28 @@ pub struct Health {
     pub mce: AtomicU64,
     pub gpu_hangs: AtomicU64,
     pub last: Mutex<Vec<String>>,
+    /// The same lines as `last`, with when they were read and their kind.
+    pub events: Mutex<Vec<HealthEvent>>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, PartialEq)]
+pub struct HealthEvent {
+    /// Unix time the daemon read the line (it follows the log live).
+    pub time: f64,
+    /// "mce" | "gpu".
+    pub kind: &'static str,
+    pub text: String,
+}
+
+/// Lines kept in `last` / `events`.
+const KEEP: usize = 10;
+
+fn keep_last<T>(v: &mut Vec<T>, item: T) {
+    v.push(item);
+    let n = v.len();
+    if n > KEEP {
+        v.drain(..n - KEEP);
+    }
 }
 
 pub fn classify(line: &str) -> Option<&'static str> {
@@ -37,22 +59,31 @@ impl Health {
             for line in r.lines() {
                 let Ok(line) = line else { continue };
                 let msg = line.split_once(';').map(|(_, m)| m).unwrap_or(&line);
-                if let Some(kind) = classify(msg) {
-                    match kind {
-                        "mce" => hh.mce.fetch_add(1, Ordering::Relaxed),
-                        _ => hh.gpu_hangs.fetch_add(1, Ordering::Relaxed),
-                    };
-                    if let Ok(mut v) = hh.last.lock() {
-                        v.push(msg.chars().take(200).collect());
-                        let n = v.len();
-                        if n > 10 {
-                            v.drain(..n - 10);
-                        }
-                    }
-                }
+                hh.note(msg, crate::util::now());
             }
         });
         h
+    }
+
+    /// Count and remember one kernel log message read at `t`, if it is a
+    /// sign of instability.
+    pub fn note(&self, msg: &str, t: f64) {
+        let Some(kind) = classify(msg) else { return };
+        match kind {
+            "mce" => self.mce.fetch_add(1, Ordering::Relaxed),
+            _ => self.gpu_hangs.fetch_add(1, Ordering::Relaxed),
+        };
+        let text: String = msg.chars().take(200).collect();
+        if let Ok(mut v) = self.last.lock() {
+            keep_last(&mut v, text.clone());
+        }
+        if let Ok(mut v) = self.events.lock() {
+            keep_last(&mut v, HealthEvent { time: crate::util::round1(t), kind, text });
+        }
+    }
+
+    pub fn recent_events(&self) -> Vec<HealthEvent> {
+        self.events.lock().map(|v| v.clone()).unwrap_or_default()
     }
 
     pub fn counts(&self) -> (u64, u64) {
@@ -62,7 +93,27 @@ impl Health {
 
 #[cfg(test)]
 mod tests {
-    use super::classify;
+    use super::{Health, classify};
+
+    #[test]
+    fn events_carry_time_and_kind() {
+        let h = Health::default();
+        h.note("usb 1-1: new device", 1.0);
+        h.note("mce: [Hardware Error]: Machine check events logged", 2.0);
+        for i in 0..12 {
+            h.note("xe 0000:03:00.0: [drm] GT0: Engine reset: engine_class=rcs", 10.0 + i as f64);
+        }
+        assert_eq!(h.counts(), (1, 12));
+        let ev = h.recent_events();
+        assert_eq!(ev.len(), 10, "only the last 10 kept");
+        assert_eq!(ev[0].time, 12.0);
+        assert_eq!(ev[9].time, 21.0);
+        assert_eq!(ev[9].kind, "gpu");
+        assert_eq!(h.last.lock().unwrap().len(), 10, "the plain list stays in step");
+        let v = serde_json::to_value(&ev[9]).unwrap();
+        assert_eq!(v["kind"], "gpu");
+        assert!(v["text"].as_str().unwrap().contains("Engine reset"));
+    }
 
     #[test]
     fn kinds() {
