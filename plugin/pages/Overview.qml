@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
+import "../lib/auto.js" as Auto
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
 import "../components"
@@ -12,6 +13,13 @@ import "../components"
 // limits-held-until-reboot line, the automation line, live tiles with
 // pinned sparklines and the profile chips. The held line, the automation
 // line and every tile open a page, and each ends with a "›" to say so.
+//
+// A profile that sets SMU power limits is a two-click apply while the
+// stock table is unreadable (Model.armBeforeApply): those limits stay
+// until reboot and Keep/Revert cannot undo them. The first click arms the
+// chip (it says "Max: click again", the section hint says why) for 4 s or
+// until another chip is clicked; the second applies. Same pattern as
+// Calibrate fans on the Fans page, so Enter needs two presses too.
 Column {
   id: page
 
@@ -39,8 +47,27 @@ Column {
   readonly property string held: Model.heldUntilReboot(st)
   readonly property var cpuTemp: st ? Model.cpuTemp(st) : null
   readonly property var cpuMax: st && st.watchdog ? Model.num(st.watchdog.cpu_max_c) : null
+  readonly property string span: Model.historySpan(st)
+
+  // The profile waiting for its second click ("" for none).
+  property string armed: ""
 
   spacing: Style.space(10)
+
+  function applyChip(name) {
+    if (Model.armBeforeApply(st, name) && armed !== name) {
+      armed = name
+      armTimer.restart()
+      return
+    }
+    armed = ""
+    armTimer.stop()
+    root.applyProfile(name)
+  }
+
+  Timer { id: armTimer; interval: 4000; onTriggered: page.armed = "" }
+
+  onAliveChanged: if (!alive) { fanMax = null; armed = "" }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   // The tiles and the chips are one stop each; ←/→ move inside them.
@@ -71,8 +98,6 @@ Column {
     running: page.alive && page.root.opened
     onTriggered: page.fetchFanMax()
   }
-
-  onAliveChanged: if (!alive) fanMax = null
 
   function fetchFanMax() {
     root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
@@ -226,7 +251,7 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       elide: Text.ElideRight
       textFormat: Text.PlainText
-      text: Model.automationLine(page.st)
+      text: Model.automationLine(page.st, Auto.cpuThrottleC(page.st))
       color: page.fg
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
@@ -248,6 +273,16 @@ Column {
   }
 
   // ---- tiles ----
+  // One label for all four: the window (the samples the pushed status
+  // carries, one per second) and the scale every tile pins.
+  SectionLabel {
+    visible: page.alive
+    root: page.root
+    width: parent.width
+    text: page.strings.t("overview.live")
+    hint: page.span !== "" ? page.strings.t("overview.live.hint").arg(page.span) : page.strings.t("overview.live.hint.nospan")
+  }
+
   Grid {
     id: grid
     visible: page.alive
@@ -270,7 +305,7 @@ Column {
       title: page.cpu.title; value: page.cpu.value; sub: page.cpu.sub
       values: Model.tileSeries(page.st, page.cpu)
       min: page.cpu.min; max: page.cpu.max
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 0
       onClicked: page.root.showPage("cpu")
     }
@@ -280,7 +315,7 @@ Column {
       title: page.gpu.title; value: page.gpu.value; sub: page.gpu.sub
       values: Model.tileSeries(page.st, page.gpu)
       min: page.gpu.min; max: page.gpu.max
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 1
       onClicked: page.root.showPage("gpu")
     }
@@ -290,7 +325,7 @@ Column {
       title: page.mem.title; value: page.mem.value; sub: page.mem.sub
       values: Model.tileSeries(page.st, page.mem)
       min: page.mem.min; max: page.mem.max
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 2
       onClicked: page.root.showPage("memory")
     }
@@ -300,23 +335,10 @@ Column {
       title: page.fans.title; value: page.fans.value; sub: page.fans.sub
       values: Model.tileSeries(page.st, page.fans)
       min: page.fans.min; max: page.fans.max
-      foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      foreground: page.fg; accent: page.accent; dataColor: page.root.dataColor; fontFamily: page.fontFamily
       hasCursor: page.focused === grid && grid.keyIndex === 3
       onClicked: page.root.showPage("fans")
     }
-  }
-
-  // One note for all four sparklines: the window (the samples the pushed
-  // status carries, one per second) and the scale every tile pins.
-  Text {
-    visible: page.alive && Model.historySpan(page.st) !== ""
-    width: parent.width
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    text: page.strings.t("overview.sparklines").arg(Model.historySpan(page.st))
-    color: page.dim
-    font.family: page.fontFamily
-    font.pixelSize: Style.font.caption
   }
 
   // ---- profiles ----
@@ -325,7 +347,8 @@ Column {
     root: page.root
     width: parent.width
     text: page.strings.t("overview.profiles")
-    hint: page.strings.t("overview.profiles.hint")
+    hint: page.strings.t(page.armed !== "" ? "overview.profiles.armed" : "overview.profiles.hint")
+    hintColor: page.armed !== "" ? page.urgent : page.dim
   }
 
   Flow {
@@ -354,18 +377,23 @@ Column {
       Chip {
         required property var modelData
         required property int index
+        readonly property bool isArmed: page.armed !== "" && page.armed === modelData.name
+        readonly property bool arms: Model.armBeforeApply(page.st, modelData.name)
         hasCursor: page.focused === chipFlow && chipFlow.keyAt === index
         icon: modelData.icon
-        text: modelData.label
+        text: isArmed ? page.strings.t("profiles.armed").arg(modelData.label) : modelData.label
         on: modelData.on
         warn: modelData.warn
         user: !modelData.builtin
+        armed: isArmed
         foreground: page.fg
         accent: page.accent
         urgent: page.urgent
         fontFamily: page.fontFamily
-        tooltipText: modelData.summary + (modelData.warn ? (modelData.summary !== "" ? "\n" : "") + page.strings.t("profiles.unconfirmed") : "")
-        onClicked: page.root.applyProfile(modelData.name)
+        tooltipText: [modelData.summary,
+          modelData.warn ? page.strings.t("profiles.unconfirmed") : "",
+          arms ? page.strings.t("profiles.armed.tip") : ""].filter(function(s) { return s !== "" }).join("\n")
+        onClicked: page.applyChip(modelData.name)
       }
     }
   }

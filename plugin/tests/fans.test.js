@@ -31,7 +31,7 @@ test("the fans page is wired into the rail", () => {
 test("curve tabs skip sensors this machine lacks and roles without fans", () => {
   const tabs = F.curveTabs(status)
   assert.deepEqual(tabs.map(t => t.key), ["cpu:cpu", "case:cpu", "case:gpu"])
-  assert.equal(tabs[2].label, "Case ← GPU")
+  assert.deepEqual(tabs.map(t => t.label), ["CPU fan", "Case · CPU temp", "Case · GPU temp"], "plain words: the fan, then the sensor driving it")
   const noCase = { ...status, fans: [status.fans[0]] }
   assert.deepEqual(F.curveTabs(noCase).map(t => t.key), ["cpu:cpu"])
   assert.equal(F.findTab(tabs, "missing").key, "cpu:cpu")
@@ -92,12 +92,12 @@ test("rpm and percent text", () => {
   assert.equal(F.rpmText({ rpm: 0, stalled: true }), "stalled")
   assert.equal(F.percentText({ percent: 35.3 }), "35 %")
   assert.equal(F.percentText({ percent: null }), "")
-  assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "what the tick shows")
+  assert.equal(F.commandText({ percent: 35.3 }), "cmd 35 %", "what the mark under the bar shows")
   assert.equal(F.commandText({ percent: null }), "", "BIOS mode: nothing commanded")
   assert.equal(F.readoutText(57.4, 12.2), "57 °C → 12 %")
 })
 
-test("the meter is measured rpm over the calibrated max; the tick is the command", () => {
+test("the meter is measured rpm over the calibrated max; the mark under it is the command", () => {
   assert.equal(F.speedShare({ percent: 35, rpm: 500, max_rpm: 1000 }), 0.5, "rpm share, not the command")
   assert.equal(F.speedShare({ percent: null, rpm: 500, max_rpm: 1000 }), 0.5, "BIOS mode: still the rpm share")
   assert.equal(F.speedShare({ percent: 35, rpm: 500 }), 0.35, "no calibrated max (GPU fan): the command stands in")
@@ -126,6 +126,14 @@ test("labels", () => {
   assert.equal(F.hasCritical({ ...status, sensors: [{ ...status.sensors[0], temp: 91 }] }), true)
   assert.equal(F.hasStall(status), false)
   assert.equal(F.cpuFanRpm(status), 812)
+})
+
+test("the profile row's note says what an edit does; the caption stays identity only", () => {
+  assert.equal(F.forkNote(status), "edits fork Balanced into Custom")
+  assert.equal(F.forkNote({ ...status, profile: "custom" }), "", "edits land in Custom itself")
+  assert.equal(F.forkNote({ ...status, profile: "" }), "")
+  assert.equal(F.forkNote(null), "")
+  assert.equal(F.caption(status, true).indexOf("edit"), -1)
 })
 
 test("header caption (sentence case) and calibration text", () => {
@@ -171,7 +179,7 @@ test("curve section: source, axis label, stop zone and what 0 % means", () => {
   assert.equal(F.curveSource({ ...status, profile: "custom", profiles: [...status.profiles, { id: "custom", label: "Custom" }] }), "Custom profile")
   assert.equal(F.curveSource(null), "")
   const tabs = F.curveTabs(status)
-  assert.equal(F.axisLabel(status, tabs[0]), "CPU temperature", "the ticks are bare degrees; the title names the unit")
+  assert.equal(F.axisLabel(status, tabs[0]), "CPU temperature", "the editor appends the arrow")
   assert.equal(F.axisLabel(status, tabs[2]), "GPU temperature")
   assert.equal(F.axisLabel(status, null), "")
   assert.equal(F.stopZoneEnd([[45, 0], [60, 12], [90, 100]]), 45)
@@ -262,7 +270,7 @@ test("GPU fan is listed at rest and gets its own curve tab", () => {
     ],
   }
   assert.deepEqual(F.connectedFans(st).map(f => f.id), ["it/pwm1", "xe/gpu"])
-  assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU fan", "GPU fan", "GPU ← VRAM"])
+  assert.deepEqual(F.curveTabs(st).map(t => t.label), ["CPU fan", "GPU fan", "GPU · VRAM temp"])
   assert.equal(F.fanTag(st.fans[1]), "", "the name already says GPU")
 })
 

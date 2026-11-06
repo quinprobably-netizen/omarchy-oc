@@ -108,8 +108,9 @@ function curveTabs(st) {
         key: role + ":" + sid,
         role: role,
         sensor: sid,
-        // Compact so five tabs fit: "CPU fan", "Case ← GPU", "GPU ← VRAM".
-        label: sid === role ? ROLE_LABELS[role] : ROLE_SHORT[role] + " ← " + plain(sen.label),
+        // Plain words, compact enough for five tabs in one strip: "CPU fan",
+        // "Case · GPU temp", "GPU · VRAM temp" (the fan, then what drives it).
+        label: sid === role ? ROLE_LABELS[role] : ROLE_SHORT[role] + " · " + plain(sen.label) + " temp",
         points: curves[sid]
       })
     }
@@ -238,6 +239,15 @@ function profileOptions(st) {
   })
 }
 
+// What an edit of a built-in fan profile does: omarchy-fand forks it into
+// Custom on the first curve edit. "" while Custom is already the profile
+// (edits land in it) or there is no profile to name.
+function forkNote(st) {
+  if (!st || !st.profile || st.profile === "custom") return ""
+  var p = profileLabel(st)
+  return p === "" ? "" : "edits fork " + p + " into Custom"
+}
+
 // Under the title, sentence case: "Balanced · curve · omarchy-fand".
 function caption(st, alive) {
   if (!st || !alive) return "Offline"
@@ -263,8 +273,8 @@ function curveSource(st) {
   return p === "" ? "" : p + " profile"
 }
 
-// The chart's x axis title: the sensor driving the selected curve. The
-// tick labels are bare degrees ("40°"), so the title names the unit.
+// The chart's x axis title: the sensor driving the selected curve (the
+// editor adds the arrow; the tick labels carry the unit, "40 °C").
 function axisLabel(st, tab) {
   if (!tab) return ""
   var s = sensor(st, tab.sensor)
@@ -384,7 +394,7 @@ function percentText(f) {
 }
 
 // The row's command column: "cmd 35 %", what omarchy-fand asks of the fan
-// (the tick on the bar); "" when it commands nothing (BIOS mode).
+// (the mark under the bar); "" when it commands nothing (BIOS mode).
 function commandText(f) {
   var p = percentText(f)
   return p === "" ? "" : "cmd " + p
@@ -404,15 +414,15 @@ function speedShare(f) {
   return commandShare(f)
 }
 
-// The commanded duty, drawn as a tick on the track; 0 when omarchy-fand
-// is not commanding (BIOS mode: percent is null).
+// The commanded duty, drawn as a small mark under the track; 0 when
+// omarchy-fand is not commanding (BIOS mode: percent is null).
 function commandShare(f) {
   if (!f || f.percent === null || f.percent === undefined) return 0
   return clamp01(Number(f.percent) / 100)
 }
 
-// Whether the tick says anything: there is a command and a measured rpm
-// to compare it with.
+// Whether the command mark says anything: there is a command and a
+// measured rpm to compare it with.
 function hasCommand(f) {
   return !!f && f.percent !== null && f.percent !== undefined && isFinite(Number(f.max_rpm)) && Number(f.max_rpm) > 0
 }
@@ -445,6 +455,6 @@ if (typeof module !== "undefined") {
     sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, curveSource: curveSource, axisLabel: axisLabel,
     stopZoneEnd: stopZoneEnd, stopMeaning: stopMeaning, stopZoneLabel: stopZoneLabel, stopText: stopText,
     followsText: followsText, commandShare: commandShare, hasCommand: hasCommand, commandText: commandText,
-    readoutText: readoutText
+    readoutText: readoutText, forkNote: forkNote
   }
 }

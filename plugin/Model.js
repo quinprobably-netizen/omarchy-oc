@@ -264,6 +264,40 @@ function profileChips(st) {
   })
 }
 
+// The SMU power and current limits a profile may set (its tune.smu): the
+// ones that live in the PM table and, without one, cannot be read back,
+// so once applied they stay until reboot. Curve Optimizer is not one of
+// them (the daemon puts it back to 0 on Revert).
+var SMU_LIMIT_KEYS = ["fast_w", "slow_w", "stapm_w", "tctl_c", "tdc_a", "edc_a", "soc_tdc_a", "soc_edc_a"]
+
+// Whether applying profile `p` sets any SMU limit (reads its tune.smu).
+function raisesSmuLimits(p) {
+  var smu = p && p.tune && p.tune.smu ? p.tune.smu : null
+  if (!smu) return false
+  for (var i = 0; i < SMU_LIMIT_KEYS.length; i++) if (num(smu[SMU_LIMIT_KEYS[i]]) !== null) return true
+  return false
+}
+
+// Whether the SMU's stock limits are unknown to the daemon: the PM table
+// is unreadable (caps.pm_table false) or no stock set was ever read
+// (smu.stock null). Then Keep/Revert cannot undo a limit, only a reboot.
+function stockUnreadable(st) {
+  if (!st || !st.caps || !st.caps.smu) return false
+  if (st.caps.pm_table === false) return true
+  return !(st.smu && st.smu.stock)
+}
+
+// Whether applying `name` from the Overview needs a second click: the
+// profile sets SMU limits that would stay until reboot (the stock values
+// cannot be read back), and it is not the active one already (applying
+// the active profile again changes nothing).
+function armBeforeApply(st, name) {
+  if (!stockUnreadable(st)) return false
+  var p = profileEntry(st, name)
+  if (!p || p.name === st.active) return false
+  return raisesSmuLimits(p)
+}
+
 var EPP_SHORT = { power: "power", balance_power: "bal-pwr", balance_performance: "bal-perf", performance: "perf" }
 
 // One line saying what a profile sets, from its tune: "PPT 120/110 W ·
@@ -333,11 +367,18 @@ function heldUntilReboot(st) {
   return list.map(rebootLabel).join(", ")
 }
 
-function automationLine(st) {
+// `cpuThrottleC` is where the CPU throttles itself (lib/auto.js
+// cpuThrottleC; the page passes it). A CPU trip point above it can never
+// fire, so an enabled watchdog then only watches the GPU and says so.
+function automationLine(st, cpuThrottleC) {
   if (!st) return ""
   var rules = st.rules ? st.rules.length : 0
   var ruleText = rules === 0 ? "no rules" : rules === 1 ? "1 rule" : rules + " rules"
-  var wd = st.watchdog && st.watchdog.enabled ? "watchdog on" : "watchdog off"
+  var wd = "watchdog off"
+  if (st.watchdog && st.watchdog.enabled) {
+    var trip = num(st.watchdog.cpu_max_c), throttle = num(cpuThrottleC)
+    wd = trip !== null && throttle !== null && throttle > 0 && trip > throttle ? "watchdog: GPU only" : "watchdog on"
+  }
   var head
   if (st.auto_switch && st.auto_profile) head = "Auto → " + profileLabel(st.auto_profile)
   else head = (st.auto_switch ? "Auto on" : "Auto off") + " · base " + profileLabel(st.base)
@@ -485,10 +526,10 @@ function fanList(fans) {
   return parts.join(" · ")
 }
 
-// The headline is the CPU fan, named ("CPU 507 rpm"); the other fans line
-// up under it by name, a resting fan as "off". The title names the fan
-// curve in force ("Fans · silent curve"), so it does not read as a second
-// active OC profile. `maxRpm` is the CPU fan's calibrated maximum
+// The headline is the CPU fan's speed ("507 rpm"); the title names the fan
+// it is and the curve in force ("Fans · CPU · silent curve"), so it does
+// not read as a second active OC profile. The other fans line up under it
+// by name, a resting fan as "off". `maxRpm` is the CPU fan's calibrated maximum
 // (omarchy-fand knows it; the pushed status does not), the sparkline's
 // ceiling; unknown, the ceiling is the series' own peak rounded up, with
 // the floor still pinned at 0.
@@ -510,8 +551,8 @@ function fansTile(st, maxRpm) {
     max = Math.max(1000, Math.ceil(peak / 500) * 500)
   }
   return {
-    title: "Fans" + (f && f.profile ? " · " + plain(f.profile) + " curve" : ""),
-    value: cpu ? fanName(cpu) + " " + (num(cpu.rpm) === 0 ? "off" : fmt(cpu.rpm, 0, " rpm")) : "—",
+    title: "Fans" + (cpu ? " · " + fanName(cpu) : "") + (f && f.profile ? " · " + plain(f.profile) + " curve" : ""),
+    value: cpu ? (num(cpu.rpm) === 0 ? "off" : fmt(cpu.rpm, 0, " rpm")) : "—",
     sub: fanList(rest),
     seriesName: "fan_cpu",
     min: 0,
@@ -1031,6 +1072,7 @@ if (typeof module !== "undefined") {
     fmtGhz: fmtGhz, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, limitsHint: limitsHint, edcAssumed: edcAssumed, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
-    HELD_MARK: HELD_MARK, editNote: editNote
+    HELD_MARK: HELD_MARK, editNote: editNote,
+    SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply
   }
 }

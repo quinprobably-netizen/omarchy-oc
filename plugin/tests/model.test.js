@@ -204,6 +204,15 @@ test("automation line", () => {
   assert.equal(M.automationLine(idle), "Auto on · base Balanced · no rules · watchdog off")
 })
 
+test("automation line: a CPU trip above the throttle point leaves the watchdog GPU only", () => {
+  const wd = (cpu) => ({ ...status, watchdog: { enabled: true, cpu_max_c: cpu, gpu_max_c: 100 } })
+  assert.equal(M.automationLine(wd(98), 95), "Auto off · base Balanced · 1 rule · watchdog: GPU only", "98 °C is above the 95 °C throttle point: the CPU holds itself under it")
+  assert.equal(M.automationLine(wd(95), 95), "Auto off · base Balanced · 1 rule · watchdog on", "at the throttle point it trips on sustained throttling")
+  assert.equal(M.automationLine(wd(90), 95), "Auto off · base Balanced · 1 rule · watchdog on")
+  assert.equal(M.automationLine(wd(98)), "Auto off · base Balanced · 1 rule · watchdog on", "no throttle point known: nothing to say")
+  assert.equal(M.automationLine({ ...wd(98), watchdog: { enabled: false, cpu_max_c: 98 } }, 95), "Auto off · base Balanced · 1 rule · watchdog off")
+})
+
 test("historySpan: the sparkline window from the samples carried (one per second)", () => {
   assert.equal(M.historySpan({ history: { t: new Array(120).fill(0), series: {} } }), "2 min")
   assert.equal(M.historySpan({ history: { t: new Array(90).fill(0), series: {} } }), "1.5 min")
@@ -569,8 +578,8 @@ test("tile summaries", () => {
   assert.equal(mem.value, "57 %")
   assert.equal(mem.sub, "8.8 / 15.2 GiB · VRAM 6.8 GiB")
   const fans = M.fansTile(status)
-  assert.equal(fans.title, "Fans · performance curve", "the fan curve, not a second OC profile")
-  assert.equal(fans.value, "CPU 1662 rpm", "the headline names the fan")
+  assert.equal(fans.title, "Fans · CPU · performance curve", "the fan named in the title, the curve not a second OC profile")
+  assert.equal(fans.value, "1662 rpm", "the headline is the reading alone")
   assert.equal(fans.sub, "Sys1 1599 · GPU 3059 rpm", "the same short names as the Fans page, the unit once")
   assert.equal(M.gpuTile({ ...status, gpu: null }).value, "—")
   assert.equal(M.fansTile({ ...status, fans: { available: false, fans: [] } }).value, "—")
@@ -594,14 +603,15 @@ test("fans tile: a resting fan reads off, the sparkline runs 0 to the calibrated
     { id: "g", label: "GPU fan", role: "gpu", rpm: 0, percent: 0 },
   ] } }
   const t = M.fansTile(st, 1650)
-  assert.equal(t.value, "CPU 507 rpm")
+  assert.equal(t.value, "507 rpm")
   assert.equal(t.sub, "Sys1 864 · Sys2 224 rpm · GPU off", "names and numbers apart; rpm once, after the last reading")
-  assert.equal(t.title, "Fans · silent curve")
+  assert.equal(t.title, "Fans · CPU · silent curve")
   assert.equal(M.fanList([st.fans.fans[1]]), "Sys1 864 rpm")
   assert.equal(M.fanList([st.fans.fans[3]]), "GPU off", "no reading, no unit")
   assert.equal(M.fanList([]), "")
   assert.deepEqual([t.min, t.max], [0, 1650])
-  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 0 }] } }).value, "CPU off")
+  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 0 }] } }).value, "off")
+  assert.equal(M.fansTile({ ...st, fans: { ...st.fans, fans: [st.fans.fans[1]] } }).title, "Fans · silent curve", "no CPU fan: no name")
   // No calibrated maximum: the floor is still 0, the ceiling the series' peak rounded up.
   const peak = { ...st, history: { series: { fan_cpu: [500, 1234, 900] } } }
   assert.deepEqual([M.fansTile(peak).min, M.fansTile(peak).max], [0, 1500])
@@ -654,6 +664,36 @@ test("profile chips carry a summary, and only built-ins an icon", () => {
   assert.equal(chips[1].builtin, false)
   assert.equal(chips[1].summary, "CO −5")
   assert.equal(chips[1].label, "co-test")
+})
+
+test("a profile that sets SMU limits needs a second click while the stock table is unreadable", () => {
+  const max = { name: "max", builtin: true, tune: { smu: { fast_w: 120, slow_w: 110, stapm_w: 110, co_all: -10 }, gpu: { power_w: 190 } } }
+  const co = { name: "co", builtin: false, tune: { smu: { co_all: -10, co_cores: { 2: -5 } } } }
+  const eco = { name: "eco", builtin: true, tune: { smu: {}, cpu: { boost: false }, gpu: { power_w: 100 } } }
+  assert.equal(M.raisesSmuLimits(max), true)
+  assert.equal(M.raisesSmuLimits({ name: "t", tune: { smu: { tctl_c: 85 } } }), true, "Tctl lives in the PM table too")
+  assert.equal(M.raisesSmuLimits({ name: "t", tune: { smu: { soc_edc_a: 30 } } }), true)
+  assert.equal(M.raisesSmuLimits(co), false, "Curve Optimizer reverts; it is not a limit")
+  assert.equal(M.raisesSmuLimits(eco), false, "GPU power reverts too")
+  assert.equal(M.raisesSmuLimits({ name: "x" }), false)
+  assert.equal(M.raisesSmuLimits(null), false)
+
+  const noTable = { ...status, active: "stock", caps: { smu: true, pm_table: false }, smu: { limits: null, stock: null, applied: {}, needs_reboot: [] },
+    profiles: [{ name: "stock", builtin: true, tune: { smu: {} } }, max, co, eco] }
+  assert.equal(M.stockUnreadable(noTable), true)
+  assert.equal(M.stockUnreadable({ ...noTable, caps: { smu: true }, smu: { stock: null } }), true, "no stock set read: the same")
+  assert.equal(M.stockUnreadable({ ...noTable, caps: { smu: true, pm_table: true }, smu: { stock: { fast_limit: 65 } } }), false)
+  assert.equal(M.stockUnreadable({ ...noTable, caps: { smu: false, pm_table: false } }), false, "no SMU at all: nothing can be raised")
+  assert.equal(M.stockUnreadable(null), false)
+
+  assert.equal(M.armBeforeApply(noTable, "max"), true, "PPT/STAPM stick until reboot: arm first")
+  assert.equal(M.armBeforeApply(noTable, "co"), false)
+  assert.equal(M.armBeforeApply(noTable, "eco"), false)
+  assert.equal(M.armBeforeApply(noTable, "stock"), false)
+  assert.equal(M.armBeforeApply(noTable, "nope"), false)
+  assert.equal(M.armBeforeApply({ ...noTable, active: "max" }, "max"), false, "already active: applying it again changes nothing")
+  assert.equal(M.armBeforeApply({ ...noTable, caps: { smu: true, pm_table: true }, smu: { stock: { fast_limit: 65 } } }, "max"), false, "stock readable: Revert can put the limits back")
+  assert.equal(M.armBeforeApply(null, "max"), false)
 })
 
 test("limits held until reboot: readable names, the bar mark and the tooltip line", () => {

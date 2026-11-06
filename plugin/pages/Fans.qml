@@ -234,13 +234,16 @@ Column {
   }
 
   // ---- profile ----
-  Row {
+  Item {
     visible: page.fansAlive
     width: parent.width
-    spacing: Style.space(8)
-    RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("fans.profile") }
+    implicitHeight: Math.max(profileLabel.implicitHeight, profileSeg.implicitHeight)
+
+    RowLabel { id: profileLabel; root: page.root; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("fans.profile") }
     Segmented {
       id: profileSeg
+      anchors.left: profileLabel.right
+      anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       hasCursor: page.focused === profileSeg
       options: Fans.profileOptions(page.fst)
@@ -248,6 +251,21 @@ Column {
       enabled: page.fansAlive && !page.calibrating
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onChanged: function(v) { page.setProfile(v) }
+    }
+    // What a curve edit does to a built-in profile (omarchy-fand forks it
+    // into Custom), right of the strip, only when the row has the room;
+    // the hint under the chart says the same at length.
+    Text {
+      id: forkNote
+      readonly property real room: parent.width - profileSeg.x - profileSeg.width - Style.space(10)
+      visible: text !== "" && implicitWidth <= room
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: Fans.forkNote(page.fst)
+      color: page.dim
+      font.family: page.fontFamily
+      font.pixelSize: Style.font.caption
     }
   }
 
@@ -276,8 +294,8 @@ Column {
     function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, deafIds.length, dx) }
     function keyActivate() { if (keyAt >= 0) page.retest(deafIds[keyAt]) }
 
-    // One fan: name | bar | rpm (bold: what the bar shows) | "cmd 7 %"
-    // (dim: what the tick shows). The name is a RowLabel and the bar
+    // One fan: name | meter | rpm (bold: what the meter shows) | "cmd 7 %"
+    // (dim: what omarchy-fand asks). The name is a RowLabel and the meter
     // starts at root.labelWidth and stretches, so this column lines up
     // with every other settings row in the panel.
     Item {
@@ -303,9 +321,11 @@ Column {
           text: fanRow.modelData.name
         }
 
-        // The bar is what the fan measurably does (rpm over its calibrated
-        // maximum); the tick, in the live-draw colour, is what omarchy-fand
-        // commands. The tooltip says so at length.
+        // A read-only meter, the same anatomy as the Memory usage bars: the
+        // fill is what the fan measurably does (rpm over its calibrated
+        // maximum), empty at rest. The commanded duty is the small ▾ under
+        // the track (and the "cmd" column), never a bar through it, so the
+        // row cannot read as a slider. The tooltip says so at length.
         Rectangle {
           id: track
           anchors.left: nameLabel.right
@@ -313,23 +333,30 @@ Column {
           anchors.right: readouts.left
           anchors.rightMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
-          height: Style.space(5)
+          height: Style.space(6)
           radius: height / 2
-          color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.12)
+          color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
           Rectangle {
+            anchors.left: parent.left
             height: parent.height
             radius: parent.radius
-            color: fanRow.modelData.stalled ? page.urgent : page.accent
-            width: Math.max(height, parent.width * Fans.speedShare(fanRow.modelData))
+            color: fanRow.modelData.stalled ? page.urgent : page.root.dataColor
+            // Empty at rest; a stalled fan (0 rpm when it should spin) keeps
+            // an urgent dot so the empty track is not mistaken for rest.
+            width: fanRow.modelData.stalled ? height : parent.width * Fans.speedShare(fanRow.modelData)
             Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
           }
-          Rectangle {
+          Text {
+            id: commandMark
             visible: Fans.hasCommand(fanRow.modelData)
-            width: 2
-            height: parent.height + Style.space(4)
-            anchors.verticalCenter: parent.verticalCenter
-            x: Math.round(Math.min(parent.width - width, parent.width * Fans.commandShare(fanRow.modelData)))
-            color: page.root.powerColor
+            textFormat: Text.PlainText
+            text: "▾"
+            color: page.dim
+            font.family: page.fontFamily
+            font.pixelSize: Style.font.caption
+            anchors.top: parent.bottom
+            anchors.topMargin: -Style.space(3)
+            x: Math.round(Math.min(parent.width - width, Math.max(0, parent.width * Fans.commandShare(fanRow.modelData) - width / 2)))
             Behavior on x { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
           }
           MouseArea {
@@ -364,7 +391,7 @@ Column {
           }
 
           // The command, or why there is none to compare with ("uncalibrated",
-          // "ignores PWM": then the bar is the command itself or the BIOS's).
+          // "ignores PWM": then the meter is the command itself or the BIOS's).
           Text {
             id: cmd
             width: Style.space(80)
@@ -459,6 +486,7 @@ Column {
     stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
     foreground: page.fg
     accent: page.accent
+    dataColor: page.root.dataColor
     fontFamily: page.fontFamily
     editable: page.fansAlive && !page.calibrating
     onEdited: function(points) { page.saveCurve(points) }
