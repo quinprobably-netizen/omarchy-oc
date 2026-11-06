@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "../lib/chart.js" as ChartLib
 
 // One Overview tile: caption, big value, detail line, sparkline. Click it
 // to open its page (`clicked`); it tints on hover and ends its title row
@@ -30,6 +31,24 @@ Rectangle {
   property color accent: Commons.Color.accent
   property color dataColor: accent
   property string fontFamily: Style.font.family
+  // Hovering the sparkline reads a past sample: a 1 px hairline at it and
+  // "−32 s · 3.1 GHz" at the left end of the ceiling rule (`formatSample`
+  // turns a value into its text, `tick` is seconds per sample). The big
+  // value stays live, and the click still opens the page.
+  property var formatSample: null
+  property real tick: 1
+  // The sample under the pointer while it is over the sparkline row, else
+  // −1 (set by the tile's MouseArea).
+  property int hoverIndex: -1
+  function pointAt(mx, my) {
+    var n = values ? values.length : 0
+    if (n < 2 || sparkRow.width <= 0) return -1
+    var p = sparkRow.mapFromItem(mouseArea, mx, my)
+    if (p.y < 0 || p.y > sparkRow.height) return -1
+    return ChartLib.indexAt(p.x, 0, sparkRow.width, n)
+  }
+  readonly property string hoverCaption: hoverIndex >= 0 && values && hoverIndex < values.length
+    ? ChartLib.sampleCaption(values, hoverIndex, tick, formatSample) : ""
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property bool hot: clickable && mouseArea.containsMouse
 
@@ -100,9 +119,22 @@ Rectangle {
     // The ceiling sits in its own row above the plot, at the right end of
     // a faint rule marking the scale top, so data never crosses the label.
     Item {
+      id: sparkRow
       width: parent.width
       height: tile.sparkHeight
 
+      // The hovered sample, in the ceiling row's left end.
+      Text {
+        id: hoverText
+        visible: tile.hoverCaption !== ""
+        anchors.left: parent.left
+        anchors.verticalCenter: ceilingText.verticalCenter
+        textFormat: Text.PlainText
+        text: tile.hoverCaption
+        color: tile.dim
+        font.family: tile.fontFamily
+        font.pixelSize: Style.font.caption - 1
+      }
       Text {
         id: ceilingText
         visible: tile.ceiling !== ""
@@ -116,7 +148,8 @@ Rectangle {
       }
       Rectangle {
         visible: tile.ceiling !== ""
-        anchors.left: parent.left
+        anchors.left: hoverText.visible ? hoverText.right : parent.left
+        anchors.leftMargin: hoverText.visible ? Style.space(4) : 0
         anchors.right: ceilingText.left
         anchors.rightMargin: Style.space(4)
         anchors.verticalCenter: ceilingText.verticalCenter
@@ -124,6 +157,7 @@ Rectangle {
         color: Qt.rgba(tile.foreground.r, tile.foreground.g, tile.foreground.b, 0.1)
       }
       Sparkline {
+        id: spark
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -132,6 +166,17 @@ Rectangle {
         min: tile.min
         max: tile.max
         color: tile.dataColor
+      }
+      // The hairline at the hovered sample, over the plot (starting under
+      // the ceiling row's text, so it never cuts a label).
+      Rectangle {
+        readonly property real lineTop: tile.ceiling !== "" ? ceilingText.y + ceilingText.height : spark.y
+        visible: tile.hoverIndex >= 0
+        x: Math.round(ChartLib.xAt(tile.hoverIndex, 0, sparkRow.width, tile.values ? tile.values.length : 0))
+        y: lineTop
+        width: 1
+        height: Math.max(0, sparkRow.height - lineTop)
+        color: Qt.rgba(tile.foreground.r, tile.foreground.g, tile.foreground.b, 0.5)
       }
     }
   }
@@ -143,5 +188,7 @@ Rectangle {
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onClicked: tile.clicked()
+    onPositionChanged: function(mouse) { tile.hoverIndex = tile.pointAt(mouse.x, mouse.y) }
+    onExited: tile.hoverIndex = -1
   }
 }

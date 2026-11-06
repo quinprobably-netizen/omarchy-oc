@@ -164,3 +164,63 @@ test("holdBlips: short runs of zeros after a busy sample hold its clock, long ru
   assert.deepEqual(C.holdBlips(null, 2), [])
   assert.deepEqual(C.holdBlips([], 2), [])
 })
+
+test("indexAt / xAt: the sample under the pointer, held to the plot, and back", () => {
+  assert.equal(C.indexAt(0, 10, 110, 101), 0)
+  assert.equal(C.indexAt(60, 10, 110, 101), 50)
+  assert.equal(C.indexAt(60.4, 10, 110, 101), 50)
+  assert.equal(C.indexAt(-50, 10, 110, 101), 0)
+  assert.equal(C.indexAt(500, 10, 110, 101), 100)
+  assert.equal(C.indexAt(50, 10, 110, 0), -1)
+  assert.equal(C.indexAt(50, 10, 110, 1), 0)
+  assert.equal(C.xAt(50, 10, 110, 101), 60)
+  assert.equal(C.xAt(0, 10, 110, 1), 110)
+  for (const i of [0, 7, 99, 100]) assert.equal(C.indexAt(C.xAt(i, 10, 110, 101), 10, 110, 101), i)
+})
+
+test("secondsAgo / agoText: the hover offset on the axis row", () => {
+  assert.equal(C.secondsAgo(119, 120, 1), 0)
+  assert.equal(C.secondsAgo(72, 120, 1), 47)
+  assert.equal(C.secondsAgo(0, 120, 2), 238)
+  assert.equal(C.agoText(0, "now"), "now")
+  assert.equal(C.agoText(0), "now")
+  assert.equal(C.agoText(47), "−47 s")
+  assert.equal(C.agoText(60), "−1 min")
+  assert.equal(C.agoText(130), "−130 s")
+  assert.equal(C.agoText(450), "−7.5 min")
+})
+
+test("timeTicks / midMark: a tick every 30 s back from now; one caption mid-window", () => {
+  assert.deepEqual(C.timeTicks(120, 1, 30), [{ index: 89, seconds: 30 }, { index: 59, seconds: 60 }, { index: 29, seconds: 90 }])
+  assert.deepEqual(C.timeTicks(61, 2, 30).map(t => t.index), [45, 30, 15, 0])
+  assert.deepEqual(C.timeTicks(1, 1, 30), [])
+  // "−1 min" sits at the midpoint of a 2-minute chart.
+  const m = C.midMark(121, 1)
+  assert.deepEqual(m, { index: 60, seconds: 60, text: "−1 min" })
+  assert.equal(C.midMark(181, 1).text, "−90 s")
+  assert.equal(C.midMark(10, 1), null)
+  assert.equal(C.midMark(1, 1), null)
+})
+
+test("sampleText / sampleCaption: a past sample in the live value's shape", () => {
+  const s = { values: [0, 700.4, NaN, 2280], unit: " MHz", digits: 0, idle: "idle" }
+  assert.equal(C.sampleText(s, 0), "idle")
+  assert.equal(C.sampleText(s, 1), "700 MHz")
+  assert.equal(C.sampleText(s, 2), "—")
+  assert.equal(C.sampleText(s, 9), "—")
+  assert.equal(C.sampleText({ values: [56.25], unit: " °C", digits: 1 }, 0), "56.3 °C")
+  const ghz = v => (v / 1000).toFixed(1) + " GHz"
+  assert.equal(C.sampleCaption([3100, 3120, 2954], 0, 16, ghz), "−32 s · 3.1 GHz")
+  assert.equal(C.sampleCaption([3100, 3120, 2954], 2, 1, ghz), "now · 3.0 GHz")
+  assert.equal(C.sampleCaption([3100, NaN, 2954], 1, 1, ghz), "−1 s · —")
+  assert.equal(C.sampleCaption([1, 2], 5, 1, ghz), "")
+  assert.equal(C.sampleCaption([1, 2], -1, 1, ghz), "")
+})
+
+test("historyTick: seconds per sample from the pushed sample times", () => {
+  assert.equal(C.historyTick({ t: [100, 101, 102, 103] }), 1)
+  assert.equal(C.historyTick({ t: [100, 102, 104] }), 2)
+  assert.equal(C.historyTick({ t: [100] }), 1)
+  assert.equal(C.historyTick(null), 1)
+  assert.equal(C.historyTick({ t: [5, 5] }), 1)
+})

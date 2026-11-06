@@ -174,9 +174,112 @@ function bands(n, height, gap, weights) {
   return out
 }
 
+// ---- hover and the time axis ------------------------------------------------
+
+// The sample under `x` on a plot running `x0`..`x1` with `n` samples
+// (index 0 at x0, n − 1 at x1), held to the plot; −1 with no samples.
+function indexAt(x, x0, x1, n) {
+  var count = Math.max(0, Math.floor(Number(n) || 0))
+  if (count === 0) return -1
+  if (count === 1 || !(x1 > x0)) return count - 1
+  var f = (Number(x) - x0) / (x1 - x0)
+  return Math.max(0, Math.min(count - 1, Math.round(f * (count - 1))))
+}
+
+// The x of sample `i` in the same frame (one sample sits at the right end).
+function xAt(i, x0, x1, n) {
+  var count = Math.max(0, Math.floor(Number(n) || 0))
+  if (count < 2) return x1
+  return x0 + Number(i) / (count - 1) * (x1 - x0)
+}
+
+// How long ago sample `i` of `n` was, at `tick` seconds a sample (the last
+// sample is now).
+function secondsAgo(i, n, tick) {
+  var t = Number(tick) > 0 ? Number(tick) : 1
+  return Math.max(0, (Number(n) - 1 - Number(i)) * t)
+}
+
+// An offset on the time axis: "−47 s", "−1 min" (whole minutes), "−130 s"
+// up to five minutes, "−7.5 min" past them; `nowText` ("now") at 0.
+function agoText(seconds, nowText) {
+  var s = Math.round(Number(seconds) || 0)
+  if (s <= 0) return nowText || "now"
+  if (s % 60 === 0) return "\u2212" + (s / 60) + " min"
+  if (s < 300) return "\u2212" + s + " s"
+  return "\u2212" + (Math.round(s / 30) / 2) + " min"
+}
+
+// The faint time ticks: one every `every` seconds back from now, as
+// [{index, seconds}] (fractional indices land between samples), oldest
+// last. None without two samples.
+function timeTicks(n, tick, every) {
+  var out = []
+  var count = Math.floor(Number(n) || 0)
+  var t = Number(tick) > 0 ? Number(tick) : 1
+  var step = Number(every) > 0 ? Number(every) : 30
+  if (count < 2) return out
+  for (var s = step; ; s += step) {
+    var i = count - 1 - s / t
+    if (i < 0) break
+    out.push({ index: i, seconds: s })
+  }
+  return out
+}
+
+// The one labelled mark on the axis row: the 30 s tick nearest the
+// middle of the window ("−1 min" at the midpoint of a 2-minute chart,
+// "−90 s" on a 3-minute one). Null when the window is too short to hold
+// one.
+function midMark(n, tick) {
+  var count = Math.floor(Number(n) || 0)
+  var t = Number(tick) > 0 ? Number(tick) : 1
+  if (count < 2) return null
+  var span = (count - 1) * t
+  var s = Math.round(span / 2 / 30) * 30
+  if (s <= 0 || s >= span) return null
+  return { index: count - 1 - s / t, seconds: s, text: agoText(s) }
+}
+
+// Seconds per sample of a pushed history ({t: [epoch s], series}): the
+// mean step of its sample times, 1 s (the daemon's tick) without two.
+function historyTick(history) {
+  var t = history && history.t ? history.t : []
+  var n = t.length
+  if (n < 2) return 1
+  var first = finite(t[0]), last = finite(t[n - 1])
+  if (first === null || last === null || !(last > first)) return 1
+  return (last - first) / (n - 1)
+}
+
+// A sparkline's hover caption: "−32 s · 3.1 GHz", the sample's age and
+// its value through `format` (a function of the value; the plain number
+// without one). "now · …" for the latest sample, "" with no sample at `i`;
+// a gap reads "—".
+function sampleCaption(vals, i, tick, format, nowText) {
+  var list = vals || []
+  if (!(i >= 0 && i < list.length)) return ""
+  var v = finite(list[i])
+  var text = v === null ? "—" : typeof format === "function" ? String(format(v)) : String(v)
+  return agoText(secondsAgo(i, list.length, tick), nowText) + " · " + text
+}
+
+// A band's header value for sample `i` (the hover readout), in the same
+// shape as its live value: the series' `unit` and `digits`, and its `idle`
+// word for a 0 when it has one (a GPU clock in rc6). "—" for a gap.
+function sampleText(s, i) {
+  var vals = s && s.values ? s.values : []
+  var v = i >= 0 && i < vals.length ? finite(vals[i]) : null
+  if (v === null) return "\u2014"
+  if (v === 0 && s.idle) return String(s.idle)
+  return v.toFixed(Number(s.digits) || 0) + (s.unit || "")
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     scaleOf: scaleOf, sampleCount: sampleCount, segments: segments, bridge: bridge, bandY: bandY, bands: bands,
-    lastFinite: lastFinite, holdBlips: holdBlips, limitY: limitY
+    lastFinite: lastFinite, holdBlips: holdBlips, limitY: limitY,
+    indexAt: indexAt, xAt: xAt, secondsAgo: secondsAgo, agoText: agoText, timeTicks: timeTicks, midMark: midMark,
+    sampleText: sampleText, historyTick: historyTick, sampleCaption: sampleCaption
   }
 }

@@ -8,6 +8,9 @@ import "../lib/fans.js" as Fans
 //   drag a point      move it (kept monotonic, same rules as omarchy-fand)
 //   double-click      add a point
 //   right-click       remove a point (keeps at least two)
+//   hover the plot    a hairline and "72 °C → 48 %" at the pointer
+//   keyboard          ←/→ select a point; Enter: move it ←/→ 1 °C, Enter
+//                     again: 5 %, Enter again: back to selecting
 //
 // Edits are reported through `edited(points)`; the Fans page sends them to
 // omarchy-fand through the daemon's `fans` proxy, and omarchy-fand forks the
@@ -42,6 +45,42 @@ Item {
   property int dragIndex: -1
   property int hoverIndex: -1
   readonly property var shown: draft || points || []
+  // The pointer over the plot between handles: a faint hairline there and
+  // "72 °C → 48 %" (the curve read at that temperature) in the readout
+  // slot, plain like the live readout. NaN when off the plot.
+  property real probeTemp: NaN
+
+  // ---- keyboard: the page's "Points" stop (lib/focus.js) ----
+  // ←/→ select a point (ringed); Enter steps select → move °C (←/→ 1 °C)
+  // → move % (←/→ 5 %) → select. The readout above the point says which
+  // (`keyWords`, Fans.keyReadoutText). Nudges commit like a drag, through
+  // `edited`.
+  property bool hasCursor: false
+  property int keyPoint: -1
+  property string keyMode: "select"
+  property var keyWords: ({})
+  readonly property bool keyEnabled: editable && shown.length > 0
+  function keyEnter() {
+    keyMode = "select"
+    keyPoint = Fans.nearestPoint(shown, currentTemp)
+  }
+  function keyActivate() {
+    if (keyPoint < 0) keyPoint = Fans.nearestPoint(shown, currentTemp)
+    keyMode = Fans.nextKeyMode(keyMode)
+  }
+  function keyStep(dx) {
+    var n = shown.length
+    if (n === 0) return
+    if (keyPoint < 0 || keyPoint >= n) { keyPoint = Fans.nearestPoint(shown, currentTemp); return }
+    if (keyMode === "select") { keyPoint = Math.max(0, Math.min(n - 1, keyPoint + (dx < 0 ? -1 : 1))); return }
+    var d = dx < 0 ? -1 : 1
+    var next = keyMode === "temp" ? Fans.nudgePoint(shown, keyPoint, d * Fans.KEY_STEP_C, 0) : Fans.nudgePoint(shown, keyPoint, 0, d * Fans.KEY_STEP_PCT)
+    if (next === null) return
+    draft = next
+    draftTimeout.restart()
+    edited(draft)
+  }
+  onHasCursorChanged: if (!hasCursor) { keyPoint = -1; keyMode = "select" }
 
   signal edited(var points)
 
@@ -90,6 +129,7 @@ Item {
   onWidthChanged: canvas.requestPaint()
   onHeightChanged: canvas.requestPaint()
   onPadTChanged: canvas.requestPaint()
+  onProbeTempChanged: canvas.requestPaint()
 
   // Never leave a stale draft on screen if the daemon rejected the edit.
   Timer {
@@ -199,6 +239,14 @@ Item {
         ctx.setLineDash([])
       }
 
+      // the pointer's temperature: a faint solid hairline
+      if (isFinite(root.probeTemp)) {
+        var px = Math.round(root.xOf(root.probeTemp)) + 0.5
+        ctx.lineWidth = 1
+        ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.3)
+        ctx.beginPath(); ctx.moveTo(px, root.padT); ctx.lineTo(px, root.padT + root.plotH); ctx.stroke()
+      }
+
       // live operating point: the held temperature, where the curve is read
       if (isFinite(root.currentTemp)) {
         var ct = Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp))
@@ -217,9 +265,12 @@ Item {
   Repeater {
     model: root.shown.length
     Rectangle {
+      id: handleDot
       required property int index
       readonly property var pt: root.shown[index] || [0, 0]
-      readonly property bool hot: index === root.dragIndex || index === root.hoverIndex
+      // The keyboard's point: ringed while selected, filled while moving.
+      readonly property bool keyed: root.hasCursor && index === root.keyPoint
+      readonly property bool hot: index === root.dragIndex || index === root.hoverIndex || (keyed && root.keyMode !== "select")
       x: root.xOf(Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, pt[0]))) - width / 2
       y: root.yOf(pt[1]) - height / 2
       width: hot ? root.handle * 1.4 : root.handle
@@ -229,6 +280,17 @@ Item {
       border.width: Math.max(2, Style.space(2))
       border.color: hot ? root.accent : root.dataColor
       visible: root.editable || hot
+
+      Rectangle {
+        visible: handleDot.keyed
+        anchors.centerIn: parent
+        width: root.handle * 2.2
+        height: width
+        radius: width / 2
+        color: "transparent"
+        border.width: Math.max(2, Style.space(2))
+        border.color: Style.focusBorderFor(root.foreground, root.accent)
+      }
     }
   }
 
@@ -241,20 +303,23 @@ Item {
   // Its size is kept while hidden: padT depends on it.
   Rectangle {
     id: readout
-    readonly property int idx: root.dragIndex >= 0 ? root.dragIndex : root.hoverIndex
+    readonly property bool keyed: root.dragIndex < 0 && root.hoverIndex < 0 && root.hasCursor && root.keyPoint >= 0
+    readonly property int idx: root.dragIndex >= 0 ? root.dragIndex : root.hoverIndex >= 0 ? root.hoverIndex : keyed ? root.keyPoint : -1
     readonly property var pt: idx >= 0 ? root.shown[idx] : null
     readonly property bool has: pt !== null && pt !== undefined
-    readonly property bool live: !has && isFinite(root.currentTemp) && root.shown.length > 0
+    // The pointer between handles: the curve at its temperature, plain.
+    readonly property bool probe: !has && isFinite(root.probeTemp) && root.shown.length > 0
+    readonly property bool live: !has && !probe && isFinite(root.currentTemp) && root.shown.length > 0
     readonly property real liveT: live ? Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp)) : 0
     readonly property real liveP: live ? Fans.interp(root.shown, root.currentTemp) : 0
-    visible: has || live
+    visible: has || probe || live
     color: has ? Color.tooltip.background : "transparent"
     border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.3)
     border.width: has ? 1 : 0
     radius: Style.cornerRadius
     width: readoutText.implicitWidth + Style.space(10)
     height: readoutText.implicitHeight + Style.space(4)
-    x: Math.min(root.width - width, Math.max(0, (has ? root.xOf(pt[0]) : live ? root.xOf(liveT) : 0) - width / 2))
+    x: Math.min(root.width - width, Math.max(0, (has ? root.xOf(pt[0]) : probe ? root.xOf(root.probeTemp) : live ? root.xOf(liveT) : 0) - width / 2))
     y: has ? Math.max(0, root.yOf(pt[1]) - height - root.handle) : 0
 
     Text {
@@ -263,7 +328,8 @@ Item {
       textFormat: Text.PlainText
       // A placeholder of the real shape while nothing is shown keeps the
       // band's height steady.
-      text: readout.has ? Fans.readoutText(readout.pt[0], readout.pt[1])
+      text: readout.has ? (readout.keyed ? Fans.keyReadoutText(readout.pt[0], readout.pt[1], root.keyMode, root.keyWords) : Fans.readoutText(readout.pt[0], readout.pt[1]))
+        : readout.probe ? Fans.readoutText(root.probeTemp, Fans.interp(root.shown, root.probeTemp))
         : readout.live ? Fans.liveReadoutText(root.currentTemp, readout.liveP) : Fans.liveReadoutText(0, 0)
       color: readout.has ? Color.tooltip.text : Qt.darker(root.foreground, 1.4)
       font.family: root.fontFamily
@@ -292,14 +358,18 @@ Item {
       }
       if (idx >= 0) {
         root.dragIndex = idx
+        root.probeTemp = NaN
         root.draft = Fans.clonePoints(root.shown)
       }
     }
     onPositionChanged: function(mouse) {
       if (root.dragIndex >= 0) {
         root.draft = Fans.movePoint(root.draft, root.dragIndex, root.tOf(mouse.x), root.pOf(mouse.y))
+        root.probeTemp = NaN
       } else {
         root.hoverIndex = root.hit(mouse.x, mouse.y)
+        var inPlot = mouse.x >= root.padL && mouse.x <= root.padL + root.plotW && mouse.y >= root.padT && mouse.y <= root.padT + root.plotH
+        root.probeTemp = root.hoverIndex < 0 && inPlot ? Math.round(root.tOf(mouse.x)) : NaN
       }
     }
     onReleased: function(mouse) {
@@ -321,6 +391,9 @@ Item {
       draftTimeout.restart()
       root.edited(root.draft)
     }
-    onExited: if (root.dragIndex < 0) root.hoverIndex = -1
+    onExited: {
+      root.probeTemp = NaN
+      if (root.dragIndex < 0) root.hoverIndex = -1
+    }
   }
 }

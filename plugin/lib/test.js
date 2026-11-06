@@ -140,11 +140,18 @@ var MAX_EVENTS = 64
 // no per-core state for it. A line after the done event, or of another
 // kind, starts a new test. Returns a new array; other events leave the
 // list as it is.
+// Whether `ev` starts a new test on top of `events` (pushEvent's rule): no
+// lines yet, the last one was the verdict, or another kind of test.
+function startsRun(events, ev) {
+  var list = events || []
+  var last = list.length > 0 ? list[list.length - 1] : null
+  return last === null || isDone(last) || String(last.kind) !== String(ev ? ev.kind : "")
+}
+
 function pushEvent(events, ev) {
   var list = events || []
   if (!isProgress(ev) && !isDone(ev)) return list
-  var last = list.length > 0 ? list[list.length - 1] : null
-  var fresh = last === null || isDone(last) || String(last.kind) !== String(ev.kind)
+  var fresh = startsRun(list, ev)
   var out = []
   if (!fresh) {
     var phase = isProgress(ev) ? String(ev.phase) : null
@@ -210,7 +217,8 @@ function rateText(ev) {
 // profile the test ran on), elapsed (seconds since status.stress.started,
 // for a page that loads mid-test before its first line)}.
 //
-// Returns {running, phase, core, pct, left, errors, rate, message,
+// Returns {running, phase, core, pct, left, elapsed (seconds into the run,
+// null unknown), total (the planned length, null unknown), errors, rate, message,
 // cores:[{core, state:"ok"|"bad"|"run"|"idle", errors}], suggestion:{core,
 // errors, from, co}|null, done:{passed, errors, interrupted, recorded,
 // detail}|null, gpu:{iterations, gflops, vram_gbps}|null}.
@@ -281,6 +289,8 @@ function testView(events, ctx) {
     phase: phase,
     core: runningCore,
     pct: pct,
+    elapsed: t,
+    total: total,
     left: left,
     errors: done !== null ? done.errors : (last !== null ? num(last.errors) || 0 : 0),
     rate: rateText(last),
@@ -439,6 +449,69 @@ function testHistory(st) {
   return out
 }
 
+// ---- the live trace (components/RunBar.qml and the chart over it) ----------
+
+// The phases of a `cpu-per-core` run on its progress bar, as shares of
+// the whole run: one all-core phase of `seconds`, then each core for
+// perCoreSeconds. {ticks: [share at each phase boundary], current: {from,
+// to}|null}: the phase holding `t` (seconds into the run), or the one
+// `phase` names ("all cores", "core 3"; `coreIds` gives the core order)
+// when the page knows it. Other kinds have one phase: no ticks.
+function phaseMarks(kind, seconds, coreIds, t, phase) {
+  var none = { ticks: [], current: null }
+  var s = num(seconds)
+  if (kind !== "cpu-per-core" || s === null || s <= 0) return none
+  var ids = coreIds || []
+  var n = Math.max(1, ids.length)
+  var per = perCoreSeconds(s, n)
+  var total = s + n * per
+  var bounds = [0, s]
+  for (var k = 1; k <= n; k++) bounds.push(s + k * per)
+  var ticks = []
+  for (var b = 1; b < bounds.length - 1; b++) ticks.push(bounds[b] / total)
+  var at = -1
+  var core = phaseCore(phase)
+  if (String(phase || "") === "all cores") at = 0
+  else if (core !== null && ids.indexOf(core) >= 0) at = 1 + ids.indexOf(core)
+  else {
+    var x = num(t)
+    if (x !== null) for (var i = 0; i < bounds.length - 1; i++) if (x >= bounds[i] && x < bounds[i + 1]) at = i
+  }
+  return { ticks: ticks, current: at >= 0 ? { from: bounds[at] / total, to: bounds[at + 1] / total } : null }
+}
+
+// The times errors appeared in the current run: the progress events carry
+// only a running count, so a line whose count is higher than the last
+// one marks its `t`. `log` {errors, times}; a count that drops (a new run)
+// starts over. A null `log` is the first line the page sees: errors it
+// already counts came at times unknown, so they get no mark. Returns a
+// new log; other events leave it as it is.
+function logErrors(log, ev) {
+  if (!log) return { errors: isProgress(ev) ? num(ev.errors) || 0 : 0, times: [] }
+  var l = log
+  if (!isProgress(ev)) return l
+  var e = num(ev.errors) || 0
+  var t = num(ev.t)
+  if (e < l.errors) return { errors: e, times: e > 0 && t !== null ? [t] : [] }
+  if (e > l.errors) return { errors: e, times: t !== null ? l.times.concat([t]) : l.times }
+  return l
+}
+
+// Error times as shares of the run's length, for urgent ticks on the bar.
+function errorShares(times, total) {
+  var T = num(total)
+  if (T === null || T <= 0) return []
+  return (times || []).map(function(t) { return Math.max(0, Math.min(1, Number(t) / T)) })
+}
+
+// The trace chart's bands: the temperature and the clock of what the run
+// loads (the CPU's or the GPU's chart series, by `key`), in that order.
+function traceBands(series) {
+  var list = series || []
+  var pick = function(key) { for (var i = 0; i < list.length; i++) if (list[i] && list[i].key === key) return list[i]; return null }
+  return [pick("temp"), pick("clock")].filter(function(s) { return s !== null })
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
@@ -446,6 +519,7 @@ if (typeof module !== "undefined") {
     isShort: isShort, hasCo: hasCo, profileResults: profileResults, profileVerdict: profileVerdict,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
-    pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor
+    pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
+    phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, traceBands: traceBands, startsRun: startsRun
   }
 }

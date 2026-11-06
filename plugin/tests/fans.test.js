@@ -287,3 +287,27 @@ test("fan labels from the daemon are shown as plain text, markup neutralised", (
   assert.equal(F.fanRows(st, null)[0].label, "‹img src=x›")
   assert.equal(F.curveTabs({ ...st, sensors: [{ id: "cpu", label: "<b>CPU</b>" }] })[0].label, "CPU fan")
 })
+
+test("keyboard on the curve: select the nearest point, nudge by 1 °C or 5 % within the daemon's rules", () => {
+  const pts = [[30, 0], [50, 20], [70, 60], [90, 100]]
+  assert.equal(F.nearestPoint(pts, 63), 2)
+  assert.equal(F.nearestPoint(pts, NaN), 0)
+  assert.equal(F.nearestPoint([], 50), -1)
+  assert.deepEqual(F.KEY_MODES, ["select", "temp", "duty"])
+  assert.equal(F.nextKeyMode("select"), "temp")
+  assert.equal(F.nextKeyMode("temp"), "duty")
+  assert.equal(F.nextKeyMode("duty"), "select")
+  assert.equal(F.nextKeyMode("junk"), "select")
+  assert.deepEqual(F.nudgePoint(pts, 1, 1, 0), [[30, 0], [51, 20], [70, 60], [90, 100]])
+  assert.deepEqual(F.nudgePoint(pts, 1, 0, -5), [[30, 0], [50, 15], [70, 60], [90, 100]])
+  // Clamped like a drag: a point never passes its neighbours.
+  assert.deepEqual(F.nudgePoint([[30, 0], [31, 20]], 1, -1, 0), null)
+  assert.deepEqual(F.nudgePoint(pts, 0, 0, -5), null)
+  assert.deepEqual(F.nudgePoint(pts, 9, 1, 0), null)
+  // The input is not touched.
+  assert.deepEqual(pts, [[30, 0], [50, 20], [70, 60], [90, 100]])
+  const words = { select: "Enter: move °C", temp: "←/→ 1 °C · Enter: move %", duty: "←/→ 5 % · Enter: done" }
+  assert.equal(F.keyReadoutText(70, 60, "select", words), "70 °C → 60 % · Enter: move °C")
+  assert.equal(F.keyReadoutText(70, 60, "duty", words), "70 °C → 60 % · ←/→ 5 % · Enter: done")
+  assert.equal(F.keyReadoutText(70, 60, "select", {}), "70 °C → 60 %")
+})

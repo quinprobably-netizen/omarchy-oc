@@ -412,3 +412,56 @@ test("perCoreSeconds splits the length over the cores, never under the minimum",
   assert.equal(T.fmtSpan(T.perCoreSeconds(120, 6)), "20 s")
   assert.equal(T.fmtSpan(null), "")
 })
+
+test("phaseMarks: per-core runs cut the bar at each phase and tint the current one", () => {
+  // 120 s all-core, then 6 cores × 20 s: 240 s in all.
+  const m = T.phaseMarks("cpu-per-core", 120, [0, 1, 2, 3, 4, 5], 130, "")
+  assert.deepEqual(m.ticks, [0.5, 140 / 240, 160 / 240, 180 / 240, 200 / 240, 220 / 240])
+  assert.deepEqual(m.current, { from: 0.5, to: 140 / 240 })
+  // The phase the events name wins over the clock.
+  assert.deepEqual(T.phaseMarks("cpu-per-core", 120, [0, 1, 2, 3, 4, 5], 130, "core 2").current, { from: 160 / 240, to: 180 / 240 })
+  assert.deepEqual(T.phaseMarks("cpu-per-core", 120, [0, 1, 2, 3, 4, 5], 130, "all cores").current, { from: 0, to: 0.5 })
+  // Past the end, nothing is current; other kinds have one phase.
+  assert.equal(T.phaseMarks("cpu-per-core", 120, [0, 1], 999, "").current, null)
+  assert.deepEqual(T.phaseMarks("cpu", 120, [0, 1], 10, ""), { ticks: [], current: null })
+  assert.deepEqual(T.phaseMarks("cpu-per-core", null, [0, 1], 10, ""), { ticks: [], current: null })
+})
+
+test("logErrors / errorShares: an error's time is the line whose count rose", () => {
+  let log = T.logErrors(null, { event: "test-progress", t: 5, errors: 0 })
+  assert.deepEqual(log, { errors: 0, times: [] })
+  log = T.logErrors(log, { event: "test-progress", t: 40, errors: 1 })
+  log = T.logErrors(log, { event: "test-progress", t: 41, errors: 1 })
+  log = T.logErrors(log, { event: "test-progress", t: 90, errors: 3 })
+  assert.deepEqual(log, { errors: 3, times: [40, 90] })
+  // Not a progress line: unchanged.
+  assert.equal(T.logErrors(log, { event: "test-done", errors: 3 }), log)
+  // A count that drops is a new run.
+  assert.deepEqual(T.logErrors(log, { event: "test-progress", t: 2, errors: 0 }), { errors: 0, times: [] })
+  // The first line the page sees (opened mid-run): errors already counted
+  // have no known time.
+  assert.deepEqual(T.logErrors(null, { event: "test-progress", t: 300, errors: 2 }), { errors: 2, times: [] })
+  assert.deepEqual(T.errorShares([40, 90, 500], 200), [0.2, 0.45, 1])
+  // A run starts on an empty list, after a verdict, or with another kind;
+  // a later line of the same phase (which pushEvent folds into one) does not.
+  const line = { event: "test-progress", kind: "cpu", phase: "all cores", t: 1, errors: 0 }
+  assert.equal(T.startsRun([], line), true)
+  assert.equal(T.startsRun([line], { ...line, t: 40, errors: 1 }), false)
+  assert.equal(T.startsRun([line, { event: "test-done", kind: "cpu" }], line), true)
+  assert.equal(T.startsRun([line], { ...line, kind: "gpu" }), true)
+  assert.deepEqual(T.errorShares([40], null), [])
+})
+
+test("testView: elapsed and the planned total for the bar's ends", () => {
+  const v = T.testView([{ event: "test-progress", kind: "cpu", phase: "all cores", t: 30 }], { kind: "cpu", seconds: 120, cores: [], running: true })
+  assert.equal(v.elapsed, 30)
+  assert.equal(v.total, 120)
+  assert.equal(v.left, 90)
+  assert.equal(T.testView([], { kind: "cpu", seconds: null, cores: [], running: true }).total, null)
+})
+
+test("traceBands: the run's temperature, then its clock", () => {
+  const s = [{ key: "clock" }, { key: "temp" }, { key: "power" }]
+  assert.deepEqual(T.traceBands(s).map(x => x.key), ["temp", "clock"])
+  assert.deepEqual(T.traceBands(null), [])
+})
