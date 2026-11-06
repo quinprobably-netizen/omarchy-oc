@@ -9,7 +9,10 @@ import "../Model.js" as Model
 // shown when `clearText` is set). The value is body size; `highlight`
 // (an override, or a staged value) draws it bold in the accent, and 0
 // ("±0", stock) is dimmed.
-Row {
+//
+// `hasCursor` rings it as the page's keyboard cursor; Left/Right then
+// step −/+ (`keyStep`) and Enter presses the clear button (`keyActivate`).
+Item {
   id: stepper
 
   property string label: ""
@@ -27,19 +30,24 @@ Row {
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
+  property bool hasCursor: false
 
   signal changed(int v)
   signal cleared()
 
   readonly property color dim: Qt.darker(foreground, 1.4)
 
-  spacing: compact ? Style.space(4) : Style.space(6)
+  implicitWidth: row.implicitWidth
+  implicitHeight: row.implicitHeight
   opacity: enabled ? 1 : 0.45
 
   function stepBy(d) {
     var v = Math.max(from, Math.min(to, value + d))
     if (v !== value) changed(v)
   }
+
+  function keyStep(dx) { stepBy(dx) }
+  function keyActivate() { if (clearText !== "") cleared() }
 
   component StepButton: Rectangle {
     id: btn
@@ -77,60 +85,67 @@ Row {
     Timer { id: repeater; interval: 70; repeat: true; onTriggered: stepper.stepBy(btn.delta) }
   }
 
-  Text {
-    visible: stepper.label !== ""
-    anchors.verticalCenter: parent.verticalCenter
-    textFormat: Text.PlainText
-    text: stepper.label
-    color: stepper.dim
-    font.family: stepper.fontFamily
-    font.pixelSize: Style.font.bodySmall
-  }
+  CursorRing { visible: stepper.hasCursor; foreground: stepper.foreground; accent: stepper.accent }
 
-  StepButton { glyph: "−"; delta: -1; anchors.verticalCenter: parent.verticalCenter }
-
-  Text {
-    width: stepper.valueWidth
-    anchors.verticalCenter: parent.verticalCenter
-    horizontalAlignment: Text.AlignHCenter
-    textFormat: Text.PlainText
-    text: stepper.valueText
-    // Stock ("±0") sits back like the core tiles do.
-    color: stepper.highlight ? stepper.accent : stepper.value === 0 ? stepper.dim : stepper.foreground
-    font.family: stepper.fontFamily
-    font.pixelSize: stepper.compact ? Style.font.bodySmall : Style.font.body
-    font.bold: stepper.highlight
-  }
-
-  StepButton { glyph: "+"; delta: 1; anchors.verticalCenter: parent.verticalCenter }
-
-  Rectangle {
-    visible: stepper.clearText !== ""
-    anchors.verticalCenter: parent.verticalCenter
-    width: clearLabel.implicitWidth + Style.space(14)
-    height: Style.space(22)
-    radius: Style.cornerRadius
-    color: clearArea.containsMouse
-      ? Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.12)
-      : Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.06)
-    Behavior on color { ColorAnimation { duration: Style.duration(100) } }
+  Row {
+    id: row
+    spacing: stepper.compact ? Style.space(4) : Style.space(6)
 
     Text {
-      id: clearLabel
-      anchors.centerIn: parent
+      visible: stepper.label !== ""
+      anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: stepper.clearText
+      text: stepper.label
       color: stepper.dim
       font.family: stepper.fontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Style.font.bodySmall
     }
-    MouseArea {
-      id: clearArea
-      anchors.fill: parent
-      enabled: stepper.enabled
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: stepper.cleared()
+
+    StepButton { glyph: "−"; delta: -1; anchors.verticalCenter: parent.verticalCenter }
+
+    Text {
+      width: stepper.valueWidth
+      anchors.verticalCenter: parent.verticalCenter
+      horizontalAlignment: Text.AlignHCenter
+      textFormat: Text.PlainText
+      text: stepper.valueText
+      // Stock ("±0") sits back like the core tiles do.
+      color: stepper.highlight ? stepper.accent : stepper.value === 0 ? stepper.dim : stepper.foreground
+      font.family: stepper.fontFamily
+      font.pixelSize: stepper.compact ? Style.font.bodySmall : Style.font.body
+      font.bold: stepper.highlight
+    }
+
+    StepButton { glyph: "+"; delta: 1; anchors.verticalCenter: parent.verticalCenter }
+
+    Rectangle {
+      visible: stepper.clearText !== ""
+      anchors.verticalCenter: parent.verticalCenter
+      width: clearLabel.implicitWidth + Style.space(14)
+      height: Style.space(22)
+      radius: Style.cornerRadius
+      color: clearArea.containsMouse
+        ? Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.12)
+        : Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0.06)
+      Behavior on color { ColorAnimation { duration: Style.duration(100) } }
+
+      Text {
+        id: clearLabel
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: stepper.clearText
+        color: stepper.dim
+        font.family: stepper.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      MouseArea {
+        id: clearArea
+        anchors.fill: parent
+        enabled: stepper.enabled
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: stepper.cleared()
+      }
     }
   }
 }

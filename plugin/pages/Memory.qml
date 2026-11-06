@@ -36,6 +36,13 @@ Column {
   readonly property var spd: Mem.spdRows(info)
   readonly property string caption: Mem.memCaption(info)
 
+  // Keyboard (lib/focus.js, routed by Panel.qml): nothing here is a
+  // control, so Tab and Enter have nothing to land on.
+  property int cursor: -1
+  readonly property var focusables: []
+  function tabRequested(direction) {}
+  function activate() {}
+
   // The slot column is as wide as its widest name ("A1", or a long
   // locator on a board without channels); the part column takes the rest
   // and is right-aligned, so the table ends on a straight edge.

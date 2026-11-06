@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
+import "../lib/focus.js" as Focus
 import "../components"
 
 // CPU page: amd-pstate mode, EPP, boost, SMT and C-state controls (live),
@@ -78,6 +79,23 @@ Column {
 
   spacing: Style.space(8)
 
+  // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
+  // The limit rows come from a Repeater whose model only changes with the
+  // connection, so they are listed one by one (`limitItems`, kept by the
+  // Repeater as its rows come and go).
+  property int cursor: -1
+  property var limitItems: []
+  readonly property var focusables: [modeSeg, eppSeg, boostToggle, smtToggle, cstateSeg]
+    .concat(limitItems)
+    .concat([coAllStepper, coreBox, coreStepper])
+  readonly property var focused: Focus.current(focusables, cursor)
+  function tabRequested(direction) {
+    cursor = Focus.next(focusables, cursor, direction)
+    Focus.enter(Focus.current(focusables, cursor))
+  }
+  function stepFocused(dx) { Focus.step(focused, dx) }
+  function activate() { Focus.activate(focused) }
+
   component Caption: Text {
     width: parent.width
     wrapMode: Text.Wrap
@@ -120,7 +138,9 @@ Column {
     spacing: Style.space(8)
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.mode") }
     Segmented {
+      id: modeSeg
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === modeSeg
       options: page.knobs && page.knobs.pstate_modes ? page.knobs.pstate_modes : []
       value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
       enabled: page.knobs !== null
@@ -135,7 +155,9 @@ Column {
     spacing: Style.space(8)
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.epp") }
     Segmented {
+      id: eppSeg
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === eppSeg
       options: Model.EPP_OPTIONS
       value: page.knobs ? String(page.knobs.epp || "") : ""
       enabled: page.knobs !== null
@@ -153,7 +175,9 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(14)
       Toggle {
+        id: boostToggle
         anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === boostToggle
         label: page.strings.t("cpu.boost")
         checked: !!(page.knobs && page.knobs.boost)
         enabled: page.knobs !== null
@@ -161,7 +185,9 @@ Column {
         onToggled: function(on) { page.edit("cpu.boost", on) }
       }
       Toggle {
+        id: smtToggle
         anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === smtToggle
         label: page.strings.t("cpu.smt")
         checked: !!(page.knobs && (page.knobs.smt_active === true || page.knobs.smt === "on"))
         enabled: page.knobs !== null
@@ -180,7 +206,9 @@ Column {
           font.pixelSize: Style.font.caption
         }
         Segmented {
+          id: cstateSeg
           anchors.verticalCenter: parent.verticalCenter
+          hasCursor: page.focused === cstateSeg
           options: page.cstateOptions
           value: Model.idleMax(page.knobs) || "all"
           enabled: page.knobs !== null
@@ -239,11 +267,15 @@ Column {
   }
 
   Repeater {
+    id: limitRepeater
     model: page.alive ? page.limitRows : []
+    onItemAdded: page.limitItems = Focus.items(limitRepeater)
+    onItemRemoved: function(index, item) { page.limitItems = page.limitItems.filter(function(x) { return x !== item }) }
 
     LimitSlider {
       id: limit
       required property var modelData
+      hasCursor: page.focused === limit
       readonly property var view: Model.limitView(page.st, modelData.stem, modelData.key, page.tune, page.stagedChanges)
       readonly property bool isStaged: view.staged || (modelData.pair === true && page.edcView.staged)
 
@@ -303,7 +335,9 @@ Column {
     spacing: Style.space(8)
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("cpu.co.all") }
     Stepper {
+      id: coAllStepper
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === coAllStepper
       value: Model.coAll(page.tune, page.stagedChanges)
       from: -50
       to: 30
@@ -316,16 +350,38 @@ Column {
     }
   }
 
-  CoreGrid {
+  // The grid as one keyboard stop: ←/→ select the previous/next core (its
+  // stepper opens under the grid), Enter selects the first or deselects.
+  Item {
+    id: coreBox
     visible: page.alive && page.tiles.length > 0
-    width: parent.width
-    tiles: page.tiles
-    selected: page.selectedCore
-    hasDense: page.hasDense
     enabled: page.smuOk
-    okColor: page.root.okColor
-    foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-    onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
+    width: parent.width
+    implicitHeight: coreGrid.implicitHeight
+
+    function keyStep(dx) {
+      var cores = page.tiles.map(function(t) { return t.core })
+      var i = cores.indexOf(page.selectedCore)
+      i = i < 0 ? (dx < 0 ? cores.length - 1 : 0) : Focus.moveIndex(i, cores.length, dx)
+      if (i >= 0) page.selectedCore = cores[i]
+    }
+    function keyActivate() {
+      page.selectedCore = page.selectedCore >= 0 || page.tiles.length === 0 ? -1 : page.tiles[0].core
+    }
+
+    CursorRing { visible: page.focused === coreBox; foreground: page.fg; accent: page.accent }
+
+    CoreGrid {
+      id: coreGrid
+      width: parent.width
+      tiles: page.tiles
+      selected: page.selectedCore
+      hasDense: page.hasDense
+      enabled: page.smuOk
+      okColor: page.root.okColor
+      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
+      onTapped: function(core) { page.selectedCore = page.selectedCore === core ? -1 : core }
+    }
   }
 
   // What a tile shows, once, under the grid. The test result (one all-core
@@ -354,7 +410,9 @@ Column {
       text: page.strings.t("cpu.co.core").arg(page.selectedCore)
     }
     Stepper {
+      id: coreStepper
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === coreStepper
       value: page.selectedTile ? page.selectedTile.co : 0
       from: -50
       to: 30

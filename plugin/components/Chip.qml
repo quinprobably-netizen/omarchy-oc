@@ -10,6 +10,7 @@ import qs.Commons as Commons
 // Built-ins carry an icon and a filled pill; a user profile (`user`) has
 // no icon and an outlined pill, so the two kinds never look alike. The
 // padding is compact so all chips fit one row at the panel's width.
+// `hasCursor` rings it as the page's keyboard cursor.
 Rectangle {
   id: chip
 
@@ -23,6 +24,7 @@ Rectangle {
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
   property string fontFamily: Style.font.family
+  property bool hasCursor: false
 
   signal clicked()
 
@@ -44,6 +46,8 @@ Rectangle {
   Behavior on scale {
     NumberAnimation { duration: Style.duration(160); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
   }
+
+  CursorRing { visible: chip.hasCursor; baseRadius: chip.radius; foreground: chip.foreground; accent: chip.accent }
 
   Text {
     id: label

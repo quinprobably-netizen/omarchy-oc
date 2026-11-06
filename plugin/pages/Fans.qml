@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Ui as Ui
 import "../Model.js" as Model
 import "../lib/fans.js" as Fans
+import "../lib/focus.js" as Focus
 import "../components"
 
 // Fans page: what the qqq.fans widget did, through omarchy-ocd's `fans`
@@ -147,13 +148,18 @@ Column {
 
   Timer { id: confirmTimer; interval: 4000; onTriggered: page.confirmCalibrate = false }
 
-  // Tab walks the curve tabs.
+  // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
+  // Tab walks the controls; the curve tabs are the strip above the editor,
+  // so ←/→ on it switch curves.
+  property int cursor: -1
+  readonly property var focusables: [profileSeg, fanRepeater, curveTabSeg, calibrateButton, biosToggle]
+  readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
-    if (tabs.length === 0 || !tab) return
-    var i = 0
-    for (; i < tabs.length; i++) if (tabs[i].key === tab.key) break
-    tabKey = tabs[(i + (direction < 0 ? -1 : 1) + tabs.length) % tabs.length].key
+    cursor = Focus.next(focusables, cursor, direction)
+    Focus.enter(Focus.current(focusables, cursor))
   }
+  function stepFocused(dx) { Focus.step(focused, dx) }
+  function activate() { Focus.activate(focused) }
 
   component Hint: Text {
     width: parent.width
@@ -234,7 +240,9 @@ Column {
     spacing: Style.space(8)
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("fans.profile") }
     Segmented {
+      id: profileSeg
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === profileSeg
       options: Fans.profileOptions(page.fst)
       value: page.fansAlive && !page.biosMode ? String(page.fst.profile || "") : ""
       enabled: page.fansAlive && !page.calibrating
@@ -253,7 +261,20 @@ Column {
   }
 
   Repeater {
+    id: fanRepeater
     model: page.fansAlive ? page.rows : []
+
+    // One keyboard stop: the re-test buttons of the fans that ignored PWM
+    // (←/→ between them, Enter re-tests). The rows are rebuilt with every
+    // status, so the stop keeps fan ids, not delegates.
+    readonly property var deafIds: page.fansAlive
+      ? page.rows.filter(function(r) { return Fans.ignoresPwm(r) }).map(function(r) { return String(r.id) })
+      : []
+    property int keyIndex: 0
+    readonly property int keyAt: Focus.clamp(keyIndex, deafIds.length)
+    readonly property bool keyEnabled: deafIds.length > 0 && !page.calibrating
+    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, deafIds.length, dx) }
+    function keyActivate() { if (keyAt >= 0) page.retest(deafIds[keyAt]) }
 
     // One fan: name | bar | rpm (bold: what the bar shows) | "cmd 7 %"
     // (dim: what the tick shows). The name is a RowLabel and the bar
@@ -374,6 +395,7 @@ Column {
             verticalPadding: Style.space(2)
             bordered: true
             enabled: !page.calibrating
+            hasCursor: page.focused === fanRepeater && fanRepeater.deafIds[fanRepeater.keyAt] === String(fanRow.modelData.id)
             onClicked: page.retest(fanRow.modelData.id)
           }
         }
@@ -410,7 +432,9 @@ Column {
   }
 
   Segmented {
+    id: curveTabSeg
     visible: page.fansAlive && page.tabs.length > 1
+    hasCursor: page.focused === curveTabSeg
     options: page.tabs.map(function(t) { return { value: t.key, label: t.label } })
     value: page.tab ? page.tab.key : ""
     enabled: page.fansAlive
@@ -455,7 +479,9 @@ Column {
     spacing: Style.space(14)
 
     Ui.Button {
+      id: calibrateButton
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === calibrateButton
       iconText: page.calibrating ? "󰑓" : "󰔛"
       iconSpinning: page.calibrating
       text: page.calibrating
@@ -473,7 +499,9 @@ Column {
     }
 
     Toggle {
+      id: biosToggle
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === biosToggle
       label: page.strings.t("fans.bios")
       checked: page.biosMode
       enabled: page.fansAlive && !page.calibrating

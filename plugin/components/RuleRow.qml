@@ -22,6 +22,8 @@ Column {
   // Owned by the caller too (the page keeps which row is open, so a
   // rebuilt delegate comes back open): bind it and act on `toggled()`.
   property bool picking: false
+  // The page's keyboard cursor rings the row.
+  property bool hasCursor: false
 
   signal toggled()
   signal picked(string profile)
@@ -37,6 +39,8 @@ Column {
     implicitHeight: line.implicitHeight + Style.space(10)
     radius: Style.cornerRadius
     color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, 0.06)
+
+    CursorRing { visible: rule.hasCursor; baseRadius: parent.radius; foreground: rule.foreground; accent: rule.accent }
 
     Row {
       id: line

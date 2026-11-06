@@ -1,12 +1,15 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "../lib/focus.js" as Focus
 
 // A pick-one strip: a dim pill with the chosen segment filled.
 //
 // `options` is a string[] (label == value) or an array of {value, label}.
 // The caller owns the value: bind `value` to real state and act on
 // `changed(value)`. Set `enabled: false` to dim it and refuse clicks.
+// `hasCursor` rings it as the page's keyboard cursor; Left/Right
+// (`keyStep`) then pick the neighbouring option.
 Rectangle {
   id: seg
 
@@ -16,6 +19,7 @@ Rectangle {
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.caption
+  property bool hasCursor: false
 
   signal changed(string value)
 
@@ -25,11 +29,18 @@ Rectangle {
   function valueOf(o) { return o && typeof o === "object" ? String(o.value) : String(o) }
   function labelOf(o) { return o && typeof o === "object" && o.label !== undefined ? String(o.label) : String(o) }
 
+  function keyStep(dx) {
+    var v = Focus.optionStep(Focus.optionValues(options), value, dx)
+    if (v !== null) changed(v)
+  }
+
   implicitWidth: row.implicitWidth + pad * 2
   implicitHeight: row.implicitHeight + pad * 2
   radius: Style.cornerRadius
   color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
   opacity: enabled ? 1 : 0.45
+
+  CursorRing { visible: seg.hasCursor; baseRadius: seg.radius; foreground: seg.foreground; accent: seg.accent }
 
   Row {
     id: row

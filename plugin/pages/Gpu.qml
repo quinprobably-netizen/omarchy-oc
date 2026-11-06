@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/gpu.js" as Gpu
+import "../lib/focus.js" as Focus
 import "../components"
 
 // GPU page: the live chart (clock, temperature, power), the PL1 slider
@@ -59,6 +60,17 @@ Column {
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
+
+  // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
+  property int cursor: -1
+  readonly property var focusables: [powerSlider, maxSlider, minSlider, profileSeg]
+  readonly property var focused: Focus.current(focusables, cursor)
+  function tabRequested(direction) {
+    cursor = Focus.next(focusables, cursor, direction)
+    Focus.enter(Focus.current(focusables, cursor))
+  }
+  function stepFocused(dx) { Focus.step(focused, dx) }
+  function activate() { Focus.activate(focused) }
 
   function fetchInfo() {
     root.client.request("info", null, function(ok, r) {
@@ -129,8 +141,10 @@ Column {
   }
 
   LimitSlider {
+    id: powerSlider
     visible: page.shown
     width: parent.width
+    hasCursor: page.focused === powerSlider
     label: page.strings.t("gpu.power")
     value: Model.shownLimit(page.stagedChanges, "gpu.power_w", page.gpuTune ? page.gpuTune.power_w : null, page.powerRow.value)
     staged: Model.stagedHas(page.stagedChanges, "gpu.power_w")
@@ -154,8 +168,10 @@ Column {
   }
 
   LimitSlider {
+    id: maxSlider
     visible: page.shown
     width: parent.width
+    hasCursor: page.focused === maxSlider
     label: page.strings.t("gpu.max_clock")
     value: page.shownMax
     stock: page.maxRow.stock
@@ -172,8 +188,10 @@ Column {
   }
 
   LimitSlider {
+    id: minSlider
     visible: page.shown
     width: parent.width
+    hasCursor: page.focused === minSlider
     label: page.strings.t("gpu.min_clock")
     value: page.shownMin
     stock: page.minRow.stock
@@ -205,7 +223,9 @@ Column {
         text: page.strings.t("gpu.profile")
       }
       Segmented {
+        id: profileSeg
         anchors.verticalCenter: parent.verticalCenter
+        hasCursor: page.focused === profileSeg
         // The driver's "base" profile is its default, so the segment says so.
         options: Gpu.profileOptions(page.knobs, { base: page.strings.t("gpu.profile.base") })
         value: page.knobs ? String(page.knobs.power_profile || "") : ""

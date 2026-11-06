@@ -18,6 +18,10 @@ import "../Model.js" as Model
 // `moved(v)` fires on every drag step and wheel notch, already snapped to
 // `step` and clamped to from..to. The caller owns the value; while a drag
 // is in progress the knob follows the pointer regardless.
+//
+// `hasCursor` rings it as the page's keyboard cursor; Left/Right then
+// move one `step` through `moved` (`keyStep`), the knob following the keys
+// at once like a drag until the caller's value catches up.
 Item {
   id: slider
 
@@ -47,6 +51,7 @@ Item {
   property string fontFamily: Style.font.family
   property real labelWidth: Style.space(96)
   property real readoutWidth: Style.space(70)
+  property bool hasCursor: false
 
   signal moved(real v)
 
@@ -54,7 +59,10 @@ Item {
   readonly property color dim: Qt.darker(foreground, 1.4)
   property bool dragging: false
   property real liveValue: 0
-  readonly property var shownValue: dragging ? liveValue : Model.num(value)
+  // The last value a key sent: held key repeats step from it, not from a
+  // `value` the daemon has not echoed yet. Dropped shortly after.
+  property var keyValue: null
+  readonly property var shownValue: dragging ? liveValue : keyValue !== null ? keyValue : Model.num(value)
   readonly property bool hasValue: shownValue !== null
   readonly property real range: Math.max(0.0001, to - from)
   readonly property real knobSize: Style.space(14)
@@ -69,8 +77,28 @@ Item {
     return Math.max(from, Math.min(to, v))
   }
 
+  // A wheel notch or a key starts from the shown value, else the stock
+  // tick, else the bottom of the range.
+  function baseValue() {
+    return hasValue ? Number(shownValue) : (Model.num(stock) !== null ? Number(stock) : from)
+  }
+
+  function keyStep(dx) {
+    if (!active) return
+    var base = baseValue()
+    var v = snap(base + (dx < 0 ? -step : step))
+    if (v === base) return
+    keyValue = v
+    keyHold.restart()
+    moved(v)
+  }
+
+  Timer { id: keyHold; interval: 1500; onTriggered: slider.keyValue = null }
+
   implicitHeight: showRange ? Style.space(34) : Style.space(30)
   opacity: active ? 1 : 0.45
+
+  CursorRing { visible: slider.hasCursor; foreground: slider.foreground; accent: slider.accent }
 
   Text {
     id: labelText
@@ -210,6 +238,7 @@ Item {
       }
 
       onPressed: function(m) {
+        slider.keyValue = null
         slider.dragging = true
         slider.liveValue = valueFromX(m.x)
         slider.moved(slider.liveValue)
@@ -224,7 +253,7 @@ Item {
       onReleased: slider.dragging = false
       onCanceled: slider.dragging = false
       onWheel: function(w) {
-        var base = slider.hasValue ? Number(slider.shownValue) : (Model.num(slider.stock) !== null ? Number(slider.stock) : slider.from)
+        var base = slider.baseValue()
         var v = slider.snap(base + (w.angleDelta.y > 0 ? slider.step : -slider.step))
         if (v !== base) slider.moved(v)
       }

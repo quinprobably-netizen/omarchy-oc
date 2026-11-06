@@ -8,6 +8,7 @@ import qs.Commons as Commons
 //
 // `min`/`max` pin the sparkline's scale so the line's height means
 // magnitude (Sparkline falls back to the data's range without them).
+// `hasCursor` rings it as the page's keyboard cursor.
 Rectangle {
   id: tile
 
@@ -19,6 +20,7 @@ Rectangle {
   property var min: null
   property var max: null
   property bool clickable: true
+  property bool hasCursor: false
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
@@ -31,6 +33,8 @@ Rectangle {
   color: Qt.rgba(foreground.r, foreground.g, foreground.b, hot ? 0.11 : 0.06)
   Behavior on color { ColorAnimation { duration: Style.duration(120) } }
   implicitHeight: column.implicitHeight + Style.space(16)
+
+  CursorRing { visible: tile.hasCursor; baseRadius: tile.radius; foreground: tile.foreground; accent: tile.accent }
 
   Column {
     id: column

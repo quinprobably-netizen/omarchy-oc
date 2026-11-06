@@ -6,6 +6,8 @@ import qs.Ui
 // A compact labelled switch for a settings row ("Boost [on]"). The caller
 // owns the value: bind `checked` and act on `toggled(checked)`, which
 // carries the value the user asked for. Clicking the label counts too.
+// `hasCursor` rings it as the page's keyboard cursor; Enter flips it
+// (`keyActivate`), Right turns it on and Left off (`keyStep`).
 Item {
   id: toggle
 
@@ -15,6 +17,7 @@ Item {
   property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.caption
+  property bool hasCursor: false
 
   signal toggled(bool checked)
 
@@ -23,6 +26,11 @@ Item {
   implicitWidth: row.implicitWidth
   implicitHeight: row.implicitHeight
   opacity: enabled ? 1 : 0.45
+
+  function keyActivate() { toggled(!checked) }
+  function keyStep(dx) { if ((dx > 0) !== checked) toggled(dx > 0) }
+
+  CursorRing { visible: toggle.hasCursor; foreground: toggle.foreground; accent: toggle.accent }
 
   Row {
     id: row

@@ -15,6 +15,10 @@ import "components"
 //
 //   left click    open the panel (Keep/Revert for pending settings is inside)
 //   right click   cycle the favourite profiles
+//
+// In the panel: ↑/↓ walk the rail, Tab/Shift+Tab move inside a page,
+// ←/→ adjust the control under the cursor, Enter keeps pending settings or
+// activates that control, Esc closes.
 Panel {
   id: root
 
@@ -211,6 +215,19 @@ Panel {
     if (!opened) return
     cursorActive = false
     railCursor = Model.pageIndex(page)
+    clearPageCursor()
+  }
+
+  // The page's own keyboard cursor (lib/focus.js): each page keeps
+  // `cursor` (−1: none) over its `focusables`; a new page starts at −1.
+  function pageHasCursor() {
+    var p = pageLoader.item
+    return !!p && typeof p.cursor === "number" && p.cursor >= 0
+  }
+
+  function clearPageCursor() {
+    var p = pageLoader.item
+    if (p && typeof p.cursor === "number") p.cursor = -1
   }
 
   // ---- bar ---------------------------------------------------------------
@@ -271,8 +288,17 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      // Arrows walk the rail; Enter keeps pending settings; Tab is the page's.
+      // Up/Down walk the rail (and drop the page cursor). Tab and Shift+Tab
+      // move the page's cursor; while it is on a control, Left/Right adjust
+      // that control, otherwise they walk the rail too. Enter keeps pending
+      // settings, else activates the focused control. Esc closes.
       onMoveRequested: function(dx, dy) {
+        var p = pageLoader.item
+        if (dy === 0 && root.pageHasCursor() && typeof p.stepFocused === "function") {
+          p.stepFocused(dx)
+          return
+        }
+        root.clearPageCursor()
         root.cursorActive = true
         root.moveRail(dy !== 0 ? dy : dx)
       }
@@ -282,7 +308,10 @@ Panel {
       }
       onCloseRequested: root.close()
       onTabRequested: function(direction) {
-        if (pageLoader.item && typeof pageLoader.item.tabRequested === "function") pageLoader.item.tabRequested(direction)
+        if (pageLoader.item && typeof pageLoader.item.tabRequested === "function") {
+          root.cursorActive = false
+          pageLoader.item.tabRequested(direction)
+        }
       }
 
       Row {

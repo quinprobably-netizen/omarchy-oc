@@ -5,6 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
 import "../lib/fans.js" as Fans
+import "../lib/focus.js" as Focus
 import "../components"
 
 // Overview page: header with the CPU temperature, the alert banner, the
@@ -40,6 +41,18 @@ Column {
   readonly property var cpuMax: st && st.watchdog ? Model.num(st.watchdog.cpu_max_c) : null
 
   spacing: Style.space(10)
+
+  // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
+  // The tiles and the chips are one stop each; ←/→ move inside them.
+  property int cursor: -1
+  readonly property var focusables: [clearButton, heldLine, autoLine, grid, chipFlow]
+  readonly property var focused: Focus.current(focusables, cursor)
+  function tabRequested(direction) {
+    cursor = Focus.next(focusables, cursor, direction)
+    Focus.enter(Focus.current(focusables, cursor))
+  }
+  function stepFocused(dx) { Focus.step(focused, dx) }
+  function activate() { Focus.activate(focused) }
 
   // The trailing "›" every clickable line ends with (tiles draw their own).
   component Chevron: Text {
@@ -131,6 +144,7 @@ Column {
         foreground: page.fg
         fontFamily: page.fontFamily
         bordered: true
+        hasCursor: page.focused === clearButton
         onClicked: page.root.clearAlert()
       }
     }
@@ -140,9 +154,14 @@ Column {
   // The SMU keeps an earlier profile's limits when their stock values
   // could not be read back (no PM table): "Stock" above would be a lie.
   Item {
+    id: heldLine
     visible: page.alive && page.held !== ""
     width: parent.width
     implicitHeight: heldText.implicitHeight
+
+    function keyActivate() { page.root.showPage("cpu") }
+
+    CursorRing { visible: page.focused === heldLine; foreground: page.fg; accent: page.accent }
 
     Text {
       id: heldText
@@ -183,6 +202,10 @@ Column {
     radius: Style.cornerRadius
     color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, autoMouse.containsMouse ? 0.11 : 0.06)
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+
+    function keyActivate() { page.root.showPage("auto") }
+
+    CursorRing { visible: page.focused === autoLine; baseRadius: autoLine.radius; foreground: page.fg; accent: page.accent }
 
     Rectangle {
       id: autoDot
@@ -234,6 +257,13 @@ Column {
     rowSpacing: Style.space(8)
     readonly property real cell: (width - columnSpacing) / 2
 
+    // One keyboard stop: ←/→ walk the tiles in reading order, Enter opens
+    // the focused tile's page.
+    readonly property var doors: ["cpu", "gpu", "memory", "fans"]
+    property int keyIndex: 0
+    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, doors.length, dx) }
+    function keyActivate() { page.root.showPage(doors[keyIndex]) }
+
     Tile {
       width: grid.cell
       sparkHeight: Style.space(52)
@@ -241,6 +271,7 @@ Column {
       values: Model.tileSeries(page.st, page.cpu)
       min: page.cpu.min; max: page.cpu.max
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      hasCursor: page.focused === grid && grid.keyIndex === 0
       onClicked: page.root.showPage("cpu")
     }
     Tile {
@@ -250,6 +281,7 @@ Column {
       values: Model.tileSeries(page.st, page.gpu)
       min: page.gpu.min; max: page.gpu.max
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      hasCursor: page.focused === grid && grid.keyIndex === 1
       onClicked: page.root.showPage("gpu")
     }
     Tile {
@@ -259,6 +291,7 @@ Column {
       values: Model.tileSeries(page.st, page.mem)
       min: page.mem.min; max: page.mem.max
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      hasCursor: page.focused === grid && grid.keyIndex === 2
       onClicked: page.root.showPage("memory")
     }
     Tile {
@@ -268,6 +301,7 @@ Column {
       values: Model.tileSeries(page.st, page.fans)
       min: page.fans.min; max: page.fans.max
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
+      hasCursor: page.focused === grid && grid.keyIndex === 3
       onClicked: page.root.showPage("fans")
     }
   }
@@ -295,14 +329,32 @@ Column {
   }
 
   Flow {
+    id: chipFlow
     visible: page.alive
     width: parent.width
     spacing: Style.space(5)
 
+    // One keyboard stop: it starts on the active profile, ←/→ walk the
+    // chips, Enter applies the focused one. The chips are rebuilt with
+    // every status, so they are looked up when a key arrives.
+    property int keyIndex: 0
+    readonly property int keyCount: chipRepeater.count
+    readonly property bool keyEnabled: keyCount > 0
+    readonly property int keyAt: Focus.clamp(keyIndex, keyCount)
+    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, keyCount, dx) }
+    function keyActivate() { Focus.activate(chipRepeater.itemAt(keyAt)) }
+    function keyEnter() {
+      var chips = Model.profileChips(page.st)
+      for (var i = 0; i < chips.length; i++) if (chips[i].on) keyIndex = i
+    }
+
     Repeater {
+      id: chipRepeater
       model: Model.profileChips(page.st)
       Chip {
         required property var modelData
+        required property int index
+        hasCursor: page.focused === chipFlow && chipFlow.keyAt === index
         icon: modelData.icon
         text: modelData.label
         on: modelData.on

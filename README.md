@@ -21,6 +21,8 @@ Pages:
 
 Bar widget: left click opens the panel (pending settings are kept or reverted from the bar under every page, or with Enter; a click on the bar never keeps an overclock by itself); right click cycles the favourite profiles (`eco,balanced,performance` by default). It turns urgent when the daemon is offline or has an alert. Settings in `~/.config/omarchy/shell.json` (`qqq.oc` entry): `barMode` is `Temps`, `Clocks` or `Icon`; `favourites`; `socketPath`. Shell IPC: `omarchy-shell qqq.oc toggle`, `open`, `page cpu`, `keep`.
 
+Keyboard in the panel: ↑/↓ move through the pages; Tab and Shift+Tab move inside a page (a ring marks the control); ←/→ adjust it (pick an option, step a value, move a limit one step, move along the tiles, chips or rules); Enter keeps pending settings, otherwise activates it (flips a switch, presses a button, opens a tile, applies a profile chip); Esc closes.
+
 ## Install
 
 ```sh

@@ -5,6 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
 import "../lib/auto.js" as Auto
+import "../lib/focus.js" as Focus
 import "../components"
 
 // Auto page: the auto-switch toggle, the rules list (first match wins) with
@@ -139,6 +140,27 @@ Column {
 
   spacing: Style.space(8)
 
+  // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
+  // The rules and the add-rule program pills are one stop each (←/→ move
+  // inside them). A control that hides itself when activated (Add a rule,
+  // Cancel) hands the cursor to the next one.
+  property int cursor: -1
+  readonly property var focusables: [
+    autoToggle, ruleRepeater, addButton, addProfileSeg, pickFlow, cancelButton, otherwiseSeg,
+    bootToggle, watchdogToggle, cpuTripStepper, gpuTripStepper, secondsStepper, errorsToggle,
+    fallbackSeg, confirmSeg
+  ]
+  readonly property var focused: Focus.current(focusables, cursor)
+  function tabRequested(direction) {
+    cursor = Focus.next(focusables, cursor, direction)
+    Focus.enter(Focus.current(focusables, cursor))
+  }
+  function stepFocused(dx) { Focus.step(focused, dx) }
+  function activate() {
+    Focus.activate(focused)
+    if (cursor >= 0 && Focus.current(focusables, cursor) === null) cursor = Focus.next(focusables, cursor, 1)
+  }
+
   // A settings row: the label at the left edge, the control at
   // root.labelWidth like every other row in the panel.
   component SettingRow: Row {
@@ -174,12 +196,14 @@ Column {
   component Pick: Rectangle {
     id: pick
     property string label: ""
+    property bool hasCursor: false
     signal clicked()
     implicitWidth: pickText.implicitWidth + Style.space(18)
     implicitHeight: pickText.implicitHeight + Style.space(8)
     radius: height / 2
     color: pickArea.containsMouse ? Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.14) : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.06)
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    CursorRing { visible: pick.hasCursor; baseRadius: pick.radius; foreground: page.fg; accent: page.accent }
     Text {
       id: pickText
       anchors.centerIn: parent
@@ -206,7 +230,9 @@ Column {
     caption: page.caption
 
     Toggle {
+      id: autoToggle
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === autoToggle
       label: page.strings.t("auto.toggle")
       checked: page.autoOn
       enabled: page.alive
@@ -248,11 +274,33 @@ Column {
   }
 
   Repeater {
+    id: ruleRepeater
     model: page.alive ? page.rules : []
+
+    // One keyboard stop: ←/→ walk the rules, Enter opens the focused rule's
+    // profile picker; while it is open ←/→ change that rule's profile.
+    property int keyIndex: 0
+    readonly property int keyAt: Focus.clamp(keyIndex, count)
+    readonly property bool keyEnabled: count > 0
+    function keyStep(dx) {
+      var r = page.rules[keyAt]
+      if (r && page.pickingIndex === r.index) {
+        var p = Focus.optionStep(Focus.optionValues(page.profiles), r.profile, dx)
+        if (p !== null) page.request("rule-set", { index: r.index, profile: p })
+        return
+      }
+      keyIndex = Focus.moveIndex(keyIndex, count, dx)
+    }
+    function keyActivate() {
+      var r = page.rules[keyAt]
+      if (r) page.togglePick(r.index)
+    }
 
     RuleRow {
       required property var modelData
+      required property int index
       width: parent.width
+      hasCursor: page.focused === ruleRepeater && ruleRepeater.keyAt === index
       label: modelData.label
       profile: modelData.profile
       profileLabel: Model.profileLabel(modelData.profile)
@@ -274,7 +322,9 @@ Column {
     spacing: Style.space(8)
 
     Button {
+      id: addButton
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === addButton
       text: page.strings.t("auto.add")
       fontSize: Style.font.bodySmall
       foreground: page.fg
@@ -306,7 +356,9 @@ Column {
       SettingRow {
         label: page.strings.t("auto.add.profile")
         Segmented {
+          id: addProfileSeg
           anchors.verticalCenter: parent.verticalCenter
+          hasCursor: page.focused === addProfileSeg
           options: page.profiles
           value: page.addProfile
           foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -317,12 +369,24 @@ Column {
       SettingRow {
         label: page.strings.t("auto.add.when")
         Flow {
+          id: pickFlow
           width: parent.width - page.root.labelWidth - parent.spacing
           spacing: Style.space(6)
+
+          // One keyboard stop: ←/→ walk the programs, Enter adds the rule.
+          property int keyIndex: 0
+          readonly property int keyAt: Focus.clamp(keyIndex, pickRepeater.count)
+          readonly property bool keyEnabled: pickRepeater.count > 0
+          function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, pickRepeater.count, dx) }
+          function keyActivate() { Focus.activate(pickRepeater.itemAt(keyAt)) }
+
           Repeater {
+            id: pickRepeater
             model: page.matchers
             Pick {
               required property var modelData
+              required property int index
+              hasCursor: page.focused === pickFlow && pickFlow.keyAt === index
               label: modelData.label
               onClicked: page.addRule(modelData.matcher)
             }
@@ -342,6 +406,8 @@ Column {
       }
 
       Button {
+        id: cancelButton
+        hasCursor: page.focused === cancelButton
         text: page.strings.t("auto.add.cancel")
         fontSize: Style.font.caption
         foreground: page.fg
@@ -356,7 +422,9 @@ Column {
     visible: page.alive
     label: page.strings.t("auto.otherwise")
     Segmented {
+      id: otherwiseSeg
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === otherwiseSeg
       options: page.profiles
       value: page.st ? String(page.st.base || "") : ""
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -379,7 +447,9 @@ Column {
     visible: page.alive
     label: page.strings.t("auto.boot")
     Toggle {
+      id: bootToggle
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === bootToggle
       checked: !!(page.st && page.st.boot_apply)
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onToggled: function(on) { page.request("boot", { enabled: on }) }
@@ -393,7 +463,9 @@ Column {
     visible: page.alive
     label: page.strings.t("auto.watchdog")
     Toggle {
+      id: watchdogToggle
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === watchdogToggle
       checked: page.wdOn
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
       onToggled: function(on) { page.request("watchdog", { enabled: on }) }
@@ -414,6 +486,8 @@ Column {
       // temperature and the trip can never fire. A stored value above the
       // cap still shows (the note under the row says why it is moot).
       Stepper {
+        id: cpuTripStepper
+        hasCursor: page.focused === cpuTripStepper
         compact: true
         valueWidth: Style.space(38)
         label: page.strings.t("auto.watchdog.cpu")
@@ -426,6 +500,8 @@ Column {
         onChanged: function(v) { page.stepWatchdog("cpu_max_c", v) }
       }
       Stepper {
+        id: gpuTripStepper
+        hasCursor: page.focused === gpuTripStepper
         compact: true
         label: page.strings.t("auto.watchdog.gpu")
         value: Auto.watchdogShown(page.wdEdits, page.wd, "gpu_max_c")
@@ -437,6 +513,8 @@ Column {
         onChanged: function(v) { page.stepWatchdog("gpu_max_c", v) }
       }
       Stepper {
+        id: secondsStepper
+        hasCursor: page.focused === secondsStepper
         compact: true
         valueWidth: Style.space(36)
         label: page.strings.t("auto.watchdog.for")
@@ -463,7 +541,9 @@ Column {
     visible: page.alive
     label: page.strings.t("auto.watchdog.errors")
     Toggle {
+      id: errorsToggle
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === errorsToggle
       checked: !!(page.wd && page.wd.on_errors)
       enabled: page.wdOn
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily
@@ -475,7 +555,9 @@ Column {
     visible: page.alive
     label: page.strings.t("auto.watchdog.fallback")
     Segmented {
+      id: fallbackSeg
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === fallbackSeg
       options: page.fallbackProfiles
       value: page.wd ? String(page.wd.fallback || "") : ""
       enabled: page.wdOn
@@ -498,7 +580,9 @@ Column {
     visible: page.alive
     label: page.strings.t("auto.confirm")
     Segmented {
+      id: confirmSeg
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === confirmSeg
       options: Auto.CONFIRM_OPTIONS
       value: Auto.confirmValue(page.st)
       foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily

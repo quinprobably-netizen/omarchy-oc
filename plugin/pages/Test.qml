@@ -5,6 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
 import "../lib/test.js" as T
+import "../lib/focus.js" as Focus
 import "../components"
 
 // Test page: starts the daemon-run stability tests (CPU all cores, CPU per
@@ -172,6 +173,18 @@ Column {
 
   spacing: Style.space(8)
 
+  // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
+  // The kind and length pickers drop out while a test runs.
+  property int cursor: -1
+  readonly property var focusables: [kindSeg, lengthSeg, actionButton, setButton]
+  readonly property var focused: Focus.current(focusables, cursor)
+  function tabRequested(direction) {
+    cursor = Focus.next(focusables, cursor, direction)
+    Focus.enter(Focus.current(focusables, cursor))
+  }
+  function stepFocused(dx) { Focus.step(focused, dx) }
+  function activate() { Focus.activate(focused) }
+
   component Caption: Text {
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
@@ -215,6 +228,7 @@ Column {
     id: action
     property string text: ""
     property bool primary: true
+    property bool hasCursor: false
     signal clicked()
     implicitWidth: actionLabel.implicitWidth + Style.space(24)
     implicitHeight: actionLabel.implicitHeight + Style.space(12)
@@ -229,6 +243,8 @@ Column {
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
     scale: actionArea.pressed ? 0.97 : 1
     Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+
+    CursorRing { visible: action.hasCursor; baseRadius: action.radius; foreground: page.fg; accent: page.accent }
 
     Text {
       id: actionLabel
@@ -289,7 +305,9 @@ Column {
 
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("test.test") }
     Segmented {
+      id: kindSeg
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === kindSeg
       options: page.kindOptions
       value: page.shownKind
       enabled: page.alive && !page.running
@@ -305,7 +323,9 @@ Column {
 
     RowLabel { root: page.root; anchors.verticalCenter: parent.verticalCenter; text: page.strings.t("test.length") }
     Segmented {
+      id: lengthSeg
       anchors.verticalCenter: parent.verticalCenter
+      hasCursor: page.focused === lengthSeg
       options: T.LENGTHS
       value: page.running && page.run !== null ? String(page.run.seconds === null ? "" : page.run.seconds) : page.seconds
       enabled: page.alive && !page.running
@@ -326,8 +346,10 @@ Column {
   }
 
   ActionButton {
+    id: actionButton
     visible: page.alive
     x: page.controlX
+    hasCursor: page.focused === actionButton
     text: page.running
       ? page.strings.t("test.stop")
       : page.strings.t("test.start." + page.kind).arg(T.fmtLength(Number(page.seconds) || 600))
@@ -517,6 +539,7 @@ Column {
         bordered: true
         selected: !page.suggestionStaged
         enabled: !page.suggestionStaged
+        hasCursor: page.focused === setButton
         opacity: enabled ? 1 : 0.6
         onClicked: page.applySuggestion()
       }
