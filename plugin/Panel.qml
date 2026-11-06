@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -223,11 +224,13 @@ Panel {
 
   function showPage(name) {
     barCursor = -1
+    scroller.contentY = 0
     page = String(name)
     railCursor = Model.pageIndex(page)
   }
 
   function moveRail(delta) {
+    scroller.contentY = 0
     var n = Model.PAGES.length
     railCursor = (railCursor + delta + n) % n
     page = Model.PAGES[railCursor].key
@@ -313,6 +316,27 @@ Panel {
       return
     }
     if (p && typeof p.tabRequested === "function") p.tabRequested(d)
+  }
+
+  // A Keep/Revert window or an alert is urgent: bring the top into view
+  // when one appears (not for the stage bar, which appears mid-drag; the
+  // slider's own readout says "staged").
+  readonly property bool urgentCard: pending !== null || alert !== ""
+  onUrgentCardChanged: if (urgentCard) scroller.contentY = 0
+
+  // Scroll so `item` (a focused control) is inside the visible body.
+  function ensureVisible(item) {
+    if (!item || !scroller.interactive) return
+    var pt = item.mapToItem(body, 0, 0)
+    var pad = Style.space(12)
+    if (pt.y - pad < scroller.contentY) scroller.contentY = Math.max(0, pt.y - pad)
+    else if (pt.y + item.height + pad > scroller.contentY + scroller.height)
+      scroller.contentY = Math.min(scroller.contentHeight - scroller.height, pt.y + item.height + pad - scroller.height)
+  }
+  function revealCursor() {
+    var p = pageLoader.item
+    if (barCursor >= 0 || !p) { scroller.contentY = 0; return }
+    if (p.focused) ensureVisible(p.focused)
   }
 
   function pageHasCursor() {
@@ -432,114 +456,131 @@ Panel {
       onTabRequested: function(direction) {
         root.cursorActive = false
         root.tabAll(direction)
+        Qt.callLater(root.revealCursor)
       }
 
-      Row {
-        id: body
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        spacing: Style.space(12)
+      // The body scrolls when a page is taller than the screen allows (the
+      // shell caps the card at the available height). Keyboard focus and
+      // the cards that appear above the page scroll into view.
+      Flickable {
+        id: scroller
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: body.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height + 1
+        Behavior on contentY { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
-        Rail {
-          id: rail
-          pages: Model.PAGES
-          current: root.page
-          cursor: root.cursorActive ? root.railCursor : -1
-          // Level with the page title's caps; with a card or the result
-          // line above the page, level with that instead.
-          topPadding: offlineCard.visible || alertBar.shown || pendingBar.shown || stageBar.shown || root.footerText !== ""
-            ? 0 : Style.space(8)
-          foreground: root.fg
-          accent: root.accent
-          fontFamily: root.fontFamily
-          onSelected: function(name) { root.cursorActive = false; root.showPage(name) }
+        Controls.ScrollBar.vertical: Controls.ScrollBar {
+          policy: scroller.interactive ? Controls.ScrollBar.AsNeeded : Controls.ScrollBar.AlwaysOff
         }
 
-        // The cards (offline, alert, Keep/Revert, Apply) and the result
-        // line, then the page, then the key legend.
-        Column {
-          width: body.width - rail.width - body.spacing
-          spacing: Style.space(10)
+        Row {
+          id: body
+          width: scroller.width
+          spacing: Style.space(12)
 
-          // No daemon: one card above whichever page is open, with the
-          // command that starts it and the client's retry state.
-          OfflineCard {
-            id: offlineCard
-            visible: !root.alive
-            width: parent.width
-            root: root
-            reason: root.strings.t("offline.reason").arg(root.socketPath)
-            command: Model.OCD_START
-            retryText: oc.attempts > 0
-              ? root.strings.tn("offline.retry", oc.attempts).arg(Math.round(Model.RETRY_MS / 1000)).arg(oc.attempts)
-              : root.strings.t("offline.retry.plain").arg(Math.round(Model.RETRY_MS / 1000))
-            copyCursor: root.barCursorKey === "copy"
+          Rail {
+            id: rail
+            pages: Model.PAGES
+            current: root.page
+            cursor: root.cursorActive ? root.railCursor : -1
+            // Level with the page title's caps; with a card or the result
+            // line above the page, level with that instead.
+            topPadding: offlineCard.visible || alertBar.shown || pendingBar.shown || stageBar.shown || root.footerText !== ""
+              ? 0 : Style.space(8)
+            foreground: root.fg
+            accent: root.accent
+            fontFamily: root.fontFamily
+            onSelected: function(name) { root.cursorActive = false; root.showPage(name) }
           }
 
-          // The daemon's alert, on every page (a watchdog fallback can
-          // happen while any page is open).
-          AlertBar {
-            id: alertBar
-            width: parent.width
-            cursorOn: root.barCursorKey === "clear" ? "clear" : ""
-            root: root
-            onClear: root.clearAlert()
-          }
+          // The cards (offline, alert, Keep/Revert, Apply) and the result
+          // line, then the page, then the key legend.
+          Column {
+            width: body.width - rail.width - body.spacing
+            spacing: Style.space(10)
 
-          // Pending (Keep/Revert) and staged (Apply) changes sit at the top
-          // of every page, where the eye is, not under a long page.
-          PendingBar {
-            id: pendingBar
-            width: parent.width
-            cursorOn: root.barCursorKey === "keep" || root.barCursorKey === "revert" ? root.barCursorKey : ""
-            root: root
-            onKeep: root.keep()
-            onRevert: root.revert()
-          }
+            // No daemon: one card above whichever page is open, with the
+            // command that starts it and the client's retry state.
+            OfflineCard {
+              id: offlineCard
+              visible: !root.alive
+              width: parent.width
+              root: root
+              reason: root.strings.t("offline.reason").arg(root.socketPath)
+              command: Model.OCD_START
+              retryText: oc.attempts > 0
+                ? root.strings.tn("offline.retry", oc.attempts).arg(Math.round(Model.RETRY_MS / 1000)).arg(oc.attempts)
+                : root.strings.t("offline.retry.plain").arg(Math.round(Model.RETRY_MS / 1000))
+              copyCursor: root.barCursorKey === "copy"
+            }
 
-          StageBar {
-            id: stageBar
-            width: parent.width
-            cursorOn: root.barCursorKey === "discard" || root.barCursorKey === "apply" ? root.barCursorKey : ""
-            root: root
-            onApply: root.applyStaged()
-            onDiscard: root.discardStaged()
-          }
+            // The daemon's alert, on every page (a watchdog fallback can
+            // happen while any page is open).
+            AlertBar {
+              id: alertBar
+              width: parent.width
+              cursorOn: root.barCursorKey === "clear" ? "clear" : ""
+              root: root
+              onClear: root.clearAlert()
+            }
 
-          // What the last request did, next to the bars that sent it: an
-          // apply error in urgent, the daemon's message dim.
-          Text {
-            visible: root.footerText !== ""
-            width: parent.width
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: root.footerText
-            color: root.error !== "" ? root.urgent : root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
+            // Pending (Keep/Revert) and staged (Apply) changes sit at the top
+            // of every page, where the eye is, not under a long page.
+            PendingBar {
+              id: pendingBar
+              width: parent.width
+              cursorOn: root.barCursorKey === "keep" || root.barCursorKey === "revert" ? root.barCursorKey : ""
+              root: root
+              onKeep: root.keep()
+              onRevert: root.revert()
+            }
 
-          Loader {
-            id: pageLoader
-            width: parent.width
-            readonly property string src: Model.pageSource(root.page)
-            onSrcChanged: load()
-            Component.onCompleted: load()
-            function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
-          }
+            StageBar {
+              id: stageBar
+              width: parent.width
+              cursorOn: root.barCursorKey === "discard" || root.barCursorKey === "apply" ? root.barCursorKey : ""
+              root: root
+              onApply: root.applyStaged()
+              onDiscard: root.discardStaged()
+            }
 
-          // While a keyboard cursor is in use, say which keys do what; a
-          // page with nothing to Tab to (Memory) gets the short form.
-          Text {
-            visible: root.legendIntro || root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
-            width: parent.width
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: root.strings.t(root.hasFocusables() ? "keys.legend" : "keys.legend.short")
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            // What the last request did, next to the bars that sent it: an
+            // apply error in urgent, the daemon's message dim.
+            Text {
+              visible: root.footerText !== ""
+              width: parent.width
+              wrapMode: Text.Wrap
+              textFormat: Text.PlainText
+              text: root.footerText
+              color: root.error !== "" ? root.urgent : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+
+            Loader {
+              id: pageLoader
+              width: parent.width
+              readonly property string src: Model.pageSource(root.page)
+              onSrcChanged: load()
+              Component.onCompleted: load()
+              function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
+            }
+
+            // While a keyboard cursor is in use, say which keys do what; a
+            // page with nothing to Tab to (Memory) gets the short form.
+            Text {
+              visible: root.legendIntro || root.pageHasCursor() || root.barCursor >= 0 || root.cursorActive
+              width: parent.width
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: root.strings.t(root.hasFocusables() ? "keys.legend" : "keys.legend.short")
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
           }
         }
       }
