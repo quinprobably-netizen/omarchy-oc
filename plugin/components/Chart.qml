@@ -182,10 +182,14 @@ Rectangle {
           }
           ctx.strokeStyle = rgba(c, 1)
           ctx.lineWidth = lineWidth
-          ctx.lineJoin = "round"
+          // Sub-pixel jitter on a flat line (1 W on a 180 W band) stroked
+          // with round joins beads into dots: snap the stroke to half pixels
+          // and use miter joins so a flat series draws as a clean hairline.
+          ctx.lineJoin = "miter"
           ctx.beginPath()
-          ctx.moveTo(xOf(seg.start), yOf(Number(bridged[seg.start])))
-          for (var m = seg.start + 1; m <= seg.end; m++) ctx.lineTo(xOf(m), yOf(Number(bridged[m])))
+          var snap = function(y) { return Math.round(y) + 0.5 }
+          ctx.moveTo(xOf(seg.start), snap(yOf(Number(bridged[seg.start]))))
+          for (var m = seg.start + 1; m <= seg.end; m++) ctx.lineTo(xOf(m), snap(yOf(Number(bridged[m]))))
           ctx.stroke()
         }
       }

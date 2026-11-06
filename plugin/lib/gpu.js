@@ -167,7 +167,8 @@ function clockNote(which, value, stock, set, texts) {
   var s = num(stock), v = num(value)
   if (s === null) return ""
   var stockValue = String(t.stockValue || "%1 stock").replace("%1", fmt(s, 0, " MHz"))
-  if (v === s) return t.stock || "stock"
+  // Untouched, in the CPU page's words: the driver's own top or floor.
+  if (v === s) return which === "min" ? (t.driverDefault || "driver default") : (t.driverMax || "driver max")
   if (v === null || set) return stockValue
   return which === "min" ? (t.floor || "firmware floor") : (t.ceiling || "firmware ceiling")
 }

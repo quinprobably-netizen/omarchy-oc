@@ -479,13 +479,6 @@ Column {
     onChanged: function(v) { page.tabKey = v }
   }
 
-  // A role with several curves (the case fans, the GPU fan) runs at the
-  // highest of them: one dim line under the tabs says so.
-  Hint {
-    visible: page.fansAlive && page.followsText !== ""
-    text: page.followsText
-  }
-
   // The curve is fed omarchy-fand's smoothed temperature (with
   // hysteresis), which trails the sensor the header shows; the editor
   // marks both so the two readings never look like a disagreement.
@@ -512,6 +505,9 @@ Column {
       ? page.strings.t("fans.curve.hint.fork").arg(Fans.profileLabel(page.fst))
       : page.strings.t("fans.curve.hint"))
       + (page.stopText !== "" ? " " + page.stopText : "")
+      // A role with several curves runs at the highest of them; said here,
+      // in the explanatory slot, rather than as a line above the plot.
+      + (page.followsText !== "" ? " " + page.followsText + "." : "")
   }
 
   // ---- actions ----

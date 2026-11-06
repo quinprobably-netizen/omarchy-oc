@@ -15,6 +15,9 @@ var CONFIRM_OPTIONS = [
 
 // Mirrors the clamps in the daemon's "watchdog" request.
 var WATCHDOG_BOUNDS = { cpu_max_c: [60, 105], gpu_max_c: [60, 110], seconds: [1, 120] }
+// The hold the one-click watchdog fix sets with a trip at Tjmax: long
+// enough that a stress test running at the throttle point doesn't trip it.
+var SAFE_HOLD_S = 30
 
 var BUILTIN_MATCHERS = [
   { matcher: "steam-game", label: "Any Steam game" },
@@ -237,6 +240,7 @@ function rulesHint(st) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    SAFE_HOLD_S: SAFE_HOLD_S,
     NAME_MAX: NAME_MAX, CONFIRM_OPTIONS: CONFIRM_OPTIONS, WATCHDOG_BOUNDS: WATCHDOG_BOUNDS, BUILTIN_MATCHERS: BUILTIN_MATCHERS,
     ruleLabel: ruleLabel, ruleRows: ruleRows, matcherOptions: matcherOptions, listChanged: listChanged,
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,

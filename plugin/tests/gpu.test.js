@@ -306,9 +306,10 @@ test("clockSet / clockNote: reset only while the profile (or an edit) sets the c
   assert.equal(G.clockSet("max", {}, null, { "gpu.max_mhz": 2000 }), true)
   const texts = { stock: "stock", stockValue: "%1 stock", floor: "firmware floor", ceiling: "firmware ceiling" }
   // At stock: "stock".
-  assert.equal(G.clockNote("max", 2400, 2400, false, texts), "stock")
-  assert.equal(G.clockNote("max", 2400, 2400, true, texts), "stock", "set to the stock value is still stock")
+  assert.equal(G.clockNote("max", 2400, 2400, false, texts), "driver max")
+  assert.equal(G.clockNote("max", 2400, 2400, true, texts), "driver max", "set to the stock value reads like untouched")
   // The firmware lifted the floor off rpe on its own: "firmware floor".
+  assert.equal(G.clockNote("min", 650, 650, false, texts), "driver default", "the floor in the CPU page's words")
   assert.equal(G.clockNote("min", 700, 650, false, texts), "firmware floor")
   assert.equal(G.clockNote("max", 2200, 2400, false, texts), "firmware ceiling")
   // The profile sets it off stock: the stock value it moved from.

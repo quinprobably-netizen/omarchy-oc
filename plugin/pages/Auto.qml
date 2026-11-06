@@ -624,13 +624,27 @@ Column {
       fontFamily: page.fontFamily
       bordered: true
       enabled: page.wdOn
-      onClicked: page.stepWatchdog("cpu_max_c", page.cpuThrottleC)
+      // One click sets the whole fix: the trip at the throttle point and a
+      // hold long enough that a stress test at Tjmax doesn't trip it.
+      onClicked: {
+        page.stepWatchdog("cpu_max_c", page.cpuThrottleC)
+        if (Number(Auto.watchdogShown(page.wdEdits, page.wd, "seconds")) < Auto.SAFE_HOLD_S)
+          page.stepWatchdog("seconds", Auto.SAFE_HOLD_S)
+      }
     }
   }
 
   Note {
     visible: page.alive && page.cpuTripAbove
     text: page.strings.t("auto.watchdog.cpu.at").arg(page.cpuThrottleC)
+    opacity: page.wdOn ? 1 : 0.45
+  }
+
+  // The GPU half gets no such check: xe reports no throttle temperature,
+  // so the panel says so rather than inventing one.
+  Note {
+    visible: page.alive
+    text: page.strings.t("auto.watchdog.gpu.note")
     opacity: page.wdOn ? 1 : 0.45
   }
 

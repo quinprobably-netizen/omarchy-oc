@@ -372,6 +372,7 @@ Column {
     width: parent.width
     text: page.strings.t("overview.profiles")
     hint: page.strings.t("overview.profiles.hint")
+    legend: page.strings.t("overview.profiles.legend")
   }
 
   Flow {

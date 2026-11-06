@@ -237,7 +237,7 @@ Column {
       color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.04)
 
       // The current value level with the line's end, in a column the line
-      // stops short of; "100 %" in the top-left corner, clear of it.
+      // stops short of; "100 %" at the top of the same column.
       readonly property var end: Mem.ramEnd(page.ramSeries)
       readonly property real scaleWidth: endText.implicitWidth + Style.space(6)
 
@@ -255,16 +255,22 @@ Column {
         color: page.root.dataColor
       }
 
-      // Hidden while the line's start runs up into the corner (RAM near
-      // full): the end label then carries the scale.
+      // The scale top like the Overview tiles: a faint rule at 100 % with
+      // "100 %" at its right end, in the value column. Hidden when the
+      // current value sits up there (the end label then carries the scale).
+      Rectangle {
+        anchors.left: ramLine.left
+        anchors.right: ramLine.right
+        y: Math.round(ramLine.y + 1.5)
+        height: 1
+        color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
+      }
       Text {
         id: ceilingText
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.leftMargin: Style.space(4)
-        anchors.topMargin: Style.space(2)
-        readonly property real clearBelow: 100 * (ramLine.y + ramLine.height - 1.5 - (y + height)) / (ramLine.height - 3)
-        visible: Mem.peakIn(page.ramSeries, 0, (x + width) / Math.max(1, ramLine.width)) < clearBelow
+        visible: historyBand.end === null || historyBand.end.value < 75
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(3)
+        y: Math.round(Math.max(0, ramLine.y + 1.5 - height / 2))
         textFormat: Text.PlainText
         text: page.strings.t("memory.history.ceiling")
         color: page.dim

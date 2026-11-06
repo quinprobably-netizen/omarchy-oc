@@ -12,6 +12,10 @@ Item {
   property string text: ""
   property string hint: ""
   property color hintColor: root.dim
+  // An optional legend after the hint: a small ring in `legendColor` and
+  // its text ("○ risky, never kept"), so the key matches the mark it explains.
+  property string legend: ""
+  property color legendColor: root.urgent
 
   implicitHeight: Math.max(label.implicitHeight, hintText.implicitHeight) + Style.space(12)
 
@@ -31,7 +35,8 @@ Item {
     id: hintText
     anchors.left: label.right
     anchors.leftMargin: Style.space(10)
-    anchors.right: parent.right
+    anchors.right: legendRow.visible ? legendRow.left : parent.right
+    anchors.rightMargin: legendRow.visible ? Style.space(6) : 0
     anchors.baseline: label.baseline
     horizontalAlignment: Text.AlignRight
     elide: Text.ElideRight
@@ -40,5 +45,30 @@ Item {
     color: sec.hintColor
     font.family: sec.root.fontFamily
     font.pixelSize: Style.font.caption
+  }
+
+  Row {
+    id: legendRow
+    visible: sec.legend !== ""
+    anchors.right: parent.right
+    anchors.verticalCenter: hintText.verticalCenter
+    spacing: Style.space(4)
+    Rectangle {
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(8)
+      height: width
+      radius: width / 2
+      color: "transparent"
+      border.width: Math.max(1, Style.space(1.5))
+      border.color: sec.legendColor
+    }
+    Text {
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: sec.legend
+      color: sec.hintColor
+      font.family: sec.root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
   }
 }

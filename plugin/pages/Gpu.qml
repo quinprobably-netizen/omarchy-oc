@@ -65,7 +65,8 @@ Column {
   // clockNote).
   readonly property var noteTexts: ({
     stock: strings.t("gpu.stock"), stockValue: strings.t("gpu.stock.value"), now: strings.t("gpu.power.now"),
-    floor: strings.t("gpu.clock.floor"), ceiling: strings.t("gpu.clock.ceiling")
+    floor: strings.t("gpu.clock.floor"), ceiling: strings.t("gpu.clock.ceiling"),
+    driverMax: strings.t("cpu.clock.driver_max"), driverDefault: strings.t("cpu.clock.driver_default")
   })
 
   // Every control goes through root.edit: safe values live, risky staged.

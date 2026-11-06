@@ -126,8 +126,8 @@ test("profileOptions with icons: a built-in gets the Overview chip's glyph in fr
 
 test("the watchdog's strings: the broken CPU trip line, its fix, and what an error is", () => {
   const strings = require("../i18n/en.json")
-  assert.equal(strings["auto.watchdog.cpu.cant"].replace("%1", A.CPU_TJMAX_C), "CPU trip can't fire: the CPU holds 95 °C")
-  assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C")
+  assert.equal(strings["auto.watchdog.cpu.cant"].replace("%1", A.CPU_TJMAX_C), "Can't fire: the CPU holds 95 °C")
+  assert.equal(strings["auto.watchdog.cpu.set"].replace("%1", A.CPU_TJMAX_C), "Set 95 °C · 30 s")
   assert.match(strings["auto.watchdog.cpu.at"], /^At %1 °C it trips on sustained full load/)
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
   assert.equal(strings["auto.watchdog.errors.hint"], "MCE or GPU reset under an overclock")
@@ -166,7 +166,7 @@ test("rulesHint: 'off' only when rules exist but Auto is off", () => {
 test("boot vocabulary: kept, never confirmed, with the caption saying what kept means", () => {
   const strings = require("../i18n/en.json")
   assert.equal(strings["auto.boot.hint"], "kept profiles only")
-  assert.equal(strings["auto.boot.note"], "Kept means it survived a Keep/Revert window, not a stress test.")
+  assert.equal(strings["auto.boot.note"], "Kept: survived a Keep/Revert window, not a stress test.")
   for (const k of Object.keys(strings)) {
     if (k.indexOf("auto.") === 0) assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
   }
