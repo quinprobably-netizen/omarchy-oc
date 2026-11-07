@@ -261,7 +261,7 @@
   "fans.bios": "Hand fans to BIOS",
   "fans.bios.info": "Hand fans to BIOS gives the fans to the motherboard's own curve; off puts them back on the selected curve.",
   "fans.fans.info": "Pick a fan to edit the curve it follows; the case fans share theirs. The picked fan shows its rpm and the duty (%) omarchy-fand commands. Hover a fan for the temperatures it follows and its speed against its maximum.",
-  "fans.caption.fork": "edits save as %1",
+  "fans.caption.fork": "edits save a copy as %1",
   "fans.caption.own": "edits save to %1",
   "fans.caption.it": "edits save to it",
   "fans.caption.active": "%1 active",
@@ -288,7 +288,7 @@
   "auto.add.loading": "Looking at running programs…",
   "auto.add.noprocs": "The daemon could not list running programs; pick a built-in matcher.",
   "auto.rule.remove": "Remove this rule",
-  "auto.watchdog.fallback.hint": "CPU power limits stay until reboot · Curve Optimizer and GPU revert",
+  "auto.watchdog.fallback.hint": "power limits stay until reboot",
   "auto.watchdog.gpu.note": "The GPU trip is active; xe reports no throttle point.",
   "auto.health.mce": "%1 MCE",
   "auto.health.gpu": {

@@ -408,7 +408,7 @@ impl Core {
         };
         if let Some((p, origin)) = target {
             match self.apply_profile(&p, origin) {
-                Ok(_) => self.message = format!("Applied \"{p}\" at start"),
+                Ok(_) => self.message = start_message(&p, origin),
                 Err(e) if origin == Origin::Resume => {
                     // Still on the hardware if `restore` did not run.
                     let _ = self.apply_tune(&Tune::default());
@@ -1752,9 +1752,29 @@ pub fn restore_smu(dev: &dyn SmuIo, paths: &Paths) -> Vec<String> {
     out
 }
 
+/// The message after the daemon applied a profile as it started: "at boot"
+/// for the boot profile; for the profile that was active before the daemon
+/// restarted within the same boot, "again after a restart" (it was not a
+/// boot). The panel shows the quoted name as its label ("Applied Perf at
+/// boot").
+fn start_message(profile: &str, origin: Origin) -> String {
+    if origin == Origin::Resume {
+        format!("Applied \"{profile}\" again after a restart")
+    } else {
+        format!("Applied \"{profile}\" at boot")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_message_says_boot() {
+        assert_eq!(start_message("performance", Origin::Boot), "Applied \"performance\" at boot");
+        assert_eq!(start_message("max", Origin::Resume), "Applied \"max\" again after a restart");
+        assert!(!start_message("performance", Origin::Boot).contains("at start"));
+    }
 
     fn p(comm: &str, cmd: &str) -> Proc {
         Proc { comm: comm.into(), argv0: cmd.split(' ').next().unwrap_or("").rsplit('/').next().unwrap_or("").into(), cmdline: cmd.into(), gamemode: false }

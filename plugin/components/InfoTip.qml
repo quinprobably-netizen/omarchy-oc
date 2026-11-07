@@ -3,7 +3,8 @@ import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
 
-// The one place help prose lives: a small dim "?" that shows `text` on
+// The one place help prose lives: a small "?" in dim (root.dim, not the
+// fainter dim2, so it is findable) that shows `text` on
 // hover, or while the panel holds it open for the keyboard ("?" on a
 // focused control; lib/focus.js helpFor picks the tip). Pages put
 // explanations here instead of on screen, so what is on screen is data
@@ -27,7 +28,7 @@ Item {
     anchors.centerIn: parent
     textFormat: Text.PlainText
     text: "?"
-    color: area.containsMouse || tip.keyOpen ? tip.root.fg : tip.root.dim2
+    color: area.containsMouse || tip.keyOpen ? tip.root.fg : tip.root.dim
     font.family: tip.root.fontFamily
     font.pixelSize: Style.font.caption
     font.bold: true

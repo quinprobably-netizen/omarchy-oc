@@ -519,12 +519,33 @@ test("round 11 copy: the split trip captions stay one line, the counts pluralise
   assert.ok(strings["auto.add.neverkept"].length <= 30)
 })
 
-test("limitsNoteShown: only when the active profile sets SMU power limits and stock is unknown", () => {
+test("limitsNoteShown: whenever any profile sets SMU power limits and stock is unknown", () => {
   const mk = (smu, stock) => ({ caps: { smu: true }, smu: { stock }, active: "max", profiles: [{ name: "max", tune: { smu } }] })
   assert.equal(A.limitsNoteShown(mk({ fast_w: 90 }, null)), true)
   assert.equal(A.limitsNoteShown(mk({ co_all: -10 }, null)), false, "Curve Optimizer reverts")
   assert.equal(A.limitsNoteShown(mk({ fast_w: 90 }, { fast_w: 80 })), false)
   assert.equal(A.limitsNoteShown(null), false)
+  // This machine: Perf active (no SMU limits), Max sets PPT: the caption
+  // shows, since the watchdog may fall back from Max.
+  const here = { caps: { smu: true, pm_table: false }, smu: { stock: null }, active: "performance",
+    profiles: [{ name: "performance", tune: { cpu: {} } }, { name: "max", tune: { smu: { fast_w: 120, slow_w: 120 } } }] }
+  assert.equal(A.limitsNoteShown(here), true, "any profile, not only the active one")
+  assert.equal(A.activeSetsSmuLimits(here), false)
+  assert.equal(A.anySetsSmuLimits(here), true)
+  assert.equal(A.limitsNoteShown({ ...here, profiles: [here.profiles[0]] }), false, "no profile sets them")
+  assert.equal(A.setsSmuLimits({ tune: { smu: { tdc_a: 80 } } }), true, "TDC/EDC/Tctl stick too")
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["auto.watchdog.fallback.hint"], "power limits stay until reboot")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
+  assert.match(page, /text: page\.strings\.t\("safety\.watchdog\.fallback"\)\s*hint: page\.limitsStick \? page\.strings\.t\("auto\.watchdog\.fallback\.hint"\)/)
+})
+
+test("the watchdog card sits in the content column, its rows inset inside it", () => {
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
+  const card = page.slice(page.indexOf("id: card"), page.indexOf("id: cardBody") + 200)
+  assert.ok(!/wellBleed|-card\.bleed/.test(card), "no bleed past the column")
+  assert.match(card, /Rectangle \{\s*width: card\.width/)
+  assert.match(card, /id: cardBody\s*x: card\.hpad\s*width: card\.width - 2 \* card\.hpad/)
 })
 
 test("errorsLine: the kernel's counts since boot under the hardware-error row, urgent above 0", () => {
@@ -546,10 +567,13 @@ test("errorsLine: the kernel's counts since boot under the hardware-error row, u
 test("revertHint: power limits stay until reboot only when the chip cannot read its stock limits", () => {
   const words = { "safety.revert.hint": "unless you press Keep", "safety.revert.hint.limits": "power limits stay until reboot" }
   const t = (k) => words[k]
-  // Each fact holds together (no-break spaces): a narrow row breaks after the "·".
+  // One fact per line, each held together (no-break spaces): no "·" left
+  // dangling at the end of the first line.
   const h = (st) => A.revertHint(t, st).replace(/\u00a0/g, " ")
-  assert.equal(h({ caps: { smu: true, pm_table: false }, smu: { stock: null } }), "unless you press Keep · power limits stay until reboot")
-  assert.equal(A.revertHint(t, { caps: { smu: true }, smu: { stock: null } }).split(" ").length, 3, "breakable only around the ·")
+  assert.equal(h({ caps: { smu: true, pm_table: false }, smu: { stock: null } }), "unless you press Keep\npower limits stay until reboot")
+  assert.equal(A.revertHint(t, { caps: { smu: true }, smu: { stock: null } }).split(" ").length, 1, "no breakable space inside a fact")
+  assert.ok(!/·/.test(A.revertHint(t, { caps: { smu: true }, smu: { stock: null } })), "no joining dot")
+  assert.equal(A.monoFigures("a\nb", "M"), "a<br>b", "the line break survives StyledText")
   assert.equal(h({ caps: { smu: true, pm_table: true }, smu: { stock: { fast_w: 88 } } }), "unless you press Keep")
   assert.equal(h({ caps: { smu: false } }), "unless you press Keep")
   assert.equal(h(null), "unless you press Keep")

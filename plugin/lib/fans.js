@@ -277,15 +277,16 @@ function fanCount(n) {
   return (k < COUNT_WORDS.length ? COUNT_WORDS[k] : String(k)) + (k === 1 ? " fan" : " fans")
 }
 
-// Under the title: the curve actually running (`cs`, Model.fanCurveState)
-// and where it comes from, the same name Home shows, then where an edit
-// goes (the CPU and GPU pages' edit notice, here in the subtitle):
-//   "Cool curve · from Perf · edits save as Custom"   a built-in sets it
-//   "Cool curve · Perf active · edits save as Custom"  a preset the active
-//                                    built-in leaves alone
-//   "Cool curve · from co-test · edits save to it"    the owner's profile
+// Under the title, one line in the CPU and GPU pages' words: the curve
+// actually running (`cs`, Model.fanCurveState), the same name Home shows,
+// the active profile ("Perf active"), then where an edit goes (their edit
+// notice, here in the subtitle):
+//   "Cool curve · Perf active · edits save a copy as Custom"   a built-in
+//                                    is active (whether or not it set the
+//                                    curve)
+//   "Cool curve · co-test active · edits save to it"   the owner's profile
 //   "Custom curve · hand-edited · edits save to it"   the profile's own curve
-//   "Edited curve · not in a profile · edits save as Custom"
+//   "Edited curve · not in a profile · edits save a copy as Custom"
 //                                    omarchy-fand's custom slot with no
 //                                    profile behind it
 //   "BIOS control"                   the board runs the fans (no notice)
@@ -294,33 +295,45 @@ function fanCount(n) {
 // (lib/cpu.js's view: a built-in `active` forks into `target`); null
 // leaves the notice out. `words` {fork, own, it, active} are en.json's
 // fans.caption.* templates; English when absent.
-var CAPTION_WORDS = { fork: "edits save as %1", own: "edits save to %1", it: "edits save to it", active: "%1 active" }
+var CAPTION_WORDS = { fork: "edits save a copy as %1", own: "edits save to %1", it: "edits save to it", active: "%1 active" }
 function caption(st, alive, cs, edit, words) {
   if (!st || !alive) return "Offline"
   var c = cs || {}
   var busy = st.calibration ? " · " + calibrationWord(st) : ""
   if (st.mode === "auto" || c.kind === "bios") return "BIOS control" + busy
   var name = c.name ? plain(c.name) : profileShort(st)
+  var active = captionActive(c, edit)
   var from = c.kind === "own" ? " · hand-edited"
     : c.kind === "edited" ? " · not in a profile"
-    : c.setBy ? " · from " + plain(c.setBy) : ""
+    : active !== "" ? " · " + captionWord(words, "active").replace("%1", active) : ""
   return name + " curve" + from + editNotice(c, edit, words) + busy
 }
 
-// The caption's edit notice, " · edits save as Custom"; "" without an
-// edit target. A preset the active profile does not set names the active
-// profile first (nothing else on the line does); when the line already
-// names the profile edits save to, "edits save to it".
+function captionWord(words, k) {
+  var w = words || {}
+  return String(w[k] || CAPTION_WORDS[k])
+}
+
+// The profile a preset line names as active: the one that chose the curve
+// (fanCurveState's `setBy`, the active profile), else the edit view's
+// active profile; "" for none.
+function captionActive(cs, edit) {
+  var c = cs || {}
+  if (c.kind !== "preset") return ""
+  if (c.setBy) return plain(c.setBy)
+  return edit && edit.active ? plain(edit.active) : ""
+}
+
+// The caption's edit notice, " · edits save a copy as Custom"; "" without
+// an edit target. When the line already names the profile edits save to,
+// "edits save to it".
 function editNotice(cs, edit, words) {
   if (!edit || !edit.target) return ""
   var c = cs || {}
-  var w = words || {}
-  var word = function(k) { return String(w[k] || CAPTION_WORDS[k]) }
-  var target = plain(edit.target), active = plain(edit.active || "")
-  var lead = c.kind === "preset" && !c.setBy && active !== "" ? " · " + word("active").replace("%1", active) : ""
-  if (edit.fork) return lead + " · " + word("fork").replace("%1", target)
-  var named = c.kind === "own" || (c.kind === "preset" && !!c.setBy) ? plain(c.setBy || "") : lead !== "" ? active : ""
-  return lead + " · " + (named === target ? word("it") : word("own").replace("%1", target))
+  var target = plain(edit.target)
+  if (edit.fork) return " · " + captionWord(words, "fork").replace("%1", target)
+  var named = c.kind === "own" ? plain(c.setBy || "") : captionActive(c, edit)
+  return " · " + (named === target ? captionWord(words, "it") : captionWord(words, "own").replace("%1", target))
 }
 
 function calibrationWord(st) {
@@ -898,14 +911,15 @@ function tuningOf(t) {
   return out
 }
 
-// The Smoothing section's summary, "up 3 s · down 20 s · hold 2 °C", as
-// Segments parts; [] without a tuning.
+// The Smoothing section's summary in its controls' words ("Speed up over",
+// "Slow down over", "Ignore drops under"): "speed up 3 s · slow down 20 s ·
+// ignore < 2 °C", as Segments parts; [] without a tuning.
 function smoothingParts(tuning) {
   var t = tuningOf(tuning)
   if (!t) return []
   var up = secondsText(smoothSeconds(t.ramp_up)).split(" "), down = secondsText(smoothSeconds(t.ramp_down)).split(" ")
-  return [["up", "w"], [up[0], "n"], [up[1], "w"], ["·", "h"], ["down", "w"], [down[0], "n"], [down[1], "w"], ["·", "h"],
-    ["hold", "w"], [String(Math.round(t.hysteresis)), "n"], ["°C", "w"]]
+  return [["speed up", "w"], [up[0], "n"], [up[1], "w"], ["·", "h"], ["slow down", "w"], [down[0], "n"], [down[1], "w"], ["·", "h"],
+    ["ignore <", "w"], [String(Math.round(t.hysteresis)), "n"], ["°C", "w"]]
 }
 
 // `tuning` with one setting changed: a rate given as a sweep time

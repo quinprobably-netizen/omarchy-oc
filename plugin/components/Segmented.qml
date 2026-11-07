@@ -4,13 +4,11 @@ import qs.Commons as Commons
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 
-// A pick-one strip: a dim pill with the chosen segment filled.
-//
-// The selected marker is the panel's one in-page "selected" look, shared
-// with CurveTabs (the Fans curve tabs and the Test page's tabs): the
-// chosen option's own surface (here the selected fill; a tab's is its
-// card), its label in fg at DemiBold, and a 2 px accent bar under the
-// label, as wide as the label. Unselected labels are dim.
+// A pick-one strip, one look everywhere (the CPU and GPU pages', the
+// Safety revert window's, the Test page's "Run for"): an outlined strip (a
+// hairline, no fill) whose chosen segment is an accent-filled chip, its
+// label in the accent at DemiBold. Unselected labels are dim. The accent
+// bar under a label is the tabs' marker (CurveTabs) only, never a strip's.
 //
 // `options` is a string[] (label == value) or an array of {value, label}
 // (and `warn`, drawn only with `warnMarks`).
@@ -44,10 +42,9 @@ Rectangle {
   property real stripHeight: Style.space(Tokens.BUTTON_HEIGHT)
   property string figureFamily: Style.font.family
   readonly property real shownHeight: stripHeight > 0 ? stripHeight : Style.space(Tokens.BUTTON_HEIGHT)
-  // The CPU and GPU pages' look: an outlined strip (a hairline, no fill),
-  // the chosen segment a faint accent fill with its label in the accent
-  // (no bar under it).
-  property bool outlined: false
+  // Every strip draws the one look above; kept so callers that still set
+  // it (the CPU and GPU pages) need no change. It changes nothing.
+  property bool outlined: true
 
   signal changed(string value)
 
@@ -66,8 +63,6 @@ Rectangle {
 
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property int pad: Style.space(2)
-  // The selected marker's thickness (CurveTabs uses the same).
-  readonly property real markHeight: Math.max(2, Style.space(2))
   FontMetrics { id: figureMetrics; font.family: seg.figureFamily !== "" ? seg.figureFamily : seg.fontFamily; font.pixelSize: seg.fontSize }
   FontMetrics { id: wordMetrics; font.family: seg.fontFamily; font.pixelSize: seg.fontSize }
   readonly property real partsAscent: Math.max(figureMetrics.ascent, wordMetrics.ascent)
@@ -83,8 +78,8 @@ Rectangle {
   implicitWidth: row.implicitWidth + pad * 2
   implicitHeight: row.implicitHeight + pad * 2
   radius: Style.cornerRadius
-  color: outlined ? "transparent" : Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.REST_FILL)
-  border.width: outlined ? 1 : 0
+  color: "transparent"
+  border.width: 1
   border.color: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.LINE_ALPHA * 1.6)
   opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
@@ -112,9 +107,9 @@ Rectangle {
         implicitWidth: labelRow.implicitWidth + Style.space(16)
         implicitHeight: seg.shownHeight - 2 * seg.pad
         radius: seg.radius > 0 ? Math.max(2, seg.radius - seg.pad) : 0
-        color: on ? (seg.outlined ? Qt.rgba(seg.accent.r, seg.accent.g, seg.accent.b, 0.16) : Style.selectedFillFor(seg.foreground, seg.accent))
-          // On the strip's rest fill: the sum reads as the hover fill.
-          : mouse.containsMouse ? Qt.rgba(seg.foreground.r, seg.foreground.g, seg.foreground.b, Tokens.HOVER_FILL - Tokens.REST_FILL)
+        // The chosen one an accent-filled chip; a hovered one the hover fill.
+        color: on ? Qt.rgba(seg.accent.r, seg.accent.g, seg.accent.b, 0.16)
+          : mouse.containsMouse ? Qt.rgba(seg.foreground.r, seg.foreground.g, seg.foreground.b, Tokens.HOVER_FILL)
           : "transparent"
 
         Behavior on color { ColorAnimation { duration: Style.duration(120) } }
@@ -132,7 +127,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: seg.labelOf(cell.modelData)
-            color: cell.on ? (seg.outlined ? seg.accent : seg.foreground) : seg.dim
+            color: cell.on ? seg.accent : seg.dim
             font.family: seg.fontFamily
             font.pixelSize: seg.fontSize
             font.weight: cell.on ? Font.DemiBold : Font.Normal
@@ -151,7 +146,7 @@ Rectangle {
                 y: seg.partsAscent - (figure ? figureMetrics.ascent : wordMetrics.ascent)
                 textFormat: Text.PlainText
                 text: modelData.text
-                color: cell.on ? (seg.outlined ? seg.accent : seg.foreground) : seg.dim
+                color: cell.on ? seg.accent : seg.dim
                 font.family: figure ? seg.figureFamily : seg.fontFamily
                 font.pixelSize: seg.fontSize
                 font.weight: cell.on ? Font.DemiBold : Font.Normal
@@ -168,18 +163,6 @@ Rectangle {
             border.width: Math.max(1, Style.space(1.5))
             border.color: seg.urgent
           }
-        }
-
-        // The selected marker: an accent bar under the label (CurveTabs
-        // draws the same one).
-        Rectangle {
-          visible: cell.on && !seg.outlined
-          anchors.horizontalCenter: labelRow.horizontalCenter
-          y: Math.min(cell.height - height - Style.space(1), labelRow.y + labelRow.height + Style.space(1))
-          width: labelRow.width
-          height: seg.markHeight
-          radius: height / 2
-          color: seg.accent
         }
 
         MouseArea {

@@ -19,12 +19,12 @@ import "../lib/tokens.js" as Tokens
 // the active profile's own curve (a live edit: a built-in forks into
 // Custom on the first edit), which the daemon runs through omarchy-fand.
 //
-// The live operating point is a small dot on the curve (over the handles)
-// with a dashed line, labelled beside it ("48 °C → 43 %", `liveParts`)
-// below-right, where a curve that never falls leaves room (above-left when
-// that leaves the plot: Fans.liveLabelPos). The curve line is a data mark,
-// neutral (`dataColor`, fg); the handles are controls, ringed in the
-// accent. The
+// The live operating point is a small dim filled diamond where the dashed
+// line meets the curve (over the handles, a shape no handle has), labelled
+// beside it ("48 °C → 43 %", `liveParts`) below-right, where a curve that
+// never falls leaves room (above-left when that leaves the plot:
+// Fans.liveLabelPos). The curve line is a data mark, neutral (`dataColor`,
+// fg); the handles are controls, accent-ringed circles. The
 // ticks ("100%", "40°") and the readout follow the type rule: figures in
 // the mono (`fontFamily`), units and words in the sans (`sansFamily`).
 Item {
@@ -52,6 +52,8 @@ Item {
   // cursor filled); the curve line is a data mark in `dataColor`, neutral.
   property color accent: Commons.Color.accent
   property color dataColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.82)
+  // The live operating point's marker: dim, as the readout beside it.
+  property color liveColor: labelColor
   // The live operating point's label: Segments parts ("48 °C → 43 %",
   // Fans.liveParts; [] for none) and its tooltip.
   property var liveParts: []
@@ -305,24 +307,26 @@ Item {
     }
   }
 
-  // The live operating point's dot: drawn over the handles (a later
-  // sibling), so it stays visible when the curve is read right at or next
-  // to a point; small (6 px) and solid fg, with a thin ring in the chart's
-  // surface colour, so it never merges with a handle's ring. Under the
-  // readout, and it takes no input.
+  // The live operating point: a small diamond (a 7 px square turned 45°,
+  // smaller across than a handle) filled in the dim `liveColor`, on the
+  // dashed line where it meets the curve. Clearly not a handle (those are accent-ringed circles), and
+  // drawn over them (a later sibling) with a thin edge in the chart's
+  // surface colour, so it stays readable when the curve is read right at
+  // or next to a point. Under the readout, and it takes no input.
   Rectangle {
     id: liveDot
     readonly property real at: Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp))
     readonly property real cx: root.xOf(at)
     readonly property real cy: root.yOf(visible ? Fans.interp(root.shown, root.currentTemp) : 0)
     visible: isFinite(root.currentTemp) && root.shown.length > 0
-    width: Style.space(6) + 2 * border.width
+    width: Style.space(7)
     height: width
-    radius: width / 2
+    rotation: 45
+    antialiasing: true
     x: cx - width / 2
     y: cy - height / 2
-    color: root.foreground
-    border.width: Math.max(1, Math.round(Style.space(2) * 0.75))
+    color: root.liveColor
+    border.width: Math.max(1, Style.space(1))
     border.color: root.handleFill
   }
 
