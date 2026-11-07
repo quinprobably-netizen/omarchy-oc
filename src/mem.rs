@@ -11,10 +11,14 @@
 //! * the DDR5 SPD EEPROM when the `spd5118` driver exposes it through nvmem,
 //!   including XMP 3.0 and AMD EXPO profile blocks.
 //!
+//! * DDR5 clock and primary timings from the memory controllers (umc.rs,
+//!   SMN reads, root only).
+//!
 //! Every byte access is bounds-checked; malformed data yields missing fields,
 //! never a panic. All filesystem access goes through [`Sys`] so the tests can
 //! run against a fake tree.
 
+use crate::umc;
 use crate::util::{self, Sys};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -38,6 +42,10 @@ pub struct Mem {
     spd: Vec<SpdModule>,
     sensors: Vec<TempSensor>,
     live: MemInfo,
+    /// Clocks and timings from the memory controllers (umc.rs), read once
+    /// by [`Mem::read_timings`]; "not read" until then.
+    timings: umc::Timings,
+    umc_raw: Vec<umc::UmcRegs>,
 }
 
 impl Mem {
@@ -77,9 +85,25 @@ impl Mem {
             spd,
             sensors,
             live: MemInfo::default(),
+            timings: umc::Timings::failed("not read"),
+            umc_raw: Vec::new(),
         };
         m.sample();
         m
+    }
+
+    /// Read the memory clock and timings from the memory controllers
+    /// (SMN reads only, see umc.rs). They are set at boot, so once is
+    /// enough; the SMBIOS speed is the cross-check for the clock.
+    pub fn read_timings(&mut self, vendor: &str, family: u32, model: u32) {
+        let (t, raw) = umc::read(&self.sys, vendor, family, model, self.configured_mts());
+        self.timings = t;
+        self.umc_raw = raw;
+    }
+
+    /// The decoded clocks and timings (status `mem.timings`).
+    pub fn timings(&self) -> &umc::Timings {
+        &self.timings
     }
 
     /// Refresh live readings: one read of /proc/meminfo plus one per DIMM sensor.
@@ -126,6 +150,8 @@ impl Mem {
             "dimms": self.dimms.iter().map(SmbiosDimm::to_json).collect::<Vec<_>>(),
             "spd": self.spd,
             "temp_sensors": self.sensors.iter().map(TempSensor::to_json).collect::<Vec<_>>(),
+            "timings": self.timings,
+            "umc_raw": umc::raw_json(&self.umc_raw),
         })
     }
 

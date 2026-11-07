@@ -26,4 +26,5 @@ pub mod smu;
 pub mod stress;
 pub mod testrun;
 pub mod tune;
+pub mod umc;
 pub mod util;

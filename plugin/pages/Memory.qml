@@ -170,6 +170,41 @@ Column {
     caption: page.st ? page.caption : page.strings.t("overview.offline")
   }
 
+  // ---- clocks and timings ----
+  // status.mem.timings: the memory controller's registers, read once at
+  // boot by the daemon (umc.rs; a value it could not decode is null, never
+  // a guess). Two lines under the caption at the caption's size, words dim
+  // and figures in the bar's mono (Segments): "MCLK 3200 · UCLK — · FCLK —"
+  // and "CL 32 · tRCD 39 · tRP 39 · tRAS 102 · tRC 141 · tRFC 944". The
+  // tooltip says where they come from and why a clock is "—". Hidden when
+  // nothing was read; the dim note at the end then says so.
+  Column {
+    id: timingBlock
+    readonly property var lines: Mem.timingLines(page.st)
+    readonly property string tip: [page.strings.t("memory.timings.source"),
+      lines && lines.unknown ? page.strings.t("memory.timings.unknown") : ""]
+      .filter(function(s) { return s !== "" }).join(" · ")
+    visible: page.alive && lines !== null
+    width: parent.width
+    topPadding: Style.space(6)
+    spacing: Style.space(2)
+    HoverHandler { id: timingHover }
+    Controls.ToolTip.visible: timingHover.hovered
+    Controls.ToolTip.delay: 400
+    Controls.ToolTip.text: timingBlock.tip
+    Segments {
+      root: page.root
+      size: page.root.typeSmall
+      parts: Tokens.parts(timingBlock.lines ? timingBlock.lines.clocks : "")
+    }
+    Segments {
+      visible: timingBlock.lines !== null && timingBlock.lines.timings !== ""
+      root: page.root
+      size: page.root.typeSmall
+      parts: Tokens.parts(timingBlock.lines ? timingBlock.lines.timings : "")
+    }
+  }
+
   Item { width: 1; height: Style.space(18) }
 
   // ---- usage: RAM, swap, VRAM ----
@@ -392,10 +427,13 @@ Column {
       }
     }
 
-    // Why there are no timings here, and what a single channel costs.
+    // Why there are no timings here (only when the block under the header
+    // is hidden), and what a single channel costs.
     Note {
-      text: page.strings.t("memory.timings")
-        + (page.singleChannel ? " " + page.strings.t("memory.single") + "." : "")
+      visible: text !== ""
+      text: [timingBlock.visible ? "" : page.strings.t("memory.timings"),
+        page.singleChannel ? page.strings.t("memory.single") + "." : ""]
+        .filter(function(s) { return s !== "" }).join(" ")
     }
   }
 

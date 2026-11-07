@@ -319,12 +319,41 @@ function vramTopText(st, words) {
   return String(words || "%1 holds %2 (GPU page)").replace("%1", top.name).replace("%2", size)
 }
 
+// ---- clocks and timings (status.mem.timings) -------------------------------
+
+// The daemon reads the memory controllers once at boot (umc.rs) and sends
+// what it could decode; a field it could not is null, never a guess. As
+// the page's two lines, or null when nothing was read (no root, another
+// CPU, an older daemon):
+//   clocks   "MCLK 3200 · UCLK 3200 (1:1) · FCLK 2000"; an unknown clock
+//            is "—" (UCLK and FCLK need the SMU power table)
+//   timings  "CL 32 · tRCD 39 · tRP 39 · tRAS 102 · tRC 141 · tRFC 944";
+//            an unknown timing is left out
+//   unknown  true when a clock is "—" (the page's tooltip says why)
+function timingLines(st) {
+  var t = st && st.mem && st.mem.timings ? st.mem.timings : null
+  if (!t || t.source !== "umc") return null
+  function fig(v) { var n = num(v); return n === null ? null : String(Math.round(n)) }
+  var mclk = fig(t.mclk_mhz), uclk = fig(t.uclk_mhz), fclk = fig(t.fclk_mhz)
+  var ratio = typeof t.uclk_ratio === "string" && /^1:[12]$/.test(t.uclk_ratio) ? t.uclk_ratio : ""
+  var clocks = [
+    "MCLK " + (mclk || "\u2014"),
+    "UCLK " + (uclk || "\u2014") + (uclk && ratio ? " (" + ratio + ")" : ""),
+    "FCLK " + (fclk || "\u2014")
+  ].join(" · ")
+  var names = [["cl", "CL"], ["trcd", "tRCD"], ["trp", "tRP"], ["tras", "tRAS"], ["trc", "tRC"], ["trfc", "tRFC"]]
+  var timings = names.filter(function(n) { return fig(t[n[0]]) !== null })
+    .map(function(n) { return n[1] + " " + fig(t[n[0]]) }).join(" · ")
+  if (mclk === null && timings === "") return null
+  return { clocks: clocks, timings: timings, unknown: mclk === null || uclk === null || fclk === null }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
     usageRows: usageRows, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, widestSlot: widestSlot,
-    dimmTemps: dimmTemps, vramTopText: vramTopText
+    dimmTemps: dimmTemps, vramTopText: vramTopText, timingLines: timingLines
   }
 }

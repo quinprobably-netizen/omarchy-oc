@@ -264,3 +264,36 @@ test("vramTopText: the program holding the most VRAM", () => {
   assert.equal(Mem.vramTopText(null), "")
 })
 
+
+// status.mem.timings as the daemon sends it on this machine: MCLK and the
+// primary timings from the memory controller, UCLK/FCLK unknown (no PM
+// table).
+const timings = {
+  source: "umc", error: null, channels: [0], consistent: true,
+  mclk_mhz: 3200, mts: 6400, uclk_mhz: null, fclk_mhz: null, uclk_ratio: null, uclk_gt_fclk: true,
+  cl: 32, trcd: 39, trcd_wr: 39, trp: 39, tras: 102, trc: 141, trfc: 944, trfc2: 512, trfc_ns: 295,
+  cmd_rate: "1T", gdm: false,
+  checks: { smbios_mts: 6400, speed_matches: true, trc_matches: true },
+  unknown: { uclk_mhz: "needs the SMU power table", fclk_mhz: "needs the SMU power table", uclk_ratio: "needs the SMU power table" },
+}
+
+test("timingLines: the clocks with unknown ones as a dash, the timings that decoded", () => {
+  const l = Mem.timingLines({ mem: { timings } })
+  assert.equal(l.clocks, "MCLK 3200 · UCLK \u2014 · FCLK \u2014")
+  assert.equal(l.timings, "CL 32 · tRCD 39 · tRP 39 · tRAS 102 · tRC 141 · tRFC 944")
+  assert.equal(l.unknown, true)
+  // Everything known: UCLK carries its ratio.
+  const all = Mem.timingLines({ mem: { timings: { ...timings, uclk_mhz: 3200, uclk_ratio: "1:1", fclk_mhz: 2000 } } })
+  assert.equal(all.clocks, "MCLK 3200 · UCLK 3200 (1:1) · FCLK 2000")
+  assert.equal(all.unknown, false)
+  // An unknown timing is left out, not shown as a guess.
+  assert.equal(Mem.timingLines({ mem: { timings: { ...timings, trc: null, trfc: null } } }).timings, "CL 32 · tRCD 39 · tRP 39 · tRAS 102")
+})
+
+test("timingLines: nothing when the daemon could not read the controller", () => {
+  assert.equal(Mem.timingLines(null), null)
+  assert.equal(Mem.timingLines({ mem: {} }), null, "an older daemon")
+  assert.equal(Mem.timingLines({ mem: { timings: { source: null, error: "SMN access (needs root): denied" } } }), null)
+  const none = { ...timings, mclk_mhz: null, cl: null, trcd: null, trcd_wr: null, trp: null, tras: null, trc: null, trfc: null }
+  assert.equal(Mem.timingLines({ mem: { timings: none } }), null, "decoded nothing")
+})

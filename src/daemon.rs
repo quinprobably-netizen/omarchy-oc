@@ -173,7 +173,12 @@ impl Core {
         let cfg = Config::load(&paths.state("config.json"));
         let cpu = Cpu::detect(&sys);
         let gpu = Gpu::detect(&sys).into_iter().next();
-        let mem = Mem::detect(&sys);
+        let mut mem = Mem::detect(&sys);
+        // Memory clock and timings: SMN reads only (umc.rs), once; a
+        // read-only snapshot leaves the SMN window alone (even the index).
+        if manage {
+            mem.read_timings(&cpu.ident.vendor, cpu.ident.family, cpu.ident.model_id);
+        }
         let platform = Platform::detect(&sys);
         let fans = Fans::new(&sys);
         let mut applier = Applier::load(&sys, paths.run("original.json"));
@@ -875,7 +880,8 @@ impl Core {
             // `test`: the last memory test (any profile) with the speed and
             // modules it ran on; `mts` / `parts`: the speed and modules now.
             // Both equal: the verdict holds.
-            "mem": {"reading": self.mem.reading(), "test": self.cfg.mem_test, "mts": self.mem.configured_mts(), "parts": self.mem.part_numbers()},
+            "mem": {"reading": self.mem.reading(), "test": self.cfg.mem_test, "mts": self.mem.configured_mts(), "parts": self.mem.part_numbers(),
+                    "timings": self.mem.timings()},
             "platform": {"reading": self.platform.reading, "knobs": self.platform.knobs()},
             "fans": self.fans.summary(),
             "profiles": profiles,
