@@ -220,82 +220,6 @@ Column {
     font.pixelSize: page.noteSize
   }
 
-  // A door to another page, one line between hairlines (Home's door
-  // line): the name (sans, body size, fg) left; on the right an optional
-  // dim state and the chevron.
-  component DoorRow: Item {
-    id: door
-    property string name: ""
-    property string summary: ""
-    property bool hasCursor: false
-    readonly property bool hot: doorMouse.containsMouse || hasCursor
-    signal opened()
-    function keyActivate() { opened() }
-
-    width: parent.width
-    implicitHeight: Style.space(44)
-
-    Rectangle {
-      visible: doorMouse.containsMouse
-      x: -page.root.wellBleed
-      y: 1
-      width: parent.width + 2 * page.root.wellBleed
-      height: parent.height - 1
-      radius: Style.cornerRadius
-      color: page.root.restFill
-    }
-    Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
-    Item {
-      x: -page.root.wellBleed + Style.space(3)
-      y: Style.space(4)
-      width: parent.width + 2 * page.root.wellBleed - 2 * Style.space(3)
-      height: parent.height - Style.space(8)
-      CursorRing { visible: door.hasCursor; baseRadius: Style.cornerRadius; foreground: page.fg; accent: page.accent }
-    }
-    Text {
-      id: doorName
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      width: Math.min(implicitWidth, parent.width - doorChevron.width - Style.space(16))
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: door.name
-      color: page.fg
-      font.family: page.sans
-      font.pixelSize: page.root.typeBody
-    }
-    Segments {
-      anchors.right: doorChevron.left
-      anchors.rightMargin: Style.space(10)
-      anchors.baseline: doorName.baseline
-      root: page.root
-      size: page.small
-      maxWidth: Math.max(0, door.width - doorName.width - doorChevron.width - Style.space(36))
-      parts: Tokens.parts(door.summary)
-      wordColor: door.hot ? page.fg : page.dim
-    }
-    // 󰅂, Home's door mark (Nerd Font, the bar's mono).
-    Text {
-      id: doorChevron
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: String.fromCodePoint(0xF0142)
-      color: door.hot ? page.fg : page.dim
-      font.family: page.fontFamily
-      font.pixelSize: page.root.typeSmall
-    }
-    MouseArea {
-      id: doorMouse
-      x: -page.root.wellBleed
-      width: parent.width + 2 * page.root.wellBleed
-      height: parent.height
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: door.opened()
-    }
-  }
-
   // The name of a control row, in the slider labels' column.
   component RowName: Text {
     width: page.root.labelWidth
@@ -311,7 +235,8 @@ Column {
   // and the temperature and package power on the right ("52 °C 19 W")
   // over each core type's clock ("Zen 4 5.1 · Zen 4c 3.7 GHz",
   // Model.cpuTierClocks); which sensor the temperature is (Tctl) is a
-  // tooltip on it.
+  // tooltip on it. The second subtitle line says where an edit goes ("Perf
+  // is active · editing saves a copy as Custom", PageHeader editNote).
   Item {
     width: parent.width
     implicitHeight: header.implicitHeight
@@ -322,16 +247,18 @@ Column {
       width: parent.width
       title: page.strings.t("page.cpu")
       caption: !page.st ? page.strings.t("overview.offline") : CpuLib.identity(page.st)
+      editNote: true
       valueParts: CpuLib.figure(page.st)
       // Under it, each core type's clock now ("Zen 4 5.1 · Zen 4c 3.7 GHz").
       valueLabelParts: Model.cpuTierClocks(page.st)
       valueUrgent: page.head.urgent
     }
-    // Over the right (figure) part only; it takes no clicks.
+    // Over the right (figure) part only, above the edit note; it takes no
+    // clicks.
     Item {
       anchors.right: parent.right
       anchors.top: parent.top
-      anchors.bottom: parent.bottom
+      height: header.topHeight
       width: parent.width * 0.3
       HoverHandler { id: tempHover }
       Controls.ToolTip.visible: tempHover.hovered && page.head.value !== ""
@@ -341,18 +268,6 @@ Column {
   }
 
   Item { width: 1; height: Style.space(12) }
-
-  // ---- where edits go ----
-  // "Changes save to co-test" and what is known about that profile ("✓
-  // kept and tested 7 h ago"); on a built-in "Changes save to custom" and
-  // that the built-in stays as it is (Model.editNote's rule).
-  EditStrip {
-    id: stripBox
-    root: page.root
-    width: parent.width
-  }
-
-  Item { visible: stripBox.visible; width: 1; height: Style.space(14) }
 
   // ---- Power state (live) ----
   Section {
@@ -897,6 +812,7 @@ Column {
   Item { visible: page.alive; width: 1; height: Style.space(20) }
   DoorRow {
     id: testRow
+    root: page.root
     visible: page.alive
     hasCursor: page.focused === testRow
     name: page.strings.t("cpu.test.title")
@@ -904,6 +820,7 @@ Column {
   }
   DoorRow {
     id: searchRow
+    root: page.root
     visible: page.alive && page.optLine !== null && page.smuOk
     hasCursor: page.focused === searchRow
     name: page.strings.t("cpu.test.search")

@@ -3,12 +3,21 @@ import qs.Commons
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
-// The one page header: the title, a caption under it, and an optional
-// figure on the right. Every page uses it so titles, captions and the
-// corner figure sit at the same size and place.
+// The one page header: the title, the subtitle lines under it, and an
+// optional figure on the right. Every page uses it so titles, captions and
+// the corner figure sit at the same size and place: the title is at the
+// same x and y on every page, sub-pages included.
 //
 //   title        sans, root.typeTitle, medium weight, fg
-//   caption      sans, root.typeSmall, dim; wraps to two lines at most
+//   caption      the first subtitle line: sans, root.typeSmall, dim; wraps
+//                to `captionLines` lines at most (2; 1 under an edit note)
+//   editNote     true on a page whose edits save to a profile (CPU, GPU,
+//                Fans): a second subtitle line says where an edit goes,
+//                "Perf is active · editing saves a copy as Custom" (the
+//                profile names fg), or for the owner's own profile "co-test
+//                is active · edits save to it · ✓ kept and tested 7 h ago"
+//                (EditStrip). One line, under the caption and the figure,
+//                the header's full width; nothing while offline.
 //   value        the corner figure ("52 °C"): figures mono in fg, units sans
 //                in dim (Tokens.parts); urgent while `valueUrgent`
 //   valueParts   instead of `value`, rich segments (Segments.qml kinds),
@@ -16,11 +25,11 @@ import "../lib/tokens.js" as Tokens
 //   valueLabel   a small dim word under the figure ("CPU")
 //   valueLabelParts  instead of `valueLabel`, rich segments in the small
 //                size (the CPU page's "Zen 4 5087 · Zen 4c 3712 MHz")
-//   backText     a back link left of the title, on its baseline, on a
-//                sub-page ("‹ Home  Memory"), so a title never moves
-//                down between pages. It
-//                follows root.backText (Panel.qml sets it while a sub-page
-//                is shown), so a page needs no wiring; set it to override.
+//   backText     on a sub-page, a back link ("‹ Home") at the start of the
+//                subtitle row, the caption after it on the same line; the
+//                title never moves. It follows root.backText (Panel.qml sets
+//                it while a sub-page is shown), so a page needs no wiring;
+//                set it to override.
 //   back()       the link was clicked (or activated from the keyboard); by
 //                default this calls root.back(). Set `backToRoot: false` to
 //                handle it yourself.
@@ -30,15 +39,16 @@ import "../lib/tokens.js" as Tokens
 //   backCursor   the page's keyboard cursor is on the link
 //   (default)    extra items on the right, before the figure (a switch, a
 //                verdict line), top-aligned with it
-// The figure's first line sits on the title's baseline on every page (with
-// or without a back link or a line under it); the caption and the line
-// under the figure follow below.
+// The figure's first line sits on the title's baseline on every page; the
+// caption and the line under the figure follow below.
 Item {
   id: head
 
   required property var root
   property string title: ""
   property string caption: ""
+  property bool editNote: false
+  property int captionLines: editNote ? 1 : 2
   property string value: ""
   property var valueParts: []
   property string valueLabel: ""
@@ -60,7 +70,10 @@ Item {
     return p.map(function (x) { return { text: x.text, kind: "u" } })
   }
 
-  implicitHeight: Math.max(labels.implicitHeight, rightRow.y + rightRow.implicitHeight)
+  // The top block (title and caption beside the figure); the edit note
+  // runs under all of it.
+  readonly property real topHeight: Math.max(labels.implicitHeight, rightRow.y + rightRow.implicitHeight)
+  implicitHeight: noteStrip.visible ? noteStrip.y + noteStrip.implicitHeight : topHeight
 
   Column {
     id: labels
@@ -70,13 +83,24 @@ Item {
     anchors.top: parent.top
     spacing: Style.space(2)
 
-    // The title row: on a sub-page "‹ Home" sits left of the title on the
-    // title's baseline, so the title keeps its height on every page (a
-    // link above it would push it down).
-    Item {
-      id: titleRow
+    Text {
+      id: titleText
       width: parent.width
-      height: titleText.implicitHeight
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: head.title
+      color: head.root.fg
+      font.family: head.root.sansFamily
+      font.pixelSize: head.root.typeTitle
+      font.weight: Font.Medium
+    }
+
+    // The subtitle row: "‹ Home" on a sub-page, then the caption.
+    Item {
+      id: subRow
+      visible: backLink.visible || captionText.text !== ""
+      width: parent.width
+      height: Math.max(backLink.visible ? backLink.height : 0, captionText.text !== "" ? captionText.implicitHeight : 0)
 
       // "‹ Home": back to the page this sub-page was opened from.
       Item {
@@ -84,7 +108,6 @@ Item {
         visible: head.backText !== ""
         width: visible ? backLabel.implicitWidth : 0
         height: backLabel.implicitHeight
-        y: titleText.baselineOffset - backLabel.baselineOffset
         function keyActivate() { head.back() }
         Text {
           id: backLabel
@@ -110,31 +133,18 @@ Item {
         }
       }
       Text {
-        id: titleText
-        x: backLink.visible ? backLink.width + Style.space(12) : 0
+        id: captionText
+        x: backLink.visible ? backLink.width + Style.space(16) : 0
         width: parent.width - x
+        wrapMode: Text.Wrap
+        maximumLineCount: head.captionLines
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: head.title
-        color: head.root.fg
+        text: head.caption
+        color: head.root.dim
         font.family: head.root.sansFamily
-        font.pixelSize: head.root.typeTitle
-        font.weight: Font.Medium
+        font.pixelSize: head.root.typeSmall
       }
-    }
-    Text {
-      visible: text !== ""
-      width: parent.width
-      // Two lines at most: a long hardware caption plus "edits save to
-      // custom" wraps instead of losing the note.
-      wrapMode: Text.Wrap
-      maximumLineCount: 2
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: head.caption
-      color: head.root.dim
-      font.family: head.root.sansFamily
-      font.pixelSize: head.root.typeSmall
     }
   }
 
@@ -144,7 +154,7 @@ Item {
     id: rightRow
     anchors.right: parent.right
     y: figureColumn.visible
-      ? Math.max(0, labels.y + titleRow.y + titleText.baselineOffset - figureLine.baselineOffset)
+      ? Math.max(0, labels.y + titleText.y + titleText.baselineOffset - figureLine.baselineOffset)
       : Math.max(0, (labels.implicitHeight - implicitHeight) / 2)
     spacing: Style.space(10)
 
@@ -176,5 +186,15 @@ Item {
         font.pixelSize: head.root.typeSmall
       }
     }
+  }
+
+  // The second subtitle line: where an edit goes. Under the caption (and
+  // the figure's second line), the caption's spacing below it.
+  EditStrip {
+    id: noteStrip
+    root: head.root
+    visible: head.editNote && shown
+    y: head.topHeight + labels.spacing
+    width: parent.width
   }
 }

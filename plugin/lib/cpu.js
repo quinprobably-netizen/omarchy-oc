@@ -89,16 +89,6 @@ function ago(t, now) {
   return Math.floor(s / 86400) + " d ago"
 }
 
-// A run's length as Model.fmtDuration words it: "42 s", "2 min", "1.5 h";
-// "" when unknown.
-function fmtMinutes(seconds) {
-  var s = num(seconds)
-  if (s === null || s < 0) return ""
-  if (s < 60) return Math.round(s) + " s"
-  if (s < 3600) return Math.round(s / 60) + " min"
-  return (Math.round(s / 360) / 10) + " h"
-}
-
 function profileOf(st, name) {
   var list = st && Array.isArray(st.profiles) ? st.profiles : []
   for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].name) === String(name)) return list[i]
@@ -109,9 +99,10 @@ function profileOf(st, name) {
 // profile (Model.editNote's rule: a built-in forks into "custom" on the
 // first edit; any other profile takes the edit itself). null without a
 // status or an active profile the status lists. `label` (Model.profileLabel)
-// gives a profile's display name; without it, the name itself. Labels
-// start with a capital ("Perf", "Custom", "Co-test"): the strip reads
-// "Editing Perf saves as Custom" / "Editing Co-test".
+// gives a profile's display name; without it, the name itself. The page
+// header's edit note (components/EditStrip.qml) reads "Perf is active ·
+// editing saves a copy as Custom" / "co-test is active · edits save to it
+// · ✓ kept and tested 7 h ago", on one line.
 //   active   the active profile, by its label ("Perf")
 //   target   the profile the edit is saved to, by its label ("Co-test",
 //            "Custom")
@@ -126,9 +117,10 @@ function profileOf(st, name) {
 //              untested    "not tested"
 //              perCoreUntested  "per-core untested": the profile sets
 //                          Curve Optimizer and no per-core run passed
-//                          (`untested`, Model.perCoreUntested, says so),
-//                          after "all-core %1" (allCore) for its passed
-//                          all-core run: "all-core 2 min · per-core untested"
+//                          (`untested`, Model.perCoreUntested, says so);
+//                          the words Home's state sentence uses (an
+//                          all-core pass is the Test page's "all-core
+//                          only"), so the note stays one line
 //   state    "pass" (✓) | "fail" (urgent) | "" (dim)
 // Built-ins by their label ("Perf"), the owner's profiles as typed
 // ("co-test"), the panel's own fork profile as a name ("Custom").
@@ -156,11 +148,7 @@ function editStrip(st, active, words, label, untested) {
   var when = newest ? ago(newest.time, st.time) : ""
   var out = { active: named(p.name), target: named(p.name), fork: false, verdict: "", state: "" }
   if (failed) { out.verdict = say("failed", when); out.state = "fail" }
-  else if (newest && typeof untested === "function" && untested(p)) {
-    var c = p.cpu_test && typeof p.cpu_test === "object" ? p.cpu_test : null
-    var len = c ? fmtMinutes(c.seconds) : ""
-    out.verdict = [len !== "" ? say("allCore", len) : "", say("perCoreUntested")].filter(function(s) { return s !== "" }).join(" · ")
-  }
+  else if (newest && typeof untested === "function" && untested(p)) out.verdict = say("perCoreUntested")
   else if (newest && p.risky && p.confirmed) { out.verdict = say("keptTested", when); out.state = "pass" }
   else if (newest && p.risky) { out.verdict = say("tested", when); out.state = "pass" }
   else if (p.risky && p.confirmed) out.verdict = say("kept")

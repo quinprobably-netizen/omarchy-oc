@@ -117,11 +117,12 @@ test("what a change does: one hint grammar for live and staged sections; where a
 })
 
 test("editStrip: a Curve Optimizer profile is not tested until a per-core run passed", () => {
-  const w = { ...words, allCore: "all-core %1", perCoreUntested: "per-core untested" }
+  const w = { ...words, perCoreUntested: "per-core untested" }
   const u = M.perCoreUntested
-  // co-test: CO −5, an all-core 2 min pass and a GPU pass, kept.
+  // co-test: CO −5, an all-core 2 min pass and a GPU pass, kept: Home's
+  // words, no all-core figure (the note is one line).
   assert.deepEqual(C.editStrip(status, "co-test", w, M.profileLabel, u),
-    { active: "co-test", target: "co-test", fork: false, verdict: "all-core 2 min · per-core untested", state: "" })
+    { active: "co-test", target: "co-test", fork: false, verdict: "per-core untested", state: "" })
   const co = status.profiles.find((p) => p.name === "co-test")
   const with_ = (p) => ({ ...status, profiles: [{ ...co, ...p }] })
   // Only the GPU test: no all-core figure to name.

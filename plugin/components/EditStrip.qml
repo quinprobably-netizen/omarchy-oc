@@ -5,23 +5,24 @@ import "../Model.js" as Model
 import "../lib/cpu.js" as CpuLib
 import "../lib/tokens.js" as Tokens
 
-// The state, said plainly, under the page header (the A+B mockup's
-// strip): which profile is active and where an edit goes.
+// Where an edit on this page goes, said plainly in one subtitle line (the
+// page header's second line: PageHeader `editNote: true` shows it; no box):
 //
-//   󰒓  co-test is active · edits save to it      ✓ kept and tested 7 h ago
-//   󰒓  Perf is active · editing saves a copy as Custom    (a built-in)
+//   Perf is active · editing saves a copy as Custom          (a built-in)
+//   co-test is active · edits save to it · 󰄬 kept and tested 7 h ago
 //
 // Profiles by their display label (Model.profileLabel, the owner's own as
-// typed), in semibold: the active one, and while it is a built-in the copy
-// an edit makes (Model.editNote's rule: the first edit forks it into
-// Custom); on the right, for a profile of the user's own, what
-// is known about it (lib/cpu.js editStrip): normal text with a ✓ when its
-// tests passed, urgent when one failed, dim otherwise. Nothing on the right
-// for a built-in. Hidden without a status or an active profile the status
-// lists.
+// typed) in fg: the active one, and while it is a built-in the copy an
+// edit makes (Model.editNote's rule: the first edit forks it into Custom);
+// the words between them in the caption's dim. For a profile of the
+// user's own, after a "·", what is known about it (lib/cpu.js editStrip):
+// fg with a ✓ when its tests passed, urgent with a ✗ when one failed, dim
+// otherwise. Nothing more for a built-in. One line always: past the width
+// the names elide first (to their share of the room), then the verdict.
+// `shown` is false without a status or an active profile the status lists.
 //
 //   root   required: the panel (colours, type, status, active, strings)
-Rectangle {
+Item {
   id: strip
 
   required property var root
@@ -30,21 +31,19 @@ Rectangle {
     keptTested: strings.t("cpu.strip.kept_tested"),
     tested: strings.t("cpu.strip.tested"), failed: strings.t("cpu.strip.failed"),
     kept: strings.t("cpu.strip.kept"), unkept: strings.t("cpu.strip.unkept"), untested: strings.t("cpu.strip.untested"),
-    allCore: strings.t("cpu.strip.allcore"), perCoreUntested: strings.t("cpu.strip.percore_untested")
+    perCoreUntested: strings.t("cpu.strip.percore_untested")
   }, Model.profileLabel, Model.perCoreUntested)
+  readonly property bool shown: root.alive && view !== null
   readonly property string verdictState: view ? view.state : ""
   readonly property color tone: verdictState === "pass" ? root.okColor : verdictState === "fail" ? root.urgent : root.dim
-  readonly property int noteSize: Math.max(Style.font.caption, root.typeSmall - 1)
   readonly property bool forks: !!view && view.fork
-  readonly property color leadColor: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.78)
+  readonly property bool hasVerdict: !!view && view.verdict !== ""
   // The sentence in parts, the names apart (lib/cpu.js stripParts).
   readonly property var sentence: view ? CpuLib.stripParts(strings.t(forks ? "cpu.strip.fork" : "cpu.strip.own"),
     view.active, view.target) : []
-  // The sentence's natural width (names unelided), to decide whether the
-  // verdict fits beside it; when it does not, the verdict goes under the
-  // sentence (`stacked`) rather than either being cut.
+
   FontMetrics { id: wordMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall }
-  FontMetrics { id: nameMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall; font.weight: Font.DemiBold }
+  FontMetrics { id: nameMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall; font.weight: Font.Medium }
   readonly property real wordsWidth: {
     void wordMetrics.height
     var w = 0
@@ -57,73 +56,70 @@ Rectangle {
     for (var i = 0; i < sentence.length; i++) if (sentence[i].name) w += nameMetrics.advanceWidth(sentence[i].text)
     return w
   }
-  readonly property real sentenceX: leftRow.x + gear.width + leftRow.spacing
-  readonly property bool stacked: rightRow.visible
-    && strip.sentenceX + strip.wordsWidth + strip.namesWidth + Style.space(24) + rightRow.implicitWidth > strip.width
-  // What a profile name may take before it elides: the row's room after
-  // the icon and the words (and the verdict beside it), split between the
-  // two names.
-  readonly property real nameRoom: Math.max(Style.space(40), (strip.width - strip.sentenceX - Style.space(12) - strip.wordsWidth
-    - (rightRow.visible && !strip.stacked ? rightRow.implicitWidth + Style.space(12) : 0)) / (strip.forks ? 2 : 1))
+  readonly property int nameCount: {
+    var n = 0
+    for (var i = 0; i < sentence.length; i++) if (sentence[i].name) n++
+    return n
+  }
+  // The verdict's natural width with its "·" and mark.
+  readonly property real verdictNatural: hasVerdict
+    ? Style.space(6) * 2 + sepText.implicitWidth + (verdictState !== "" ? markText.implicitWidth + verdictRow.spacing : 0)
+      + verdictLine.naturalWidth : 0
+  // What a profile name may take before it elides: the room after the
+  // words and the verdict, split between the names. The names come first:
+  // the verdict gives way (elides) down to `verdictMin` before they do.
+  readonly property real verdictMin: hasVerdict ? Math.min(verdictNatural, Style.space(90)) : 0
+  readonly property real nameRoom: nameCount === 0 ? 0
+    : Math.max(Style.space(40), (strip.width - strip.wordsWidth - strip.verdictMin) / nameCount)
 
-  visible: root.alive && view !== null
-  implicitHeight: strip.stacked ? leftRow.height + rightRow.height + Style.space(19) : Style.space(36)
-  radius: Style.cornerRadius
-  color: root.wellFill
+  implicitHeight: wordMetrics.height
 
   HoverHandler { id: hover }
-  Controls.ToolTip.visible: hover.hovered
+  Controls.ToolTip.visible: hover.hovered && strip.visible
   Controls.ToolTip.delay: 600
   Controls.ToolTip.text: strings.t("cpu.strip.tip")
 
+  // "Perf is active · editing saves a copy as Custom": the names fg
+  // (eliding past their share of the row), the words between them as they
+  // are (their spaces included, so the row has no gap).
   Row {
-    id: leftRow
-    x: Style.space(12)
-    y: strip.stacked ? Style.space(8) : Math.round((strip.height - leftRow.height) / 2)
-    spacing: Style.space(6)
-    Text {
-      id: gear
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      // 󰒓 (Nerd Font), the profile tiles' "other" glyph; dim: the accent
-      // is for state.
-      text: "󰒓"
-      color: strip.root.dim
-      font.family: strip.root.fontFamily
-      font.pixelSize: strip.root.typeBody
-    }
-    // "Perf is active · editing saves a copy as Custom": the names fg and
-    // semibold (eliding past their share of the row), the words between
-    // them as they are (their spaces included, so the row has no gap).
-    Row {
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: 0
-      Repeater {
-        model: strip.sentence
-        Text {
-          id: part
-          required property var modelData
-          width: part.modelData.name ? Math.min(part.implicitWidth, strip.nameRoom) : part.implicitWidth
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: part.modelData.text
-          color: part.modelData.name ? strip.root.fg : strip.leadColor
-          font.family: strip.root.sansFamily
-          font.pixelSize: strip.root.typeSmall
-          font.weight: part.modelData.name ? Font.DemiBold : Font.Normal
-        }
+    id: sentenceRow
+    spacing: 0
+    Repeater {
+      model: strip.sentence
+      Text {
+        id: part
+        required property var modelData
+        width: part.modelData.name ? Math.min(part.implicitWidth, strip.nameRoom) : part.implicitWidth
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: part.modelData.text
+        color: part.modelData.name ? strip.root.fg : strip.root.dim
+        font.family: strip.root.sansFamily
+        font.pixelSize: strip.root.typeSmall
+        font.weight: part.modelData.name ? Font.Medium : Font.Normal
       }
     }
   }
+  // " · 󰄬 kept and tested 3 h ago": the figure mono, the words sans; it
+  // elides once the names are as short as they go.
+  Text {
+    id: sepText
+    visible: strip.hasVerdict
+    x: sentenceRow.width + Style.space(6)
+    textFormat: Text.PlainText
+    text: "·"
+    color: strip.root.dim
+    font.family: strip.root.sansFamily
+    font.pixelSize: strip.root.typeSmall
+  }
   Row {
-    id: rightRow
-    visible: !!strip.view && strip.view.verdict !== ""
-    // Beside the sentence at the right, or under it, aligned with its
-    // first word.
-    x: strip.stacked ? strip.sentenceX : strip.width - Style.space(12) - rightRow.width
-    y: strip.stacked ? leftRow.y + leftRow.height + Style.space(3) : Math.round((strip.height - rightRow.height) / 2)
-    spacing: Style.space(5)
+    id: verdictRow
+    visible: strip.hasVerdict
+    x: sepText.x + sepText.implicitWidth + Style.space(6)
+    spacing: Style.space(4)
     Text {
+      id: markText
       visible: strip.verdictState !== ""
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -133,11 +129,12 @@ Rectangle {
       font.family: strip.root.fontFamily
       font.pixelSize: strip.root.typeSmall
     }
-    // "kept and tested 3 h ago": the figure mono, the words sans.
     Segments {
+      id: verdictLine
       anchors.verticalCenter: parent.verticalCenter
       root: strip.root
-      size: strip.noteSize
+      size: strip.root.typeSmall
+      maxWidth: Math.max(0, strip.width - verdictRow.x - (markText.visible ? markText.implicitWidth + verdictRow.spacing : 0))
       parts: Tokens.parts(strip.view ? strip.view.verdict : "")
       wordColor: strip.tone
       numberColor: strip.tone

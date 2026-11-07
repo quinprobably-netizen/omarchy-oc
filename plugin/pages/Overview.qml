@@ -11,17 +11,18 @@ import "../components"
 
 // Home (the A+B design): the owner's daily task is switching profile, so
 // the profile grid dominates. First one plain sentence on where things
-// stand ("Running Perf · Auto off", "Running Max · not kept · untested ·
-// Auto off": only a risky profile carries test words); then one
+// stand ("Perf active · Automation off", "Max active · not kept · untested
+// · Automation off": only a risky profile carries test words); then one
 // five-across grid of equal tiles, the built-ins then the user's own,
 // each with a fixed two-line body saying what the profile does ("full
 // speed", "Cool fans") and, on a risky one, its test state ("untested",
 // "✓ 30 min") under a "risky" corner tag; a click applies, the active one
 // is filled and outlined in accent and says "active". Under the grid four
 // compact readouts (CPU, GPU, CPU fan, Memory: the RAM's bar and the
-// machine's memory test, "6400 MT/s · untested"), each a door to its page;
-// the Safety line, a door to Safety in that page's words ("Watchdog on ·
-// Auto off"); and the Stability test line, a door to the Test page (on the
+// machine's memory test, "6400 MT/s · untested"), each a door to its page,
+// their marks neutral (the RAM bar in dim: accent is for state only);
+// the Safety line, a door to Safety ("Watchdog on · Automation: off",
+// "Automation: 2 rules"); and the Stability test line, a door to the Test page (on the
 // active profile's own test, per core for a Curve Optimizer profile) with
 // a risky profile's test state on its right ("Max ✓ 30 min · 2 h ago",
 // Model.homeTestSummary).
@@ -71,8 +72,8 @@ Column {
   readonly property var fans: Model.homeFans(st, fanCurve)
   readonly property var mem: Model.homeMemory(st)
   // The machine's memory test under the RAM bar (a BIOS setting, not a
-  // profile's): "6400 MT/s · untested", the word in the warning colour
-  // while untested, "✓ passed", "✗ failed" in urgent (T.homeMemTest).
+  // profile's): "6400 MT/s · untested", the word dim while untested,
+  // "✓ passed", "✗ failed" in urgent (T.homeMemTest).
   readonly property var memTest: T.homeMemTest(st, {
     untested: strings.t("home.memory.untested"), pass: strings.t("home.memory.passed"), fail: strings.t("home.memory.failed")
   })
@@ -83,9 +84,6 @@ Column {
     coverage: strings.t("memory.test.coverage"), retest: strings.t("memory.test.retest"), when: strings.t("memory.test.when"),
     none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare")
   }).text
-  // Attention short of a fault (no theme token for it): the foreground
-  // pulled towards urgent.
-  readonly property color warn: Qt.tint(fg, Qt.rgba(urgent.r, urgent.g, urgent.b, 0.45))
   readonly property string held: Model.heldUntilReboot(st)
   readonly property var safety: Model.homeSafety(st, strings.t, strings.tn)
   // The Safety line's tooltip: the watchdog's last trip in full ("Last
@@ -404,7 +402,7 @@ Column {
 
   // ---- the state sentence ----
   // Home's first line: where the panel stands, in one plain sentence
-  // ("Running Max · not kept · untested · Auto off", Model.homeState). While a tile
+  // ("Max active · not kept · untested · Automation off", Model.homeState). While a tile
   // is armed it says instead what that tile's second click does, on the
   // same one line, so the tile waiting for that click does not move.
   Item {
@@ -619,7 +617,8 @@ Column {
                 width: parent.width * (memLine.modelData.frac || 0)
                 height: parent.height
                 radius: parent.radius
-                color: page.root.dataColor
+                // A data mark: neutral, never the accent.
+                color: page.dim
               }
             }
             Segments {
@@ -634,8 +633,8 @@ Column {
             }
           }
         }
-        // "6400 MT/s · untested": the speed mono, the verdict word in the
-        // warning colour while untested, fg once passed, urgent on a fail.
+        // "6400 MT/s · untested": the speed mono, the verdict word dim
+        // while untested, fg once passed, urgent on a fail.
         Row {
           id: memTestLine
           spacing: memSpeed.spacing
@@ -650,7 +649,7 @@ Column {
             anchors.baseline: memSpeed.visible ? memSpeed.baseline : undefined
             textFormat: Text.PlainText
             text: page.memTest.word
-            color: page.memTest.state === "fail" ? page.urgent : page.memTest.state === "pass" ? page.fg : page.warn
+            color: page.memTest.state === "fail" ? page.urgent : page.memTest.state === "pass" ? page.fg : page.dim
             font.family: page.root.sansFamily
             font.pixelSize: page.root.typeSmall
           }

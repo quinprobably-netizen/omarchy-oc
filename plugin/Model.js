@@ -735,19 +735,22 @@ function homeTestSummary(st) {
 }
 
 // Home's first line, above the grid: the one plain sentence on where the
-// panel stands, as Segments parts (the profile's name in fg):
-//   "Running Perf · Auto off"            (a safe profile: no test words)
-//   "Running Max · not kept · untested · Auto → Max"
-//   "Running Max · reverting in 14 s · untested · Auto off"  (Keep window)
-//   "Running co-test · kept · per-core untested · Auto on"
+// panel stands, as Segments parts (the profile's name in fg). One word for
+// the profile in force, "active" (as its tile's corner says), and one for
+// the rules, "Automation" (as Home's Safety line says):
+//   "Perf active · Automation off"            (a safe profile: no test words)
+//   "Max active · not kept · untested · Automation → Max"
+//   "Max active · reverting in 14 s · untested · Automation off"  (Keep window)
+//   "co-test active · kept · per-core untested · Automation on"
 // Kept or not only for a risky profile (a safe one has no Keep window);
-// the test state is homeTestSummary's without its age; the automation word Safety's
-// (safety.auto.*: `t` the panel's strings). {parts: []} without a status
-// or an active profile it knows.
+// the test state is homeTestSummary's without its age; the automation
+// words home.state.auto.* (`t` the panel's strings). {parts: []} without
+// a status or an active profile it knows.
 function homeState(st, t) {
   var p = st ? profileEntry(st, st.active) : null
   if (!p) return { parts: [] }
-  var parts = [["Running", "w"], [homeLabel(p.name), "f"]]
+  var tt = typeof t === "function" ? t : function(k) { return k }
+  var parts = [[homeLabel(p.name), "f"], [String(tt("home.state.active")), "w"]]
   var add = function(more) { if (more.length) parts = parts.concat([["·", "w"]], more) }
   var rem = pendingRemaining(st)
   if (rem >= 0 && String(st.pending.profile || "") === String(p.name)) add([["reverting in", "w"], [String(rem), "n"], ["s", "w"]])
@@ -756,10 +759,9 @@ function homeState(st, t) {
   var test = homeTestSummary(st).parts.slice(1)
   for (var i = 0; i < test.length; i++) if (test[i][0] === "·") { test = test.slice(0, i); break }
   add(test)
-  var tt = typeof t === "function" ? t : function(k) { return k }
-  add([[!st.auto_switch ? String(tt("safety.auto.off"))
-    : st.auto_profile ? String(tt("safety.auto.to")).replace("%1", homeLabel(st.auto_profile))
-    : String(tt("safety.auto.on")), "w"]])
+  add([[!st.auto_switch ? String(tt("home.state.auto.off"))
+    : st.auto_profile ? String(tt("home.state.auto.to")).replace("%1", homeLabel(st.auto_profile))
+    : String(tt("home.state.auto.on")), "w"]])
   return { parts: parts }
 }
 
@@ -899,11 +901,14 @@ function heldUntilReboot(st) {
   return list.map(rebootLabel).join(", ")
 }
 
-// Home's Safety line, a door to the Safety page, in that page's own words
-// (`t`/`tn` are strings.t / strings.tn): {summary, alert}.
-//   summary  "Watchdog on · Auto off", "Watchdog off · Auto → Max"
-//            (safety.watchdog.on/off, safety.auto.on/off/to); the
-//            watchdog part only from a daemon that reports one
+// Home's Safety line, a door to the Safety page (`t`/`tn` are strings.t /
+// strings.tn): {summary, alert}.
+//   summary  the watchdog in the Safety page's words, then the rules as
+//            "Automation: off / N rules" (home.safety.auto.*): "Watchdog
+//            on · Automation: off", "Watchdog off · Automation: 2 rules",
+//            "Watchdog on · Automation: 1 rule → Max" (a rule's profile in
+//            force), "Automation: no rules" (switched on, nothing to
+//            switch); the watchdog part only from a daemon that reports one
 //   alert    urgent, before the summary: the kernel's error counts above
 //            0 ("1 MCE · 2 GPU resets"), else a trip in the last day
 //            ("Tripped 2 h ago"); "" otherwise (an older trip is in the
@@ -914,9 +919,12 @@ function homeSafety(st, t, tn) {
   var wd = st.watchdog && typeof st.watchdog === "object" ? st.watchdog : null
   var parts = []
   if (wd) parts.push(String(t(wd.enabled ? "safety.watchdog.on" : "safety.watchdog.off")))
-  parts.push(!st.auto_switch ? String(t("safety.auto.off"))
-    : st.auto_profile ? String(t("safety.auto.to")).replace("%1", plain(profileLabel(st.auto_profile)))
-    : String(t("safety.auto.on")))
+  var n = Array.isArray(st.rules) ? st.rules.length : 0
+  var auto = !st.auto_switch ? String(t("home.safety.auto.off"))
+    : n === 0 ? String(t("home.safety.auto.none"))
+    : String(tn("home.safety.auto.rules", n)).replace("%1", String(n))
+  if (st.auto_switch && st.auto_profile) auto += " " + String(t("home.safety.auto.to")).replace("%1", homeLabel(st.auto_profile))
+  parts.push(auto)
   var alert = ""
   var h = st.health ? st.health : null
   var mce = h ? num(h.mce) || 0 : 0, gpu = h ? num(h.gpu_hangs) || 0 : 0
@@ -1023,19 +1031,21 @@ function cpuTierClocks(st) {
   return out
 }
 
-// CPU: the package temperature, then its draw against the PPT limit in
-// force, "17 / 88 W" (cpuChartRefs, the CPU chart's PPT line: the active
-// profile's limit, else what the SMU reports, else the stock or AMD's
-// spec figure; the draw alone without one), then the clock. On a hybrid
+// CPU: the package temperature, then its draw, against the PPT limit in
+// force only when that is a real limit, "17 / 120 W" (cpuChartRefs, the
+// CPU chart's PPT line: the active profile's limit, else what the SMU
+// reports or the stock it read); against AMD's spec figure, which nothing
+// read back, the draw alone, "17 W". Then the clock. On a hybrid
 // part each core type's clock is a line of its own under the figure
-// (`sub`, cpuTierClocks: "52 °C  17 / 88 W" over "Zen 4 5087 · Zen 4c
+// (`sub`, cpuTierClocks: "52 °C  17 W" over "Zen 4 5087 · Zen 4c
 // 3712 MHz"; on one line it would not fit the readout); else the busiest
 // core's (the newest cpu_mhz_max sample, else the reading's mhz_max: the
-// CPU page's "busiest core"), "52 °C  17 / 88 W  5273 MHz", `sub` [].
+// CPU page's "busiest core"), "52 °C  17 W  5273 MHz", `sub` [].
 function homeCpu(st) {
   var r = reading(st, "cpu")
   var p = r ? profileEntry(st, st.active) : null
-  var ppt = r ? cpuChartRefs(st, p ? p.tune : null).ppt : null
+  var refs = r ? cpuChartRefs(st, p ? p.tune : null) : null
+  var ppt = refs && !refs.pptSpec ? refs.ppt : null
   var draw = [r ? r.package_w : null, ppt !== null && ppt > 0 ? [ppt, "W"] : "W"]
   var tiers = cpuTierClocks(st)
   if (tiers.length) {

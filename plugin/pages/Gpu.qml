@@ -23,7 +23,8 @@ import "../components"
 //   Live charts     the live chart (clock, temperature, power)
 //   Using the GPU   the programs on the GPU, by VRAM
 // Every section starts closed; what the user opens stays open for the
-// session (lib/sections.js).
+// session (lib/sections.js). Under them "GPU test", a door to the Test
+// page's GPU tab (as the CPU page's test lines).
 Column {
   id: page
 
@@ -141,7 +142,8 @@ Column {
     limitSection.keys([powerSlider, maxSlider, minSlider]),
     profileSection.keys([profileSeg]),
     historySection.keys([chart]),
-    clientSection.keys([]))
+    clientSection.keys([]),
+    [testRow])
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -166,6 +168,8 @@ Column {
   // shows the core voltage and what the PCIe link means (head.captionTip).
   // The figure: temperature and board power ("40 °C  42 W"), urgent while
   // the GPU throttles, with the reason under it then ("throttling: PL1").
+  // The second subtitle line says where an edit goes ("Perf is active ·
+  // editing saves a copy as Custom", PageHeader editNote).
   Item {
     width: parent.width
     implicitHeight: header.implicitHeight
@@ -176,15 +180,17 @@ Column {
       width: parent.width
       title: page.strings.t("page.gpu")
       caption: page.st ? page.head.caption : page.strings.t("overview.offline")
+      editNote: true
       valueParts: page.shown ? Gpu.figure(page.st) : []
       valueLabelParts: page.shown ? Gpu.throttleHeader(page.throttle, page.strings.t("gpu.throttle")) : []
       valueUrgent: page.throttle !== ""
     }
-    // Over the left (title and caption) part only; it takes no clicks.
+    // Over the left (title and caption) part only, above the edit note; it
+    // takes no clicks.
     Item {
       anchors.left: parent.left
       anchors.top: parent.top
-      anchors.bottom: parent.bottom
+      height: header.topHeight
       width: parent.width * 0.6
       HoverHandler { id: captionHover }
       Controls.ToolTip.visible: captionHover.hovered && page.shown && page.head.captionTip !== ""
@@ -194,16 +200,6 @@ Column {
   }
 
   Item { width: 1; height: Style.space(12) }
-
-  // ---- where edits go ----
-  // The CPU page's strip: "Changes save to co-test" and that profile's
-  // verdict, or "custom" while a built-in is active.
-  EditStrip {
-    id: stripBox
-    root: page.root
-    width: parent.width
-  }
-  Item { visible: stripBox.visible; width: 1; height: Style.space(14) }
 
   // ---- no GPU ----
   Text {
@@ -529,5 +525,18 @@ Column {
         }
       }
     }
+  }
+
+  // ---- the Test page's door ----
+  // As the CPU page's test lines: a door to the Test page (a sub-page:
+  // "‹ GPU" comes back here) on its GPU tab.
+  Item { visible: page.shown; width: 1; height: Style.space(20) }
+  DoorRow {
+    id: testRow
+    root: page.root
+    visible: page.shown
+    hasCursor: page.focused === testRow
+    name: page.strings.t("gpu.test.title")
+    onOpened: page.root.openPage("test", { kind: "gpu" })
   }
 }

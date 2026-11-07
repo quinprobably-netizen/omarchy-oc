@@ -197,14 +197,22 @@ Panel {
   // An error stays in the result line under the Apply bar, next to the
   // action that caused it, until the next request. A daemon message
   // ("Applied "performance"", shown as "Applied Perf": Model.daemonMessage)
-  // is a toast at the panel's foot for a few seconds after it changes, then
-  // clears, so it never reads as a stale status and never pushes the page
-  // down. An error outranks it (an apply with failed writes says so in both).
+  // is a toast: one line of text at the panel's foot (no box), shown when
+  // the message changes and faded out after `toastMs`, so it never reads
+  // as a stale status and never pushes the page down. A page change or
+  // closing the panel drops it at once (no ghost on the next page). An
+  // error outranks it (an apply with failed writes says so in both).
+  readonly property int toastMs: 4000
   property string recentMessage: ""
   property string _lastMessage: ""
   readonly property string footerText: error
   readonly property string toastText: error !== "" ? "" : Model.daemonMessage(status, recentMessage)
-  Timer { id: messageTimer; interval: 6000; onTriggered: root.recentMessage = "" }
+  Timer { id: messageTimer; interval: root.toastMs; onTriggered: root.recentMessage = "" }
+  function dropToast() {
+    messageTimer.stop()
+    recentMessage = ""
+    messageToast.hide()
+  }
 
   // Per-row failures ("not applied" on a CPU row), keyed like the edit
   // keys (Model.rowErrors). Each report merges in (Model.mergeKeyErrors):
@@ -329,6 +337,7 @@ Panel {
   // cursor drops; the page's own cursor starts fresh with the new page.
   function navigateTo(name, how, args) {
     var s = Model.navigate({ page: page, from: pageFrom }, name, how)
+    if (s.page !== page) dropToast()
     barCursor = -1
     scroller.contentY = 0
     pageArgs = args === undefined ? null : args
@@ -370,7 +379,7 @@ Panel {
 
   onOpenedChanged: {
     hideHelp()
-    if (!opened) return
+    if (!opened) { dropToast(); return }
     textEditing = false
     cursorActive = false
     railCursor = Model.railIndex(railPage)
@@ -845,40 +854,61 @@ Panel {
       }
 
       // The daemon's message ("Applied Perf"): a toast pinned to the
-      // panel's foot over the page, above the key legend while that shows;
-      // it fades out when the message clears (the text stays for the fade).
+      // panel's foot over the page, above the key legend while that shows.
+      // One line of fg text on the card's own background: no border and
+      // no fill of its own (the background only covers what scrolls under
+      // it). It shows when the message changes, holds `root.toastMs`, then
+      // fades. hide() (a page change, the panel closing, an error) drops
+      // it at once, with no fade, so it never lingers onto another page.
       Rectangle {
         id: messageToast
         property string shown: ""
-        readonly property bool on: root.toastText !== ""
+        // Only while the card is open: a closed card's animations do not
+        // run, and a fade left half done would surface on the next open.
+        function show(text) {
+          if (!root.opened) return
+          fadeOut.stop()
+          shown = text
+          opacity = 1
+          holdTimer.restart()
+        }
+        function hide() {
+          fadeOut.stop()
+          holdTimer.stop()
+          opacity = 0
+          shown = ""
+        }
         Connections {
           target: root
-          function onToastTextChanged() { if (root.toastText !== "") messageToast.shown = root.toastText }
+          function onToastTextChanged() {
+            if (root.toastText !== "") messageToast.show(root.toastText)
+            else if (root.error !== "") messageToast.hide()
+          }
+        }
+        Timer { id: holdTimer; interval: root.toastMs; onTriggered: if (root.opened) fadeOut.start(); else messageToast.hide() }
+        NumberAnimation {
+          id: fadeOut
+          target: messageToast
+          property: "opacity"
+          to: 0
+          duration: Style.duration(400)
+          easing.type: Easing.InCubic
+          onFinished: messageToast.shown = ""
         }
         x: scroller.x + pageColumn.x
         width: pageColumn.width
         anchors.bottom: keyLegend.visible ? keyLegend.top : parent.bottom
-        anchors.bottomMargin: Style.space(4)
-        height: toastLabel.implicitHeight + Style.space(16)
-        radius: Style.cornerRadius
+        height: toastLabel.implicitHeight + Style.space(12)
         color: Commons.Color.popups.background
-        border.width: 1
-        border.color: root.lineColor
-        opacity: on ? 1 : 0
-        visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+        opacity: 0
+        visible: opacity > 0 && shown !== ""
         z: 3
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: parent.radius; color: root.restFill }
         Text {
           id: toastLabel
           anchors.left: parent.left
           anchors.right: parent.right
-          anchors.leftMargin: Style.space(12)
-          anchors.rightMargin: Style.space(12)
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
-          maximumLineCount: 2
-          wrapMode: Text.Wrap
           textFormat: Text.PlainText
           text: messageToast.shown
           color: root.fg
