@@ -789,8 +789,10 @@ function readout(figure, unit, groups) {
   return { figure: f === null ? "—" : fmt(f, 0), unit: f === null ? "" : unit, detail: detail }
 }
 
-// Each core type's clock now on a hybrid part (cpu.reading.tier_mhz, a
-// newer daemon: each tier's fastest thread), Zen 4 first, in MHz (the
+// Each core type's clock on a hybrid part (cpu.reading.tier_mhz, a newer
+// daemon: each tier's average effective clock over the last ~1 s sample,
+// the busy-weighted mean of its threads' APERF/MPERF clocks; the one
+// source for Home's CPU readout and the CPU page header), Zen 4 first, in MHz (the
 // panel's one clock unit) with the unit once: [["Zen 4","w"],["5087","n"],
 // ["·","w"],["Zen 4c","w"],["3712","n"],["MHz","w"]] (Segments parts:
 // words sans, figures mono). A

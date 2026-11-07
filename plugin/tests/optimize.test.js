@@ -94,10 +94,24 @@ test("headline per state", () => {
   assert.deepEqual(O.headline(null, words), { text: "", state: "" })
 })
 
-test("progress and the step's time left", () => {
-  assert.equal(O.progress(running), (1800 + 30) / (1800 + 30 + 5400))
+test("progress by cores finished, never backwards; the step's time left", () => {
+  // Five cores and the final run: core 0 is done.
+  assert.equal(O.progress(running), 1 / 6)
   assert.equal(O.progress({ state: "done" }), 1)
   assert.equal(O.progress(null), 0)
+  assert.equal(O.progress({ state: "running", cores: [] }), 0)
+  // A failure that adds steps (a longer ETA, a back-off) does not move it
+  // back: only finished cores count, and a core stays done.
+  const later = Object.assign({}, running, { eta: 90000, loaded: 10 })
+  assert.equal(O.progress(later), O.progress(running))
+  const states = [["done", "done", "testing", "waiting", "waiting"], ["done", "done", "done", "done", "done"]]
+  let last = O.progress(running)
+  for (const s of states) {
+    const p = O.progress(Object.assign({}, running, { cores: running.cores.map((c, i) => Object.assign({}, c, { state: s[i] })) }))
+    assert.ok(p >= last, "never backwards")
+    last = p
+  }
+  assert.equal(last, 5 / 6, "every core done: the final run is the last share")
   assert.equal(O.loadedSeconds(running), 1830, "the steps done and the one under way")
   assert.equal(O.loadedSeconds(Object.assign({}, running, { state: "paused", current: null })), 1800, "a pause adds nothing")
   assert.equal(O.stepLeft(running), 90)
@@ -119,7 +133,17 @@ test("the CPU page's entry line: an honest claim", () => {
   for (const k of ["cpu.opt.find", "cpu.opt.done", "opt.about", "opt.done", "opt.saves", "opt.saved"])
     assert.ok(!/\bbest\b|automatically|stable offset/i.test(strings[k]), k + ": " + strings[k])
   assert.match(strings["opt.done"], /^Candidate offsets/)
-  assert.match(strings["opt.about"], /one step/)
+  // The paragraph states the step, its length and the margin, from the
+  // daemon's defaults (status.optimize.defaults) or the job's options.
+  const about = (j, next) => O.aboutText(O.options(j, next), "~2 h", strings["opt.about"],
+    { marginOne: strings["opt.margin.one"], marginMany: strings["opt.margin.many"] })
+  assert.equal(about({ state: "idle" }, true),
+    "Loads each core alone at deeper and deeper Curve Optimizer offsets, 5 deeper per step of 2 min (down to −30), keeps a margin of one step (5) back from the deepest offset that passed, then runs all cores together. Takes ~2 h. A crash fails that offset and pauses the search. The result is a candidate, not a verdict: run the per-core test on it.")
+  const custom = { state: "running", options: { step: 3, seconds: 90, floor: -21, margin: 2 }, defaults: { step: 5, seconds: 120, floor: -30, margin: 1 } }
+  assert.match(about(custom, false), /3 deeper per step of 90 s \(down to −21\), keeps a margin of 2 steps \(6\)/)
+  assert.match(about(custom, true), /5 deeper per step of 2 min \(down to −30\), keeps a margin of one step \(5\)/, "Start uses the defaults")
+  assert.deepEqual(O.options(null, true), O.DEFAULTS)
+  assert.equal(O.fmtStep(3600), "1 h")
   assert.match(strings["opt.saved"], /per-core untested/)
 })
 

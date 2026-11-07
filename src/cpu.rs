@@ -145,30 +145,46 @@ pub struct CpuReading {
     pub util: f64,
     pub mhz_avg: f64,
     pub mhz_max: f64,
-    /// Hybrid CPU only: each core tier's ("fast" / "dense") effective
-    /// clock now, its fastest thread's MHz (cpuinfo_avg_freq, the APERF/
-    /// MPERF clock while busy; else scaling_cur_freq). Empty on a uniform
-    /// CPU, where `mhz_max` says it.
+    /// Hybrid CPU only: each core tier's ("fast" / "dense") average
+    /// effective clock over the last sample window (~1 s), in MHz: the
+    /// panel's one source for "Zen 4 … · Zen 4c … MHz" (Home and the CPU
+    /// page header). The mean of the tier's threads' effective clocks
+    /// (`threads[].mhz`: cpuinfo_avg_freq, the kernel's APERF/MPERF clock
+    /// while not halted; else scaling_cur_freq), each weighted by the
+    /// thread's busy share of the window (`threads[].util`, /proc/stat
+    /// deltas), so an idle thread's stale reading does not count; the
+    /// plain mean when the whole tier was idle (or on the first sample).
+    /// Never an instantaneous maximum. Empty on a uniform CPU, where
+    /// `mhz_avg` / `mhz_max` say it.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub tier_mhz: BTreeMap<String, f64>,
     pub threads: Vec<ThreadReading>,
 }
 
-/// [`CpuReading::tier_mhz`]: each tier's fastest read thread, rounded to
-/// the MHz; empty with fewer than two tiers among `threads`.
+/// [`CpuReading::tier_mhz`]: each tier's busy-weighted mean effective
+/// clock, rounded to the MHz. Threads without a positive reading are left
+/// out, and so is a tier with none; empty with fewer than two tiers among
+/// `threads`.
 fn tier_mhz(threads: &[Thread], readings: &[ThreadReading]) -> BTreeMap<String, f64> {
-    let mut out: BTreeMap<String, f64> = BTreeMap::new();
     let tiers: std::collections::BTreeSet<&str> = threads.iter().map(|t| t.tier.as_str()).collect();
     if tiers.len() < 2 {
-        return out;
+        return BTreeMap::new();
     }
+    // Per tier: (Σ util·mhz, Σ util, Σ mhz, n).
+    let mut acc: BTreeMap<&str, (f64, f64, f64, u32)> = BTreeMap::new();
     for (t, r) in threads.iter().zip(readings) {
         if let Some(m) = r.mhz.filter(|m| m.is_finite() && *m > 0.0) {
-            let e = out.entry(t.tier.clone()).or_insert(0.0);
-            *e = e.max(m.round());
+            let w = if r.util.is_finite() { r.util.clamp(0.0, 100.0) } else { 0.0 };
+            let e = acc.entry(t.tier.as_str()).or_default();
+            e.0 += w * m;
+            e.1 += w;
+            e.2 += m;
+            e.3 += 1;
         }
     }
-    out
+    acc.into_iter()
+        .map(|(tier, (wm, w, m, n))| (tier.to_string(), if w > 0.0 { wm / w } else { m / n as f64 }.round()))
+        .collect()
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -519,20 +535,47 @@ mod tests {
     }
 
     #[test]
-    fn tier_clock_is_each_tiers_fastest_thread() {
+    fn tier_clock_is_each_tiers_busy_weighted_mean() {
         let th = |cpu: u32, tier: &str| Thread { cpu, core: cpu % 6, tier: tier.into(), ranking: 0, online: true };
-        let rd = |cpu: u32, mhz: Option<f64>| ThreadReading { cpu, mhz, util: 0.0 };
+        let rd = |cpu: u32, mhz: Option<f64>, util: f64| ThreadReading { cpu, mhz, util };
         // 8500G-like: cpu 0 and 6 are one Zen 4 core's threads.
         let threads = [th(0, "fast"), th(1, "dense"), th(2, "dense"), th(6, "fast"), th(7, "dense")];
-        let reads = [rd(0, Some(5099.6)), rd(1, Some(3650.2)), rd(2, None), rd(6, Some(4800.0)), rd(7, Some(3702.4))];
+        // Zen 4: (5100·75 + 4700·25) / 100 = 5000, not the 5100 maximum.
+        // Zen 4c: cpu 2 has no reading; (3600·50 + 3700·50) / 100 = 3650.
+        let reads = [
+            rd(0, Some(5100.0), 75.0),
+            rd(1, Some(3600.0), 50.0),
+            rd(2, None, 100.0),
+            rd(6, Some(4700.0), 25.0),
+            rd(7, Some(3700.0), 50.0),
+        ];
         let m = tier_mhz(&threads, &reads);
-        assert_eq!(m.get("fast"), Some(&5100.0));
-        assert_eq!(m.get("dense"), Some(&3702.0));
-        assert_eq!(serde_json::to_value(&m).unwrap(), json!({"dense": 3702.0, "fast": 5100.0}));
+        assert_eq!(serde_json::to_value(&m).unwrap(), json!({"dense": 3650.0, "fast": 5000.0}));
+        // An idle thread's stale reading does not count while another of its tier is busy.
+        let reads = [
+            rd(0, Some(3500.0), 0.0),
+            rd(1, Some(3500.0), 0.0),
+            rd(2, Some(3712.4), 100.0),
+            rd(6, Some(5087.0), 40.0),
+            rd(7, Some(3000.0), 0.0),
+        ];
+        let m = tier_mhz(&threads, &reads);
+        assert_eq!((m["fast"], m["dense"]), (5087.0, 3712.0));
+        // A whole tier idle (or the first sample, no utilisation yet): the plain mean.
+        let reads = [
+            rd(0, Some(3000.0), 0.0),
+            rd(1, Some(3500.0), 0.0),
+            rd(2, None, 0.0),
+            rd(6, Some(4001.0), 0.0),
+            rd(7, Some(3600.0), 0.0),
+        ];
+        let m = tier_mhz(&threads, &reads);
+        assert_eq!((m["fast"], m["dense"]), (3501.0, 3550.0));
         // A tier with no reading is left out; a uniform CPU has none.
-        let m = tier_mhz(&threads, &[rd(0, Some(5000.0)), rd(1, None), rd(2, None), rd(6, None), rd(7, Some(0.0))]);
+        let reads = [rd(0, Some(5000.0), 9.0), rd(1, None, 9.0), rd(2, None, 0.0), rd(6, None, 0.0), rd(7, Some(0.0), 50.0)];
+        let m = tier_mhz(&threads, &reads);
         assert_eq!(m.keys().collect::<Vec<_>>(), ["fast"]);
-        assert!(tier_mhz(&[th(0, "fast"), th(1, "fast")], &[rd(0, Some(5000.0)), rd(1, Some(4000.0))]).is_empty());
+        assert!(tier_mhz(&[th(0, "fast"), th(1, "fast")], &[rd(0, Some(5000.0), 1.0), rd(1, Some(4000.0), 1.0)]).is_empty());
         // Not serialized when empty.
         let r = CpuReading::default();
         assert!(serde_json::to_value(&r).unwrap().get("tier_mhz").is_none());

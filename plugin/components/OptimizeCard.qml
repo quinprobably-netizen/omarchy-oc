@@ -8,12 +8,14 @@ import "../lib/tokens.js" as Tokens
 // The Test page's "Optimize CO" view: the daemon's Curve Optimizer search
 // (status.optimize, lib/optimize.js) in the run card's well.
 //
-//   idle / stopped   what it does in one paragraph (each core alone, deeper
-//                    and deeper; one step back; then all together; hours; a
-//                    crash is handled; the result is a candidate), "Candidate
-//                    offsets save to auto-co" and Start
-//   running          the headline ("Core 3 at −20", the step's time left at
-//                    the right), the whole search's progress (elapsed | up
+//   idle / stopped   what it does in one paragraph with its own numbers
+//                    (each core alone, 5 deeper per step of 2 min down to
+//                    −30; a margin of one step back; then all together;
+//                    hours; a crash is handled; the result is a candidate),
+//                    "Candidate offsets save to auto-co" and Start
+//   running          the headline ("Core 3 at −20", the paragraph behind its
+//                    "?", the step's time left at the right), the whole
+//                    search's progress by cores finished (load so far | up
 //                    to … left), the core tiles (offset under test or found,
 //                    testing / ✓ / ✗ / waiting, the trial that bounds it)
 //                    and Stop
@@ -60,13 +62,21 @@ Item {
     { testing: strings.t("opt.testing"), waiting: strings.t("opt.waiting"), skipped: "—",
       deepest: strings.t("opt.deepest"), failedAt: strings.t("opt.failed_at") })
   readonly property real pad: Style.space(12)
+  readonly property real hpad: Style.space(14)
+  // The paragraph: the options a Start uses before a search, the job's own
+  // once there is one (the "?" by the headline).
+  function about(next) {
+    return Opt.aboutText(Opt.options(job, next), Opt.fmtAbout(job ? job.estimate : null) || strings.t("opt.hours"),
+      strings.t("opt.about"), { marginOne: strings.t("opt.margin.one"), marginMany: strings.t("opt.margin.many") })
+  }
   readonly property var focusItems: [startButton, stopButton, resumeButton, againButton, useButton]
 
   implicitHeight: body.implicitHeight + 2 * pad
 
+  // In the content column (one inset for cards), its text inset as far as
+  // the Test page's tab labels.
   Rectangle {
-    x: -card.root.wellBleed
-    width: card.width + 2 * card.root.wellBleed
+    width: card.width
     height: card.height
     radius: Style.cornerRadius + 2
     color: card.root.wellFill
@@ -83,8 +93,9 @@ Item {
 
   Column {
     id: body
+    x: card.hpad
     y: card.pad
-    width: card.width
+    width: card.width - 2 * card.hpad
     spacing: Style.space(12)
 
     // ---- what it does (before a search, after a stop) ----
@@ -93,7 +104,7 @@ Item {
       width: parent.width
       wrapMode: Text.Wrap
       textFormat: Text.PlainText
-      text: card.strings.t("opt.about").arg(Opt.fmtAbout(card.job ? card.job.estimate : null) || card.strings.t("opt.hours"))
+      text: card.about(true)
       color: Qt.tint(card.root.dim, Qt.rgba(card.root.fg.r, card.root.fg.g, card.root.fg.b, 0.35))
       font.family: card.root.sansFamily
       font.pixelSize: card.root.typeBody
@@ -109,6 +120,7 @@ Item {
         id: headRow
         width: parent.width - (stepLeftText.visible ? stepLeftText.implicitWidth + Style.space(10) : 0)
         spacing: Style.space(6)
+        readonly property real tipWidth: aboutTip.implicitWidth + spacing
         Text {
           id: glyph
           visible: text !== ""
@@ -123,9 +135,17 @@ Item {
         Segments {
           id: headParts
           root: card.root
-          maxWidth: headRow.width - (glyph.visible ? glyph.implicitWidth + headRow.spacing : 0)
+          maxWidth: headRow.width - headRow.tipWidth - (glyph.visible ? glyph.implicitWidth + headRow.spacing : 0)
           parts: Tokens.parts(card.head.text, "n", "f")
           wordColor: card.head.state === "fail" ? card.root.urgent : card.root.fg
+        }
+        // How the search goes (its step, step length and margin) while the
+        // paragraph is off screen.
+        InfoTip {
+          id: aboutTip
+          root: card.root
+          anchors.verticalCenter: headParts.verticalCenter
+          text: card.hasRun ? card.about(false) : ""
         }
       }
       Text {
@@ -145,6 +165,7 @@ Item {
     RunBar {
       visible: card.live
       width: parent.width
+      // By cores finished (and the final all-core run): it never moves back.
       pct: 100 * Opt.progress(card.job)
       // The load done so far (a pause does not count).
       elapsedText: card.job ? T.fmtClock(Opt.loadedSeconds(card.job)) : ""
