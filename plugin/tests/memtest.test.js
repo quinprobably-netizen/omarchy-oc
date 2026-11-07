@@ -76,18 +76,20 @@ test("homeMemTest: Home's memory line, the speed and the machine's memory verdic
 })
 
 test("memTestLine: the memory's own verdict at the speed it runs now", () => {
-  const w = { pass: strings["memory.test.pass"], fail: strings["memory.test.fail"], speed: strings["memory.test.speed"], coverage: strings["memory.test.coverage"],
+  const w = { pass: strings["memory.test.pass"], fail: strings["memory.test.fail"], coverage: strings["memory.test.coverage"],
     retest: strings["memory.test.retest"], when: strings["memory.test.when"], none: strings["memory.test.none"], noneBare: strings["memory.test.none.bare"] }
   const at = (test, mts, parts) => ({ time: 20000, mem: { reading: {}, test: test, mts: mts, parts: parts } })
   const pass = { passed: true, errors: 0, seconds: 1800, time: 20000 - 7200, mts: 6400, profile: "stock" }
   const untested = { state: "", text: "untested at 6400 MT/s · re-test after BIOS changes", tip: "" }
   // "·" between facts; the run's length and age are the tooltip.
-  assert.deepEqual(T.memTestLine(at(pass, 6400), w), { state: "pass", text: "passed · 6400 MT/s · re-test after BIOS changes", tip: "30 min · 2 h ago" })
+  // The speed is the page's caption and Timings line: a counted verdict
+  // holds at today's speed by definition, so the line does not repeat it.
+  assert.deepEqual(T.memTestLine(at(pass, 6400), w), { state: "pass", text: "passed · re-test after BIOS changes", tip: "30 min · 2 h ago" })
   assert.deepEqual(T.memTestLine(at({ ...pass, passed: false, errors: 4, seconds: 120 }, 6400), w),
-    { state: "fail", text: "failed · 6400 MT/s · re-test after BIOS changes", tip: "2 min · 2 h ago" })
+    { state: "fail", text: "failed · re-test after BIOS changes", tip: "2 min · 2 h ago" })
   // What it covered, when the daemon kept it: the buffer of the memory the OS sees.
   assert.deepEqual(T.memTestLine(at({ ...pass, mib: 5222, total_mib: 15591 }, 6400), w),
-    { state: "pass", text: "passed · 6400 MT/s · 5.1 of 15.2 GiB · re-test after BIOS changes", tip: "30 min · 2 h ago" })
+    { state: "pass", text: "passed · 5.1 of 15.2 GiB · re-test after BIOS changes", tip: "30 min · 2 h ago" })
   assert.equal(T.coverage(5222, 15591), "5.1 of 15.2 GiB")
   assert.equal(T.coverage(5131, null), "", "both figures or none")
   // Keyed on the modules too: another DIMM (or another set) is untested.
@@ -98,8 +100,9 @@ test("memTestLine: the memory's own verdict at the speed it runs now", () => {
   // Unknown on either side (no SMBIOS, a record from before): the speed alone keys it.
   assert.equal(T.memTestLine(at(pass, 6400, kf), w).state, "pass")
   assert.equal(T.memTestLine(at({ ...pass, parts: kf }, 6400, []), w).state, "pass")
-  // Timings are not tracked: the page says so behind the Modules "?".
-  assert.match(strings["memory.test.timings"], /timings are not tracked/)
+  // R29: the timings are part of the key (the daemon's verdict); the Modules "?" says so.
+  assert.match(strings["memory.test.timings"], /timings/)
+  assert.ok(!/not tracked/.test(strings["memory.test.timings"]))
   // Tested at another speed: says nothing about this one.
   assert.deepEqual(T.memTestLine(at({ ...pass, mts: 6000 }, 6400), w), untested)
   assert.deepEqual(T.memTestLine(at(null, 6400), w), untested)
@@ -108,7 +111,34 @@ test("memTestLine: the memory's own verdict at the speed it runs now", () => {
   assert.equal(T.memTestLine(at(pass, null), w).state, "pass")
   assert.deepEqual(T.memTestLine(at(null, null), w), { state: "", text: "untested · re-test after BIOS changes", tip: "" })
   assert.deepEqual(T.memTestLine(null, w), { state: "", text: "untested · re-test after BIOS changes", tip: "" })
-  assert.equal(T.memTestLine(at({ ...pass, mts: null }, null), w).text, "passed · re-test after BIOS changes", "no speed known: none said")
+  assert.equal(T.memTestLine(at({ ...pass, mts: null }, null), w).text, "passed · re-test after BIOS changes")
   // An older daemon (no mem.test): untested.
   assert.equal(T.memTestLine({ time: 1, mem: { reading: {} } }, w).state, "")
+})
+
+test("the daemon's memory verdict: partial under 80 % of RAM, untested once the timings change", () => {
+  const w = { pass: strings["memory.test.pass"], partial: strings["memory.test.partial"], fail: strings["memory.test.fail"], coverage: strings["memory.test.coverage"],
+    retest: strings["memory.test.retest"], when: strings["memory.test.when"], none: strings["memory.test.none"], noneBare: strings["memory.test.none.bare"],
+    partialTip: strings["memory.test.partial.tip"],
+    changed: { speed: strings["memory.test.changed.speed"], modules: strings["memory.test.changed.modules"], timings: strings["memory.test.changed.timings"] } }
+  const rec = { passed: true, errors: 0, seconds: 1800, time: 20000 - 7200, mts: 6400, mib: 5222, total_mib: 15591, profile: "stock" }
+  const at = (verdict, test) => ({ time: 20000, mem: { reading: {}, test: test === undefined ? rec : test, mts: 6400, parts: [], verdict: verdict } })
+  // A clean run over a third of the memory: partial, dim, and why on hover.
+  const partial = T.memTestLine(at({ state: "partial", changed: null, coverage: 0.33 }), w)
+  assert.deepEqual(partial, { state: "partial", text: "partial · 5.1 of 15.2 GiB · re-test after BIOS changes", tip: "a pass covers 80 % of RAM · 30 min · 2 h ago" })
+  assert.equal(T.memTestLine(at({ state: "passed", coverage: 0.85 }, { ...rec, mib: 13300 }), w).text, "passed · 13.0 of 15.2 GiB · re-test after BIOS changes")
+  assert.equal(T.memTestLine(at({ state: "failed" }, { ...rec, passed: false, errors: 3 }), w).state, "fail")
+  // The daemon's verdict wins over the panel's own keying: the record's
+  // speed matches, but the timings changed in the BIOS.
+  assert.deepEqual(T.memTestLine(at({ state: "untested", changed: "timings", coverage: null }), w),
+    { state: "", text: "untested at 6400 MT/s · the timings changed since the last run", tip: "" })
+  assert.equal(T.memVerdict(at({ state: "untested", changed: "speed" })).changed, "speed")
+  assert.equal(T.memVerdict(at({ state: "passed" }, null)).state, "", "no record: untested whatever the verdict says")
+  assert.equal(T.memVerdict(at({ state: "bogus" })).state, "pass", "an unknown verdict: the panel's own keying")
+  // Home: the speed, then the word; partial and untested are dim (no fault), failed is urgent.
+  const hw = { untested: strings["home.memory.untested"], partial: strings["home.memory.partial"], pass: strings["home.memory.passed"], fail: strings["home.memory.failed"] }
+  assert.deepEqual(T.homeMemTest(at({ state: "partial" }), hw), { parts: [["6400", "n"], ["MT/s", "w"], ["·", "w"]], word: "partial", state: "partial" })
+  assert.equal(T.homeMemTest(at({ state: "untested", changed: "timings" }), hw).word, "untested")
+  const home = require("fs").readFileSync(require("path").join(__dirname, "../pages/Overview.qml"), "utf8")
+  assert.match(home, /color: page\.memTest\.state === "fail" \? page\.urgent : page\.memTest\.state === "pass" \? page\.fg : page\.dim/)
 })

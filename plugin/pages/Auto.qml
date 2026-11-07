@@ -18,14 +18,18 @@ import "../components"
 //                       the sentence they make — "If the CPU stays above
 //                       [98 °C] / or the GPU stays above [100 °C] / or the
 //                       GPU memory stays above [95 °C] / for [5 s] / or the
-//                       hardware reports an error [on] / fall back to
-//                       [Stock ⌄]" — and one dim paragraph on why the trip
+//                       hardware reports an error [on] (under it the
+//                       kernel's count, "0 machine checks since boot",
+//                       urgent above 0) / fall back to [Stock ⌄]" — and
+//                       one dim paragraph on why the trip
 //                       sits above the throttle point. The card is drawn as
 //                       an open Section's well (it reaches root.wellBleed
 //                       past the column), so its words and controls sit on
 //                       the same left and right edges as every other row.
 //   two sentences       "Revert a risky profile after [10 s | 20 s | 60 s]
-//                       / unless you press Keep" and "At boot, apply
+//                       / unless you press Keep · power limits stay until
+//                       reboot" (the last fact only when the chip cannot
+//                       read its stock limits back) and "At boot, apply
 //                       [Perf ⌄]" — what boot applies, one picker: Stock
 //                       applies nothing (Auto.bootProfile/bootRequests map
 //                       it onto the daemon's `base` and boot apply), with
@@ -39,7 +43,10 @@ import "../components"
 //                       Section's info says so)
 //
 // Everything here is a plain daemon request that takes effect at once;
-// nothing is staged. root.pageArgs `{ section: "automation" }` opens the
+// nothing is staged, and none of it belongs to a profile: the subtitle
+// says so ("Same for every profile · applies now"). Every switch that is
+// on is in the accent (DECISION LOG), the master switch and the others
+// alike. root.pageArgs `{ section: "automation" }` opens the
 // Automation section on arrival (Home's Automation line).
 Column {
   id: page
@@ -65,7 +72,9 @@ Column {
   // the kernel's error counts ({mce, gpu} or null): newer daemons only.
   readonly property var lastTrip: Auto.lastTrip(wd, st ? st.time : null, Model.profileLabel)
   readonly property var health: Auto.healthCounts(st)
-  readonly property var errorCounts: Auto.errorCountsShown(health)
+  // "0 machine checks since boot" under the hardware-error row ({text,
+  // urgent}; null from a daemon that sends no counts).
+  readonly property var errorsLine: Auto.errorsLine(strings.t, strings.tn, health)
   // Repeater models. Every status tick is a new object, so these are
   // replaced only when their content changes (Auto.listChanged); otherwise
   // the Repeaters would rebuild their delegates every second.
@@ -96,9 +105,6 @@ Column {
   // Section header's height (Section.rowHeight), so the card's rows, the
   // two sentences and the Automation line keep one rhythm.
   readonly property real rowPitch: Style.space(44)
-  // The secondary switches ("reports an error", the rules) in a quiet
-  // track: only the watchdog's own switch is in the accent.
-  readonly property color quietOn: Qt.rgba(fg.r, fg.g, fg.b, 0.5)
   // What boot applies (Stock: nothing), as the boot picker shows it.
   readonly property string bootValue: Auto.bootProfile(st)
 
@@ -311,7 +317,10 @@ Column {
   component Sentence: Item {
     id: sentence
     property alias text: sentenceText.text
-    property alias hint: sentenceHint.text
+    // The dim line under the words; figures in it go to the mono.
+    property string hint: ""
+    // Urgent for a real fault (a machine check counted).
+    property alias hintColor: sentenceHint.color
     property alias textColor: sentenceText.color
     default property alias control: slot.data
     // The least room above and below the words when they outgrow the pitch.
@@ -343,10 +352,11 @@ Column {
       }
       Text {
         id: sentenceHint
-        visible: text !== ""
+        visible: sentence.hint !== ""
         width: parent.width
         wrapMode: Text.Wrap
-        textFormat: Text.PlainText
+        textFormat: Text.StyledText
+        text: Auto.monoFigures(sentence.hint, page.fontFamily)
         color: page.dim
         font.family: page.sans
         font.pixelSize: page.root.typeSmall
@@ -424,12 +434,13 @@ Column {
   }
 
   // ---- header ----
-  // No caption: the title says what the page is, the rows say the rest.
+  // The caption says what kind of settings these are: global (not a
+  // profile's) and live (nothing to Apply).
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("rail.safety")
-    caption: page.st ? "" : page.strings.t("overview.offline")
+    caption: page.strings.t(page.st ? "safety.caption" : "overview.offline")
   }
 
   Item { width: 1; height: Style.space(16) }
@@ -512,7 +523,7 @@ Column {
             font.pixelSize: page.root.typeSmall
           }
         }
-        // The page's one switch in the accent: the master switch.
+        // The master switch.
         Toggle {
           id: watchdogToggle
           anchors.right: parent.right
@@ -613,34 +624,21 @@ Column {
             onChanged: function(v) { page.stepWatchdog("seconds", v) }
           }
         }
-        // What the daemon counts as an error is the line's tooltip. A
-        // kernel count above 0 (status.health) is a real fault and names
-        // its kind, in urgent, beside the switch: "2 MCE · 1 GPU reset".
+        // What the daemon counts as an error is the line's tooltip. Under
+        // the words, the kernel's live count (status.health): "0 machine
+        // checks since boot", dim; above 0 a real fault, in urgent ("1
+        // machine check · 2 GPU resets since boot").
         Sentence {
           text: page.strings.t("safety.watchdog.errors")
           tooltipText: page.strings.t("safety.watchdog.errors.tip")
-          Row {
-            spacing: Style.space(10)
-            Text {
-              visible: text !== ""
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.StyledText
-              text: page.errorCounts === null ? "" : Auto.monoFigures([
-                page.errorCounts.mce > 0 ? page.strings.t("auto.health.mce").arg(page.errorCounts.mce) : "",
-                page.errorCounts.gpu > 0 ? page.strings.tn("auto.health.gpu", page.errorCounts.gpu).arg(page.errorCounts.gpu) : ""
-              ].filter(function(s) { return s !== "" }).join(" · "), page.fontFamily)
-              color: page.urgent
-              font.family: page.sans
-              font.pixelSize: page.root.typeSmall
-            }
-            Toggle {
-              id: errorsToggle
-              anchors.verticalCenter: parent.verticalCenter
-              hasCursor: page.focused === errorsToggle
-              checked: !!(page.wd && page.wd.on_errors)
-              foreground: page.fg; accent: page.quietOn; fontFamily: page.sans
-              onToggled: function(on) { page.request("watchdog", { on_errors: on }) }
-            }
+          hint: page.errorsLine ? page.errorsLine.text : ""
+          hintColor: page.errorsLine && page.errorsLine.urgent ? page.urgent : page.dim
+          Toggle {
+            id: errorsToggle
+            hasCursor: page.focused === errorsToggle
+            checked: !!(page.wd && page.wd.on_errors)
+            foreground: page.fg; accent: page.accent; fontFamily: page.sans
+            onToggled: function(on) { page.request("watchdog", { on_errors: on }) }
           }
         }
         // Where a trip or an error lands. Only when the active profile
@@ -682,7 +680,9 @@ Column {
     // "Revert a risky profile after [10 s | 20 s | 60 s] / unless you
     // press Keep".
     text: page.strings.t("safety.revert")
-    hint: page.strings.t("safety.revert.hint")
+    // "unless you press Keep · power limits stay until reboot": the
+    // second fact only where the chip cannot read its stock limits back.
+    hint: Auto.revertHint(page.strings.t, page.st)
     Segmented {
       id: confirmSeg
       hasCursor: page.focused === confirmSeg
@@ -803,7 +803,7 @@ Column {
         hasCursor: page.focused === autoToggle
         checked: page.autoOn
         enabled: page.alive
-        foreground: page.fg; accent: page.quietOn; fontFamily: page.sans
+        foreground: page.fg; accent: page.accent; fontFamily: page.sans
         onToggled: function(on) { page.request("auto", { enabled: on }) }
       }
     }

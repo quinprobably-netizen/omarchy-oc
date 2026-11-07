@@ -615,6 +615,11 @@ fn test_mem_runs_and_records() {
     assert_eq!(st["mem"]["test"]["total_mib"], json!(15591));
     assert_eq!(st["mem"]["test"].get("parts"), None);
     assert_eq!(st["mem"]["parts"], json!([]));
+    // A clean run over a third of the memory proves that third: partial.
+    assert_eq!(st["mem"]["verdict"]["state"], json!("partial"), "{}", st["mem"]);
+    assert_eq!(st["mem"]["verdict"]["changed"], Value::Null);
+    let cov = st["mem"]["verdict"]["coverage"].as_f64().unwrap();
+    assert!((cov - 5131.0 / 15591.0).abs() < 1e-9, "{cov}");
     assert!(!d.dirty());
 }
 

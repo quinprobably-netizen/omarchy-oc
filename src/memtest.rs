@@ -32,7 +32,7 @@
 //! memory falls under [`RUN_FLOOR_MIB`] while it runs (another program
 //! needed it).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -665,6 +665,119 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
     p
 }
 
+// ---- the memory's verdict ---------------------------------------------------
+//
+// The last recorded run ([`MemTestRecord`]) is the memory's own verdict,
+// not a profile's: it belongs to the BIOS settings it ran under. It
+// counts only while those are unchanged — the speed (SMBIOS), the
+// modules (part numbers) and the decoded primary timings (umc.rs) — and a
+// run says "passed" only when it covered most of the memory: a clean run
+// over a third of the RAM proves that third, so it is "partial".
+
+/// Share of the memory the OS sees (MemTotal) a clean run must cover to
+/// count as passed; under it the run is "partial".
+pub const FULL_COVERAGE: f64 = 0.80;
+
+/// The timings a verdict is keyed on: the primaries, tRFC and the command
+/// rate, as the memory controller decoded them (umc.rs). A field the
+/// decoder could not read is None and is not compared.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct TimingKey {
+    pub cl: Option<u32>,
+    pub trcd: Option<u32>,
+    pub trp: Option<u32>,
+    pub tras: Option<u32>,
+    pub trfc: Option<u32>,
+    /// "1T" or "2T".
+    pub cmd_rate: Option<String>,
+}
+
+impl TimingKey {
+    /// The key of what the memory controller holds now; None when nothing
+    /// was decoded (no root, another CPU, a failed read).
+    pub fn of(t: &crate::umc::Timings) -> Option<TimingKey> {
+        t.source.as_ref()?;
+        let k = TimingKey { cl: t.cl, trcd: t.trcd, trp: t.trp, tras: t.tras, trfc: t.trfc, cmd_rate: t.cmd_rate.clone() };
+        (k != TimingKey::default()).then_some(k)
+    }
+
+    /// Whether `self` (a record's) and `now` disagree on a field both know.
+    fn differs(&self, now: &TimingKey) -> bool {
+        fn d<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool {
+            matches!((a, b), (Some(x), Some(y)) if x != y)
+        }
+        d(&self.cl, &now.cl)
+            || d(&self.trcd, &now.trcd)
+            || d(&self.trp, &now.trp)
+            || d(&self.tras, &now.tras)
+            || d(&self.trfc, &now.trfc)
+            || d(&self.cmd_rate, &now.cmd_rate)
+    }
+}
+
+/// What the memory is now, to hold a record against.
+#[derive(Clone, Debug, Default)]
+pub struct MemNow {
+    /// Configured speed (SMBIOS), MT/s.
+    pub mts: Option<u32>,
+    /// The fitted modules' part numbers; empty when unread.
+    pub parts: Vec<String>,
+    pub timings: Option<TimingKey>,
+}
+
+/// The memory's verdict now (status `mem.verdict`).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Verdict {
+    /// "untested", "passed", "partial" (a clean run under
+    /// [`FULL_COVERAGE`] of the memory, or of unknown coverage) or "failed".
+    pub state: &'static str,
+    /// Why a record exists but no longer counts: "speed", "modules" or
+    /// "timings" (the BIOS changed since); None otherwise.
+    pub changed: Option<&'static str>,
+    /// The share of the memory the counted run covered (0–1), when known.
+    pub coverage: Option<f64>,
+}
+
+/// The share of the memory a run covered: its buffer over MemTotal.
+pub fn coverage(mib: Option<u64>, total_mib: Option<u64>) -> Option<f64> {
+    match (mib, total_mib) {
+        (Some(m), Some(t)) if m > 0 && t > 0 => Some((m as f64 / t as f64).min(1.0)),
+        _ => None,
+    }
+}
+
+/// The last record held against the memory now. A key side that is
+/// unknown on either side does not count (no SMBIOS, a read that failed
+/// this boot), except that a record with no timings at all cannot vouch
+/// for timings that are known now (it predates the key).
+pub fn verdict(rec: Option<&crate::config::MemTestRecord>, now: &MemNow) -> Verdict {
+    let untested = |changed| Verdict { state: "untested", changed, coverage: None };
+    let Some(r) = rec else { return untested(None) };
+    if matches!((r.mts, now.mts), (Some(a), Some(b)) if a != b) {
+        return untested(Some("speed"));
+    }
+    if !r.parts.is_empty() && !now.parts.is_empty() && r.parts != now.parts {
+        return untested(Some("modules"));
+    }
+    if let Some(t) = &now.timings {
+        match &r.timings {
+            None => return untested(Some("timings")),
+            Some(rt) if rt.differs(t) => return untested(Some("timings")),
+            _ => {}
+        }
+    }
+    let cov = coverage(r.mib, r.total_mib);
+    let state = if !r.result.passed {
+        "failed"
+    } else if cov.is_some_and(|c| c >= FULL_COVERAGE) {
+        "passed"
+    } else {
+        "partial"
+    };
+    Verdict { state, changed: None, coverage: cov }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -809,6 +922,91 @@ mod tests {
         assert_eq!(bits_text("0x0000000000000208"), "bits 3, 9");
         assert_eq!(bits_text("0x00000000000000ff"), "bits 0xff");
         assert!(!r.interrupted);
+    }
+
+    fn record(passed: bool, mib: Option<u64>, timings: Option<TimingKey>) -> crate::config::MemTestRecord {
+        crate::config::MemTestRecord {
+            result: crate::config::TestResult { passed, errors: if passed { 0 } else { 2 }, ..Default::default() },
+            profile: "stock".into(),
+            mts: Some(6400),
+            parts: vec!["UD5-6000".into()],
+            mib,
+            total_mib: Some(15591),
+            timings,
+        }
+    }
+
+    fn key(cl: u32, cmd: &str) -> TimingKey {
+        TimingKey { cl: Some(cl), trcd: Some(52), trp: Some(52), tras: Some(103), trfc: Some(512), cmd_rate: Some(cmd.into()) }
+    }
+
+    fn now(mts: u32, timings: Option<TimingKey>) -> MemNow {
+        MemNow { mts: Some(mts), parts: vec!["UD5-6000".into()], timings }
+    }
+
+    #[test]
+    fn verdict_counts_only_a_run_over_most_of_the_memory() {
+        let t = Some(key(40, "1T"));
+        let v = |r: &crate::config::MemTestRecord| verdict(Some(r), &now(6400, t.clone()));
+        assert_eq!(verdict(None, &now(6400, t.clone())), Verdict { state: "untested", changed: None, coverage: None });
+        // 13 of 15.2 GiB: passed.
+        let full = v(&record(true, Some(13_000), t.clone()));
+        assert_eq!(full.state, "passed");
+        assert!((full.coverage.unwrap() - 13_000.0 / 15_591.0).abs() < 1e-9);
+        // 80 % exactly counts; just under does not.
+        assert_eq!(v(&record(true, Some(12_473), t.clone())).state, "passed");
+        assert_eq!(v(&record(true, Some(12_472), t.clone())).state, "partial");
+        // The default run (70 % of what is free): 5.1 of 15.2 GiB is partial.
+        let part = v(&record(true, Some(5131), t.clone()));
+        assert_eq!((part.state, part.changed), ("partial", None));
+        assert!((part.coverage.unwrap() - 0.329).abs() < 0.001);
+        // Coverage unknown: not a pass either.
+        assert_eq!(v(&record(true, None, t.clone())), Verdict { state: "partial", changed: None, coverage: None });
+        // Errors fail it whatever it covered.
+        assert_eq!(v(&record(false, Some(5131), t.clone())).state, "failed");
+        assert_eq!(v(&record(false, Some(15_000), t.clone())).state, "failed");
+    }
+
+    #[test]
+    fn verdict_is_keyed_on_speed_modules_and_timings() {
+        let t = Some(key(40, "1T"));
+        let rec = record(true, Some(13_000), t.clone());
+        assert_eq!(verdict(Some(&rec), &now(6000, t.clone())).changed, Some("speed"));
+        let other = MemNow { parts: vec!["KF560C36-32".into()], ..now(6400, t.clone()) };
+        assert_eq!(verdict(Some(&rec), &other).changed, Some("modules"));
+        // A timing (or the command rate) changed in the BIOS: untested.
+        for changed in [key(38, "1T"), key(40, "2T"), TimingKey { trfc: Some(480), ..key(40, "1T") }] {
+            let v = verdict(Some(&rec), &now(6400, Some(changed.clone())));
+            assert_eq!((v.state, v.changed), ("untested", Some("timings")), "{changed:?}");
+        }
+        // A failed run at other timings says nothing about these either.
+        let failed = record(false, Some(5131), t.clone());
+        assert_eq!(verdict(Some(&failed), &now(6400, Some(key(38, "1T")))).state, "untested");
+        // A field one side could not decode is not compared.
+        let partial_read = TimingKey { trfc: None, ..key(40, "1T") };
+        assert_eq!(verdict(Some(&rec), &now(6400, Some(partial_read))).state, "passed");
+        // Timings unread now (no root this boot): the speed and modules decide.
+        assert_eq!(verdict(Some(&rec), &now(6400, None)).state, "passed");
+        // A record from before timings were kept cannot vouch for them.
+        let old = record(true, Some(13_000), None);
+        assert_eq!(verdict(Some(&old), &now(6400, t.clone())).changed, Some("timings"));
+        assert_eq!(verdict(Some(&old), &now(6400, None)).state, "passed");
+        // Unknown speed or modules on either side do not count.
+        let bare = MemNow { mts: None, parts: Vec::new(), timings: t.clone() };
+        assert_eq!(verdict(Some(&rec), &bare).state, "passed");
+    }
+
+    #[test]
+    fn timing_key_from_the_decoder() {
+        let mut t = crate::umc::Timings { source: Some("umc".into()), cl: Some(40), trcd: Some(52), trp: Some(52), tras: Some(103), trfc: Some(512), cmd_rate: Some("1T".into()), ..Default::default() };
+        t.trc = Some(154);
+        assert_eq!(TimingKey::of(&t), Some(key(40, "1T")));
+        // Nothing decoded, or no source: no key.
+        assert_eq!(TimingKey::of(&crate::umc::Timings::failed("no root")), None);
+        assert_eq!(TimingKey::of(&crate::umc::Timings { source: Some("umc".into()), ..Default::default() }), None);
+        let s = serde_json::to_value(key(40, "2T")).unwrap();
+        assert_eq!(s["cmd_rate"], "2T");
+        assert_eq!(serde_json::from_value::<TimingKey>(s).unwrap(), key(40, "2T"));
     }
 
     #[test]

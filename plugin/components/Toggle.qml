@@ -9,6 +9,8 @@ import "../lib/tokens.js" as Tokens
 // carries the value the user asked for. Clicking the label counts too.
 // `hasCursor` rings it as the page's keyboard cursor; Enter flips it
 // (`keyActivate`), Right turns it on and Left off (`keyStep`).
+// On is always the theme accent (DECISION LOG: never a quiet grey for
+// "on"); pass the page's accent, not a toned-down colour.
 Item {
   id: toggle
 

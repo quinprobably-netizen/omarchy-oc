@@ -334,30 +334,78 @@ function vramTopText(st, words) {
 // ---- clocks and timings (status.mem.timings) -------------------------------
 
 // The daemon reads the memory controllers once at boot (umc.rs) and sends
-// what it could decode; a field it could not is null, never a guess. As
-// the page's two lines, or null when nothing was read (no root, another
-// CPU, an older daemon):
-//   clocks   "MCLK 3200 · UCLK 3200 (1:1) · FCLK 2000"; an unknown clock
-//            is "—" (UCLK and FCLK need the SMU power table)
-//   timings  "CL 32 · tRCD 39 · tRP 39 · tRAS 102 · tRC 141 · tRFC 944";
-//            an unknown timing is left out
-//   unknown  true when a clock is "—" (the page's tooltip says why)
-function timingLines(st) {
+// what it could decode; a field it could not is null, never a guess.
+// Everything here is Segments parts ([text, kind]: figures "n" in the mono,
+// words and units "w" in the sans), or null when nothing was read (no
+// root, another CPU, an older daemon).
+
+function timingsOf(st) {
   var t = st && st.mem && st.mem.timings ? st.mem.timings : null
-  if (!t || t.source !== "umc") return null
-  function fig(v) { var n = num(v); return n === null ? null : String(Math.round(n)) }
+  return t && t.source === "umc" ? t : null
+}
+function fig(v) { var n = num(v); return n === null ? null : String(Math.round(n)) }
+
+// Facts as parts with "·" between them: each fact is a list of parts.
+function joinFacts(facts) {
+  var out = []
+  facts.filter(function(f) { return f && f.length > 0 }).forEach(function(f, i) {
+    if (i > 0) out.push(["·", "w"])
+    out = out.concat(f)
+  })
+  return out
+}
+
+// The command rate as the controller holds it: "1T" / "2T" (a figure),
+// null when unread.
+function cmdRate(t) {
+  return typeof t.cmd_rate === "string" && /^[12]T$/.test(t.cmd_rate) ? t.cmd_rate : null
+}
+
+// The Timings section's closed line: "CL 40 · 6400 MT/s · 1T" (CAS latency,
+// the data rate, the command rate); a part that did not decode is left
+// out. [] when nothing was read.
+function timingSummary(st) {
+  var t = timingsOf(st)
+  if (!t) return []
+  var cl = fig(t.cl), mts = fig(t.mts)
+  if (mts === null) mts = fig(st.mem.mts)
+  var cmd = cmdRate(t)
+  return joinFacts([
+    cl !== null ? [["CL", "w"], [cl, "n"]] : [],
+    mts !== null ? [[mts, "n"], ["MT/s", "w"]] : [],
+    cmd !== null ? [[cmd, "n"]] : []
+  ])
+}
+
+// The open Timings section, three lines:
+//   clocks   "MCLK 3200 · UCLK — · FCLK —" ("UCLK 3200 (1:1)" with its
+//            ratio when known); an unknown clock is "—" (the section's
+//            info says why: UCLK and FCLK need the SMU power table)
+//   primary  "CL 40 · tRCD 52 · tRP 52 · tRAS 103 · tRC 154"
+//   more     "tRFC 512 (160 ns) · 1T · GDM on": tRFC in clocks with its
+//            time, the command rate and gear-down mode
+// An unknown timing is left out. `unknown`: a clock is "—". `words`:
+// {gdmOn: "GDM on", gdmOff: "GDM off"}. null when nothing was read.
+function timingRows(st, words) {
+  var t = timingsOf(st)
+  if (!t) return null
+  var w = words || {}
   var mclk = fig(t.mclk_mhz), uclk = fig(t.uclk_mhz), fclk = fig(t.fclk_mhz)
   var ratio = typeof t.uclk_ratio === "string" && /^1:[12]$/.test(t.uclk_ratio) ? t.uclk_ratio : ""
-  var clocks = [
-    "MCLK " + (mclk || "\u2014"),
-    "UCLK " + (uclk || "\u2014") + (uclk && ratio ? " (" + ratio + ")" : ""),
-    "FCLK " + (fclk || "\u2014")
-  ].join(" · ")
-  var names = [["cl", "CL"], ["trcd", "tRCD"], ["trp", "tRP"], ["tras", "tRAS"], ["trc", "tRC"], ["trfc", "tRFC"]]
-  var timings = names.filter(function(n) { return fig(t[n[0]]) !== null })
-    .map(function(n) { return n[1] + " " + fig(t[n[0]]) }).join(" · ")
-  if (mclk === null && timings === "") return null
-  return { clocks: clocks, timings: timings, unknown: mclk === null || uclk === null || fclk === null }
+  var clock = function(name, v, after) {
+    return v === null ? [[name + " \u2014", "w"]] : [[name, "w"], [v, "n"]].concat(after ? [[after, "w"]] : [])
+  }
+  var clocks = joinFacts([clock("MCLK", mclk), clock("UCLK", uclk, ratio ? "(" + ratio + ")" : ""), clock("FCLK", fclk)])
+  var names = [["cl", "CL"], ["trcd", "tRCD"], ["trp", "tRP"], ["tras", "tRAS"], ["trc", "tRC"]]
+  var primary = joinFacts(names.map(function(n) { var v = fig(t[n[0]]); return v === null ? [] : [[n[1], "w"], [v, "n"]] }))
+  var trfc = fig(t.trfc), ns = fig(t.trfc_ns), cmd = cmdRate(t)
+  var more = joinFacts([
+    trfc === null ? [] : [["tRFC", "w"], [trfc, "n"]].concat(ns !== null ? [["(" + ns, "n"], ["ns)", "w"]] : []),
+    cmd !== null ? [[cmd, "n"]] : [],
+    typeof t.gdm === "boolean" ? [[String(t.gdm ? w.gdmOn || "GDM on" : w.gdmOff || "GDM off"), "w"]] : []
+  ])
+  if (mclk === null && primary.length === 0 && more.length === 0) return null
+  return { clocks: clocks, primary: primary, more: more, unknown: mclk === null || uclk === null || fclk === null }
 }
 
 if (typeof module !== "undefined") {
@@ -366,6 +414,6 @@ if (typeof module !== "undefined") {
     usageRows: usageRows, figureSides: figureSides, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, widestSlot: widestSlot,
-    dimmTemps: dimmTemps, vramTopText: vramTopText, timingLines: timingLines
+    dimmTemps: dimmTemps, vramTopText: vramTopText, timingSummary: timingSummary, timingRows: timingRows
   }
 }

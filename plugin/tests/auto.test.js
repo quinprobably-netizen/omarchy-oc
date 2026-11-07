@@ -157,7 +157,8 @@ test("the watchdog's strings: why the CPU trip sits above the limit, and what an
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
   // Said once, as the errors line's tooltip.
   assert.match(strings["safety.watchdog.errors.tip"], /machine check or a GPU reset while an overclock is on/)
-  assert.equal(strings["safety.caption"], undefined, "the Safety page has no caption (its title says it)")
+  // R29: the subtitle says what the page's settings are (global, live).
+  assert.equal(strings["safety.caption"], "Same for every profile · applies now")
   assert.equal(strings["auto.watchdog.errors.hint"], undefined, "no on-screen hint")
   assert.equal(strings["auto.watchdog.errors.hint.short"], undefined)
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
@@ -192,6 +193,9 @@ test("Safety page: words and units in the sans, figures in the mono; accent only
   // Prose with figures goes through monoFigures.
   assert.match(page, /Auto\.monoFigures\(Auto\.watchdogNote\(/)
   assert.match(page, /Auto\.monoFigures\(Auto\.tripLine\(/)
+  // Every switch that is on draws in the accent (DECISION LOG): no quiet grey track.
+  assert.ok(!/quietOn/.test(page), "no quiet grey 'on'")
+  assert.equal((page.match(/Toggle \{/g) || []).length, (page.match(/accent: page\.accent; fontFamily: page\.sans\n/g) || []).length)
 })
 
 test("monoFigures: figures in the mono face, the rest escaped", () => {
@@ -521,4 +525,32 @@ test("limitsNoteShown: only when the active profile sets SMU power limits and st
   assert.equal(A.limitsNoteShown(mk({ co_all: -10 }, null)), false, "Curve Optimizer reverts")
   assert.equal(A.limitsNoteShown(mk({ fast_w: 90 }, { fast_w: 80 })), false)
   assert.equal(A.limitsNoteShown(null), false)
+})
+
+test("errorsLine: the kernel's counts since boot under the hardware-error row, urgent above 0", () => {
+  const words = {
+    "safety.watchdog.errors.since": "%1 since boot"
+  }
+  const plural = {
+    "safety.watchdog.errors.mce": ["%1 machine check", "%1 machine checks"],
+    "auto.health.gpu": ["%1 GPU reset", "%1 GPU resets"]
+  }
+  const t = (k) => words[k]
+  const tn = (k, n) => plural[k][n === 1 ? 0 : 1]
+  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 0, mce: 0 } })), { text: "0 machine checks since boot", urgent: false })
+  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 0, mce: 1 } })), { text: "1 machine check since boot", urgent: true })
+  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 2, mce: 0 } })), { text: "0 machine checks · 2 GPU resets since boot", urgent: true })
+  assert.equal(A.errorsLine(t, tn, A.healthCounts({})), null, "an older daemon sends no counts: no line")
+})
+
+test("revertHint: power limits stay until reboot only when the chip cannot read its stock limits", () => {
+  const words = { "safety.revert.hint": "unless you press Keep", "safety.revert.hint.limits": "power limits stay until reboot" }
+  const t = (k) => words[k]
+  // Each fact holds together (no-break spaces): a narrow row breaks after the "·".
+  const h = (st) => A.revertHint(t, st).replace(/\u00a0/g, " ")
+  assert.equal(h({ caps: { smu: true, pm_table: false }, smu: { stock: null } }), "unless you press Keep · power limits stay until reboot")
+  assert.equal(A.revertHint(t, { caps: { smu: true }, smu: { stock: null } }).split(" ").length, 3, "breakable only around the ·")
+  assert.equal(h({ caps: { smu: true, pm_table: true }, smu: { stock: { fast_w: 88 } } }), "unless you press Keep")
+  assert.equal(h({ caps: { smu: false } }), "unless you press Keep")
+  assert.equal(h(null), "unless you press Keep")
 })

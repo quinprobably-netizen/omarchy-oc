@@ -431,9 +431,10 @@ function changedLimits(views) {
 // power now (status cpu.reading.package_w; without it no "15 /").
 //   unusable            [unavailable h]
 //   a value held        [held until reboot u] (only a reboot restores it)
-//   all at stock        "15 / 88 W PPT · stock" ("15 / 88 W spec · stock"
-//                       while the figure is AMD's spec value: no limit
-//                       read back; `words.spec`)
+//   all at stock        "15 / 88 W PPT · stock"; "15 / 88 W (AMD spec)"
+//                       while the figure is AMD's spec value (no limit
+//                       read back; `words.spec`): the spec is the stock
+//                       figure, so no "stock" after it
 //   off stock           "15 / 120 W PPT" (120 accent while PPT is off
 //                       stock; "(stock 88)" after it when PPT is the only
 //                       change, fitWas), then "+2 more" (accent) for the other
@@ -454,17 +455,18 @@ function limitsSummary(views, reason, words, live) {
   var ppt = figureOf(v.fast), now = num(live)
   var pptStock = v.fast ? num(v.fast.stock) : null
   // The figure is AMD's spec value, not a limit read back from the SMU
-  // (no value in force, the stock one from the spec table): "88 W spec".
+  // (no value in force, the stock one from the spec table): "88 W (AMD
+  // spec)".
   var pptSpec = !!v.fast && num(v.fast.value) === null && v.fast.stockSpec === true
   return fitWas(function(note) {
     var out = []
     if (ppt !== null) {
       if (now !== null) out.push([fmt(now, 0), "n"], ["/", "w"])
-      out.push([fmt(ppt, 0), pptSet ? "a" : "n"], [pptSpec ? (w.spec || "W spec") : "W PPT", "w"])
+      out.push([fmt(ppt, 0), pptSet ? "a" : "n"], [pptSpec ? (w.spec || "W (AMD spec)") : "W PPT", "w"])
       if (note && pptSet && others.length === 0 && pptStock !== null) out.push(wasPart(fmt(pptStock, 0), w))
     }
     if (others.length > 0) out.push([String(w.more || "+%1 more").replace("%1", others.length), "a"])
-    if (changed.length === 0) {
+    if (changed.length === 0 && !(pptSpec && ppt !== null)) {
       if (out.length) out.push(["·", "w"])
       out.push([w.stock || "stock", "w"])
     }

@@ -220,13 +220,16 @@ function watchdogNote(t, throttleC) {
 // the text HTML-escaped, each figure ("95", "−30", "1.5") wrapped in
 // <font face="`mono`">. The words and units stay in the Text's own font
 // (the sans). "The CPU throttles at 95 °C" → "The CPU throttles at <font
-// face="mono">95</font> °C".
+// face="mono">95</font> °C". No-break spaces become &nbsp;.
 var FIGURE_RE = /(^|[\s(])([−\-+±]?\d[\d.,:]*)(?=$|[\s),;·%])/g
 function monoFigures(text, mono) {
   var s = String(text === null || text === undefined ? "" : text)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   var face = String(mono || "monospace").replace(/["&<>]/g, "")
+  // A no-break space stays one as an entity (StyledText would break at
+  // the raw character).
   return s.replace(FIGURE_RE, function(m, lead, fig) { return lead + "<font face=\"" + face + "\">" + fig + "</font>" })
+    .replace(/\u00a0/g, "&nbsp;")
 }
 
 // The line under "Watchdog on": "Never tripped", "Last tripped 3 d ago ·
@@ -504,6 +507,30 @@ function healthCounts(st) {
 // The "On errors" row's counts: only a count above 0 is shown (urgent);
 // with none (or no health block) null, and the row keeps its plain hint
 // ("MCE or GPU reset under an overclock"). {mce, gpu}, either may be 0.
+// The hardware-error row's line under its words, the kernel's counts since
+// boot (status.health): "0 machine checks since boot", "2 machine checks ·
+// 1 GPU reset since boot" (GPU resets only once there is one). {text,
+// urgent: any count above 0 — a real fault}, or null from a daemon that
+// sends no counts. `t`/`tn` are strings.t / strings.tn.
+function errorsLine(t, tn, health) {
+  if (!health) return null
+  var mce = health.mce > 0 ? health.mce : 0, gpu = health.gpu > 0 ? health.gpu : 0
+  var facts = [String(tn("safety.watchdog.errors.mce", mce)).replace("%1", String(mce))]
+  if (gpu > 0) facts.push(String(tn("auto.health.gpu", gpu)).replace("%1", String(gpu)))
+  return { text: String(t("safety.watchdog.errors.since")).replace("%1", facts.join(" · ")), urgent: mce > 0 || gpu > 0 }
+}
+
+// The revert row's hint: "unless you press Keep", and "· power limits stay
+// until reboot" when the chip cannot read its stock power limits back
+// (limitsStickOnFallback: a revert, like a fallback, cannot put them back).
+// Each fact holds together (no-break spaces inside it), so a narrow row
+// breaks the line after a "·", never inside a fact.
+function revertHint(t, st) {
+  var out = [String(t("safety.revert.hint"))]
+  if (limitsStickOnFallback(st)) out.push(String(t("safety.revert.hint.limits")))
+  return out.map(function(f) { return f.replace(/ /g, " ") }).join(" · ")
+}
+
 function errorCountsShown(health) {
   if (!health || (!(health.mce > 0) && !(health.gpu > 0))) return null
   return { mce: health.mce > 0 ? health.mce : 0, gpu: health.gpu > 0 ? health.gpu : 0 }
@@ -521,6 +548,7 @@ if (typeof module !== "undefined") {
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,
-    fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts, errorCountsShown: errorCountsShown
+    fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts, errorCountsShown: errorCountsShown,
+    errorsLine: errorsLine, revertHint: revertHint
   }
 }
