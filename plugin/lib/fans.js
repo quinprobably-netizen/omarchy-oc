@@ -283,15 +283,22 @@ function fanCount(n) {
 // back on it); "Cool curve" when no profile chose it (picked here, or the
 // active profile leaves the fans alone). "BIOS control" when the board
 // runs them (the BIOS switch is the alternative, so there is no "curve
-// mode"); "· calibrating" or "· re-testing" after it while omarchy-fand
-// works (the progress is the button's, not repeated here). `setBy` is
-// curveSetBy's label ("" for none).
+// mode"). Then what an edit does, in the CPU and GPU pages' grammar:
+// "edits apply now · save as Edited" on a built-in curve (the first drag
+// forks it), "edits apply now" on Edited itself. While omarchy-fand works,
+// "· calibrating" or "· re-testing" instead (no edits then; the progress
+// is the button's, not repeated here). `setBy` is curveSetBy's label (""
+// for none).
 function caption(st, alive, setBy) {
   if (!st || !alive) return "Offline"
-  var head = st.mode === "auto" ? "BIOS control"
-    : profileShort(st) + " curve" + (setBy ? " · from " + plain(setBy) : "")
-  if (!st.calibration) return head
-  return head + " · " + (st.calibration.kind === "retest" ? "re-testing" : "calibrating")
+  if (st.mode === "auto") return "BIOS control" + (st.calibration ? " · " + calibrationWord(st) : "")
+  var head = profileShort(st) + " curve" + (setBy ? " · from " + plain(setBy) : "")
+  if (st.calibration) return head + " · " + calibrationWord(st)
+  return head + " · edits apply now" + (String(st.profile) === "custom" ? "" : " · save as " + PROFILE_NAMES.custom)
+}
+
+function calibrationWord(st) {
+  return st.calibration.kind === "retest" ? "re-testing" : "calibrating"
 }
 
 // The active profile's label when it set the curve in force: its

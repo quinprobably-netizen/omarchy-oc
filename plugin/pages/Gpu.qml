@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/gpu.js" as Gpu
+import "../lib/cpu.js" as CpuLib
 import "../lib/chart.js" as ChartLib
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
@@ -114,10 +115,19 @@ Column {
   readonly property string profileStock: Gpu.stockProfile(st)
   readonly property bool profileOff: Gpu.profileChanged(profileValue, profileStock)
   readonly property var limitsOff: ({
-    power: page.powerShown, powerOff: Gpu.limitOff(page.powerSet, page.powerShown, page.powerRow.stock),
-    max: page.shownMax, maxOff: Gpu.limitOff(page.maxSet, page.shownMax, page.maxRow.stock),
-    min: page.shownMin, minOff: Gpu.limitOff(page.minSet, page.shownMin, page.minRow.stock)
+    power: page.powerShown, powerOff: Gpu.limitOff(page.powerSet, page.powerShown, page.powerRow.stock), powerStock: page.powerRow.stock,
+    max: page.shownMax, maxOff: Gpu.limitOff(page.maxSet, page.shownMax, page.maxRow.stock), maxStock: page.maxRow.stock,
+    min: page.shownMin, minOff: Gpu.limitOff(page.minSet, page.shownMin, page.minRow.stock), minStock: page.minRow.stock
   })
+  // What a change does, the CPU page's grammar (lib/cpu.js editHint):
+  // "applies now · saves to Custom"; a PL1 above stock waits for Apply,
+  // and the Limits hint says so while one is staged.
+  readonly property var hintWords: ({
+    live: strings.t("cpu.hint.live"), liveBare: strings.t("cpu.hint.live_bare"),
+    staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
+  readonly property string liveHint: CpuLib.editHint(false, CpuLib.editTarget(st, root.active, Model.profileLabel), null, hintWords)
+  readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
+  readonly property string wasWord: strings.t("cpu.summary.was")
 
   // Every control goes through root.edit: safe values live, risky staged.
   function edit(key, value) { root.edit(key, value) }
@@ -219,9 +229,10 @@ Column {
     hasCursor: page.focused === limitSection.header
     name: page.strings.t("gpu.limits")
     // "PL1 150 W · 1000–2400 MHz" ("· stock" while none is off stock).
-    summaryParts: Gpu.limitsSummary(page.limitsOff, { stock: page.strings.t("gpu.stock") })
+    summaryParts: Gpu.limitsSummary(page.limitsOff, { stock: page.strings.t("gpu.stock"), was: page.wasWord, budget: Gpu.SUMMARY_CHARS + 4 })
     changed: Gpu.limitsChanged(page.limitsOff)
     stock: Gpu.limitsStockText(page.powerRow.stock, page.maxRow.stock, page.minRow.stock)
+    hint: Model.stagedHas(page.stagedChanges, "gpu.power_w") ? page.stagedHint : page.liveHint
     info: page.strings.t("gpu.limits.info")
     expanded: Sections.isOpen("gpu.limits")
     onToggled: function(open) { Sections.setOpen("gpu.limits", open) }
@@ -342,7 +353,9 @@ Column {
     width: parent.width
     hasCursor: page.focused === profileSection.header
     name: page.strings.t("gpu.profile")
-    summaryParts: Gpu.profileSummary(page.profileOptions, page.profileValue, page.profileOff)
+    summaryParts: Gpu.profileSummary(page.profileOptions, page.profileValue, page.profileOff,
+      Gpu.profileLabel(page.profileOptions, page.profileStock), { was: page.wasWord })
+    hint: page.liveHint
     changed: page.profileOff
     stock: Gpu.profileLabel(page.profileOptions, page.profileStock)
     info: page.strings.t("gpu.profile.tip")

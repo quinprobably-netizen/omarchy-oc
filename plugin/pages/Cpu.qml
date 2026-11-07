@@ -89,11 +89,20 @@ Column {
   // so the tracks of both pages end at the same x; the notes are kept short
   // to fit it ("5000 MHz spec", "driver default").
   readonly property real readoutWidth: Style.space(108)
-  // A built-in profile forks into "custom" on the first live edit: the
-  // strip under the header (EditStrip) says where edits go, the instant
-  // sections' help says so too.
-  readonly property string editNote: Model.editNote(st)
-  readonly property string customInfo: editNote !== "" ? " " + strings.t("cpu.info.custom") : ""
+  // What a change does, said where it is made: each open Section's hint
+  // in one grammar (lib/cpu.js editHint), "applies now · saves to Custom"
+  // for a live section (a built-in forks into Custom on the first edit,
+  // the strip under the header says so too), "needs Apply · reverts in
+  // 20 s unless kept" for a staged one.
+  readonly property string editTarget: CpuLib.editTarget(st, root.active, Model.profileLabel)
+  readonly property var hintWords: ({
+    live: strings.t("cpu.hint.live"), liveBare: strings.t("cpu.hint.live_bare"),
+    staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
+  readonly property string liveHint: CpuLib.editHint(false, editTarget, null, hintWords)
+  readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
+  // A changed value's stock after it in the summary while it fits
+  // (lib/cpu.js fitWas); the Section's tooltip otherwise.
+  readonly property string wasWord: strings.t("cpu.summary.was")
   readonly property int coAllValue: Model.coAll(tune, stagedChanges)
   // Governor and/or EPP, by amd-pstate mode.
   readonly property var policy: Model.cpuPolicyView(knobs)
@@ -354,10 +363,10 @@ Column {
     divider: false
     hasCursor: page.focused === stateSection.header
     name: page.strings.t("cpu.state")
-    summaryParts: CpuLib.stateSummary(page.knobs, page.policy, Model.idleMax(page.knobs), page.cpuStock, page.tune)
+    summaryParts: CpuLib.stateSummary(page.knobs, page.policy, Model.idleMax(page.knobs), page.cpuStock, page.tune, { was: page.wasWord })
     changed: CpuLib.stateChanged(page.knobs, page.policy, Model.idleMax(page.knobs), page.cpuStock, page.tune)
     stock: CpuLib.stateStockText(page.cpuStock)
-    info: page.strings.t("cpu.state.info") + page.customInfo
+    hint: page.liveHint
     expanded: Sections.isOpen("cpu.state")
     onToggled: function(open) { Sections.setOpen("cpu.state", open) }
     contentSpacing: Style.space(8)
@@ -503,12 +512,13 @@ Column {
     // maximum; Max Zen 4c only on a part that has one.
     readonly property var views: page.hasDense ? page.clockViews : { min: page.clockViews.min, max: page.clockViews.max }
     readonly property var words: ({ min: page.strings.t("cpu.summary.min"), max: page.strings.t("cpu.summary.max"),
-      maxDense: page.strings.t("cpu.summary.max_dense"), stock: page.strings.t("cpu.summary.stock") })
+      maxDense: page.strings.t("cpu.summary.max_dense"), stock: page.strings.t("cpu.summary.stock"),
+      was: page.wasWord, budget: CpuLib.SUMMARY_CHARS + 4 })
     summaryParts: CpuLib.clocksSummary(views, words)
     changed: CpuLib.clocksChanged(views)
     stock: CpuLib.clocksStockText(views, words)
-    hint: page.clocksRisky ? page.strings.t("cpu.clocks.apply") : ""
-    info: page.strings.t("cpu.clocks.info") + (page.clocksRisky ? "" : page.customInfo)
+    hint: page.clocksRisky ? page.stagedHint : page.liveHint
+    info: page.strings.t("cpu.clocks.info")
     expanded: Sections.isOpen("cpu.clocks")
     onToggled: function(open) { Sections.setOpen("cpu.clocks", open) }
     contentSpacing: Style.space(6)
@@ -575,11 +585,14 @@ Column {
     // "15 / 88 W PPT": the package power now against the PPT limit.
     summaryParts: CpuLib.limitsSummary(page.limitViews, page.smuReason, {
       stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable"),
-      held: page.strings.t("cpu.summary.held"), more: page.strings.t("cpu.summary.more") },
+      held: page.strings.t("cpu.summary.held"), more: page.strings.t("cpu.summary.more"), was: page.wasWord },
       page.st && page.st.cpu && page.st.cpu.reading ? page.st.cpu.reading.package_w : null)
     changed: CpuLib.limitsChanged(page.limitViews)
     stock: CpuLib.limitsStockText(page.limitViews)
-    hint: page.strings.t("cpu.limits." + page.limitsHint)
+    // Firmware that cannot report stock back keeps a change until reboot,
+    // a revert included: the hint says that instead of the revert window.
+    hint: page.limitsHint === "unavailable" ? page.strings.t("cpu.limits.unavailable")
+      : page.smuOk && page.stockNotice.noStock ? page.strings.t("cpu.hint.staged_held") : page.stagedHint
     // What the caps are; that without a PM table there is no live readout
     // and a changed limit stays until reboot; that STAPM is a mobile
     // limit: the well's top paragraph.
@@ -680,10 +693,10 @@ Column {
     name: page.strings.t("cpu.co")
     summaryParts: CpuLib.coSummary(page.coAllValue, page.tiles, page.smuReason, {
       all: page.strings.t("cpu.co.all_cores"), perCore: page.strings.t("cpu.co.per_core"),
-      stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable") })
+      stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable"), was: page.wasWord })
     changed: CpuLib.coChanged(page.coAllValue, page.tiles)
     stock: page.strings.t("cpu.summary.co_stock")
-    hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable") : page.strings.t("cpu.co.hint")
+    hint: !page.smuOk ? page.strings.t("cpu.limits.unavailable") : page.stagedHint
     // How to reach a core's own offset and what the ★ on a tile means
     // (only when the status carries preferred-core rankings); the grid
     // names its tiers itself.

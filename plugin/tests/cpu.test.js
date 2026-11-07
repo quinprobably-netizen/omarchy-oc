@@ -83,9 +83,37 @@ test("editStrip: the active profile, where an edit goes, and its verdict; built-
   assert.equal(C.editStrip(kept, "k", words).verdict, "kept, not tested")
   assert.equal(C.editStrip(status, "nope", words), null)
   assert.equal(C.editStrip(null, "co-test", words), null)
-  // The strip's words: "Editing Perf saves as Custom".
+  // The strip says the state plainly: "Perf is active · editing saves a
+  // copy as Custom", "co-test is active · edits save to it".
   const strings = require("../i18n/en.json")
-  assert.equal([strings["cpu.strip.editing"], "Perf", strings["cpu.strip.saves_as"], "Custom"].join(" "), "Editing Perf saves as Custom")
+  const say = (key, a, t) => C.stripParts(strings[key], a, t).map((p) => p.text).join("")
+  assert.equal(say("cpu.strip.fork", "Perf", "Custom"), "Perf is active · editing saves a copy as Custom")
+  assert.equal(say("cpu.strip.own", "co-test", "co-test"), "co-test is active · edits save to it")
+  assert.deepEqual(C.stripParts("%1 is active · editing saves a copy as %2", "Perf", "Custom"),
+    [{ text: "Perf", name: true }, { text: " is active · editing saves a copy as ", name: false }, { text: "Custom", name: true }])
+  assert.deepEqual(C.stripParts("%1 x", "", "T"), [{ text: " x", name: false }], "an empty name is dropped")
+})
+
+test("what a change does: one hint grammar for live and staged sections; where an edit is saved", () => {
+  const strings = require("../i18n/en.json")
+  const w = { live: strings["cpu.hint.live"], liveBare: strings["cpu.hint.live_bare"],
+    staged: strings["cpu.hint.staged"], stagedBare: strings["cpu.hint.staged_bare"] }
+  assert.equal(C.editHint(false, "Custom", null, w), "applies now · saves to Custom")
+  assert.equal(C.editHint(false, "", null, w), "applies now")
+  assert.equal(C.editHint(true, "", 20, w), "needs Apply · reverts in 20 s unless kept")
+  assert.equal(C.editHint(true, "", null, w), "needs Apply")
+  assert.equal(C.editHint(true, "x"), "needs Apply", "the defaults say the same")
+  assert.equal(C.editTarget({ ...status, active: "balanced" }, "balanced", M.profileLabel), "Custom", "a built-in forks")
+  assert.equal(C.editTarget(status, "co-test", M.profileLabel), "co-test", "the owner's own as typed")
+  assert.equal(C.editTarget(status, "nope", M.profileLabel), "")
+  // Every CPU/GPU section that edits says it; no "changes need Apply" left.
+  const fs = require("fs"), path = require("path")
+  for (const f of ["Cpu.qml", "Gpu.qml"]) {
+    const src = fs.readFileSync(path.join(__dirname, "../pages", f), "utf8")
+    assert.match(src, /liveHint/, f)
+    assert.match(src, /stagedHint/, f)
+  }
+  assert.equal(Object.values(strings).filter((s) => s === "changes need Apply").length, 0)
 })
 
 test("editStrip: a Curve Optimizer profile is not tested until a per-core run passed", () => {
@@ -127,6 +155,11 @@ test("stateSummary: mode, the policy word, boost; SMT and the C-state cap when o
   assert.equal(words2(sum(passive, "C1", null, null)), "Passive · schedutil · boost off · SMT off · ≤C1")
   assert.deepEqual(sum({ epp: "power" }, null, null, null), [["Power", "w"]])
   assert.deepEqual(sum(null, null, null, null), [])
+  // One changed item says what it was while the line has room; else the
+  // tooltip's stock line does.
+  const one = (budget) => words2(C.stateSummary(free, M.cpuPolicyView(free), null, cpuStock, null, { budget }))
+  assert.equal(one(60), "Active · balance performance (stock performance) · boost on")
+  assert.equal(one(undefined), "Active · balance performance · boost on", "past the default room")
   // SMT turned on where the machine booted with it off: said, in accent.
   assert.deepEqual(sum(k, null, { ...cpuStock, smt: "off" }, null).pop(), ["SMT on", "a"])
 })
@@ -159,12 +192,18 @@ test("clocksSummary: the configured limits, min's figure and max stock at the dr
     max: M.cpuClockView(status, "max", t || tune, null, null, staged || null),
     max_dense: M.cpuClockView(status, "max_dense", t || tune, null, null, staged || null)
   })
-  assert.deepEqual(C.clocksSummary(views(), w), [["min", "w"], ["2394", "n"], ["MHz ·", "w"], ["max stock", "w"]])
+  assert.deepEqual(C.clocksSummary(views(), w), [["min", "w"], ["2394", "n"], ["MHz", "w"], ["·", "w"], ["max stock", "w"]])
   assert.equal(words2(C.clocksSummary(views(), w)), "min 2394 MHz · max stock")
   assert.equal(C.clocksChanged(views()), false)
-  // A cap prints its figure, in accent.
+  // A cap prints its figure, in accent, and what it was right after it.
   const capped = { cpu: { max_mhz: 4500 } }
-  assert.deepEqual(C.clocksSummary(views(capped), w), [["min", "w"], ["2394", "n"], ["MHz ·", "w"], ["max", "w"], ["4500", "a"], ["MHz", "w"]])
+  assert.deepEqual(C.clocksSummary(views(capped), w),
+    [["min", "w"], ["2394", "n"], ["MHz", "w"], ["·", "w"], ["max", "w"], ["4500", "a"], ["MHz", "w"], ["(stock 5273)", "h"]])
+  assert.equal(words2(C.clocksSummary(views(capped), w)), "min 2394 MHz · max 4500 MHz (stock 5273)")
+  // Past the summary's room the stock is the tooltip's alone.
+  assert.equal(words2(C.clocksSummary(views(capped), { ...w, budget: 30 })), "min 2394 MHz · max 4500 MHz")
+  // Two values off stock: the tooltip says both.
+  assert.equal(words2(C.clocksSummary(views({ cpu: { max_mhz: 4500, min_mhz: 3000 } }), w)), "min 3000 MHz · max 4500 MHz")
   assert.equal(C.clocksChanged(views(capped)), true)
   // A raised floor, staged: accent.
   assert.deepEqual(C.clocksSummary(views(null, { "cpu.min_mhz": 3000 }), w).slice(0, 2), [["min", "w"], ["3000", "a"]])
@@ -174,7 +213,7 @@ test("clocksSummary: the configured limits, min's figure and max stock at the dr
   const dense = { cpu: { max_mhz_dense: 3000 } }
   const spec = { ...status, cpu: { ...status.cpu, model: "AMD Ryzen 5 8500G w/ Radeon 740M Graphics" } }
   const dv = { min: M.cpuClockView(spec, "min", dense), max: M.cpuClockView(spec, "max", dense), max_dense: M.cpuClockView(spec, "max_dense", dense) }
-  assert.equal(words2(C.clocksSummary(dv, w)), "min 2394 MHz · max stock · max Zen 4c 3000 MHz")
+  assert.equal(words2(C.clocksSummary(dv, w)), "min 2394 MHz · max stock · max Zen 4c 3000 MHz", "no Zen 4c stock to say")
   assert.equal(C.clocksChanged(dv), true)
   assert.equal(C.clocksStockText(views(capped), w), "min 2394 MHz · max 5273 MHz")
   assert.deepEqual(C.clocksSummary(null, w), [])
@@ -209,7 +248,7 @@ test("limitsSummary: the package power now against the PPT limit, values off sto
   assert.deepEqual(C.limitsSummary(slow, "", lw, 15), [["15", "n"], ["/", "w"], ["88", "n"], ["W PPT", "w"], ["+1 more", "a"]])
   // A staged value counts as a change.
   const staged = views(status, status.profiles[3].tune, { "smu.fast_w": 60 })
-  assert.deepEqual(C.limitsSummary(staged, "", lw, 15), [["15", "n"], ["/", "w"], ["60", "a"], ["W PPT", "w"]])
+  assert.deepEqual(C.limitsSummary(staged, "", lw, 15), [["15", "n"], ["/", "w"], ["60", "a"], ["W PPT", "w"], ["(stock 88)", "h"]])
   // A limit set to its own stock figure is no change.
   const same = views(status, { smu: { fast_w: 88 } }, null)
   assert.equal(C.limitsChanged(same), false)
@@ -226,7 +265,7 @@ test("limitsSummary: the package power now against the PPT limit, values off sto
 test("coSummary: all cores and the offset, per-core overrides counted; offsets in accent", () => {
   const cw = { all: "all cores", perCore: "%1 per core", stock: "stock", unavailable: "unavailable" }
   const tiles = M.coreTiles(status, status.profiles[3].tune, null, null)
-  assert.deepEqual(C.coSummary(-5, tiles, "", cw), [["all cores", "w"], ["−5", "a"]])
+  assert.deepEqual(C.coSummary(-5, tiles, "", cw), [["all cores", "w"], ["−5", "a"], ["(stock 0)", "h"]])
   assert.equal(C.coChanged(-5, tiles), true)
   assert.deepEqual(C.coSummary(0, [], "", cw), [["stock", "w"]])
   assert.equal(C.coChanged(0, []), false)

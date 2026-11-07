@@ -130,14 +130,19 @@ function profileOf(st, name) {
 //                          after "all-core %1" (allCore) for its passed
 //                          all-core run: "all-core 2 min · per-core untested"
 //   state    "pass" (✓) | "fail" (urgent) | "" (dim)
+// Built-ins by their label ("Perf"), the owner's profiles as typed
+// ("co-test"), the panel's own fork profile as a name ("Custom").
+function profileName(n, builtin, label) {
+  var s = plain(typeof label === "function" ? label(n) : n)
+  return s === "custom" ? "Custom" : builtin ? sentence(s) : s
+}
+
 function editStrip(st, active, words, label, untested) {
   var w = words || {}
   var p = profileOf(st, active)
   if (!p) return null
   var say = function(key, arg) { return String(w[key] || key).replace("%1", arg === undefined ? "" : arg).trim() }
-  // Built-ins by their label ("Perf"), the owner's profiles as typed ("co-test"),
-  // the panel's own fork profile as a name ("Custom").
-  var named = function(n, builtin) { var s = plain(typeof label === "function" ? label(n) : n); return s === "custom" ? "Custom" : builtin ? sentence(s) : s }
+  var named = function(n, builtin) { return profileName(n, builtin, label) }
   if (p.builtin) return { active: named(p.name, true), target: named("custom"), fork: true, verdict: "", state: "" }
   var newest = null
   var tests = [p.cpu_test, p.gpu_test, p.cpu_per_core_test]
@@ -162,6 +167,72 @@ function editStrip(st, active, words, label, untested) {
   else if (p.risky) out.verdict = say("unkept")
   else out.verdict = say("untested")
   return out
+}
+
+// The strip's sentence as parts, the profile names bold: `template` with
+// %1 the active profile and %2 the target ("%1 is active · editing saves a
+// copy as %2" → [{text: "Perf", name: true}, {text: " is active · editing
+// saves a copy as "}, {text: "Custom", name: true}]). Empty texts dropped.
+function stripParts(template, active, target) {
+  var t = String(template || "")
+  var out = []
+  var re = /%([12])/g
+  var at = 0, m
+  while ((m = re.exec(t)) !== null) {
+    if (m.index > at) out.push({ text: t.substring(at, m.index), name: false })
+    var n = m[1] === "1" ? active : target
+    if (n) out.push({ text: String(n), name: true })
+    at = m.index + 2
+  }
+  if (at < t.length) out.push({ text: t.substring(at), name: false })
+  return out
+}
+
+// Where an edit on a tuning page is saved, by label: the active profile
+// itself ("co-test"), "Custom" while a built-in is active (the first edit
+// forks it); "" without the profile in the status.
+function editTarget(st, active, label) {
+  var p = profileOf(st, active)
+  if (!p) return ""
+  return p.builtin ? "Custom" : profileName(p.name, false, label)
+}
+
+// What a change in an open Section does, its hint, in one grammar on the
+// CPU, GPU and Fans pages:
+//   live     "applies now · saves to Custom" (`target` editTarget's; just
+//            "applies now" without one)
+//   staged   "needs Apply · reverts in 20 s unless kept" (`seconds` the
+//            daemon's confirm_seconds; "needs Apply" without it)
+// `words`: {live, liveBare, staged, stagedBare} with %1.
+function editHint(staged, target, seconds, words) {
+  var w = words || {}
+  if (staged) {
+    var s = num(seconds)
+    return s !== null && s > 0 ? String(w.staged || "needs Apply · reverts in %1 s unless kept").replace("%1", fmt(s, 0))
+      : String(w.stagedBare || "needs Apply")
+  }
+  return target ? String(w.live || "applies now · saves to %1").replace("%1", target) : String(w.liveBare || "applies now")
+}
+
+// A changed value says what it was, right after it while the summary
+// stays short ("max 4500 MHz (stock 5273)"); past `budget` characters
+// the Section's tooltip says it instead. `words.was` "(stock %1)",
+// `words.budget` the summary's room in characters (SUMMARY_CHARS).
+var SUMMARY_CHARS = 40
+function wasPart(text, words) {
+  return [String((words && words.was) || "(stock %1)").replace("%1", text), "h"]
+}
+function partsChars(parts) {
+  var n = 0
+  for (var i = 0; i < parts.length; i++) n += String(parts[i][0]).length + (i > 0 ? 1 : 0)
+  return n
+}
+// `build(note)` makes the summary with the stock note (note true) or
+// without; the note one when it fits.
+function fitWas(build, words) {
+  var withNote = build(true)
+  var budget = num(words && words.budget)
+  return partsChars(withNote) <= (budget !== null ? budget : SUMMARY_CHARS) ? withNote : build(false)
 }
 
 // ---- section summaries -----------------------------------------------------
@@ -204,38 +275,48 @@ function policyWord(k, eppFree) {
 // changed}: an item off stock (`stock` cpu.stock, `tune` the active
 // profile's; see stateDiffers) is changed, a C-state cap always (no cap
 // is stock). `policy` is Model.cpuPolicyView(knobs); `idleMax`
-// Model.idleMax(knobs). [] without knobs.
+// Model.idleMax(knobs). A changed item carries `was`, its stock word
+// ("performance"), when cpu.stock has it. [] without knobs.
 function stateItems(knobs, policy, idleMax, stock, tune) {
   var k = knobs
   if (!k) return []
   var p = policy || {}
+  var s = stock && typeof stock === "object" ? stock : null
   var d = function(f) { return stateDiffers(k, stock, tune, f) }
   var items = []
-  if (k.pstate_mode) items.push({ text: plain(k.pstate_mode), changed: d("pstate_mode") })
+  if (k.pstate_mode) items.push({ text: plain(k.pstate_mode), changed: d("pstate_mode"), was: s && s.pstate_mode ? plain(s.pstate_mode) : "" })
   var word = policyWord(k, p.eppEnabled)
-  if (word !== "") items.push({ text: word, changed: d("governor") || d("epp") })
-  if (k.boost !== undefined && k.boost !== null) items.push({ text: k.boost ? "boost on" : "boost off", changed: d("boost") })
+  var stockWord = s ? policyWord(s, String(s.pstate_mode || "") === "active" && String(s.governor || "") !== "performance") : ""
+  if (word !== "") items.push({ text: word, changed: d("governor") || d("epp"), was: stockWord })
+  var boostWas = s && s.boost !== null && s.boost !== undefined ? (s.boost ? "boost on" : "boost off") : ""
+  if (k.boost !== undefined && k.boost !== null) items.push({ text: k.boost ? "boost on" : "boost off", changed: d("boost"), was: boostWas })
   var smtOn = k.smt_active === true || k.smt === "on"
   var smtKnown = k.smt_active !== undefined || k.smt !== undefined
-  if (smtKnown && (!smtOn || d("smt"))) items.push({ text: smtOn ? "SMT on" : "SMT off", changed: d("smt") })
-  if (idleMax) items.push({ text: "≤" + plain(idleMax), changed: true })
+  if (smtKnown && (!smtOn || d("smt"))) items.push({ text: smtOn ? "SMT on" : "SMT off", changed: d("smt"), was: s && s.smt ? "SMT " + plain(s.smt) : "" })
+  if (idleMax) items.push({ text: "≤" + plain(idleMax), changed: true, was: "" })
   if (items.length) items[0].text = sentence(items[0].text)
   return items
 }
 
 // The items as parts with "·" between: changed ones accent, the rest
-// words (the dot itself never takes the accent).
-function itemParts(items) {
+// words (the dot itself never takes the accent). With `note`, the one
+// changed item's stock word after it ("(stock performance)").
+function itemParts(items, note, words) {
   var out = []
+  var changed = items.filter(function(it) { return it.changed })
   for (var i = 0; i < items.length; i++) {
     if (i > 0) out.push(["·", "w"])
     out.push([items[i].text, items[i].changed ? "a" : "w"])
+    if (note && changed.length === 1 && items[i].changed && items[i].was) out.push(wasPart(items[i].was, words))
   }
   return out
 }
 
-function stateSummary(knobs, policy, idleMax, stock, tune) {
-  return itemParts(stateItems(knobs, policy, idleMax, stock, tune))
+// `words`: {was, budget} (fitWas): one changed item says what it was
+// while the line stays short; the tooltip has the stock line otherwise.
+function stateSummary(knobs, policy, idleMax, stock, tune, words) {
+  var items = stateItems(knobs, policy, idleMax, stock, tune)
+  return fitWas(function(note) { return itemParts(items, note, words) }, words)
 }
 
 function stateChanged(knobs, policy, idleMax, stock, tune) {
@@ -279,26 +360,36 @@ function viewDiffers(view) {
 // Clocks: the configured limits, "min 2394 MHz · max stock" ("stock" at
 // the driver's maximum, else the cap's figure: "max 4500 MHz"); a Zen 4c
 // ceiling of its own after it ("max Zen 4c 3000 MHz") only while off its
-// stock. A figure off stock is accent. `views`: {min, max, max_dense}
-// from Model.cpuClockView; `words`: {min, max, maxDense, stock}. [] with
-// no figure.
+// stock. A figure off stock is accent, its stock figure after it when it
+// is the only one and fits ("max 4500 MHz (stock 5273)", fitWas).
+// `views`: {min, max, max_dense} from Model.cpuClockView; `words`: {min,
+// max, maxDense, stock, was, budget}. [] with no figure.
 function clocksSummary(views, words) {
   var v = views || {}
   var w = words || {}
-  var out = []
-  var lo = figureOf(v.min), hi = figureOf(v.max)
-  if (lo !== null) out.push([w.min || "min", "w"], [fmt(lo, 0), viewDiffers(v.min) ? "a" : "n"], ["MHz", "w"])
-  if (hi !== null) {
-    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + " ·", "w"]
-    if (viewDiffers(v.max)) out.push([w.max || "max", "w"], [fmt(hi, 0), "a"], ["MHz", "w"])
-    else out.push([(w.max || "max") + " " + (w.stock || "stock"), "w"])
-  }
-  var dense = figureOf(v.max_dense)
-  if (dense !== null && viewDiffers(v.max_dense)) {
-    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + " ·", "w"]
-    out.push([w.maxDense || "max Zen 4c", "w"], [fmt(dense, 0), "a"], ["MHz", "w"])
-  }
-  return out
+  var lo = figureOf(v.min), hi = figureOf(v.max), dense = figureOf(v.max_dense)
+  var off = { min: lo !== null && viewDiffers(v.min), max: hi !== null && viewDiffers(v.max),
+    max_dense: dense !== null && viewDiffers(v.max_dense) }
+  var offCount = (off.min ? 1 : 0) + (off.max ? 1 : 0) + (off.max_dense ? 1 : 0)
+  return fitWas(function(note) {
+    var out = []
+    var was = function(stem) {
+      var s = v[stem] ? num(v[stem].stock) : null
+      if (note && offCount === 1 && off[stem] && s !== null) out.push(wasPart(fmt(s, 0), w))
+    }
+    if (lo !== null) { out.push([w.min || "min", "w"], [fmt(lo, 0), off.min ? "a" : "n"], ["MHz", "w"]); was("min") }
+    if (hi !== null) {
+      if (out.length) out.push(["·", "w"])
+      if (off.max) { out.push([w.max || "max", "w"], [fmt(hi, 0), "a"], ["MHz", "w"]); was("max") }
+      else out.push([(w.max || "max") + " " + (w.stock || "stock"), "w"])
+    }
+    if (off.max_dense) {
+      if (out.length) out.push(["·", "w"])
+      out.push([w.maxDense || "max Zen 4c", "w"], [fmt(dense, 0), "a"], ["MHz", "w"])
+      was("max_dense")
+    }
+    return out
+  }, w)
 }
 
 function clocksChanged(views) {
@@ -349,10 +440,11 @@ function changedLimits(views) {
 //   a value held        [held until reboot u] (only a reboot restores it)
 //   all at stock        "15 / 88 W PPT · stock"
 //   off stock           "15 / 120 W PPT" (120 accent while PPT is off
-//                       stock), then "+2 more" (accent) for the other
+//                       stock; "(stock 88)" after it when PPT is the only
+//                       change, fitWas), then "+2 more" (accent) for the other
 //                       limits off stock (PPT slow counts only while PPT
 //                       itself is not: the pair reads as one)
-// `words`: {stock, unavailable, held, more ("+%1 more")}.
+// `words`: {stock, unavailable, held, more ("+%1 more"), was, budget}.
 function limitsSummary(views, reason, words, live) {
   var w = words || {}
   var v = views || {}
@@ -365,17 +457,21 @@ function limitsSummary(views, reason, words, live) {
   var pptSet = changed.indexOf("fast") >= 0
   var others = changed.filter(function(stem) { return stem !== "fast" && !(pptSet && stem === "slow") })
   var ppt = figureOf(v.fast), now = num(live)
-  var out = []
-  if (ppt !== null) {
-    if (now !== null) out.push([fmt(now, 0), "n"], ["/", "w"])
-    out.push([fmt(ppt, 0), pptSet ? "a" : "n"], ["W PPT", "w"])
-  }
-  if (others.length > 0) out.push([String(w.more || "+%1 more").replace("%1", others.length), "a"])
-  if (changed.length === 0) {
-    if (out.length) out.push(["·", "w"])
-    out.push([w.stock || "stock", "w"])
-  }
-  return out
+  var pptStock = v.fast ? num(v.fast.stock) : null
+  return fitWas(function(note) {
+    var out = []
+    if (ppt !== null) {
+      if (now !== null) out.push([fmt(now, 0), "n"], ["/", "w"])
+      out.push([fmt(ppt, 0), pptSet ? "a" : "n"], ["W PPT", "w"])
+      if (note && pptSet && others.length === 0 && pptStock !== null) out.push(wasPart(fmt(pptStock, 0), w))
+    }
+    if (others.length > 0) out.push([String(w.more || "+%1 more").replace("%1", others.length), "a"])
+    if (changed.length === 0) {
+      if (out.length) out.push(["·", "w"])
+      out.push([w.stock || "stock", "w"])
+    }
+    return out
+  }, w)
 }
 
 // Off stock: a limit set or staged to something other than its stock
@@ -398,9 +494,9 @@ function limitsStockText(views) {
   }).join(" · ")
 }
 
-// Curve Optimizer: "all cores −5", then "· 2 per core" when cores have
-// their own; "stock" with neither. The offsets are accent (stock is 0 on
-// every core).
+// Curve Optimizer: "all cores −5 (stock 0)", then "· 2 per core" when
+// cores have their own (no stock note then: the tooltip has it); "stock"
+// with neither. The offsets are accent (stock is 0 on every core).
 // `all` is Model.coAll, `tiles` Model.coreTiles. `words`: {all, perCore
 // ("%1 per core"), stock, unavailable}; `reason` as limitsSummary.
 function coSummary(all, tiles, reason, words) {
@@ -412,6 +508,7 @@ function coSummary(all, tiles, reason, words) {
   var a = num(all) || 0
   if (a === 0 && own === 0) return [[w.stock || "stock", "w"]]
   var out = [[w.all || "all cores", "w"], [fmtCo(a), a !== 0 ? "a" : "n"]]
+  if (a !== 0 && own === 0) out.push(wasPart("0", w))
   if (own > 0) {
     out.push(["·", "w"], [String(own), "a"], [String(w.perCore || "%1 per core").replace("%1", "").trim(), "w"])
   }
@@ -454,7 +551,9 @@ function partsOf(text) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    identity: identity, figure: figure, editStrip: editStrip, ago: ago,
+    identity: identity, figure: figure, editStrip: editStrip, ago: ago, profileName: profileName,
+    stripParts: stripParts, editTarget: editTarget, editHint: editHint, SUMMARY_CHARS: SUMMARY_CHARS, wasPart: wasPart,
+    partsChars: partsChars, fitWas: fitWas,
     stateSummary: stateSummary, stateChanged: stateChanged, stateStockText: stateStockText, stateDiffers: stateDiffers,
     clocksSummary: clocksSummary, clocksChanged: clocksChanged, clocksStockText: clocksStockText, viewDiffers: viewDiffers,
     limitsSummary: limitsSummary, limitsChanged: limitsChanged, limitsStockText: limitsStockText, LIMIT_ORDER: LIMIT_ORDER,

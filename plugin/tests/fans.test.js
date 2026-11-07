@@ -159,20 +159,23 @@ test("labels", () => {
   assert.equal(F.cpuFanRpm(status), 812)
 })
 
-test("no on-screen note about what an edit does; the caption stays identity only", () => {
-  assert.equal(F.forkNote, undefined, "no on-screen fork note: the Curve heading's info says edits to a built-in curve save as Edited")
-  assert.equal(F.caption(status, true).indexOf("edit"), -1)
+test("what an edit does is said on the page, in the caption's one line (the owner: 'what a control does')", () => {
+  assert.equal(F.forkNote, undefined, "no separate fork note line")
+  assert.match(F.caption(status, true), /edits apply now · save as Edited$/)
+  assert.match(F.caption({ ...status, profile: "custom" }, true), /· edits apply now$/)
 })
 
 test("header caption: the curve in force and the profile that chose it, BIOS control, and calibration text", () => {
-  assert.equal(F.caption(status, true), "Normal curve", "no profile chose it")
-  assert.equal(F.caption({ ...status, profile: "performance" }, true, "Perf"), "Cool curve · from Perf", "the set by its tab's name, no 'curve mode'")
-  assert.equal(F.caption({ ...status, profile: "silent" }, true, ""), "Quiet curve")
+  assert.equal(F.caption(status, true), "Normal curve · edits apply now · save as Edited", "no profile chose it")
+  assert.equal(F.caption({ ...status, profile: "performance" }, true, "Perf"), "Cool curve · from Perf · edits apply now · save as Edited",
+    "the set by its tab's name, no 'curve mode'")
+  assert.equal(F.caption({ ...status, profile: "silent" }, true, ""), "Quiet curve · edits apply now · save as Edited")
   assert.equal(F.profileShort({ ...status, profile: "performance" }), "Cool")
   assert.equal(F.caption({ ...status, mode: "auto" }, true, "Perf"), "BIOS control", "the BIOS switch is the alternative to a curve")
   assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true), "Normal curve · calibrating", "the progress is the button's")
   assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true), "Normal curve · re-testing")
-  assert.equal(F.caption({ ...status, profile: "custom" }, true, "<b>"), "Edited curve · from ‹b›", "neutralised")
+  assert.equal(F.caption({ ...status, profile: "custom" }, true, "<b>"), "Edited curve · from ‹b› · edits apply now", "neutralised")
+  assert.equal(F.caption({ ...status, mode: "auto", calibration: { kind: "calibrate" } }, true), "BIOS control · calibrating")
   assert.equal(F.caption(null, true), "Offline")
   assert.equal(F.fanCount(0), "No fans")
 })

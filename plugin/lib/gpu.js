@@ -618,26 +618,54 @@ function figure(st) {
   return out
 }
 
+// A changed value says what it was, right after it while the summary
+// stays short (lib/cpu.js fitWas, the same rule: this file has no
+// imports): "PL1 190 W (stock 150)"; past `budget` characters the
+// Section's tooltip says it instead.
+var SUMMARY_CHARS = 40
+function wasPart(text, words) {
+  return [String((words && words.was) || "(stock %1)").replace("%1", text), "h"]
+}
+function fitWas(build, words) {
+  var withNote = build(true)
+  var n = 0
+  for (var i = 0; i < withNote.length; i++) n += String(withNote[i][0]).length + (i > 0 ? 1 : 0)
+  var budget = num(words && words.budget)
+  return n <= (budget !== null ? budget : SUMMARY_CHARS) ? withNote : build(false)
+}
+
 // Limits: the PL1 and the clock range, "PL1 150 W · 1000–2400 MHz"; a
 // figure off stock in accent (the range as one figure when either end
-// is), "· stock" after it while none is. `v`: {power, powerOff, max,
-// maxOff, min, minOff} (limitsOff's flags); `words`: {stock}. [] with no
-// figure at all.
+// is) with its stock after it when only one is off and it fits ("PL1 190
+// W (stock 150)", "1000–2400 MHz (stock 700–2400)"), "· stock" after it
+// while none is. `v`: {power, powerOff, powerStock, max, maxOff,
+// maxStock, min, minOff, minStock} (limitsOff's); `words`: {stock, was,
+// budget}. [] with no figure at all.
 function limitsSummary(v, words) {
   var x = v || {}
   var w = words || {}
-  var out = []
   var p = num(x.power)
-  if (p !== null) out.push(["PL1", "w"], [fmt(p, 0), x.powerOff ? "a" : "n"], ["W", "w"])
   var hi = num(x.max), lo = num(x.min)
-  if (hi !== null || lo !== null) {
-    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + " ·", "w"]
-    out.push([hi === null ? fmt(lo, 0) : lo === null ? fmt(hi, 0) : fmt(lo, 0) + "–" + fmt(hi, 0),
-      x.maxOff || x.minOff ? "a" : "n"], ["MHz", "w"])
-  }
-  if (out.length && !limitsChanged(x))
-    out.push(["·", "w"], [w.stock || "stock", "w"])
-  return out
+  var rangeOff = !!(x.maxOff || x.minOff)
+  var onlyPower = !!x.powerOff && !rangeOff, onlyRange = rangeOff && !x.powerOff
+  var range = function(a, b) { return b === null ? fmt(a, 0) : a === null ? fmt(b, 0) : fmt(a, 0) + "–" + fmt(b, 0) }
+  return fitWas(function(note) {
+    var out = []
+    if (p !== null) {
+      out.push(["PL1", "w"], [fmt(p, 0), x.powerOff ? "a" : "n"], ["W", "w"])
+      if (note && onlyPower && num(x.powerStock) !== null) out.push(wasPart(fmt(x.powerStock, 0), w))
+    }
+    if (hi !== null || lo !== null) {
+      if (out.length) out.push(["·", "w"])
+      out.push([range(lo, hi), rangeOff ? "a" : "n"], ["MHz", "w"])
+      var slo = num(x.minStock), shi = num(x.maxStock)
+      if (note && onlyRange && (slo !== null || shi !== null))
+        out.push(wasPart(range(lo !== null ? slo : null, hi !== null ? shi : null), w))
+    }
+    if (out.length && !limitsChanged(x))
+      out.push(["·", "w"], [w.stock || "stock", "w"])
+    return out
+  }, w)
 }
 
 // A limit off stock: the profile sets it (or an edit is on its way into
@@ -677,7 +705,7 @@ function historySummary(st, idleText) {
     else out.push([fmt(mhz, 0), "n"], ["MHz", "w"])
   }
   if (volts !== "") {
-    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + " ·", "w"]
+    if (out.length) out.push(["·", "w"])
     out.push([volts, "n"], ["V", "w"])
   }
   return out
@@ -721,12 +749,18 @@ function profileLabel(options, value) {
 }
 
 // Power profile: the profile in force, "Default"; in accent while
-// `changed` (profileChanged). `options` from profileOptions, `value` the
-// knob. A throttle is not here: the page header says it while it lasts
-// (throttleHeader).
-function profileSummary(options, value, changed) {
+// `changed` (profileChanged), what it was after it ("Power saving (stock
+// Default)", `stockLabel`; `words` {was, budget}). `options` from
+// profileOptions, `value` the knob. A throttle is not here: the page
+// header says it while it lasts (throttleHeader).
+function profileSummary(options, value, changed, stockLabel, words) {
   var label = profileLabel(options, value)
-  return label !== "" ? [[label, changed ? "a" : "w"]] : []
+  if (label === "") return []
+  return fitWas(function(note) {
+    var out = [[label, changed ? "a" : "w"]]
+    if (note && changed && stockLabel) out.push(wasPart(String(stockLabel), words))
+    return out
+  }, words)
 }
 
 // The page header's line under the figure while the GPU throttles,
@@ -739,6 +773,7 @@ function throttleHeader(throttle, onText) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    SUMMARY_CHARS: SUMMARY_CHARS, wasPart: wasPart, fitWas: fitWas,
     figure: figure, limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary, throttleHeader: throttleHeader,
     limitOff: limitOff, limitsChanged: limitsChanged, limitsStockText: limitsStockText, stockKnobs: stockKnobs,
     STOCK_PROFILE: STOCK_PROFILE, stockProfile: stockProfile, profileChanged: profileChanged, profileLabel: profileLabel,

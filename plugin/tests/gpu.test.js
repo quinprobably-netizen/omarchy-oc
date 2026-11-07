@@ -487,16 +487,26 @@ test("figure: temperature then board power", () => {
 test("limitsSummary: PL1 and the clock range; values off stock in accent, stock while none is", () => {
   const w = { stock: "stock" }
   assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 600 }, w),
-    [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["600–2400", "n"], ["MHz", "w"], ["·", "w"], ["stock", "w"]])
+    [["PL1", "w"], ["150", "n"], ["W", "w"], ["·", "w"], ["600–2400", "n"], ["MHz", "w"], ["·", "w"], ["stock", "w"]])
   assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 1000, minOff: true }, w),
-    [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["1000–2400", "a"], ["MHz", "w"]])
+    [["PL1", "w"], ["150", "n"], ["W", "w"], ["·", "w"], ["1000–2400", "a"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({ power: 120, powerOff: true, max: 2000, maxOff: true, min: 1000, minOff: true }, w),
-    [["PL1", "w"], ["120", "a"], ["W ·", "w"], ["1000–2000", "a"], ["MHz", "w"]])
+    [["PL1", "w"], ["120", "a"], ["W", "w"], ["·", "w"], ["1000–2000", "a"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({ power: 190, powerOff: true, max: 2400 }, w),
-    [["PL1", "w"], ["190", "a"], ["W ·", "w"], ["2400", "n"], ["MHz", "w"]])
+    [["PL1", "w"], ["190", "a"], ["W", "w"], ["·", "w"], ["2400", "n"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({ power: 150 }, w), [["PL1", "w"], ["150", "n"], ["W", "w"], ["·", "w"], ["stock", "w"]])
   assert.deepEqual(G.limitsSummary({ max: 2400, maxOff: true }, w), [["2400", "a"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({}, w), [])
+  // One value off stock: what it was right after it, while it fits.
+  const s = { powerStock: 150, maxStock: 2400, minStock: 700 }
+  const words = (x) => x.map((q) => q[0]).join(" ")
+  assert.equal(words(G.limitsSummary({ ...s, power: 190, powerOff: true, max: 2400, min: 700 }, w)), "PL1 190 W (stock 150) · 700–2400 MHz")
+  assert.equal(words(G.limitsSummary({ ...s, power: 150, max: 2400, min: 1000, minOff: true }, { ...w, budget: 44 })), "PL1 150 W · 1000–2400 MHz (stock 700–2400)",
+    "the short name leaves the page more room")
+  assert.equal(words(G.limitsSummary({ ...s, power: 190, powerOff: true, max: 2400, min: 1000, minOff: true }, w)), "PL1 190 W · 1000–2400 MHz",
+    "two off: the tooltip says both")
+  assert.equal(words(G.limitsSummary({ ...s, power: 150, max: 2400, min: 1000, minOff: true }, { ...w, budget: 30 })), "PL1 150 W · 1000–2400 MHz",
+    "past the room: the tooltip alone")
   // Off stock: set by the profile and not at the stock figure. Perf's min
   // 1000 against a 700 stock is; a min left to the firmware is not.
   assert.equal(G.limitOff(true, 1000, 700), true)
@@ -524,10 +534,10 @@ test("stock knobs: the clocks and profile the card booted with (gpu.stock), else
 })
 
 test("historySummary: the clock and core voltage (in volts) now; idle at 0 MHz", () => {
-  assert.deepEqual(G.historySummary(status, "idle"), [["600", "n"], ["MHz ·", "w"], ["0.63", "n"], ["V", "w"]])
+  assert.deepEqual(G.historySummary(status, "idle"), [["600", "n"], ["MHz", "w"], ["·", "w"], ["0.63", "n"], ["V", "w"]])
   assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 0 } } }, "idle"), [["idle", "w"]])
-  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 1000, voltage_mv: 653 } } }, "idle"), [["1000", "n"], ["MHz ·", "w"], ["0.65", "n"], ["V", "w"]])
-  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 640 } } }, "idle"), [["idle ·", "w"], ["0.64", "n"], ["V", "w"]])
+  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 1000, voltage_mv: 653 } } }, "idle"), [["1000", "n"], ["MHz", "w"], ["·", "w"], ["0.65", "n"], ["V", "w"]])
+  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 640 } } }, "idle"), [["idle", "w"], ["·", "w"], ["0.64", "n"], ["V", "w"]])
   assert.deepEqual(G.historySummary(null, "idle"), [])
   assert.equal(G.fmtVolts(653), "0.65 V")
   assert.equal(G.fmtVolts(653, false), "0.65")
@@ -547,6 +557,8 @@ test("profileSummary: the profile alone; a throttle is the header's, only while 
   const opts = G.profileOptions(status.gpu.knobs, { base: "Default" })
   assert.deepEqual(G.profileSummary(opts, "base"), [["Default", "w"]], "no 'no throttling'")
   assert.deepEqual(G.profileSummary(opts, "power_saving", true), [["Power saving", "a"]])
+  assert.deepEqual(G.profileSummary(opts, "power_saving", true, "Default"), [["Power saving", "a"], ["(stock Default)", "h"]])
+  assert.deepEqual(G.profileSummary(opts, "base", false, "Default"), [["Default", "w"]])
   assert.equal(G.profileLabel(opts, "base"), "Default")
   assert.deepEqual(G.profileSummary([], ""), [])
   assert.deepEqual(G.throttleHeader("", "throttling: %1"), [], "nothing said while the GPU does not throttle")
