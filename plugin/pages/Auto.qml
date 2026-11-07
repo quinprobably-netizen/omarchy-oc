@@ -16,17 +16,23 @@ import "../components"
 //   the watchdog card   the page's one dominant element: "Watchdog on",
 //                       its record ("Never tripped"), then its settings as
 //                       the sentence they make — "If the CPU stays above
-//                       [98 °C] / or the GPU stays above [100 °C] / for
-//                       [5 s] / or the hardware reports an error [on] /
-//                       fall back to [Stock ⌄]" — and one dim paragraph on
-//                       why the trip sits above the throttle point
+//                       [98 °C] / or the GPU stays above [100 °C] / or the
+//                       GPU memory stays above [95 °C] / for [5 s] / or the
+//                       hardware reports an error [on] / fall back to
+//                       [Stock ⌄]" — and one dim paragraph on why the trip
+//                       sits above the throttle point. The card is the
+//                       content column's width (no bleed past it).
 //   two sentences       "Revert a risky profile after [10 s | 20 s | 60 s]
-//                       / unless you press Keep" and "At boot, apply the default
-//                       profile [on] / Perf (once kept)"
+//                       / unless you press Keep" and "At boot, apply
+//                       [Perf ⌄] [on]" — the boot profile (the daemon's
+//                       `base`) picked right there, with its state under it
+//                       only when there is something to say ("kept ·
+//                       untested", "not kept — it won't be applied at boot")
 //   Automation          a Section ("2 rules · Auto on", "No rules"): the Auto switch,
 //                       the rules as sentences ("When Steam runs, use
-//                       [Max ⌄] ✕"), "Otherwise use [Perf ⌄]" (the default
-//                       profile) and "Add a rule" with its program picker
+//                       [Max ⌄] ✕") and "Add a rule" with its program
+//                       picker; with no match the boot profile runs (the
+//                       Section's info says so)
 //
 // Everything here is a plain daemon request that takes effect at once;
 // nothing is staged. root.pageArgs `{ section: "automation" }` opens the
@@ -77,8 +83,7 @@ Column {
   // delegate state, so it survives a rebuilt delegate.
   property int pickingIndex: -1
 
-  // Where every profile pill of the Automation section starts (the rules'
-  // and "Otherwise use"), so they form one column.
+  // Where every rule's profile pill starts, so they form one column.
   readonly property real pillX: Math.round(width * 0.56)
   // Every stepper, pick-one strip and profile pill here: the panel's
   // secondary control height, as its outlined buttons.
@@ -106,7 +111,8 @@ Column {
     if (Auto.listChanged(profiles, nextProfiles)) profiles = nextProfiles
     var nextFallbacks = Auto.fallbackOptions(st, Model.profileLabel, page.iconGap)
     if (Auto.listChanged(fallbackProfiles, nextFallbacks)) fallbackProfiles = nextFallbacks
-    // The add-rule strip names all seven: no glyphs, so it fits the form.
+    // The add-rule strip and the open boot strip name all seven: no glyphs,
+    // so they fit the column.
     var nextNames = Auto.profileOptions(st, Model.profileLabel)
     if (Auto.listChanged(profileNames, nextNames)) profileNames = nextNames
     refreshMatchers()
@@ -135,12 +141,12 @@ Column {
     if (String(name) === "automation" || String(name) === "rules") autoSection.setExpanded(true)
   }
 
-  // Esc closes an open profile picker (a rule's, the default's or the
+  // Esc closes an open profile picker (a rule's, the boot profile's or the
   // fallback's), then the add-rule form, before it closes the panel.
   function cancel() {
     if (pickingIndex >= 0) { pickingIndex = -1; return true }
     if (fallbackPick.picking) { fallbackPick.picking = false; return true }
-    if (otherwisePick.picking) { otherwisePick.picking = false; return true }
+    if (bootPick.picking) { bootPick.picking = false; return true }
     if (adding) { closeAdd(); return true }
     return false
   }
@@ -260,9 +266,9 @@ Column {
   property int cursor: -1
   readonly property var focusables: [
     watchdogToggle, cpuTripStepper, gpuTripStepper, vramTripStepper, secondsStepper, errorsToggle, fallbackPick,
-    confirmSeg, bootToggle
+    confirmSeg, bootPick, bootToggle
   ].concat(autoSection.keys([
-    autoToggle, ruleRepeater, otherwisePick, addButton, filterField, addProfileSeg, pickFlow, cancelButton
+    autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton
   ]))
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
@@ -402,28 +408,26 @@ Column {
   Item { width: 1; height: Style.space(16) }
 
   // ---- the watchdog card: the page's dominant element ----
-  // A well like an open Section's (it reaches `wellBleed` past the column
-  // on each side, so its words line up with the title).
+  // A well filling the content column exactly (the panel's one inset for
+  // cards: nothing bleeds past the column), its words padded inside it.
   Item {
     id: card
     visible: page.alive
     width: parent.width
     implicitHeight: cardBody.implicitHeight + 2 * cardPad
-    readonly property real bleed: page.root.wellBleed !== undefined ? page.root.wellBleed : Style.space(8)
     readonly property real cardPad: Style.space(12)
 
     Rectangle {
-      x: -card.bleed
-      width: card.width + 2 * card.bleed
-      height: card.height
+      anchors.fill: parent
       radius: Style.cornerRadius + 2
       color: page.root.wellFill
     }
 
     Column {
       id: cardBody
+      x: card.cardPad
       y: card.cardPad
-      width: card.width
+      width: card.width - 2 * card.cardPad
       spacing: 0
 
       // "󰕥 Watchdog on" with its record under it, and the switch.
@@ -436,15 +440,16 @@ Column {
           anchors.verticalCenter: titleBlock.verticalCenter
           textFormat: Text.PlainText
           text: "󰕥"
-          // The switch beside it carries the accent; the shield is a mark.
+          // The switch beside it carries the accent; the shield is a mark,
+          // at the words' size.
           color: page.wdOn ? page.fg : page.dim
           font.family: page.fontFamily
-          font.pixelSize: Math.round(page.root.typeTitle * 1.35)
+          font.pixelSize: page.root.typeBody
         }
         Column {
           id: titleBlock
           anchors.left: shield.right
-          anchors.leftMargin: Style.space(12)
+          anchors.leftMargin: Style.space(8)
           anchors.right: watchdogToggle.left
           anchors.rightMargin: Style.space(10)
           spacing: Style.space(2)
@@ -455,8 +460,10 @@ Column {
             text: page.strings.t(page.wdOn ? "safety.watchdog.on" : "safety.watchdog.off")
             color: page.fg
             font.family: page.sans
-            font.pixelSize: Math.round(page.root.typeTitle * 0.88)
-            font.weight: Font.Medium
+            // The body size, made the card's heading by its weight alone
+            // (no extra type size).
+            font.pixelSize: page.root.typeBody
+            font.weight: Font.DemiBold
           }
           // "Never tripped" / "Last tripped 3 d ago · CPU 96 °C → Stock";
           // nothing from a daemon that keeps no record.
@@ -661,27 +668,92 @@ Column {
     }
   }
 
-  // At boot the daemon applies the default profile (`base`, the
-  // Automation section's "Otherwise use"), if it was kept.
+  // "At boot, apply [Perf ⌄]  [on]": the boot profile is the daemon's
+  // `base` — the profile last applied by hand, and the one the rules fall
+  // back to when none matches (daemon.rs: boot apply and auto_switch both
+  // read cfg.base; an apply by hand sets it). There is no request that
+  // sets it alone, so a pick here applies the profile now (the tooltip
+  // says so). The state of that profile shows under the words only when
+  // there is something to say (Auto.bootHint).
   Item {
+    id: bootRow
     visible: page.alive
     width: parent.width
-    implicitHeight: bootSentence.implicitHeight
+    readonly property real pad: Style.space(10)
+    readonly property real gap: Style.space(10)
+    readonly property var hint: Auto.bootHint(page.strings.t, page.st, Model.tileVerdict)
+    // Where the picker sits on the words' line, and whether the open
+    // pick-one strip fits there (the seven names may not: then it takes
+    // its own line under the words).
+    readonly property real pickX: bootWords.implicitWidth + gap
+    readonly property real pickRoom: width - pickX - bootToggle.width - gap
+    readonly property bool pickBelow: bootPick.picking && bootPick.width > pickRoom
+    implicitHeight: pad + Math.max(bootWords.implicitHeight, bootPick.pillHeight, bootToggle.implicitHeight)
+      + (bootHintText.visible ? Style.space(2) + bootHintText.implicitHeight : 0)
+      + (pickBelow ? gap + bootPick.height : 0) + pad
+    readonly property real lineY: pad + Math.max(bootWords.implicitHeight, bootPick.pillHeight, bootToggle.implicitHeight) / 2
+
     Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
-    Sentence {
-      id: bootSentence
-      padding: Style.space(10)
+
+    HoverHandler { id: bootHover }
+    Controls.ToolTip.visible: bootHover.hovered && !bootPick.picking
+    Controls.ToolTip.delay: 400
+    Controls.ToolTip.text: page.strings.t("safety.boot.tip")
+
+    Text {
+      id: bootWords
+      y: bootRow.lineY - height / 2
+      textFormat: Text.PlainText
       text: page.strings.t("safety.boot")
-      // "Perf (once kept)" under it; what kept means is the tooltip.
-      tooltipText: page.st && String(page.st.base || "stock") !== "stock" ? page.strings.t("safety.boot.tip") : ""
-      hint: Auto.bootHint(page.strings.t, page.st, Model.plain(Model.profileLabel(page.base)))
-      Toggle {
-        id: bootToggle
-        hasCursor: page.focused === bootToggle
-        checked: !!(page.st && page.st.boot_apply)
-        foreground: page.fg; accent: page.accent; fontFamily: page.sans
-        onToggled: function(on) { page.request("boot", { enabled: on }) }
-      }
+      color: page.fg
+      font.family: page.sans
+      font.pixelSize: page.root.typeBody
+    }
+    // The same picker as "fall back to", with every profile: a never-kept
+    // risky one carries the dim ring in the open strip.
+    ProfilePick {
+      id: bootPick
+      objectName: "bootPick"
+      readonly property real pillHeight: page.controlHeight
+      x: bootRow.pickBelow ? 0 : bootRow.pickX
+      y: bootRow.pickBelow ? bootHintText.y + (bootHintText.visible ? bootHintText.height : 0) + bootRow.gap - Style.space(4)
+                           : bootRow.lineY - height / 2
+      hasCursor: page.focused === bootPick
+      options: page.profiles
+      stripOptions: page.profileNames
+      live: page.base
+      warnMarks: true
+      urgent: page.dim
+      foreground: page.fg; accent: page.accent
+      fontFamily: page.sans; fontSize: page.root.typeSmall; glyphFamily: page.fontFamily
+      pressScale: page.root.pressScale
+      stripHeight: page.controlHeight
+      onPicked: function(v) { page.root.applyProfile(v) }
+    }
+    Toggle {
+      id: bootToggle
+      anchors.right: parent.right
+      y: bootRow.lineY - height / 2
+      hasCursor: page.focused === bootToggle
+      checked: !!(page.st && page.st.boot_apply)
+      foreground: page.fg; accent: page.accent; fontFamily: page.sans
+      onToggled: function(on) { page.request("boot", { enabled: on }) }
+    }
+    // "kept · untested", "not kept — it won't be applied at boot"; nothing
+    // when there is nothing to say.
+    Text {
+      id: bootHintText
+      visible: bootRow.hint.text !== ""
+      y: bootRow.lineY + Math.max(bootWords.implicitHeight, bootPick.pillHeight, bootToggle.implicitHeight) / 2 + Style.space(2)
+      width: parent.width - bootToggle.width - bootRow.gap
+      wrapMode: Text.Wrap
+      textFormat: Text.StyledText
+      text: Auto.bootHintStyled(bootRow.hint, page.strings.t, page.urgent)
+      // Not kept: the setting will not do what it says, in the words'
+      // colour; the rest is secondary.
+      color: bootRow.hint.kind === "notkept" ? page.fg : page.dim
+      font.family: page.sans
+      font.pixelSize: page.root.typeSmall
     }
   }
 
@@ -763,54 +835,6 @@ Column {
         onToggled: page.togglePick(modelData.index)
         onPicked: function(p) { page.pickingIndex = -1; page.request("rule-set", { index: modelData.index, profile: p }) }
         onRemoved: page.request("rule-del", { index: modelData.index })
-      }
-    }
-
-    // The base profile: what runs when no rule matches, and what boot
-    // applies. Picking one applies it at once.
-    Item {
-      width: parent.width
-      implicitHeight: Math.max(otherwiseWords.implicitHeight, otherwisePick.implicitHeight) + Style.space(10)
-      Column {
-        id: otherwiseWords
-        anchors.left: parent.left
-        anchors.right: otherwisePick.left
-        anchors.rightMargin: Style.space(10)
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(1)
-        Text {
-          width: parent.width
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: page.strings.t("safety.otherwise")
-          color: page.fg
-          font.family: page.sans
-          font.pixelSize: page.root.typeBody
-        }
-        Text {
-          width: parent.width
-          wrapMode: Text.Wrap
-          textFormat: Text.PlainText
-          text: page.strings.t("safety.otherwise.hint")
-          color: page.dim
-          font.family: page.sans
-          font.pixelSize: page.root.typeSmall
-        }
-      }
-      ProfilePick {
-        id: otherwisePick
-        x: otherwisePick.picking ? Math.max(0, Math.min(page.pillX, parent.width - width)) : page.pillX
-        anchors.verticalCenter: parent.verticalCenter
-        hasCursor: page.focused === otherwisePick
-        options: page.profiles
-        live: page.base
-        warnMarks: true
-        urgent: page.dim
-        foreground: page.fg; accent: page.accent
-        fontFamily: page.sans; fontSize: page.root.typeBody; glyphFamily: page.fontFamily
-        pressScale: page.root.pressScale
-        stripHeight: page.controlHeight
-        onPicked: function(v) { page.root.applyProfile(v) }
       }
     }
 
@@ -903,7 +927,7 @@ Column {
           urgent: page.dim
           stripHeight: page.controlHeight
           value: page.addProfile
-          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: Math.round(page.root.typeSmall * 0.92)
+          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.root.typeSmall
           onChanged: function(v) { page.addProfile = v }
         }
       }

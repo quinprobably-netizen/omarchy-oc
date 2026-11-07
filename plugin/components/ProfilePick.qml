@@ -22,6 +22,10 @@ Item {
   id: pick
 
   property var options: []
+  // What the open strip lists, when it differs from the pill's `options`
+  // (the same values): the boot picker's seven names without their
+  // glyphs, so the strip fits the content column.
+  property var stripOptions: options
   property string live: ""
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
@@ -118,7 +122,7 @@ Item {
     visible: pick.picking
     anchors.verticalCenter: parent.verticalCenter
     hasCursor: pick.hasCursor
-    options: pick.options
+    options: pick.stripOptions
     value: pick.shown
     warnMarks: pick.warnMarks
     urgent: pick.urgent
