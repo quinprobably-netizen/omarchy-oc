@@ -9,7 +9,7 @@ import "../lib/tokens.js" as Tokens
 // parts sit in one strip drawn and sized like Segmented (the rest fill, a
 // 2 px inset, cells as tall as a Segmented cell at the same `fontSize`),
 // so a stepper and a pick-one strip on neighbouring rows read as the same
-// kind of control. The step cells carry real "−" / "+" glyphs in the sans;
+// kind of control. The step cells carry "−" / "+" drawn as equal bars;
 // holding one repeats. The value's figures are in the mono and its unit in
 // the sans ("98 °C": Tokens.parts), the unit dim.
 //
@@ -110,15 +110,33 @@ Item {
     scale: area.pressed && canStep ? Tokens.PRESS_SCALE : 1
     Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
-    Text {
+    // The glyph drawn, not typeset: the bar's mono draws "−" as a short
+    // dash beside its "+", so both are bars of one length and weight
+    // (the "+" adds the upright), centred in the cell. At the end of the
+    // range the glyph sits back: nothing to step.
+    Item {
+      id: mark
+      readonly property real len: Math.round(stepper.fontSize * 0.62)
+      readonly property real thick: Math.max(1, Math.round(stepper.fontSize * 0.09))
+      readonly property color tone: cell.canStep ? stepper.foreground : Qt.rgba(stepper.dim.r, stepper.dim.g, stepper.dim.b, 0.6)
       anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: cell.glyph
-      // At the end of the range the glyph sits back: nothing to step.
-      color: cell.canStep ? stepper.foreground : Qt.rgba(stepper.dim.r, stepper.dim.g, stepper.dim.b, 0.6)
-      font.family: stepper.sansFamily
-      font.pixelSize: stepper.fontSize
-      font.weight: Font.Medium
+      width: len
+      height: len
+      Rectangle {
+        anchors.verticalCenter: parent.verticalCenter
+        width: mark.len
+        height: mark.thick
+        radius: height / 2
+        color: mark.tone
+      }
+      Rectangle {
+        visible: cell.delta > 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: mark.thick
+        height: mark.len
+        radius: width / 2
+        color: mark.tone
+      }
     }
 
     MouseArea {

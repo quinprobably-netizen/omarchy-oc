@@ -143,23 +143,23 @@ test("editStrip: a Curve Optimizer profile is not tested until a per-core run pa
 const cpuStock = { pstate_mode: "active", boost: true, governor: "performance", epp: "performance", smt: "on", min_mhz: 2394, max_mhz: 5273 }
 const words2 = (parts) => parts.map((p) => p[0]).join(" ")
 
-test("stateSummary: mode, the policy word, boost; SMT and the C-state cap when off default; off stock in accent", () => {
+test("stateSummary: the policy word, boost (the pstate mode only off stock); SMT and the C-state cap when off default; off stock in accent", () => {
   const k = status.cpu.knobs
   const sum = (kn, idle, stock, tune) => C.stateSummary(kn, M.cpuPolicyView(kn), idle, stock, tune)
-  assert.deepEqual(sum(k, M.idleMax(k), cpuStock, null), [["Active", "w"], ["·", "w"], ["performance", "w"], ["·", "w"], ["boost on", "w"]])
+  assert.deepEqual(sum(k, M.idleMax(k), cpuStock, null), [["performance", "w"], ["·", "w"], ["boost on", "w"]], "no 'Active': the mode at stock is not a state the owner picks")
   const free = { ...k, governor: "powersave", epp: "balance_performance", epps: ["performance", "balance_performance", "power"] }
-  assert.deepEqual(sum(free, null, cpuStock, null), [["Active", "w"], ["·", "w"], ["balance performance", "a"], ["·", "w"], ["boost on", "w"]], "the dot never takes the accent")
+  assert.deepEqual(sum(free, null, cpuStock, null), [["balance performance", "a"], ["·", "w"], ["boost on", "w"]], "the dot never takes the accent")
   const passive = { ...k, pstate_mode: "passive", governor: "schedutil", boost: false, smt: "off", smt_active: false }
   assert.deepEqual(sum(passive, "C1", cpuStock, null),
-    [["Passive", "a"], ["·", "w"], ["schedutil", "a"], ["·", "w"], ["boost off", "a"], ["·", "w"], ["SMT off", "a"], ["·", "w"], ["≤C1", "a"]])
-  assert.equal(words2(sum(passive, "C1", null, null)), "Passive · schedutil · boost off · SMT off · ≤C1")
-  assert.deepEqual(sum({ epp: "power" }, null, null, null), [["Power", "w"]])
+    [["passive", "a"], ["·", "w"], ["schedutil", "a"], ["·", "w"], ["boost off", "a"], ["·", "w"], ["SMT off", "a"], ["·", "w"], ["≤C1", "a"]])
+  assert.equal(words2(sum(passive, "C1", null, null)), "schedutil · boost off · SMT off · ≤C1", "no stock known: the mode is not named")
+  assert.deepEqual(sum({ epp: "power" }, null, null, null), [["power", "w"]])
   assert.deepEqual(sum(null, null, null, null), [])
   // One changed item says what it was while the line has room; else the
   // tooltip's stock line does.
   const one = (budget) => words2(C.stateSummary(free, M.cpuPolicyView(free), null, cpuStock, null, { budget }))
-  assert.equal(one(60), "Active · balance performance (stock performance) · boost on")
-  assert.equal(one(undefined), "Active · balance performance · boost on", "past the default room")
+  assert.equal(one(60), "balance performance (stock performance) · boost on")
+  assert.equal(one(undefined), "balance performance · boost on", "past the default room")
   // SMT turned on where the machine booted with it off: said, in accent.
   assert.deepEqual(sum(k, null, { ...cpuStock, smt: "off" }, null).pop(), ["SMT on", "a"])
 })
@@ -178,9 +178,11 @@ test("stateChanged: a Power state knob off stock; without stock, one the profile
   assert.equal(ch(k, null, { cpu: { boost: false } }), true)
   assert.equal(ch(k, null, perfTune), true)
   assert.equal(ch(null, cpuStock, perfTune), false)
-  assert.equal(C.stateStockText(cpuStock), "Active · performance · boost on")
+  assert.equal(C.stateStockText(cpuStock), "performance · boost on")
+  assert.equal(C.stateStockText(cpuStock, { pstate_mode: "passive" }), "active · performance · boost on", "the mode when the summary names it")
+  assert.equal(C.stateStockText(cpuStock, { pstate_mode: "active" }), "performance · boost on")
   assert.equal(C.stateStockText({ pstate_mode: "active", governor: "powersave", epp: "balance_performance", boost: true, smt: "off" }),
-    "Active · balance performance · boost on · SMT off")
+    "balance performance · boost on · SMT off")
   assert.equal(C.stateStockText(null), "")
 })
 
@@ -230,9 +232,10 @@ const lw = { stock: "stock", unavailable: "unavailable", held: "held until reboo
 
 test("limitsSummary: the package power now against the PPT limit, values off stock in accent", () => {
   const atStock = views(status, status.profiles[3].tune, null)
-  assert.deepEqual(C.limitsSummary(atStock, "", lw, 15.4), [["15", "n"], ["/", "w"], ["88", "n"], ["W PPT", "w"], ["·", "w"], ["stock", "w"]])
+  // No limit read back (no PM table): the figure is AMD's spec value and says so, "88 W spec".
+  assert.deepEqual(C.limitsSummary(atStock, "", lw, 15.4), [["15", "n"], ["/", "w"], ["88", "n"], ["W spec", "w"], ["·", "w"], ["stock", "w"]])
   // No live reading: the limit alone.
-  assert.deepEqual(C.limitsSummary(atStock, "", lw, null), [["88", "n"], ["W PPT", "w"], ["·", "w"], ["stock", "w"]])
+  assert.deepEqual(C.limitsSummary(atStock, "", lw, null), [["88", "n"], ["W spec", "w"], ["·", "w"], ["stock", "w"]])
   assert.equal(C.limitsChanged(atStock), false)
   assert.equal(C.limitsStockText(atStock), "")
   // Max: PPT 120/110, STAPM 110, Tctl 95: the PPT figure (fast, for the
@@ -245,7 +248,7 @@ test("limitsSummary: the package power now against the PPT limit, values off sto
   assert.equal(C.limitsStockText(set), "PPT 88 W · PPT slow 88 W · STAPM —")
   // Slow alone counts as one more.
   const slow = views(status, { smu: { slow_w: 70 } }, null)
-  assert.deepEqual(C.limitsSummary(slow, "", lw, 15), [["15", "n"], ["/", "w"], ["88", "n"], ["W PPT", "w"], ["+1 more", "a"]])
+  assert.deepEqual(C.limitsSummary(slow, "", lw, 15), [["15", "n"], ["/", "w"], ["88", "n"], ["W spec", "w"], ["+1 more", "a"]])
   // A staged value counts as a change.
   const staged = views(status, status.profiles[3].tune, { "smu.fast_w": 60 })
   assert.deepEqual(C.limitsSummary(staged, "", lw, 15), [["15", "n"], ["/", "w"], ["60", "a"], ["W PPT", "w"], ["(stock 88)", "h"]])

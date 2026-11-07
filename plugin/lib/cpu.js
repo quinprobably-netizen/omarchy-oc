@@ -271,7 +271,8 @@ function policyWord(k, eppFree) {
   return eppFree && epp !== "" ? epp : gov !== "" ? gov : epp
 }
 
-// Power state: "Active · performance · boost on", then "SMT off" and the
+// Power state: "performance · boost on" (the pstate mode first only while
+// it is off stock: "Passive · schedutil · boost on"), then "SMT off" and the
 // C-state cap ("≤C2") when not at their defaults, as items {text,
 // changed}: an item off stock (`stock` cpu.stock, `tune` the active
 // profile's; see stateDiffers) is changed, a C-state cap always (no cap
@@ -285,7 +286,9 @@ function stateItems(knobs, policy, idleMax, stock, tune) {
   var s = stock && typeof stock === "object" ? stock : null
   var d = function(f) { return stateDiffers(k, stock, tune, f) }
   var items = []
-  if (k.pstate_mode) items.push({ text: plain(k.pstate_mode), changed: d("pstate_mode"), was: s && s.pstate_mode ? plain(s.pstate_mode) : "" })
+  // The amd-pstate mode is named only off stock ("Passive"): at stock it
+  // is the driver's plumbing, not a state the owner picks.
+  if (k.pstate_mode && d("pstate_mode")) items.push({ text: plain(k.pstate_mode), changed: true, was: s && s.pstate_mode ? plain(s.pstate_mode) : "" })
   var word = policyWord(k, p.eppEnabled)
   var stockWord = s ? policyWord(s, String(s.pstate_mode || "") === "active" && String(s.governor || "") !== "performance") : ""
   if (word !== "") items.push({ text: word, changed: d("governor") || d("epp"), was: stockWord })
@@ -295,7 +298,6 @@ function stateItems(knobs, policy, idleMax, stock, tune) {
   var smtKnown = k.smt_active !== undefined || k.smt !== undefined
   if (smtKnown && (!smtOn || d("smt"))) items.push({ text: smtOn ? "SMT on" : "SMT off", changed: d("smt"), was: s && s.smt ? "SMT " + plain(s.smt) : "" })
   if (idleMax) items.push({ text: "≤" + plain(idleMax), changed: true, was: "" })
-  if (items.length) items[0].text = sentence(items[0].text)
   return items
 }
 
@@ -324,18 +326,20 @@ function stateChanged(knobs, policy, idleMax, stock, tune) {
   return stateItems(knobs, policy, idleMax, stock, tune).some(function(it) { return it.changed })
 }
 
-// The Power state at stock in the summary's words ("Active · performance
-// · boost on"); "" without cpu.stock.
-function stateStockText(stock) {
+// The Power state at stock in the summary's words ("performance · boost
+// on"); the pstate mode ("Active · …") only when `knobs` has it off stock,
+// so the stock line answers the summary word for word. "" without
+// cpu.stock.
+function stateStockText(stock, knobs) {
   var s = stock && typeof stock === "object" ? stock : null
   if (!s) return ""
   var parts = []
-  if (s.pstate_mode) parts.push(plain(s.pstate_mode))
+  var k = knobs && typeof knobs === "object" ? knobs : null
+  if (s.pstate_mode && k && k.pstate_mode && String(k.pstate_mode) !== String(s.pstate_mode)) parts.push(plain(s.pstate_mode))
   var word = policyWord(s, String(s.pstate_mode || "") === "active" && String(s.governor || "") !== "performance")
   if (word !== "") parts.push(word)
   if (s.boost !== null && s.boost !== undefined) parts.push(s.boost ? "boost on" : "boost off")
   if (s.smt && s.smt !== "on") parts.push("SMT " + plain(s.smt))
-  if (parts.length) parts[0] = sentence(parts[0])
   return parts.join(" · ")
 }
 
@@ -439,7 +443,9 @@ function changedLimits(views) {
 // power now (status cpu.reading.package_w; without it no "15 /").
 //   unusable            [unavailable h]
 //   a value held        [held until reboot u] (only a reboot restores it)
-//   all at stock        "15 / 88 W PPT · stock"
+//   all at stock        "15 / 88 W PPT · stock" ("15 / 88 W spec · stock"
+//                       while the figure is AMD's spec value: no limit
+//                       read back; `words.spec`)
 //   off stock           "15 / 120 W PPT" (120 accent while PPT is off
 //                       stock; "(stock 88)" after it when PPT is the only
 //                       change, fitWas), then "+2 more" (accent) for the other
@@ -459,11 +465,14 @@ function limitsSummary(views, reason, words, live) {
   var others = changed.filter(function(stem) { return stem !== "fast" && !(pptSet && stem === "slow") })
   var ppt = figureOf(v.fast), now = num(live)
   var pptStock = v.fast ? num(v.fast.stock) : null
+  // The figure is AMD's spec value, not a limit read back from the SMU
+  // (no value in force, the stock one from the spec table): "88 W spec".
+  var pptSpec = !!v.fast && num(v.fast.value) === null && v.fast.stockSpec === true
   return fitWas(function(note) {
     var out = []
     if (ppt !== null) {
       if (now !== null) out.push([fmt(now, 0), "n"], ["/", "w"])
-      out.push([fmt(ppt, 0), pptSet ? "a" : "n"], ["W PPT", "w"])
+      out.push([fmt(ppt, 0), pptSet ? "a" : "n"], [pptSpec ? (w.spec || "W spec") : "W PPT", "w"])
       if (note && pptSet && others.length === 0 && pptStock !== null) out.push(wasPart(fmt(pptStock, 0), w))
     }
     if (others.length > 0) out.push([String(w.more || "+%1 more").replace("%1", others.length), "a"])

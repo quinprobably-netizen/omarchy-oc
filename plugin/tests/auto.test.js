@@ -157,7 +157,7 @@ test("the watchdog's strings: why the CPU trip sits above the limit, and what an
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
   // Said once, as the errors line's tooltip.
   assert.match(strings["safety.watchdog.errors.tip"], /machine check or a GPU reset while an overclock is on/)
-  assert.equal(strings["safety.caption"], "Watchdog · boot · automation", "'·' between facts, no commas")
+  assert.equal(strings["safety.caption"], undefined, "the Safety page has no caption (its title says it)")
   assert.equal(strings["auto.watchdog.errors.hint"], undefined, "no on-screen hint")
   assert.equal(strings["auto.watchdog.errors.hint.short"], undefined)
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
@@ -217,9 +217,9 @@ test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's 
   assert.equal(A.tripLine(t, { state: "trip", text: "3 d ago · CPU 96 °C → Stock" }), "Last tripped 3 d ago · CPU 96 °C → Stock")
   assert.equal(A.automationSummary(t, tn, { rules: [], auto_switch: false }, ""), "No rules", "no rules: nothing to switch, so no Auto state")
   assert.equal(A.automationSummary(t, tn, { rules: [], auto_switch: true }, ""), "No rules")
-  assert.equal(A.automationSummary(t, tn, { rules: [{}, {}], auto_switch: true }, ""), "2 rules · Auto on")
-  assert.equal(A.automationSummary(t, tn, { rules: [{}, {}], auto_switch: false }, ""), "2 rules · Auto off")
-  assert.equal(A.automationSummary(t, tn, { rules: [{}], auto_switch: true, auto_profile: "max" }, "Max"), "1 rule · Auto → Max")
+  assert.equal(A.automationSummary(t, tn, { rules: [{}, {}], auto_switch: true }, ""), "2 rules · Rules on")
+  assert.equal(A.automationSummary(t, tn, { rules: [{}, {}], auto_switch: false }, ""), "2 rules · Rules off")
+  assert.equal(A.automationSummary(t, tn, { rules: [{}], auto_switch: true, auto_profile: "max" }, "Max"), "1 rule · Rules → Max")
   assert.equal(A.automationSummary(t, tn, null, ""), "No rules")
   // The boot hint: the boot profile's real state, only when there is something to say.
   const none = { kind: "", text: "" }
@@ -231,7 +231,7 @@ test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's 
   assert.deepEqual(A.bootHint(t, boot("max", prof("max", { confirmed: false })), M.tileVerdict),
     { kind: "notkept", text: "not kept — it won't be applied at boot" })
   assert.deepEqual(A.bootHint(t, boot("max", prof("max", { confirmed: false }), { boot_apply: false }), M.tileVerdict), none,
-    "boot apply off: the switch says it")
+    "boot apply off: the picker shows Stock, nothing to say")
   assert.deepEqual(A.bootHint(t, boot("co-test", prof("co-test")), M.tileVerdict), { kind: "untested", text: "kept · untested" })
   const passed = { passed: true, errors: 0, seconds: 600, time: 1 }
   assert.deepEqual(A.bootHint(t, boot("co-test", prof("co-test", { gpu_test: passed })), M.tileVerdict), none, "kept and tested: nothing to say")
@@ -245,6 +245,29 @@ test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's 
   // The fallback hint is the sentence's, only where limits stick.
   assert.match(strings["auto.watchdog.fallback.hint"], /power limits stay until reboot/)
   assert.equal(A.safetyInfo, undefined, "the one '?' paragraph is gone")
+})
+
+test("bootProfile / bootRequests: one picker, Stock = nothing applied at boot", () => {
+  // What boot does: base while boot apply is on; Stock with it off or base stock.
+  assert.equal(A.bootProfile(null), "")
+  assert.equal(A.bootProfile({ base: "performance", boot_apply: true }), "performance")
+  assert.equal(A.bootProfile({ base: "performance", boot_apply: false }), "stock", "boot apply off: nothing applies, shown as Stock")
+  assert.equal(A.bootProfile({ base: "stock", boot_apply: true }), "stock")
+  assert.equal(A.bootProfile({ boot_apply: true }), "stock")
+  // Stock: base stock (the rules' fallback) and boot apply off (sticks across hand applies).
+  assert.deepEqual(A.bootRequests({ base: "performance", boot_apply: true }, "stock"),
+    [["base", { profile: "stock" }], ["boot", { enabled: false }]])
+  assert.deepEqual(A.bootRequests({ base: "stock", boot_apply: true }, "stock"), [["boot", { enabled: false }]])
+  assert.deepEqual(A.bootRequests({ base: "stock", boot_apply: false }, "stock"), [], "already Stock")
+  // A profile: base, and boot apply back on when it was off.
+  assert.deepEqual(A.bootRequests({ base: "stock", boot_apply: false }, "max"),
+    [["base", { profile: "max" }], ["boot", { enabled: true }]])
+  assert.deepEqual(A.bootRequests({ base: "max", boot_apply: false }, "max"), [["boot", { enabled: true }]],
+    "boot apply off after the crash guard: picking the same profile turns it back on")
+  assert.deepEqual(A.bootRequests({ base: "eco", boot_apply: true }, "max"), [["base", { profile: "max" }]])
+  assert.deepEqual(A.bootRequests({ base: "max", boot_apply: true }, "max"), [])
+  assert.deepEqual(A.bootRequests(null, "max"), [])
+  assert.deepEqual(A.bootRequests({ base: "max", boot_apply: true }, ""), [])
 })
 
 test("hints are one short fact each (≤ 20 characters); explanations moved behind the '?'", () => {
@@ -284,7 +307,7 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
   const header = page.slice(page.indexOf("PageHeader {"), page.indexOf("// ---- the watchdog card"))
   assert.ok(!/Toggle/.test(header), "nothing in the header's right slot")
   const order = ["id: watchdogToggle", "id: cpuTripStepper", "id: gpuTripStepper", "id: secondsStepper", "id: errorsToggle",
-    "id: fallbackPick", "id: confirmSeg", "id: bootPick", "id: bootToggle", "id: autoSection", "id: autoToggle", "id: ruleRepeater", "id: addButton"]
+    "id: fallbackPick", "id: confirmSeg", "id: bootPick", "id: autoSection", "id: autoToggle", "id: ruleRepeater", "id: addButton"]
   const at = order.map(k => page.indexOf(k))
   assert.ok(at.every(i => i > 0), "every control is still on the page")
   assert.deepEqual(at.slice().sort((a, b) => a - b), at, "reading order: safety net first, rules second")
@@ -296,10 +319,14 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
   assert.equal(strings["safety.otherwise"], undefined, "no second 'Otherwise use' picker of the same setting")
   assert.ok(!/otherwisePick/.test(page))
   assert.equal(strings["safety.boot"], "At boot, apply")
-  assert.match(strings["auto.rules.info"], /no match the boot profile runs/)
-  // A pick sets the boot profile (the daemon's `base` request); it never applies one.
-  assert.match(page, /id: bootPick[\s\S]*live: page\.base[\s\S]*onPicked: function\(v\) \{ page\.request\("base", \{ profile: v \}\) \}/)
-  const bootPickBody = page.slice(page.indexOf("id: bootPick"), page.indexOf("id: bootToggle"))
+  assert.match(strings["auto.rules.info"], /no match the profile you last applied or picked for boot runs/)
+  // One picker, no switch: it shows what boot applies (Stock: nothing) and a pick sends
+  // Auto.bootRequests (`base`, and boot apply on/off); it never applies a profile.
+  assert.ok(!/bootToggle/.test(page), "no separate boot switch: Stock is off")
+  assert.match(page, /id: bootPick[\s\S]*live: page\.bootValue[\s\S]*onPicked: function\(v\) \{ page\.pickBoot\(v\) \}/)
+  assert.match(page, /readonly property string bootValue: Auto\.bootProfile\(st\)/)
+  assert.match(page, /function pickBoot\(v\) \{\s*var list = Auto\.bootRequests\(st, v\)/)
+  const bootPickBody = page.slice(page.indexOf("id: bootPick"), page.indexOf("// ---- automation"))
   assert.ok(!/applyProfile/.test(bootPickBody), "the boot picker never applies a profile")
   for (const k of ["auto.otherwise", "auto.confirm", "auto.watchdog.errors", "auto.safety", "auto.watchdog.trips"]) {
     assert.equal(strings[k], undefined, k + " (a terse label) is gone")
@@ -310,7 +337,7 @@ test("boot vocabulary: kept, never confirmed, with the info saying what kept mea
   const strings = require("../i18n/en.json")
   assert.equal(strings["safety.boot.hint"], undefined, "no '(once kept)' line: the hint states the real state")
   assert.match(strings["safety.boot.tip"], /a passed test doesn't count/, "the rest is the row's tooltip")
-  assert.match(strings["safety.boot.tip"], /^Sets the profile applied at boot; doesn't change the current one/, "what a pick does: said on hover")
+  assert.match(strings["safety.boot.tip"], /^The profile applied at boot; Stock applies nothing. Picking one doesn't change the current profile/, "what a pick does: said on hover")
   assert.ok(!/applies it now/.test(strings["safety.boot.tip"]), "a pick no longer applies the profile")
   for (const k of Object.keys(strings)) {
     if (k.indexOf("auto.") === 0 || k.indexOf("safety.") === 0) {

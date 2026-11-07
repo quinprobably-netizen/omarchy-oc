@@ -388,75 +388,22 @@ Column {
   Item { width: 1; height: Style.space(14) }
 
   // ---- what to prove: the tabs of the run card ----
+  // The panel's shared card tabs (components/CurveTabs.qml, as on Fans).
   // Left/Right pick the neighbouring test (lib/focus.js keyStep); locked
   // while a test runs (the running kind stays lit).
-  Item {
+  CurveTabs {
     id: kindTabs
     visible: page.alive
     enabled: page.alive && !page.running
-    implicitWidth: tabRow.implicitWidth
-    implicitHeight: tabRow.implicitHeight
-
-    readonly property bool keyEnabled: enabled
-    function keyStep(dx) {
-      var v = Focus.optionStep(Focus.optionValues(page.tabOptions), page.shownKind, dx)
-      if (v !== null) page.pickedKind = v
-    }
-
-    CursorRing { visible: page.focused === kindTabs; foreground: page.fg; accent: page.accent }
-
-    Row {
-      id: tabRow
-      spacing: 0
-      Repeater {
-        model: page.tabOptions
-        Item {
-          id: tab
-          required property var modelData
-          readonly property bool on: modelData.value === page.shownKind
-          width: tabText.implicitWidth + Style.space(28)
-          height: Style.space(38)
-          // The picked tab is part of the card: the well's fill runs up
-          // into it, an accent line on its top edge.
-          Rectangle {
-            visible: tab.on
-            width: parent.width
-            height: parent.height
-            topLeftRadius: Style.cornerRadius + 2
-            topRightRadius: Style.cornerRadius + 2
-            color: page.root.wellFill
-          }
-          Rectangle {
-            visible: tab.on
-            x: Style.space(14)
-            y: Style.space(2)
-            width: parent.width - Style.space(28)
-            height: Math.max(2, Style.space(2))
-            radius: height / 2
-            color: page.accent
-          }
-          Text {
-            id: tabText
-            anchors.centerIn: parent
-            textFormat: Text.PlainText
-            text: tab.modelData.label
-            color: tab.on || tabMouse.containsMouse && kindTabs.enabled ? page.fg : page.running ? Qt.rgba(page.dim.r, page.dim.g, page.dim.b, 0.6) : page.dim
-            font.family: page.sans
-            font.pixelSize: page.root.typeBody
-            font.weight: tab.on ? Font.DemiBold : Font.Normal
-          }
-          MouseArea {
-            id: tabMouse
-            anchors.fill: parent
-            enabled: kindTabs.enabled
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: page.pickedKind = tab.modelData.value
-          }
-        }
-      }
-    }
+    root: page.root
+    hasCursor: page.focused === kindTabs
+    options: page.tabOptions
+    value: page.shownKind
+    fill: page.root.wellFill
+    radius: Style.cornerRadius + 2
+    onChanged: function(v) { page.pickedKind = v }
   }
+
 
   // ---- the Curve Optimizer search, in the card's place ----
   OptimizeCard {

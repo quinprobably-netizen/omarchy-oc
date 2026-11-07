@@ -28,7 +28,8 @@ Item {
 
   readonly property int count: Model.stagedCount(root.staged)
   readonly property string summary: Model.stagedSummary(root.staged)
-  readonly property string profile: root.staged ? Model.plain(String(root.staged.profile || "")) : ""
+  // The profile the changes go to, by its shown name ("Perf", "Custom").
+  readonly property string profile: root.staged && root.staged.profile ? Model.homeLabel(String(root.staged.profile)) : ""
   readonly property bool shown: count > 0 && allowed
   readonly property color fg: root.fg
   readonly property color accent: root.accent
@@ -92,7 +93,7 @@ Item {
         id: applyButton
         hasCursor: bar.cursorOn === "apply"
         anchors.verticalCenter: parent.verticalCenter
-        // On a built-in the edit forks into "custom": say so on the button.
+        // On a built-in the edit forks into Custom: say so on the button.
         readonly property bool forks: Model.editNote(bar.root.status) !== ""
         text: forks ? bar.root.strings.t("stage.apply.custom") : bar.root.strings.t("stage.apply")
         tooltipText: forks ? bar.root.strings.t("stage.apply.fork") : bar.profile !== "" ? bar.root.strings.t("stage.apply.to").arg(bar.profile) : ""

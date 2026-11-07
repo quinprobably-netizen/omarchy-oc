@@ -20,15 +20,19 @@ import "../components"
 //                       GPU memory stays above [95 °C] / for [5 s] / or the
 //                       hardware reports an error [on] / fall back to
 //                       [Stock ⌄]" — and one dim paragraph on why the trip
-//                       sits above the throttle point. The card is the
-//                       content column's width (no bleed past it).
+//                       sits above the throttle point. The card is drawn as
+//                       an open Section's well (it reaches root.wellBleed
+//                       past the column), so its words and controls sit on
+//                       the same left and right edges as every other row.
 //   two sentences       "Revert a risky profile after [10 s | 20 s | 60 s]
 //                       / unless you press Keep" and "At boot, apply
-//                       [Perf ⌄] [on]" — the boot profile (the daemon's
-//                       `base`) picked right there, with its state under it
-//                       only when there is something to say ("kept ·
-//                       untested", "not kept — it won't be applied at boot")
-//   Automation          a Section ("2 rules · Auto on", "No rules"): the Auto switch,
+//                       [Perf ⌄]" — what boot applies, one picker: Stock
+//                       applies nothing (Auto.bootProfile/bootRequests map
+//                       it onto the daemon's `base` and boot apply), with
+//                       the profile's state under it only when there is
+//                       something to say ("kept · untested", "not kept —
+//                       it won't be applied at boot")
+//   Automation          a Section ("2 rules · Rules on", "No rules"): the rules switch,
 //                       the rules as sentences ("When Steam runs, use
 //                       [Max ⌄] ✕") and "Add a rule" with its program
 //                       picker; with no match the boot profile runs (the
@@ -88,6 +92,15 @@ Column {
   // Every stepper, pick-one strip and profile pill here: the panel's
   // secondary control height, as its outlined buttons.
   readonly property real controlHeight: Style.space(28)
+  // One row pitch for every row on the page, the watchdog's included: a
+  // Section header's height (Section.rowHeight), so the card's rows, the
+  // two sentences and the Automation line keep one rhythm.
+  readonly property real rowPitch: Style.space(44)
+  // The secondary switches ("reports an error", the rules) in a quiet
+  // track: only the watchdog's own switch is in the accent.
+  readonly property color quietOn: Qt.rgba(fg.r, fg.g, fg.b, 0.5)
+  // What boot applies (Stock: nothing), as the boot picker shows it.
+  readonly property string bootValue: Auto.bootProfile(st)
 
   // ---- add-rule picker ----
   property bool adding: false
@@ -165,6 +178,17 @@ Column {
       root.requestDone(ok, r)
       if (cb) cb(ok, r)
     })
+  }
+
+  // A pick in the boot row: its requests in order (Auto.bootRequests),
+  // each only after the one before it succeeded.
+  function pickBoot(v) {
+    var list = Auto.bootRequests(st, v)
+    var next = function(i) {
+      if (i >= list.length) return
+      page.request(list[i][0], list[i][1], function(ok) { if (ok) next(i + 1) })
+    }
+    next(0)
   }
 
   function openAdd() {
@@ -266,7 +290,7 @@ Column {
   property int cursor: -1
   readonly property var focusables: [
     watchdogToggle, cpuTripStepper, gpuTripStepper, vramTripStepper, secondsStepper, errorsToggle, fallbackPick,
-    confirmSeg, bootPick, bootToggle
+    confirmSeg, bootPick
   ].concat(autoSection.keys([
     autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton
   ]))
@@ -282,14 +306,16 @@ Column {
   }
 
   // One setting as the sentence it is: the words on the left (sans, body,
-  // fg; a dim hint under them), the control at the right edge.
+  // fg; a dim hint under them), the control at the right edge, one row
+  // pitch high (page.rowPitch; taller only if its words wrap).
   component Sentence: Item {
     id: sentence
     property alias text: sentenceText.text
     property alias hint: sentenceHint.text
     property alias textColor: sentenceText.color
     default property alias control: slot.data
-    property real padding: Style.space(7)
+    // The least room above and below the words when they outgrow the pitch.
+    property real padding: Style.space(5)
     // Shown over the words on hover: a definition with no room on the
     // row ("An error is a machine check or …").
     property string tooltipText: ""
@@ -298,7 +324,7 @@ Column {
     Controls.ToolTip.visible: sentenceHover.hovered && tooltipText !== ""
     Controls.ToolTip.delay: 400
     Controls.ToolTip.text: tooltipText
-    implicitHeight: Math.max(words.implicitHeight, slot.childrenRect.height) + 2 * padding
+    implicitHeight: Math.max(page.rowPitch, Math.max(words.implicitHeight, slot.childrenRect.height) + 2 * padding)
     Column {
       id: words
       anchors.left: parent.left
@@ -398,42 +424,48 @@ Column {
   }
 
   // ---- header ----
+  // No caption: the title says what the page is, the rows say the rest.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("rail.safety")
-    caption: page.st ? page.strings.t("safety.caption") : page.strings.t("overview.offline")
+    caption: page.st ? "" : page.strings.t("overview.offline")
   }
 
   Item { width: 1; height: Style.space(16) }
 
   // ---- the watchdog card: the page's dominant element ----
-  // A well filling the content column exactly (the panel's one inset for
-  // cards: nothing bleeds past the column), its words padded inside it.
+  // Drawn as an open Section's well: the fill reaches root.wellBleed past
+  // the column on each side while the words and controls stay on the
+  // column's edges, so every row on the page shares one left and one
+  // right edge (the open Automation well's too).
   Item {
     id: card
     visible: page.alive
     width: parent.width
-    implicitHeight: cardBody.implicitHeight + 2 * cardPad
-    readonly property real cardPad: Style.space(12)
+    implicitHeight: cardBody.implicitHeight + bottomPad
+    readonly property real bleed: page.root.wellBleed !== undefined ? page.root.wellBleed : Style.space(8)
+    // Section.bottomPad: the well ends as an open Section's does.
+    readonly property real bottomPad: Style.space(14)
 
     Rectangle {
-      anchors.fill: parent
-      radius: Style.cornerRadius + 2
+      x: -card.bleed
+      width: card.width + 2 * card.bleed
+      height: card.height
+      radius: Style.cornerRadius
       color: page.root.wellFill
     }
 
     Column {
       id: cardBody
-      x: card.cardPad
-      y: card.cardPad
-      width: card.width - 2 * card.cardPad
+      width: card.width
       spacing: 0
 
-      // "󰕥 Watchdog on" with its record under it, and the switch.
+      // "󰕥 Watchdog on" with its record under it, and the switch: the
+      // first row (a pitch, or as tall as its two lines need with room).
       Item {
         width: parent.width
-        implicitHeight: Math.max(titleBlock.implicitHeight, watchdogToggle.implicitHeight)
+        implicitHeight: Math.max(page.rowPitch, titleBlock.implicitHeight + Style.space(20))
 
         Text {
           id: shield
@@ -452,6 +484,7 @@ Column {
           anchors.leftMargin: Style.space(8)
           anchors.right: watchdogToggle.left
           anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(2)
           Text {
             width: parent.width
@@ -479,6 +512,7 @@ Column {
             font.pixelSize: page.root.typeSmall
           }
         }
+        // The page's one switch in the accent: the master switch.
         Toggle {
           id: watchdogToggle
           anchors.right: parent.right
@@ -489,8 +523,6 @@ Column {
           onToggled: function(on) { page.request("watchdog", { enabled: on }) }
         }
       }
-
-      Item { width: 1; height: Style.space(10) }
 
       // Off: one sentence on what that means; the settings wait under it.
       Note {
@@ -606,7 +638,7 @@ Column {
               anchors.verticalCenter: parent.verticalCenter
               hasCursor: page.focused === errorsToggle
               checked: !!(page.wd && page.wd.on_errors)
-              foreground: page.fg; accent: page.accent; fontFamily: page.sans
+              foreground: page.fg; accent: page.quietOn; fontFamily: page.sans
               onToggled: function(on) { page.request("watchdog", { on_errors: on }) }
             }
           }
@@ -630,7 +662,7 @@ Column {
           }
         }
 
-        Item { width: 1; height: Style.space(6) }
+        Item { width: 1; height: Style.space(2) }
         // One sentence: why the CPU trip sits above the throttle point.
         Note {
           textFormat: Text.StyledText
@@ -640,14 +672,13 @@ Column {
     }
   }
 
-  Item { width: 1; height: Style.space(10) }
+  Item { width: 1; height: Style.space(8) }
 
   // ---- the revert window and boot apply: one sentence each ----
   // How long a risky profile runs before the Keep/Revert bar reverts it on
   // its own (the daemon's confirm_seconds).
   Sentence {
     visible: page.alive
-    padding: Style.space(10)
     // "Revert a risky profile after [10 s | 20 s | 60 s] / unless you
     // press Keep".
     text: page.strings.t("safety.revert")
@@ -668,30 +699,28 @@ Column {
     }
   }
 
-  // "At boot, apply [Perf ⌄]  [on]": the boot profile is the daemon's
-  // `base` — the profile last applied by hand or picked here, and the one
-  // the rules fall back to when none matches (daemon.rs: boot apply and
-  // auto_switch both read cfg.base). A pick here sends the `base` request,
-  // which sets it without applying anything (the tooltip says so). The
-  // state of that profile shows under the words only when there is
-  // something to say (Auto.bootHint).
+  // "At boot, apply [Perf ⌄]": what boot applies, one picker and no
+  // switch. Stock applies nothing. The daemon applies nothing at boot both
+  // with boot apply off and with `base` stock, so the picker shows
+  // Auto.bootProfile (base while boot apply is on, else Stock) and a pick
+  // sends Auto.bootRequests: Stock = `base stock` + boot apply off (it
+  // stays Stock when a profile is applied by hand later); a profile =
+  // `base <name>` (set without applying anything; the rules fall back to
+  // it) + boot apply on if it was off. The state of that profile shows
+  // under the words only when there is something to say (Auto.bootHint).
   Item {
     id: bootRow
     visible: page.alive
     width: parent.width
-    readonly property real pad: Style.space(10)
     readonly property real gap: Style.space(10)
     readonly property var hint: Auto.bootHint(page.strings.t, page.st, Model.tileVerdict)
-    // Where the picker sits on the words' line, and whether the open
-    // pick-one strip fits there (the seven names may not: then it takes
-    // its own line under the words).
-    readonly property real pickX: bootWords.implicitWidth + gap
-    readonly property real pickRoom: width - pickX - bootToggle.width - gap
+    // The picker sits at the right edge like every other control here; the
+    // open strip of seven names may not fit beside the words: then it
+    // takes its own line under them, still at the right edge.
+    readonly property real pickRoom: width - bootWords.width - gap
     readonly property bool pickBelow: bootPick.picking && bootPick.width > pickRoom
-    implicitHeight: pad + Math.max(bootWords.implicitHeight, bootPick.pillHeight, bootToggle.implicitHeight)
-      + (bootHintText.visible ? Style.space(2) + bootHintText.implicitHeight : 0)
-      + (pickBelow ? gap + bootPick.height : 0) + pad
-    readonly property real lineY: pad + Math.max(bootWords.implicitHeight, bootPick.pillHeight, bootToggle.implicitHeight) / 2
+    readonly property real lineHeight: Math.max(page.rowPitch, bootWords.implicitHeight + Style.space(10))
+    implicitHeight: lineHeight + (pickBelow ? bootPick.height + gap : 0)
 
     Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
 
@@ -700,64 +729,59 @@ Column {
     Controls.ToolTip.delay: 400
     Controls.ToolTip.text: page.strings.t("safety.boot.tip")
 
-    Text {
+    // The words, and under them "kept · untested" / "not kept — it won't
+    // be applied at boot" (nothing when there is nothing to say).
+    Column {
       id: bootWords
-      y: bootRow.lineY - height / 2
-      textFormat: Text.PlainText
-      text: page.strings.t("safety.boot")
-      color: page.fg
-      font.family: page.sans
-      font.pixelSize: page.root.typeBody
+      y: (bootRow.lineHeight - height) / 2
+      width: Math.min(implicitWidth, bootRow.width - bootPick.pillWidth - bootRow.gap)
+      spacing: Style.space(2)
+      Text {
+        textFormat: Text.PlainText
+        text: page.strings.t("safety.boot")
+        color: page.fg
+        font.family: page.sans
+        font.pixelSize: page.root.typeBody
+      }
+      Text {
+        id: bootHintText
+        visible: bootRow.hint.text !== ""
+        width: Math.min(implicitWidth, bootRow.width - bootPick.pillWidth - bootRow.gap)
+        wrapMode: Text.Wrap
+        textFormat: Text.StyledText
+        text: Auto.bootHintStyled(bootRow.hint, page.strings.t, page.urgent)
+        // Not kept: the setting will not do what it says, in the words'
+        // colour; the rest is secondary.
+        color: bootRow.hint.kind === "notkept" ? page.fg : page.dim
+        font.family: page.sans
+        font.pixelSize: page.root.typeSmall
+      }
     }
     // The same picker as "fall back to", with every profile: a never-kept
     // risky one carries the dim ring in the open strip.
     ProfilePick {
       id: bootPick
       objectName: "bootPick"
-      readonly property real pillHeight: page.controlHeight
-      x: bootRow.pickBelow ? 0 : bootRow.pickX
-      y: bootRow.pickBelow ? bootHintText.y + (bootHintText.visible ? bootHintText.height : 0) + bootRow.gap - Style.space(4)
-                           : bootRow.lineY - height / 2
+      // The closed pill's width, which the words leave room for.
+      readonly property real pillWidth: Style.space(110)
+      x: bootRow.width - width
+      y: bootRow.pickBelow ? bootRow.lineHeight : (bootRow.lineHeight - height) / 2
       hasCursor: page.focused === bootPick
       options: page.profiles
       stripOptions: page.profileNames
-      live: page.base
+      live: page.bootValue
       warnMarks: true
       urgent: page.dim
       foreground: page.fg; accent: page.accent
       fontFamily: page.sans; fontSize: page.root.typeSmall; glyphFamily: page.fontFamily
       pressScale: page.root.pressScale
       stripHeight: page.controlHeight
-      // Sets the boot profile only (the daemon's `base` request): the
-      // active profile and the hardware stay as they are.
-      onPicked: function(v) { page.request("base", { profile: v }) }
-    }
-    Toggle {
-      id: bootToggle
-      anchors.right: parent.right
-      y: bootRow.lineY - height / 2
-      hasCursor: page.focused === bootToggle
-      checked: !!(page.st && page.st.boot_apply)
-      foreground: page.fg; accent: page.accent; fontFamily: page.sans
-      onToggled: function(on) { page.request("boot", { enabled: on }) }
-    }
-    // "kept · untested", "not kept — it won't be applied at boot"; nothing
-    // when there is nothing to say.
-    Text {
-      id: bootHintText
-      visible: bootRow.hint.text !== ""
-      y: bootRow.lineY + Math.max(bootWords.implicitHeight, bootPick.pillHeight, bootToggle.implicitHeight) / 2 + Style.space(2)
-      width: parent.width - bootToggle.width - bootRow.gap
-      wrapMode: Text.Wrap
-      textFormat: Text.StyledText
-      text: Auto.bootHintStyled(bootRow.hint, page.strings.t, page.urgent)
-      // Not kept: the setting will not do what it says, in the words'
-      // colour; the rest is secondary.
-      color: bootRow.hint.kind === "notkept" ? page.fg : page.dim
-      font.family: page.sans
-      font.pixelSize: page.root.typeSmall
+      // Sets what boot applies only (Auto.bootRequests): the active
+      // profile and the hardware stay as they are.
+      onPicked: function(v) { page.pickBoot(v) }
     }
   }
+
 
   // ---- automation ----
   Section {
@@ -779,7 +803,7 @@ Column {
         hasCursor: page.focused === autoToggle
         checked: page.autoOn
         enabled: page.alive
-        foreground: page.fg; accent: page.accent; fontFamily: page.sans
+        foreground: page.fg; accent: page.quietOn; fontFamily: page.sans
         onToggled: function(on) { page.request("auto", { enabled: on }) }
       }
     }

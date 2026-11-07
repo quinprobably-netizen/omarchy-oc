@@ -7,7 +7,8 @@ import "../lib/chart.js" as ChartLib
 // a clock in MHz, a temperature and a power draw stack in one box without
 // their heights pretending to be comparable. Each band starts with one
 // header row: its tag (the name, plus the scale top when no limit line
-// states a scale: "Clock · 2400 MHz", "Temp") on the left in dim text and
+// states a scale: "Clock · 2400 MHz", "Temp"; pinned, never elided: the
+// value gives way instead) on the left in dim text and
 // its live value on the right in the series colour, both on one baseline,
 // so the three readouts line up. The plot fills the rest of the band. A
 // series with a real ceiling inside its scale (`limitAt`) gets a faint
@@ -29,7 +30,7 @@ import "../lib/chart.js" as ChartLib
 //            second, dimmer line in the same band on the same scale (a
 //            peak under an average, a memory temperature under the
 //            core's), never filled; the readout names it after the main
-//            figure ("2954 · peak core 5147 MHz", lib/chart.js sampleText).
+//            figure ("2954 · peak 5147 MHz", lib/chart.js sampleText).
 //   note     the axis row's left end ("last 2 min"); the row shows while
 //            either end has text
 //   nowText  the axis row's right end ("now")
@@ -296,11 +297,16 @@ Rectangle {
       width: chart.width
       height: geom.height
 
+      // The value gives way to the tag: on a narrow chart it elides, the
+      // tag (the band's name and its scale reference) never does.
       Text {
         id: valueText
         anchors.right: parent.right
         anchors.rightMargin: chart.padX
         y: Style.space(1)
+        width: Math.max(0, Math.min(implicitWidth, band.width - 2 * chart.padX - labelText.implicitWidth - Style.space(8)))
+        horizontalAlignment: Text.AlignRight
+        elide: Text.ElideRight
         textFormat: Text.PlainText
         // The hovered sample's value in the live value's slot.
         text: chart.hoverIndex >= 0 ? ChartLib.sampleText(band.modelData, chart.hoverIndex) : String(band.modelData.value || "")
@@ -312,12 +318,10 @@ Rectangle {
 
       Text {
         id: labelText
+        // Pinned at the left, whole: its own width, never elided.
         anchors.left: parent.left
         anchors.leftMargin: chart.padX
-        anchors.right: valueText.left
-        anchors.rightMargin: Style.space(8)
         anchors.baseline: valueText.baseline
-        elide: Text.ElideRight
         textFormat: Text.PlainText
         // The reference joins the tag: "Clock · max 2400 MHz".
         text: String(band.modelData.label || "") + (String(band.modelData.limit || "") !== "" ? " · " + String(band.modelData.limit) : "")

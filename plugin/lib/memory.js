@@ -269,7 +269,19 @@ function memSummary(info) { var m = mem(info); return m ? plain(m.summary) : "" 
 function pct(frac) { return frac === null ? "\u2014" : Math.round(frac * 100) + " %" }
 
 function usageRow(key, frac, text) {
-  return { key: key, frac: frac, value: pct(frac), text: text }
+  var sides = figureSides(text)
+  return { key: key, frac: frac, value: pct(frac), text: text, used: sides.used, total: sides.total }
+}
+
+// A usage figure split at its slash, so the rows line up on it: "8.7 /
+// 15.2 GiB" -> {used: "8.7", total: "15.2 GiB"}. Without a slash ("—",
+// "0.9 GiB") the whole text is `used` (it ends where the slash would be)
+// and `total` is "".
+function figureSides(text) {
+  var s = String(text === null || text === undefined ? "" : text)
+  var at = s.indexOf(" / ")
+  if (at < 0) return { used: s, total: "" }
+  return { used: s.substring(0, at), total: s.substring(at + 3) }
 }
 
 // RAM, swap (when there is any) and VRAM (its size from info.json's GPU
@@ -351,7 +363,7 @@ function timingLines(st) {
 if (typeof module !== "undefined") {
   module.exports = {
     dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
-    usageRows: usageRows, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
+    usageRows: usageRows, figureSides: figureSides, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, widestSlot: widestSlot,
     dimmTemps: dimmTemps, vramTopText: vramTopText, timingLines: timingLines

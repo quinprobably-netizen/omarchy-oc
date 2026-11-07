@@ -93,16 +93,37 @@ Column {
   readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width }, 0) + (columns.length - 1) * Style.space(6)
 
   // The usage rows' one geometry: a name column, the track, a figure
-  // column as wide as the widest figure (measured in the mono, a little
-  // wider than Segments draws the units), so every track ends on one edge.
+  // column aligned on its slash — the used figures end at one x, the "/"
+  // sits in one place, the totals start at one x — as wide as the widest
+  // used part plus the slash plus the widest total (measured in the mono,
+  // a little wider than Segments draws the units), so every track ends on
+  // one edge too.
   readonly property real usageNameWidth: Style.space(64)
+  function longest(key) {
+    return page.usage.reduce(function(a, r) { return String(r[key] || "").length > a.length ? String(r[key]) : a }, "")
+  }
   TextMetrics {
-    id: usageMetrics
+    id: usedMetrics
     font.family: page.fontFamily
     font.pixelSize: page.root.typeBody
-    text: page.usage.reduce(function(a, r) { return String(r.text).length > a.length ? String(r.text) : a }, "")
+    text: page.longest("used")
   }
-  readonly property real usageFigureWidth: Math.max(Style.space(116), Math.ceil(usageMetrics.width))
+  TextMetrics {
+    id: totalMetrics
+    font.family: page.fontFamily
+    font.pixelSize: page.root.typeBody
+    text: page.longest("total")
+  }
+  TextMetrics {
+    id: slashMetrics
+    font.family: page.sans
+    font.pixelSize: page.root.typeBody
+    text: "/"
+  }
+  readonly property real slashGap: Style.space(5)
+  readonly property real usedColumn: Math.ceil(usedMetrics.width)
+  readonly property real slashColumn: Math.ceil(slashMetrics.width) + 2 * slashGap
+  readonly property real usageFigureWidth: usedColumn + slashColumn + Math.ceil(totalMetrics.width)
 
   function fetchInfo() {
     root.client.request("info", null, function(ok, r) {
@@ -240,11 +261,37 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         frac: usageRow.modelData.frac === null ? 0 : Number(usageRow.modelData.frac)
       }
-      Segments {
+      // "8.7 / 15.2 GiB" on the column's slash: the used figure right-
+      // aligned to it, the total left-aligned after it.
+      Item {
+        id: figure
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        root: page.root
-        parts: Tokens.parts(String(usageRow.modelData.text))
+        width: page.usageFigureWidth
+        height: usedPart.height
+        Segments {
+          id: usedPart
+          x: page.usedColumn - width
+          root: page.root
+          parts: Tokens.parts(String(usageRow.modelData.used))
+        }
+        Text {
+          visible: String(usageRow.modelData.total) !== ""
+          x: page.usedColumn + page.slashGap
+          anchors.baseline: usedPart.baseline
+          textFormat: Text.PlainText
+          text: "/"
+          color: page.dim
+          font.family: page.sans
+          font.pixelSize: page.root.typeBody
+        }
+        Segments {
+          visible: String(usageRow.modelData.total) !== ""
+          x: page.usedColumn + page.slashColumn
+          anchors.baseline: usedPart.baseline
+          root: page.root
+          parts: Tokens.parts(String(usageRow.modelData.total))
+        }
       }
     }
   }
