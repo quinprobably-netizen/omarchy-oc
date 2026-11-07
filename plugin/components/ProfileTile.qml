@@ -8,25 +8,27 @@ import qs.Commons as Commons
 // every tile edge lines up. What the profile does, in plain words:
 //
 //   ┌──────────────┐
-//   │ 󰓅      active │   icon; "active" (accent) on the profile in force
-//   │ Perf         │   name
-//   │ full speed   │   what it does (Model.profileEffect: the first two
-//   │ Cool fans    │   facts from its real tune, one a line)
-//   │ 20 s to keep │   `mark`: what a click does when it is more than a
-//   └──────────────┘   switch (a risky profile's Keep/Revert window), or a
-//                      real fault ("✗ failed", in urgent)
+//   │ 󰓅       risky │   icon; the corner tag: "active" (accent) on the
+//   │ Max          │   profile in force, else "risky" (Model.tileCorner)
+//   │ PPT 120 W    │   name
+//   │ untested     │   a fixed two-line body (Model.tileLines): what it
+//   └──────────────┘   does; on a risky profile the second line is its
+//                      test state ("✓ 30 min", "untested"), a real fault
+//                      ("✗ failed") on any tile, else a second fact
 //
-// The test-and-keep verdicts are the state sentence's above the grid (for
-// the active profile) and the tooltip's; the tiles carry no jargon. The
-// one box on Home besides an open section's well.
+// What "risky" means (a Keep/Revert window on apply) and the verdict in
+// full are the tooltip's. The one box on Home besides an open section's
+// well. Equal padding left and right; every line is one line (elided).
 //
 //   active   the profile in force: an accent fill and outline, the icon and
-//            the word "active" in accent; a click on it does nothing (the
-//            page ignores it), so it offers none
+//            the tag in accent; a click on it does nothing (the page
+//            ignores it), so it offers none
 //   armed    waiting for the second click of a two-click apply: an urgent
 //            outline (the state sentence says why)
-//   effect   [fact] (Model.profileEffect); the first two are shown
-//   markText / markKind  Model.tileMark: kind "fault" in urgent, "risk" dim
+//   lines    [{text, kind}, {text, kind}] (Model.tileLines): kind "fault"
+//            urgent, "ok" fg (a pass of 30 min or more), the rest the
+//            body's colour (dim; fg on the active tile)
+//   cornerText / cornerKind   Model.tileCorner: "active" accent, "risky"
 //   hasCursor    the page's keyboard cursor is on this tile
 Rectangle {
   id: tile
@@ -34,31 +36,25 @@ Rectangle {
   required property var root
   property string icon: ""
   property string label: ""
-  property var effect: []
-  property string markText: ""
-  property string markKind: ""
+  property var lines: []
+  property string cornerText: ""
+  property string cornerKind: ""
   property bool active: false
   property bool armed: false
   property bool hasCursor: false
   property string tooltipText: ""
-  property string activeText: "active"
 
   signal clicked()
 
   readonly property bool hot: mouse.containsMouse && !active
-  readonly property real pad: Style.space(8)
-  // The smallest of the type sizes (Style.font.caption), for the mark.
-  readonly property int typeCaption: Style.font.caption
-  // Room for the text: from the pad to a hair short of the right edge.
-  readonly property real room: Math.max(0, width - pad - Style.space(3))
-  readonly property var lines: {
-    var out = []
-    var list = effect || []
-    for (var i = 0; i < list.length && out.length < 2; i++) out.push(String(list[i]))
-    return out
-  }
+  // One padding on every side.
+  readonly property real pad: Style.space(6)
+  readonly property real room: Math.max(0, width - 2 * pad)
+  readonly property color bodyColor: active ? root.fg : root.dim
 
-  implicitHeight: Style.space(98)
+  FontMetrics { id: bodyMetrics; font.family: tile.root.sansFamily; font.pixelSize: tile.root.typeSmall }
+
+  implicitHeight: body.y + 2 * Math.ceil(bodyMetrics.height) + Style.space(9)
   radius: Style.cornerRadius * 1.5
   color: active ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.26)
     : hot ? root.hoverFill : root.restFill
@@ -82,18 +78,19 @@ Rectangle {
     font.pixelSize: tile.root.typeBody
   }
 
-  // The profile in force says so in words, not only by its colour.
+  // The corner tag, in words, not only a colour: "active" on the profile
+  // in force, "risky" on one that opens a Keep/Revert window.
   Text {
-    visible: tile.active
+    visible: tile.cornerText !== ""
     anchors.right: parent.right
-    anchors.rightMargin: Style.space(6)
+    anchors.rightMargin: tile.pad
     anchors.verticalCenter: glyph.verticalCenter
     textFormat: Text.PlainText
-    text: tile.activeText
-    color: tile.root.accent
+    text: tile.cornerText
+    color: tile.cornerKind === "active" ? tile.root.accent : Qt.rgba(tile.root.fg.r, tile.root.fg.g, tile.root.fg.b, 0.8)
     font.family: tile.root.sansFamily
     font.pixelSize: tile.root.typeSmall
-    font.weight: Font.DemiBold
+    font.weight: tile.cornerKind === "active" ? Font.DemiBold : Font.Normal
   }
 
   Text {
@@ -110,42 +107,28 @@ Rectangle {
     font.weight: Font.DemiBold
   }
 
-  // What it does: a fact a line, dim (fg on the active tile); a lone fact
-  // may take both lines ("same as" / "Stock").
+  // The body: two fixed lines, each one line.
   Column {
+    id: body
     x: tile.pad
     y: Style.space(49)
     spacing: 0
     Repeater {
-      model: tile.lines
+      model: 2
       Text {
-        required property var modelData
+        required property int index
+        readonly property var line: tile.lines && tile.lines[index] ? tile.lines[index] : { text: "", kind: "" }
         width: tile.room
-        wrapMode: tile.lines.length === 1 ? Text.WordWrap : Text.NoWrap
-        maximumLineCount: tile.lines.length === 1 ? 2 : 1
+        height: Math.ceil(bodyMetrics.height)
+        wrapMode: Text.NoWrap
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: String(modelData)
-        color: tile.active ? tile.root.fg : tile.root.dim
+        text: String(line.text || "")
+        color: line.kind === "fault" ? tile.root.urgent : line.kind === "ok" ? tile.root.fg : tile.bodyColor
         font.family: tile.root.sansFamily
         font.pixelSize: tile.root.typeSmall
       }
     }
-  }
-
-  Text {
-    visible: tile.markText !== ""
-    x: tile.pad
-    y: Style.space(81)
-    width: tile.room
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    text: tile.markText
-    color: tile.markKind === "fault" ? tile.root.urgent : tile.root.fg
-    opacity: tile.markKind === "fault" ? 1 : 0.8
-    font.family: tile.root.sansFamily
-    // The one caption-size text on a tile: a small mark, not a line.
-    font.pixelSize: tile.typeCaption
   }
 
   ToolTip {

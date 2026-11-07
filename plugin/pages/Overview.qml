@@ -11,16 +11,20 @@ import "../components"
 
 // Home (the A+B design): the owner's daily task is switching profile, so
 // the profile grid dominates. First one plain sentence on where things
-// stand ("Running Perf · untested · Auto off"); then one five-across grid
-// of equal tiles, the built-ins then the user's own, each saying what the
-// profile does ("full speed", "Cool fans") and, on a risky one, what a
-// click starts ("20 s to keep"); a click applies, the active one is
-// filled and outlined in accent and says "active". Under the grid four compact readouts (CPU, GPU, CPU fan,
-// Memory), each a door to its page; the Safety line, a door to Safety in
-// that page's words ("Watchdog on · Auto off"); and the Stability test
-// line, a door to the Test page (on the active profile's own test, per
-// core for a Curve Optimizer profile) with that profile's test state on
-// its right ("Perf ✓ 30 min · 2 h ago", Model.homeTestSummary).
+// stand ("Running Perf · Auto off", "Running Max · not kept · untested ·
+// Auto off": only a risky profile carries test words); then one
+// five-across grid of equal tiles, the built-ins then the user's own,
+// each with a fixed two-line body saying what the profile does ("full
+// speed", "Cool fans") and, on a risky one, its test state ("untested",
+// "✓ 30 min") under a "risky" corner tag; a click applies, the active one
+// is filled and outlined in accent and says "active". Under the grid four
+// compact readouts (CPU, GPU, CPU fan, Memory: the RAM's bar and the
+// machine's memory test, "6400 MT/s · untested"), each a door to its page;
+// the Safety line, a door to Safety in that page's words ("Watchdog on ·
+// Auto off"); and the Stability test line, a door to the Test page (on the
+// active profile's own test, per core for a Curve Optimizer profile) with
+// a risky profile's test state on its right ("Max ✓ 30 min · 2 h ago",
+// Model.homeTestSummary).
 //
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
@@ -66,6 +70,22 @@ Column {
   readonly property var gpu: Model.homeGpu(st, strings.t("gpu.idle"))
   readonly property var fans: Model.homeFans(st, fanCurve)
   readonly property var mem: Model.homeMemory(st)
+  // The machine's memory test under the RAM bar (a BIOS setting, not a
+  // profile's): "6400 MT/s · untested", the word in the warning colour
+  // while untested, "✓ passed", "✗ failed" in urgent (T.homeMemTest).
+  readonly property var memTest: T.homeMemTest(st, {
+    untested: strings.t("home.memory.untested"), pass: strings.t("home.memory.passed"), fail: strings.t("home.memory.failed")
+  })
+  // The memory test's line in full, the Memory page's words, for the
+  // readout's tooltip.
+  readonly property string memTip: T.memTestLine(st, {
+    pass: strings.t("memory.test.pass"), fail: strings.t("memory.test.fail"), speed: strings.t("memory.test.speed"),
+    coverage: strings.t("memory.test.coverage"), retest: strings.t("memory.test.retest"), when: strings.t("memory.test.when"),
+    none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare")
+  }).text
+  // Attention short of a fault (no theme token for it): the foreground
+  // pulled towards urgent.
+  readonly property color warn: Qt.tint(fg, Qt.rgba(urgent.r, urgent.g, urgent.b, 0.45))
   readonly property string held: Model.heldUntilReboot(st)
   readonly property var safety: Model.homeSafety(st, strings.t, strings.tn)
   // The Safety line's tooltip: the watchdog's last trip in full ("Last
@@ -183,7 +203,7 @@ Column {
     readonly property bool hot: roMouse.containsMouse || hasCursor
     function keyActivate() { page.openRow(door) }
 
-    implicitHeight: Style.space(58)
+    implicitHeight: Style.space(60)
 
     // Inside the column's bleed, so the right column's ring is not clipped.
     Item {
@@ -199,15 +219,16 @@ Column {
       }
       CursorRing { visible: ro.hasCursor; baseRadius: Style.cornerRadius; foreground: page.fg; accent: page.accent }
     }
+    // The name at the row-name tier, as "Safety" and "Stability test".
     Text {
       id: roLabel
       width: parent.width - roChevron.width - Style.space(6)
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: ro.label
-      color: ro.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.8)
+      color: page.fg
       font.family: page.root.sansFamily
-      font.pixelSize: page.root.typeSmall
+      font.pixelSize: page.root.typeBody
     }
     Chevron { id: roChevron; anchors.right: parent.right; anchors.verticalCenter: roLabel.verticalCenter; hot: ro.hot }
     Item {
@@ -359,11 +380,10 @@ Column {
     root: page.root
     icon: modelData.icon
     label: modelData.label
-    effect: modelData.effect
-    readonly property var mark: Model.tileMark(modelData, page.st ? page.st.confirm_seconds : null)
-    markText: mark.text
-    markKind: mark.kind
-    activeText: page.strings.t("home.tile.active")
+    lines: Model.tileLines(modelData)
+    readonly property var corner: Model.tileCorner(modelData, grid.cornerWords)
+    cornerText: corner.text
+    cornerKind: corner.kind
     active: modelData.on
     armed: page.armed !== "" && page.armed === modelData.name
     hasCursor: page.focused === grid && grid.keyAt === offset + index
@@ -384,7 +404,7 @@ Column {
 
   // ---- the state sentence ----
   // Home's first line: where the panel stands, in one plain sentence
-  // ("Running Perf · untested · Auto off", Model.homeState). While a tile
+  // ("Running Max · not kept · untested · Auto off", Model.homeState). While a tile
   // is armed it says instead what that tile's second click does, on the
   // same one line, so the tile waiting for that click does not move.
   Item {
@@ -459,13 +479,14 @@ Column {
 
   // ---- the profile grid ----
   // Five across, built-ins then the user's own, one tile a cell: every
-  // tile the same size, so all their edges line up.
+  // tile the same size, so all their edges line up. The gaps are narrow
+  // so a tile's lines ("Normal fans") fit inside its equal padding.
   Grid {
     id: grid
     visible: page.alive
     width: parent.width
     columns: 5
-    spacing: Style.space(8)
+    spacing: Style.space(6)
     readonly property real cell: (width - (columns - 1) * spacing) / columns
 
     // One keyboard stop: it starts on the active profile, ←/→ walk the
@@ -480,6 +501,7 @@ Column {
       for (var i = 0; i < page.allTiles.length; i++) if (page.allTiles[i].on) keyIndex = i
     }
 
+    readonly property var cornerWords: ({ active: page.strings.t("home.tile.active"), risky: page.strings.t("home.tile.risky_tag") })
     readonly property var tipWords: ({
       active: page.strings.t("profiles.active"),
       crashed: page.strings.t("profiles.crashed"),
@@ -520,7 +542,7 @@ Column {
       tip: Model.tilePeaks(page.st, "cpu").tip
       hasCursor: page.focused === cpuRow
       // Taller by the clock line under the figure, when there is one.
-      implicitHeight: Style.space(58) + cpuFigure.subHeight
+      implicitHeight: Style.space(60) + cpuFigure.subHeight
       Figure { id: cpuFigure; width: parent.width; reading: page.cpu }
     }
     Readout {
@@ -530,7 +552,7 @@ Column {
       door: "gpu"
       tip: Model.tilePeaks(page.st, "gpu").tip
       hasCursor: page.focused === gpuRow
-      implicitHeight: Style.space(58) + gpuFigure.subHeight
+      implicitHeight: Style.space(60) + gpuFigure.subHeight
       Figure { id: gpuFigure; width: parent.width; reading: page.gpu }
     }
     Readout {
@@ -547,10 +569,11 @@ Column {
       width: readouts.cell
       label: page.strings.t("home.memory")
       door: "memory"
+      tip: page.memTip
       hasCursor: page.focused === memRow
-      // One geometry for both rows: a name column, the track, then a
-      // figure column as wide as the widest figure as drawn, each figure
-      // right aligned in it, so the RAM and VRAM tracks end on one edge.
+      // The RAM's bar (a name column, the track, the figure right
+      // aligned), then the memory test's state on a line of its own. The
+      // VRAM's use is the GPU card's and page's.
       Column {
         id: memRows
         readonly property real figureWidth: {
@@ -609,6 +632,27 @@ Column {
               // arrays over as sequences, which Segments does not read.
               parts: page.mem[memLine.index] ? page.mem[memLine.index].parts : []
             }
+          }
+        }
+        // "6400 MT/s · untested": the speed mono, the verdict word in the
+        // warning colour while untested, fg once passed, urgent on a fail.
+        Row {
+          id: memTestLine
+          spacing: memSpeed.spacing
+          Segments {
+            id: memSpeed
+            visible: page.memTest.parts.length > 0
+            root: page.root
+            size: page.root.typeSmall
+            parts: page.memTest.parts
+          }
+          Text {
+            anchors.baseline: memSpeed.visible ? memSpeed.baseline : undefined
+            textFormat: Text.PlainText
+            text: page.memTest.word
+            color: page.memTest.state === "fail" ? page.urgent : page.memTest.state === "pass" ? page.fg : page.warn
+            font.family: page.root.sansFamily
+            font.pixelSize: page.root.typeSmall
           }
         }
       }

@@ -914,13 +914,11 @@ test("Home readouts: a large figure, then mono figures and dim units", () => {
   assert.deepEqual(M.homeGpu({ ...status, gpu: { ...status.gpu, knobs: { ...status.gpu.knobs, power_w: 150 } } }).detail, [["  141", "n"], ["/", "w"], ["150", "n"], ["W", "w"]])
   assert.deepEqual(M.homeGpu({ ...status, gpu: { ...status.gpu, knobs: null } }).detail, [["  141", "n"], ["W", "w"]])
   const mem = M.homeMemory(status)
-  assert.deepEqual(mem.map(r => r.label), ["RAM", "VRAM"])
+  assert.deepEqual(mem.map(r => r.label), ["RAM"], "the VRAM's use is the GPU page's; the memory test's state is under the bar")
   assert.deepEqual(mem[0].parts, [["8.8", "n"], ["/", "w"], ["15.2", "n"], ["GiB", "w"]])
   assert.ok(Math.abs(mem[0].frac - 9011 / 15591) < 1e-9)
-  assert.deepEqual(mem[1], { label: "VRAM", frac: null, parts: [["6.8", "n"], ["GiB", "w"]] }, "no VRAM total: no bar, the used figure alone")
-  const vram = { ...status, gpu: { ...status.gpu, reading: { ...status.gpu.reading, vram_total_mib: 8192 } } }
-  assert.deepEqual(M.homeMemory(vram)[1].parts, [["6.8", "n"], ["/", "w"], ["8.0", "n"], ["GiB", "w"]])
   assert.deepEqual(M.homeMemory({ ...status, gpu: null }).map(r => r.label), ["RAM"])
+  assert.deepEqual(M.homeMemory({ ...status, mem: null }), [])
   assert.deepEqual(M.homeMemory(null), [])
   const fans = M.homeFans(status)
   assert.deepEqual([fans.figure, fans.unit, fans.detail], ["1662", "rpm", [["  Cool curve", "w"]]], "the curve as the Fans page names it")
@@ -963,10 +961,11 @@ test("profile summary from the tune", () => {
   const max = { name: "max", builtin: true, tune: {
     cpu: { boost: true, epp: null, governor: "performance", idle_max: "C1" },
     fans: { profile: "performance" }, gpu: { min_mhz: 1500, power_profile: "base", power_w: 190 },
-    platform: { aspm: "performance" }, smu: { co_all: -10, co_cores: {}, fast_w: 120, slow_w: 110, stapm_w: 110, tctl_c: 95 },
+    platform: { aspm: "performance" }, smu: { co_cores: {}, fast_w: 120, slow_w: 110, stapm_w: 110, tctl_c: 95 },
   } }
   assert.equal(M.profileSummary(max),
-    "PPT 120/110 W · STAPM 110 W · Tctl 95 °C · CO all −10 · governor performance · ≤C1 · GPU 190 W · GPU ≥ 1500 MHz · fans Cool · ASPM performance")
+    "PPT 120/110 W · STAPM 110 W · Tctl 95 °C · governor performance · ≤C1 · GPU 190 W · GPU ≥ 1500 MHz · fans Cool · ASPM performance",
+    "Max carries no Curve Optimizer (the owner's call): its limits only")
   const eco = { name: "eco", builtin: true, tune: { cpu: { boost: false, epp: "power", governor: "powersave" }, fans: { profile: "silent" },
     gpu: { max_mhz: 1800, power_profile: "power_saving", power_w: 100 }, platform: { aspm: "powersupersave" }, smu: {} } }
   assert.equal(M.profileSummary(eco), "no boost · EPP power · GPU 100 W · GPU ≤ 1800 MHz · GPU power saving · fans Quiet · ASPM powersupersave")
@@ -997,10 +996,10 @@ test("profile tiles carry an icon, a verdict, and for the user's own what they c
   assert.equal(t.mine[0].change, "CO all −5")
   assert.equal(t.mine[0].label, "co-test")
   assert.deepEqual(t.mine[0].verdict, { kind: "", text: "", tip: "" })
-  assert.equal(t.mine[1].change, "no changes yet")
+  assert.equal(t.mine[1].change, "no changes")
   assert.deepEqual(t.mine[1].verdict, { kind: "", text: "", tip: "" })
   assert.equal(M.profileChange({ name: "x", builtin: false }), "", "no tune in the status: nothing to say")
-  assert.deepEqual(t.mine[1].changeItems, ["no changes yet"])
+  assert.deepEqual(t.mine[1].changeItems, ["no changes"])
   assert.deepEqual(M.profileChangeItems({ name: "x", builtin: false, tune: { smu: { fast_w: 88, slow_w: 80, co_all: -15 }, gpu: { power_w: 170 } } }),
     ["PPT 88/80 W", "CO all −15", "GPU 170 W"])
 })
@@ -1016,7 +1015,7 @@ test("fitItems: as many of a tile's changes as fit, then an ellipsis", () => {
   assert.equal(M.fitItems(null, 10, len), "")
 })
 
-test("tile verdicts: only earned ones; crashed, failed, not kept outrank tested", () => {
+test("tile verdicts: only earned ones, only risky profiles carry test words; crashed, failed, not kept outrank tested", () => {
   const pass = { passed: true, errors: 0, seconds: 120, time: 900 }
   const fail = { passed: false, errors: 3, seconds: 120, time: 900 }
   const v = p => M.tileVerdict(p).text
@@ -1025,9 +1024,12 @@ test("tile verdicts: only earned ones; crashed, failed, not kept outrank tested"
   assert.equal(v({ builtin: true, risky: true, confirmed: false }), "not kept", "risky and never kept")
   assert.equal(M.tileVerdict({ builtin: true, risky: true, confirmed: false }).kind, "notkept")
   assert.equal(v({ builtin: false, risky: true, confirmed: true, cpu_test: pass, gpu_test: pass }), "kept and tested")
-  assert.equal(v({ builtin: true, risky: false, gpu_test: pass, tune: { gpu: { power_w: 100 } } }), "tested 2 min", "the run's length")
-  assert.equal(v({ builtin: true, risky: false, cpu_test: { ...pass, seconds: 1800 }, gpu_test: pass }), "tested 30 min", "the longest passed run")
-  assert.equal(v({ builtin: true, risky: false, cpu_test: { ...pass, seconds: null } }), "tested", "no length on record")
+  assert.equal(M.tileVerdict({ builtin: false, risky: true, confirmed: true, cpu_test: { ...pass, seconds: 1800 }, gpu_test: pass }).tip,
+    "Kept and tested · 30 min", "the longest passed run")
+  // A safe profile carries no test words, a pass or not; a failure is a fault.
+  assert.equal(v({ builtin: true, risky: false, gpu_test: pass, tune: { gpu: { power_w: 100 } } }), "", "a safe profile's pass: nothing")
+  assert.equal(v({ builtin: true, risky: false, cpu_test: { ...pass, seconds: 1800 } }), "")
+  assert.equal(v({ builtin: true, risky: false, cpu_test: fail }), "failed test", "a failure on a safe profile is still a fault")
   // Only earned verdicts: nothing for kept alone, a safe built-in, Stock or an untested profile of the user's.
   assert.equal(v({ builtin: false, risky: true, confirmed: true }), "")
   assert.equal(v({ builtin: true, risky: false, tune: { cpu: { boost: false } } }), "")
@@ -1060,14 +1062,13 @@ test("Curve Optimizer: tested only once a per-core run passed", () => {
   // The stronger verdicts still outrank it.
   assert.equal(v({ ...co, confirmed: false, cpu_test: pass }).text, "not kept")
   assert.equal(v({ ...co, crashes: 1, cpu_test: pass }).text, "crashed")
-  // A built-in that sets CO (Max) and a safe profile tested all-core.
-  assert.equal(v({ builtin: true, risky: true, confirmed: true, tune: { smu: { co_all: -10 } }, cpu_test: pass }).text, "per-core untested")
-  assert.equal(v({ builtin: true, risky: false, tune: { cpu: {} }, cpu_test: pass }).text, "tested 2 min")
+  // A safe profile tested all-core: no test words.
+  assert.equal(v({ builtin: true, risky: false, tune: { cpu: {} }, cpu_test: pass }).text, "")
   assert.equal(M.perCoreUntested(null), false)
   assert.equal(M.isPerCoreRun(null), false)
   // The tile's tooltip carries the verdict in full.
   assert.equal(v({ ...co, cpu_test: pc }).tip, "Kept and tested · 2 min")
-  assert.equal(v({ builtin: true, risky: false, tune: { cpu: {} }, cpu_test: pass }).tip, "Tested 2 min")
+  assert.equal(v({ builtin: true, risky: false, tune: { cpu: {} }, cpu_test: pass }).tip, "")
 })
 
 test("the active profile's test line: what ran, how long, when; a CO profile names a per-core run and wants one", () => {
@@ -1099,13 +1100,17 @@ test("the active profile's test line: what ran, how long, when; a CO profile nam
   assert.deepEqual(M.activeTestLine({ ...st, profiles: [plainP] }), {
     text: "co-test passed CPU 2 min and GPU 1 min · 7 h ago", hint: "", state: "pass" })
   assert.deepEqual(M.activeTestLine(status), { text: "", hint: "", state: "none" }, "a profile that sets nothing risky: no line")
+  const safePass = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? { ...p, cpu_test: { passed: true, errors: 0, seconds: 1800, time: 900 } } : p) }
+  assert.deepEqual(M.activeTestLine(safePass), { text: "", hint: "", state: "none" }, "a safe profile's pass: no test words")
+  const safeFail = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? { ...p, cpu_test: { passed: false, errors: 2, seconds: 120, time: 900 } } : p) }
+  assert.equal(M.activeTestLine(safeFail).state, "fail", "a failure is a fault, on any profile")
   assert.deepEqual(M.activeTestLine({ ...status, active: "max" }), { text: "Max has no stability test yet", hint: "", state: "none" }, "risky: the line asks for a test")
   assert.deepEqual(M.activeTestLine({ ...status, active: "gone" }), { text: "", hint: "", state: "none" })
   assert.deepEqual(M.activeTestLine(null), { text: "", hint: "", state: "none" })
 })
 
 test("a profile that sets SMU limits needs a second click while the stock table is unreadable", () => {
-  const max = { name: "max", builtin: true, tune: { smu: { fast_w: 120, slow_w: 110, stapm_w: 110, co_all: -10 }, gpu: { power_w: 190 } } }
+  const max = { name: "max", builtin: true, tune: { smu: { fast_w: 120, slow_w: 110, stapm_w: 110 }, gpu: { power_w: 190 } } }
   const co = { name: "co", builtin: false, tune: { smu: { co_all: -10, co_cores: { 2: -5 } } } }
   const eco = { name: "eco", builtin: true, tune: { smu: {}, cpu: { boost: false }, gpu: { power_w: 100 } } }
   assert.equal(M.raisesSmuLimits(max), true)
@@ -1773,7 +1778,9 @@ test("CPU page copy: the held-own note, the History heading, and every key the p
 test("Home's state sentence: running what, kept or reverting, its test, the automation", () => {
   const t = k => ({ "safety.auto.off": "Auto off", "safety.auto.on": "Auto on", "safety.auto.to": "Auto → %1" })[k]
   const text = st => M.homeState(st, t).parts.map(p => p[0]).join(" ")
-  assert.equal(text(status), "Running Perf · untested · Auto off", "a safe profile: no kept word")
+  assert.equal(text(status), "Running Perf · Auto off", "a safe profile: no kept word, no test word")
+  const maxOn = { ...status, active: "max" }
+  assert.equal(text(maxOn), "Running Max · not kept · untested · Auto off", "a risky profile: kept or not, and its test")
   assert.deepEqual(M.homeState(status, t).parts.slice(0, 2), [["Running", "w"], ["Perf", "f"]], "the name in fg")
   const co = { name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } },
     cpu_test: { passed: true, errors: 0, seconds: 120, time: 1000 - 7200 } }
@@ -1791,23 +1798,29 @@ test("Home's state sentence: running what, kept or reverting, its test, the auto
 
 test("Home's Stability test line: the active profile's test state in a few words", () => {
   const text = st => M.homeTestSummary(st).parts.map(p => p[0]).join(" ")
-  assert.equal(text(status), "Perf untested")
-  assert.equal(M.homeTestSummary(status).state, "untested")
+  assert.deepEqual(M.homeTestSummary(status), { parts: [], tip: "", state: "none" }, "a safe profile: no test words")
+  assert.equal(text({ ...status, active: "max" }), "Max untested")
+  assert.equal(M.homeTestSummary({ ...status, active: "max" }).state, "untested")
   const co = { name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } },
     cpu_test: { passed: true, errors: 0, seconds: 120, time: 1000 - 7200 }, gpu_test: { passed: true, errors: 0, seconds: 60, time: 1000 - 7200 } }
   const st = { ...status, active: "co-test", profiles: [...status.profiles, co] }
   assert.equal(text(st), "co-test per-core untested")
   assert.equal(M.homeTestSummary(st).tip, "co-test passed CPU 2 min and GPU 1 min · 2 h ago\nPer-core untested")
-  const perf = { ...status.profiles.find(p => p.name === "performance"), cpu_test: { passed: true, errors: 0, seconds: 1800, time: 1000 - 7200 } }
-  const tested = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? perf : p) }
-  assert.equal(text(tested), "Perf ✓ 30 min · 2 h ago")
+  const maxT = { ...status.profiles.find(p => p.name === "max"), crashes: 0, cpu_test: { passed: true, errors: 0, seconds: 1800, time: 1000 - 7200 } }
+  const tested = { ...status, active: "max", profiles: status.profiles.map(p => p.name === "max" ? maxT : p) }
+  assert.equal(text(tested), "Max ✓ 30 min · 2 h ago")
   assert.deepEqual(M.homeTestSummary(tested).parts.slice(2, 4), [["30", "n"], ["min", "w"]], "figures mono, words sans")
+  const perfT = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? { ...p, cpu_test: maxT.cpu_test } : p) }
+  assert.deepEqual(M.homeTestSummary(perfT).parts, [], "a safe profile's pass: no test words")
+  const perfF = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? { ...p, cpu_test: { ...maxT.cpu_test, passed: false, errors: 1 } } : p) }
+  assert.equal(text(perfF), "Perf ✗ CPU failed · 2 h ago", "a failure is a fault, on any profile")
   const failed = { ...st, profiles: [{ ...co, cpu_test: { ...co.cpu_test, passed: false, errors: 3 } }] }
   assert.equal(text(failed), "co-test ✗ CPU failed · 2 h ago")
   assert.equal(M.homeTestSummary(failed).parts[1][1], "u", "a failure in urgent")
   assert.equal(M.homeTestSummary(failed).state, "fail")
-  const custom = { ...status, active: "custom", profiles: [{ name: "custom", builtin: false, tune: {} }] }
+  const custom = { ...status, active: "custom", profiles: [{ name: "custom", builtin: false, risky: true, tune: { smu: { fast_w: 95 } } }] }
   assert.equal(text(custom), "Custom untested", "the panel's own fork profile reads Custom")
+  assert.deepEqual(M.homeTestSummary({ ...custom, profiles: [{ name: "custom", builtin: false, risky: false, tune: {} }] }).parts, [], "Custom with no risky values: nothing")
   assert.deepEqual(M.homeTestSummary(null), { parts: [], tip: "", state: "none" })
   assert.deepEqual(M.figureParts("2 h ago", "w"), [["2", "n"], ["h ago", "w"]])
   assert.deepEqual(M.figureParts("just now", "w"), [["just now", "w"]])
@@ -1816,7 +1829,7 @@ test("Home's Stability test line: the active profile's test state in a few words
 test("profile tiles say what a profile does, in the owner's terms, from its tune", () => {
   const e = tune => M.profileEffect({ name: "x", builtin: false, tune: tune })
   assert.deepEqual(M.profileEffect({ name: "stock", builtin: true, tune: { smu: {}, cpu: {} } }), ["baseline"])
-  assert.deepEqual(e({ smu: {}, cpu: {}, gpu: {}, fans: {} }), ["same as Stock"], "a profile that sets nothing")
+  assert.deepEqual(e({ smu: {}, cpu: {}, gpu: {}, fans: {} }), ["no changes"], "a profile that sets nothing (Custom before an edit): one short line")
   assert.deepEqual(e({ cpu: { boost: false, epp: "power" }, fans: { profile: "silent" }, gpu: { power_w: 100 } }), ["low power", "Quiet fans", "GPU 100 W"])
   assert.deepEqual(e({ cpu: { boost: true, epp: "balance_performance" }, fans: { profile: "balanced" } }), ["boost on", "Normal fans"])
   assert.deepEqual(e({ cpu: { boost: true, governor: "performance" }, fans: { profile: "performance" } }), ["full speed", "Cool fans"])
@@ -1834,18 +1847,51 @@ test("profile tiles say what a profile does, in the owner's terms, from its tune
   assert.equal(tiles[1].risky, true)
 })
 
-test("a tile's mark: what a click starts on a risky profile, a real fault outranks it, none on the active tile", () => {
+test("a tile's corner tag: active wins, else risky; the risky line moved to the tooltip", () => {
   const tile = (o) => ({ on: false, risky: false, verdict: { kind: "" }, ...o })
-  assert.deepEqual(M.tileMark(tile({ risky: true }), 20), { text: "20 s to keep", kind: "risk" })
-  assert.deepEqual(M.tileMark(tile({ risky: true }), 30), { text: "30 s to keep", kind: "risk" }, "the daemon's window")
-  assert.deepEqual(M.tileMark(tile({ risky: true }), null), { text: "20 s to keep", kind: "risk" })
-  assert.deepEqual(M.tileMark(tile({}), 20), { text: "", kind: "" }, "a safe profile just switches")
-  assert.deepEqual(M.tileMark(tile({ risky: true, verdict: { kind: "failed" } }), 20), { text: "✗ failed", kind: "fault" })
-  assert.deepEqual(M.tileMark(tile({ verdict: { kind: "crashed" } }), 20), { text: "✗ crashed", kind: "fault" })
-  assert.deepEqual(M.tileMark(tile({ on: true, risky: true, verdict: { kind: "failed" } }), 20), { text: "", kind: "" }, "the active tile: no mark")
-  assert.deepEqual(M.tileMark(null, 20), { text: "", kind: "" })
-  const words = { risky: "risky %1", neverkept: "never kept" }
-  assert.equal(M.profileTileTip({ risky: true, neverKept: false, summary: "CO all −5" }, false, words), "CO all −5\nrisky %1", "what 20 s to keep means")
-  assert.equal(M.profileTileTip({ risky: true, neverKept: true }, false, words), "never kept", "never kept already says it")
-  assert.equal(M.profileTileTip({ risky: true, on: true }, false, words), "", "not on the active tile")
+  const words = { active: "active", risky: "risky" }
+  assert.deepEqual(M.tileCorner(tile({ risky: true }), words), { text: "risky", kind: "risky" })
+  assert.deepEqual(M.tileCorner(tile({ on: true, risky: true }), words), { text: "active", kind: "active" }, "active wins")
+  assert.deepEqual(M.tileCorner(tile({ on: true }), words), { text: "active", kind: "active" })
+  assert.deepEqual(M.tileCorner(tile({}), words), { text: "", kind: "" }, "a safe profile just switches")
+  assert.deepEqual(M.tileCorner(null, words), { text: "", kind: "" })
+  const tip = { risky: "risky %1", neverkept: "never kept" }
+  assert.equal(M.profileTileTip({ risky: true, neverKept: false, summary: "PPT 120 W" }, false, tip), "PPT 120 W\nrisky %1", "the 20 s window is the tooltip's")
+  assert.equal(M.profileTileTip({ risky: true, neverKept: true }, false, tip), "never kept", "never kept already says it")
+  assert.equal(M.profileTileTip({ risky: true, on: true }, false, tip), "", "not on the active tile")
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["home.tile.risky_tag"], "risky")
+  assert.match(strings["home.tile.risky"], /%1 s Keep\/Revert window/)
+})
+
+test("a tile's body: two fixed lines; a risky tile's second is its test state, a fault outranks", () => {
+  const st = { ...status, profiles: [
+    { name: "performance", builtin: true, risky: false, confirmed: false, tune: { cpu: { governor: "performance" }, fans: { profile: "performance" } } },
+    { name: "max", builtin: true, risky: true, confirmed: false, tune: { smu: { fast_w: 120, slow_w: 110 }, cpu: { governor: "performance" } } },
+    { name: "custom", builtin: false, risky: false, tune: { smu: {}, cpu: {} } },
+  ] }
+  const tiles = M.profileTiles(st)
+  const lines = t => M.tileLines(t).map(l => l.text)
+  assert.deepEqual(lines(tiles.builtins[0]), ["full speed", "Cool fans"], "a safe tile: two facts, no test word")
+  assert.deepEqual(lines(tiles.builtins[1]), ["PPT 120 W", "untested"], "Max untested")
+  assert.equal(M.tileLines(tiles.builtins[1])[1].kind, "untested")
+  assert.deepEqual(lines(tiles.mine[0]), ["no changes", ""], "Custom with no changes: one line, no wrap, an empty second")
+  const withTest = (name, extra) => M.profileTiles({ ...st, profiles: st.profiles.map(p => p.name === name ? { ...p, ...extra } : p) })
+  const long = { passed: true, errors: 0, seconds: 1800, time: 900 }
+  const max = n => withTest("max", n).builtins[1]
+  assert.deepEqual(M.tileLines(max({ confirmed: true, cpu_test: long }))[1], { text: "✓ 30 min", kind: "ok" })
+  assert.deepEqual(M.tileLines(max({ confirmed: true, cpu_test: { ...long, seconds: 120 } }))[1], { text: "✓ 2 min", kind: "short" })
+  assert.deepEqual(M.tileLines(max({ cpu_test: { ...long, passed: false, errors: 2 } }))[1], { text: "✗ failed", kind: "fault" })
+  assert.deepEqual(M.tileLines(max({ crashes: 1 }))[1], { text: "✗ crashed", kind: "fault" })
+  // A CO profile with only an all-core pass: "untested" (the tooltip says per-core).
+  const co = M.profileTiles({ ...st, profiles: [{ name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } },
+    cpu_test: { ...long, seconds: 120 }, gpu_test: { ...long, seconds: 60 } }] }).mine[0]
+  assert.deepEqual(lines(co), ["CO all −5", "untested"])
+  assert.equal(co.verdict.tip, "Per-core untested")
+  // A safe tile: a pass says nothing, a failure is a fault.
+  const perf = n => withTest("performance", n).builtins[0]
+  assert.deepEqual(lines(perf({ cpu_test: long })), ["full speed", "Cool fans"])
+  assert.deepEqual(M.tileLines(perf({ cpu_test: { ...long, passed: false } }))[1], { text: "✗ failed", kind: "fault" })
+  assert.deepEqual(M.tileLines(null), [{ text: "", kind: "" }, { text: "", kind: "" }])
+  assert.equal(M.tileMark, undefined, "the old last-line mark is gone")
 })

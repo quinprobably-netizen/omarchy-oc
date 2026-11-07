@@ -7,19 +7,20 @@ const strings = require("../i18n/en.json")
 
 const errorWords = { errors: n => (n === 1 ? strings["test.errors"].one : strings["test.errors"].other) }
 
-test("resultCell: ✓ only for a pass of 30 min or more; failures urgent; — for none", () => {
+test("resultCell: ✓ on every pass, bright at 30 min or more, a short one dimmed with a tooltip; failures urgent", () => {
   const row = (r) => T.profileResults({ time: 10, profiles: [{ name: "p", tune: null, cpu_test: { time: 1, ...r } }] }, "p")[0]
-  assert.deepEqual(T.resultCell(null, errorWords), { glyph: "", text: "—", tone: "fg" })
-  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 120 }), errorWords), { glyph: "", text: "2 min", tone: "fg" }, "a short pass: its length, no ✓")
-  assert.equal(T.resultCell(row({ passed: true, seconds: 1799 }), errorWords).glyph, "")
-  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 1800 }), errorWords), { glyph: "✓", text: "30 min", tone: "ok" })
-  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 3600 }), errorWords), { glyph: "✓", text: "1 h", tone: "ok" })
-  assert.deepEqual(T.resultCell(row({ passed: true }), errorWords), { glyph: "", text: "—", tone: "fg" }, "a pass of unknown length claims nothing")
-  assert.deepEqual(T.resultCell(row({ passed: false, errors: 3, seconds: 1800 }), errorWords), { glyph: "✗", text: "3 errors", tone: "urgent" })
-  assert.equal(T.resultCell(row({ passed: false, errors: 1, seconds: 1800 }), errorWords).text, "1 error")
-  assert.deepEqual(T.resultCell(row({ passed: false, errors: 0, seconds: 120 }), errorWords), { glyph: "✗", text: "2 min", tone: "urgent" }, "the watchdog stepped in")
-  // The column says "Memory" in full.
-  assert.equal(strings["test.results.mem"], "Memory")
+  const w = { ...errorWords, short: strings["test.results.short"], percore: strings["test.results.percore"] }
+  assert.equal(strings["test.results.short"], "short (< 30 min)")
+  assert.deepEqual(T.resultCell(null, w), { glyph: "", text: "—", tone: "short", tip: "" })
+  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 120 }), w), { glyph: "✓", text: "2 min", tone: "short", tip: "short (< 30 min)" },
+    "a short pass: ✓ and its length, dimmed")
+  assert.equal(T.resultCell(row({ passed: true, seconds: 1799 }), w).tone, "short")
+  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 1800 }), w), { glyph: "✓", text: "30 min", tone: "ok", tip: "" })
+  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 3600 }), w), { glyph: "✓", text: "1 h", tone: "ok", tip: "" })
+  assert.equal(T.resultCell(row({ passed: true }), w).tone, "short", "a pass of unknown length is not a long one")
+  assert.deepEqual(T.resultCell(row({ passed: false, errors: 3, seconds: 1800 }), w), { glyph: "✗", text: "3 errors", tone: "urgent", tip: "" })
+  assert.equal(T.resultCell(row({ passed: false, errors: 1, seconds: 1800 }), w).text, "1 error")
+  assert.deepEqual(T.resultCell(row({ passed: false, errors: 0, seconds: 120 }), w), { glyph: "✗", text: "2 min", tone: "urgent", tip: "" }, "the watchdog stepped in")
 })
 
 test("doneHeadline: a short pass reads its length and 'no errors', no ✓", () => {

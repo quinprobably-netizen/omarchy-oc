@@ -348,14 +348,15 @@ pub fn builtins() -> BTreeMap<String, Tune> {
     perf.fans.profile = Some("performance".into());
     m.insert("performance".to_string(), perf);
 
-    // Firmware limits raised past the 88 W stock PPT, a mild all-core
-    // undervolt, and the Arc card's PL1 raised to its board power.
+    // Firmware limits raised past the 88 W stock PPT and the Arc card's PL1
+    // raised to its board power. No Curve Optimizer: an undervolt is per
+    // chip, so it belongs in the owner's own profiles, found and tested
+    // there (the CO search, the per-core test), never in a built-in.
     let mut max = m["performance"].clone();
     max.smu.stapm_w = Some(110);
     max.smu.fast_w = Some(120);
     max.smu.slow_w = Some(110);
     max.smu.tctl_c = Some(95);
-    max.smu.co_all = Some(-10);
     max.gpu.power_w = Some(190.0);
     max.gpu.min_mhz = Some(1500);
     max.cpu.idle_max = Some("C1".into());
@@ -377,6 +378,18 @@ mod tests {
         assert!(!builtins()["stock"].risky(Some(150.0)));
         assert!(builtins()["max"].risky(Some(150.0)));
         assert!(!builtins()["performance"].risky(Some(150.0)));
+    }
+
+    #[test]
+    fn builtins_carry_no_curve_optimizer() {
+        for (n, t) in builtins() {
+            assert_eq!(t.smu.co_all, None, "{n}");
+            assert!(t.smu.co_cores.is_empty(), "{n}");
+        }
+        // Max is risky by its limits alone.
+        let max = &builtins()["max"];
+        assert_eq!((max.smu.fast_w, max.smu.slow_w, max.smu.stapm_w, max.smu.tctl_c), (Some(120), Some(110), Some(110), Some(95)));
+        assert!(max.risky(Some(150.0)));
     }
 
     #[test]

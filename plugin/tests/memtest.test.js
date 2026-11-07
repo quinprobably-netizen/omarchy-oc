@@ -11,11 +11,10 @@ function memLine(t, phase, o) {
     pattern: "random", gbps: x.gbps === undefined ? 38.4 : x.gbps, gib: 10, errors: x.errors || 0, done: false, interrupted: false }
 }
 
-test("mem is a test kind with its tab, sentence, and column", () => {
+test("mem is a test kind with its tab and sentence", () => {
   assert.ok(T.KINDS.includes("mem"))
   assert.equal(strings["test.kind.mem"], "Memory")
   assert.ok(strings["test.about.mem"])
-  assert.equal(strings["test.results.mem"], "Memory")
   // The sentence names the tester's patterns.
   assert.match(strings["test.about.mem"], /own-address.*walking.*random.*moving-inversion/)
   assert.equal(strings["test.last.mem"], "Memory test")
@@ -43,30 +42,37 @@ test("testView: a memory run's size, passes and bandwidth; allocate then test", 
   assert.equal(T.testView([], { kind: "cpu" }).mem, null)
 })
 
-test("resultsTable: the memory result in its own column, counted for the newest", () => {
+test("resultsTable: no memory column; the memory's verdict is the machine's, not a profile's", () => {
   const st = {
     time: 10000,
     profiles: [
-      { name: "stock", tune: {}, cpu_test: { passed: true, errors: 0, seconds: 1800, time: 1000, detail: "" },
+      { name: "stock", risky: false, tune: {}, cpu_test: { passed: true, errors: 0, seconds: 1800, time: 1000, detail: "" },
         mem_test: { passed: false, errors: 3, seconds: 120, time: 9000, detail: "3 memory errors" } },
-      { name: "eco", tune: {}, mem_test: { passed: true, errors: 0, seconds: 3600, time: 5000, detail: "5131 MiB · 900 passes · 38 GB/s" } },
-      { name: "max", tune: {} }
+      { name: "eco", risky: false, tune: {}, mem_test: { passed: true, errors: 0, seconds: 3600, time: 5000, detail: "5131 MiB · 900 passes · 38 GB/s" } },
+      { name: "max", risky: true, tune: {} }
     ]
   }
   const rows = T.resultsTable(st, "max")
-  assert.deepEqual(rows.map(r => r.name), ["max", "stock", "eco"], "active first, then newest")
-  const stock = rows[1]
-  assert.equal(stock.mem.kind, "mem")
-  assert.equal(stock.mem.passed, false)
-  assert.equal(stock.mem.errors, 3)
-  assert.equal(stock.gpu, null)
-  assert.equal(stock.time, 9000, "the memory run is the newest")
-  assert.equal(rows[2].mem.length, "1 h")
-  assert.equal(rows[2].cpu, null)
-  assert.equal(rows[0].mem, null)
-  // The active profile's card lists it after CPU and GPU.
+  assert.deepEqual(rows.map(r => r.name), ["max"], "a memory run lists no profile; safe ones are not listed")
+  assert.ok(rows.every(r => !("mem" in r)), "no memory cell")
+  assert.equal(strings["test.results.mem"], undefined, "no Memory column")
+  // The active profile's card still lists it after CPU and GPU (profileResults).
   assert.deepEqual(T.profileResults(st, "stock").map(r => r.kind), ["cpu", "mem"])
   assert.ok(T.testHistory(st).some(r => r.label === "eco · MEM 1 h"))
+})
+
+test("homeMemTest: Home's memory line, the speed and the machine's memory verdict", () => {
+  const w = { untested: strings["home.memory.untested"], pass: strings["home.memory.passed"], fail: strings["home.memory.failed"] }
+  const at = (test, mts, parts) => ({ time: 20000, mem: { reading: {}, test: test, mts: mts, parts: parts } })
+  const pass = { passed: true, errors: 0, seconds: 1800, time: 12800, mts: 6400 }
+  assert.deepEqual(T.homeMemTest(at(null, 6400), w), { parts: [["6400", "n"], ["MT/s", "w"], ["·", "w"]], word: "untested", state: "" })
+  assert.deepEqual(T.homeMemTest(at(pass, 6400), w), { parts: [["6400", "n"], ["MT/s", "w"], ["·", "w"]], word: "✓ passed", state: "pass" })
+  assert.equal(T.homeMemTest(at({ ...pass, passed: false, errors: 2 }, 6400), w).word, "✗ failed")
+  assert.equal(T.homeMemTest(at({ ...pass, passed: false }, 6400), w).state, "fail")
+  assert.equal(T.homeMemTest(at({ ...pass, mts: 6000 }, 6400), w).state, "", "tested at another speed: untested")
+  assert.deepEqual(T.homeMemTest(at(pass, null), w).parts, [["6400", "n"], ["MT/s", "w"], ["·", "w"]], "the speed it ran at, when today's is unknown")
+  assert.deepEqual(T.homeMemTest(null, w), { parts: [], word: "untested", state: "" }, "no speed known: the word alone")
+  assert.deepEqual(T.memVerdict(at(pass, 6400)).state, "pass")
 })
 
 test("memTestLine: the memory's own verdict at the speed it runs now", () => {
