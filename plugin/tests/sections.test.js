@@ -25,16 +25,12 @@ test("sections: closed by default, then what the user left", () => {
   assert.equal(S.isOpen("cpu.limits"), false)
 })
 
-// Every Section on the CPU and GPU pages takes its start value from here
-// and writes back through a formal parameter (the toggled signal's
-// `expanded` would shadow the property).
-test("the CPU and GPU pages keep their sections' state", () => {
+// The CPU and GPU pages have no collapsible Sections: everything is open
+// (SectionLine), as the owner's mockup draws them.
+test("the CPU and GPU pages are always open: no collapsed sections", () => {
   for (const page of ["Cpu.qml", "Gpu.qml"]) {
     const qml = fs.readFileSync(path.join(__dirname, "../pages", page), "utf8")
-    const sections = qml.match(/^\s+Section \{$/gm) || []
-    const kept = qml.match(/onToggled: function\(open\)/g) || []
-    assert.ok(sections.length >= 4, page + " has its sections")
-    assert.equal(kept.length, sections.length, page + ": every section stores its state")
-    assert.doesNotMatch(qml, /onToggled: [^f]*expanded\)/)
+    assert.equal((qml.match(/^\s+Section \{$/gm) || []).length, 0, page + " has no collapsed sections")
+    assert.ok((qml.match(/^\s+SectionLine \{$/gm) || []).length >= 3, page + " names its sections")
   }
 })

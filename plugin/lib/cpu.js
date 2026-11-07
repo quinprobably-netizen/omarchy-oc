@@ -549,6 +549,161 @@ function partsOf(text) {
   return out
 }
 
+// ---- the redesigned page (header line, chart, bottom slot) ------------------
+
+// The model alone, "Ryzen 5 8500G": the subtitle's lead (the core layout
+// is the Curve Optimizer grid's tiers).
+function modelName(st) {
+  var c = st ? st.cpu : null
+  if (!c) return ""
+  return plain(c.model || "").replace(/^AMD\s+/, "").replace(/\s+w\/.*$/, "").replace(/\s+\d+-Core Processor$/, "").trim()
+}
+
+// How many settings two tunes set differently: every leaf of the tune
+// objects ({cpu: {...}, smu: {co_cores: {...}}, ...}); null, a missing key
+// and an empty object all mean "not set".
+function tuneDiff(a, b) {
+  var isObj = function(v) { return v !== null && typeof v === "object" && !Array.isArray(v) }
+  var unset = function(v) { return v === null || v === undefined || (isObj(v) && Object.keys(v).length === 0) }
+  var walk = function(x, y) {
+    if (isObj(x) || isObj(y)) {
+      var keys = {}, k, n = 0
+      if (isObj(x)) for (k in x) keys[k] = true
+      if (isObj(y)) for (k in y) keys[k] = true
+      for (k in keys) n += walk(isObj(x) ? x[k] : undefined, isObj(y) ? y[k] : undefined)
+      return n
+    }
+    if (unset(x) && unset(y)) return 0
+    if (unset(x) !== unset(y)) return 1
+    var nx = num(x), ny = num(y)
+    if (nx !== null && ny !== null) return Math.abs(nx - ny) < 1e-6 ? 0 : 1
+    return String(x) === String(y) ? 0 : 1
+  }
+  return walk(a, b)
+}
+
+// The built-in a profile is closest to (the one a fork most likely came
+// from: the daemon copies the built-in, then the edit lands), as {name,
+// count}; null without built-ins or past `maxCount` (default 8) changes,
+// where "Perf + 12 changes" would say nothing.
+function closestBuiltin(st, name, maxCount) {
+  var p = profileOf(st, name)
+  if (!p) return null
+  var list = st && Array.isArray(st.profiles) ? st.profiles : []
+  var best = null
+  for (var i = 0; i < list.length; i++) {
+    var b = list[i]
+    if (!b || !b.builtin || b.name === p.name) continue
+    var n = tuneDiff(p.tune, b.tune)
+    if (best === null || n < best.count) best = { name: String(b.name), count: n }
+  }
+  var cap = num(maxCount) !== null ? num(maxCount) : 8
+  return best && best.count <= cap ? best : null
+}
+
+// The page subtitle after the part's name: what is active and where an
+// edit goes, as {parts: [{text, kind}], verdict, state} (kind "w" dim
+// words, "name" a profile in fg, "a" accent; verdict and state are
+// editStrip's, for the owner's own profile only):
+//   staged          Perf active · 1 change waiting for Apply   (accent)
+//   a built-in      Perf active · an edit saves a copy as Custom
+//   Custom          Custom active · Perf + 1 change    (Custom accent: the
+//                   panel's fork, that many settings off a built-in)
+//   the owner's     co-test active · edits save to it  (and the verdict)
+// null without the active profile in the status. `words`: {active
+// " active", fork "an edit saves a copy as %1", own "edits save to it",
+// derived "%1 + %2", same "same as %1", change(n) "1 change", waiting(n)
+// "1 change waiting for Apply", verdicts (editStrip's words)}.
+function headerNote(st, active, stagedCount, words, label, untested) {
+  var w = words || {}
+  var strip = editStrip(st, active, w.verdicts || {}, label, untested)
+  if (!strip) return null
+  var call = function(f, n, fallback) { return typeof f === "function" ? String(f(n)) : fallback }
+  var out = { parts: [{ text: strip.active, kind: "name" }, { text: String(w.active || " active") + " · ", kind: "w" }],
+    verdict: "", state: "" }
+  var n = num(stagedCount) || 0
+  if (n > 0) {
+    out.parts.push({ text: call(w.waiting, n, n + (n === 1 ? " change" : " changes") + " waiting for Apply"), kind: "a" })
+    return out
+  }
+  if (strip.fork) {
+    var t = String(w.fork || "an edit saves a copy as %1"), at = t.indexOf("%1")
+    out.parts.push({ text: at < 0 ? t : t.substring(0, at), kind: "w" })
+    if (at >= 0) {
+      out.parts.push({ text: strip.target, kind: "name" })
+      if (at + 2 < t.length) out.parts.push({ text: t.substring(at + 2), kind: "w" })
+    }
+    return out
+  }
+  var base = String(active) === "custom" ? closestBuiltin(st, active) : null
+  if (base) {
+    var bl = profileName(base.name, true, label)
+    if (base.count > 0) out.parts[0].kind = "a"
+    out.parts.push({ kind: "w", text: base.count === 0 ? String(w.same || "same as %1").replace("%1", bl)
+      : String(w.derived || "%1 + %2").replace("%1", bl)
+        .replace("%2", call(w.change, base.count, base.count + (base.count === 1 ? " change" : " changes"))) })
+    return out
+  }
+  out.parts.push({ text: String(w.own || "edits save to it"), kind: "w" })
+  out.verdict = strip.verdict
+  out.state = strip.state
+  return out
+}
+
+// Each core tier's clock now, {fast, dense} in MHz (null when unknown):
+// the daemon's averaged tier_mhz, else the mean of each tier's threads.
+function tierClocks(st) {
+  var c = st ? st.cpu : null
+  var r = c ? c.reading : null
+  var out = { fast: null, dense: null }
+  if (!r) return out
+  if (r.tier_mhz && typeof r.tier_mhz === "object") {
+    out.fast = num(r.tier_mhz.fast)
+    out.dense = num(r.tier_mhz.dense)
+    if (out.fast !== null || out.dense !== null) return out
+  }
+  var tierOf = {}
+  var cores = Array.isArray(c.cores) ? c.cores : []
+  for (var i = 0; i < cores.length; i++) {
+    var ids = cores[i] && Array.isArray(cores[i].cpus) ? cores[i].cpus : [cores[i] ? cores[i].cpu : null]
+    for (var j = 0; j < ids.length; j++) tierOf[String(ids[j])] = cores[i].tier === "dense" ? "dense" : "fast"
+  }
+  var sum = { fast: 0, dense: 0 }, n = { fast: 0, dense: 0 }
+  var threads = Array.isArray(r.threads) ? r.threads : []
+  for (var k = 0; k < threads.length; k++) {
+    var t = tierOf[String(threads[k].cpu)], m = num(threads[k].mhz)
+    if (!t || m === null || m <= 0) continue
+    sum[t] += m
+    n[t]++
+  }
+  if (n.fast) out.fast = sum.fast / n.fast
+  if (n.dense) out.dense = sum.dense / n.dense
+  return out
+}
+
+// The bottom slot's line for a live edit: "Max Zen 4 → 4800 MHz · saved
+// to Custom", "→ stock" for a reset. `words`: {saved "saved to %1",
+// stock "stock"}.
+function editEvent(label, value, unit, target, words) {
+  var w = words || {}
+  var v = num(value)
+  var shown = value === null || value === undefined ? String(w.stock || "stock")
+    : v !== null ? fmt(v, 0) + (unit || "") : plain(value)
+  var s = plain(label) + " → " + shown
+  return target ? s + " · " + String(w.saved || "saved to %1").replace("%1", target) : s
+}
+
+// The bottom slot at rest: the last thing that happened. The page's last
+// edit (lib/live.js) while the daemon's message is still the one it was
+// made under or the edit's own echo ('Applied "custom"'); after anything
+// else (an apply from Home, a rule) the daemon's message as the panel
+// words it (`shown`, Model.daemonMessage).
+function slotText(edit, message, shown) {
+  var m = String(message === null || message === undefined ? "" : message)
+  if (edit && edit.text && (m === edit.message || (edit.echo && m === edit.echo))) return String(edit.text)
+  return String(shown || "")
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     identity: identity, figure: figure, editStrip: editStrip, ago: ago, profileName: profileName,
@@ -558,6 +713,8 @@ if (typeof module !== "undefined") {
     clocksSummary: clocksSummary, clocksChanged: clocksChanged, clocksStockText: clocksStockText, viewDiffers: viewDiffers,
     limitsSummary: limitsSummary, limitsChanged: limitsChanged, limitsStockText: limitsStockText, LIMIT_ORDER: LIMIT_ORDER,
     coSummary: coSummary, coChanged: coChanged, fmtCo: fmtCo,
-    historySummary: historySummary, partsOf: partsOf
+    historySummary: historySummary, partsOf: partsOf,
+    modelName: modelName, tuneDiff: tuneDiff, closestBuiltin: closestBuiltin, headerNote: headerNote,
+    tierClocks: tierClocks, editEvent: editEvent, slotText: slotText
   }
 }

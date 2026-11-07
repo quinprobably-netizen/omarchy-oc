@@ -887,9 +887,10 @@ test("Zen 4 / Zen 4c clocks: each core type's, in MHz, on the CPU page header an
   assert.deepEqual(M.cpuTierClocks(null), [])
   // Home: temperature and the draw against the PPT limit, the clocks on a line under them.
   assert.deepEqual(M.homeCpu(hybrid), { figure: "71", unit: "°C", detail: [["  38", "n"], ["/", "w"], ["120", "n"], ["W", "w"]], sub: parts })
-  // The CPU page puts them under its corner figure.
+  // The CPU page draws them as its chart's Clock strip (Model.cpuStrips), not under the corner figure.
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
-  assert.match(page, /valueLabelParts: Model\.cpuTierClocks\(page\.st\)/)
+  assert.match(page, /Model\.cpuStrips\(/)
+  assert.doesNotMatch(page, /valueLabelParts: Model\.cpuTierClocks/)
 })
 
 test("Home readouts: a large figure, then mono figures and dim units", () => {
@@ -1951,15 +1952,20 @@ test("a tile's body: two fixed lines; a risky tile's second is its test state, a
   assert.equal(M.tileMark, undefined, "the old last-line mark is gone")
 })
 
-test("page headers: the edit note is the header's second subtitle line on CPU and GPU; GPU has a test door; the toast never lingers", () => {
+test("page headers: CPU and GPU say the part, the active profile and where an edit goes on one subtitle line; GPU has a test door; the toast never lingers", () => {
   const fs = require("fs"), path = require("path")
   const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
   const strings = require("../i18n/en.json")
   for (const f of ["pages/Cpu.qml", "pages/Gpu.qml"]) {
     const page = read(f)
-    assert.match(page, /editNote: true/, f + " shows the edit note in its header")
-    assert.doesNotMatch(page, /EditStrip \{/, f + " has no separate edit box")
+    assert.match(page, /EditStrip \{\n\s+id: noteStrip\n\s+root: page\.root\n\s+visible: shown\n\s+width: parent\.width\n\s+lead: /, f + ": the subtitle line leads with the part")
+    assert.doesNotMatch(page, /editNote: true/, f + ": one subtitle line, not a caption and a note")
+    // The page carries its own Apply bar at its foot; the toast stands aside.
+    assert.match(page, /StageBar \{\n\s+id: slot\n[^}]*inPage: true/, f)
+    assert.match(page, /onToastTextChanged/, f + " drops the toast: the bottom slot says the same")
+    for (const m of page.matchAll(/strings\.tn?\("([a-z0-9_.-]*[a-z0-9_-])"/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
   }
+  assert.ok(M.stageInPage("cpu") && M.stageInPage("gpu") && !M.stageInPage("home"), "the bar above the page stands aside on CPU and GPU only")
   const gpu = read("pages/Gpu.qml")
   assert.match(gpu, /openPage\("test", \{ kind: "gpu" \}\)/, "the GPU test line opens the Test page on its GPU tab")
   for (const m of gpu.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])

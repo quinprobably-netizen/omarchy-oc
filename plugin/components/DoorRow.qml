@@ -20,12 +20,15 @@ Item {
   property string name: ""
   property string summary: ""
   property bool hasCursor: false
+  // The CPU and GPU pages' link lines: 28 px, no hairline above.
+  property bool compact: false
+  property bool divider: !compact
   readonly property bool hot: doorMouse.containsMouse || hasCursor
   signal opened()
   function keyActivate() { opened() }
 
   width: parent ? parent.width : 0
-  implicitHeight: Style.space(44)
+  implicitHeight: Style.space(compact ? 28 : 44)
 
   Rectangle {
     visible: doorMouse.containsMouse
@@ -36,7 +39,7 @@ Item {
     radius: Style.cornerRadius
     color: door.root.restFill
   }
-  Rectangle { width: parent.width; height: 1; color: door.root.lineColor }
+  Rectangle { visible: door.divider; width: parent.width; height: 1; color: door.root.lineColor }
   Item {
     x: -door.root.wellBleed + Style.space(3)
     y: Style.space(4)

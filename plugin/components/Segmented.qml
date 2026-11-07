@@ -44,6 +44,10 @@ Rectangle {
   property real stripHeight: Style.space(Tokens.BUTTON_HEIGHT)
   property string figureFamily: Style.font.family
   readonly property real shownHeight: stripHeight > 0 ? stripHeight : Style.space(Tokens.BUTTON_HEIGHT)
+  // The CPU and GPU pages' look: an outlined strip (a hairline, no fill),
+  // the chosen segment a faint accent fill with its label in the accent
+  // (no bar under it).
+  property bool outlined: false
 
   signal changed(string value)
 
@@ -79,7 +83,9 @@ Rectangle {
   implicitWidth: row.implicitWidth + pad * 2
   implicitHeight: row.implicitHeight + pad * 2
   radius: Style.cornerRadius
-  color: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.REST_FILL)
+  color: outlined ? "transparent" : Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.REST_FILL)
+  border.width: outlined ? 1 : 0
+  border.color: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.LINE_ALPHA * 1.6)
   opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
   CursorRing { visible: seg.hasCursor; baseRadius: seg.radius; foreground: seg.foreground; accent: seg.accent }
@@ -106,7 +112,7 @@ Rectangle {
         implicitWidth: labelRow.implicitWidth + Style.space(16)
         implicitHeight: seg.shownHeight - 2 * seg.pad
         radius: seg.radius > 0 ? Math.max(2, seg.radius - seg.pad) : 0
-        color: on ? Style.selectedFillFor(seg.foreground, seg.accent)
+        color: on ? (seg.outlined ? Qt.rgba(seg.accent.r, seg.accent.g, seg.accent.b, 0.16) : Style.selectedFillFor(seg.foreground, seg.accent))
           // On the strip's rest fill: the sum reads as the hover fill.
           : mouse.containsMouse ? Qt.rgba(seg.foreground.r, seg.foreground.g, seg.foreground.b, Tokens.HOVER_FILL - Tokens.REST_FILL)
           : "transparent"
@@ -126,7 +132,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: seg.labelOf(cell.modelData)
-            color: cell.on ? seg.foreground : seg.dim
+            color: cell.on ? (seg.outlined ? seg.accent : seg.foreground) : seg.dim
             font.family: seg.fontFamily
             font.pixelSize: seg.fontSize
             font.weight: cell.on ? Font.DemiBold : Font.Normal
@@ -145,7 +151,7 @@ Rectangle {
                 y: seg.partsAscent - (figure ? figureMetrics.ascent : wordMetrics.ascent)
                 textFormat: Text.PlainText
                 text: modelData.text
-                color: cell.on ? seg.foreground : seg.dim
+                color: cell.on ? (seg.outlined ? seg.accent : seg.foreground) : seg.dim
                 font.family: figure ? seg.figureFamily : seg.fontFamily
                 font.pixelSize: seg.fontSize
                 font.weight: cell.on ? Font.DemiBold : Font.Normal
@@ -167,7 +173,7 @@ Rectangle {
         // The selected marker: an accent bar under the label (CurveTabs
         // draws the same one).
         Rectangle {
-          visible: cell.on
+          visible: cell.on && !seg.outlined
           anchors.horizontalCenter: labelRow.horizontalCenter
           y: Math.min(cell.height - height - Style.space(1), labelRow.y + labelRow.height + Style.space(1))
           width: labelRow.width

@@ -771,8 +771,109 @@ function throttleHeader(throttle, onText) {
   return [[String(onText || "throttling: %1").replace("%1", throttle), "u"]]
 }
 
+// The GPU chart's three strips (components/LiveStrip.qml), in
+// Model.cpuStrips' shape: Clock against the max clock in force (rp0
+// without one), "700 MHz / 2400 max" ("idle" while the GT sleeps, rc6
+// blips held as chartSeries does); Temp, the GPU and its memory as two
+// lines against the watchdog's trip, "41 · 50 °C / 100 trip"; Power
+// against PL1, "42 W / 150 PL1". `hold` chart.js holdBlips; `words`
+// {clock, temp, power, max "max", trip "trip", pl1 "PL1", idle "idle"}.
+function strips(st, hold, words) {
+  var w = words || {}
+  var k = knobs(st)
+  var raw = series(st, "gpu_mhz"), temp = series(st, "gpu_temp"), vram = series(st, "gpu_vram_temp"), watts = series(st, "gpu_w")
+  var mhz = typeof hold === "function" ? hold(raw, BLIP_RUN) : raw
+  var lastMhz = last(mhz)
+  var rp0 = k ? num(k.rp0_mhz) : null
+  var maxNow = k ? num(k.max_mhz) : null
+  var clockLimit = maxNow !== null && maxNow > 0 ? maxNow : rp0 !== null ? rp0 : CLOCK_BOUNDS[1]
+  var pl1 = k ? num(k.power_w) : null
+  var hasPl1 = pl1 !== null && pl1 > 0
+  var trip = tripC(st)
+  var lt = last(temp), lv = last(vram), lw = last(watts)
+  var tempNow = []
+  if (lt !== null) tempNow.push([fmt(lt, 0), "n"])
+  if (lv !== null) { if (tempNow.length) tempNow.push(["·", "w"]); tempNow.push([fmt(lv, 0), "n"]) }
+  if (tempNow.length) tempNow.push(["°C", "w"])
+  return [
+    { key: "clock", label: w.clock || "Clock", values: mhz, values2: [], max: clockLimit * CHART_RATIO, limitAt: clockLimit,
+      hot: false, unit: "MHz",
+      now: lastMhz === null ? [] : lastMhz === 0 ? [[w.idle || "idle", "w"]] : [[fmt(lastMhz, 0), "n"], ["MHz", "w"]],
+      lim: [["/", "w"], [fmt(clockLimit, 0), "n"], [w.max || "max", "w"]] },
+    { key: "temp", label: w.temp || "Temp", values: temp, values2: vram,
+      max: (trip !== null ? trip : TEMP_MAX_C / CHART_RATIO) * CHART_RATIO, limitAt: trip, hot: isHot(st, temp), unit: "°C",
+      now: tempNow, lim: trip !== null ? [["/", "w"], [fmt(trip, 0), "n"], [w.trip || "trip", "w"]] : [] },
+    { key: "power", label: w.power || "Power", values: watts, values2: [],
+      max: hasPl1 ? pl1 * CHART_RATIO : powerRow(st).max, limitAt: hasPl1 ? pl1 : null, hot: false, unit: "W",
+      now: lw !== null ? [[fmt(lw, 0), "n"], ["W", "w"]] : [],
+      lim: hasPl1 ? [["/", "w"], [fmt(pl1, 0), "n"], [w.pl1 || "PL1", "w"]] : [] }
+  ]
+}
+
+// A GPU slider's one-line readout, in Model.rowReadout's shape {figure,
+// unit, tail, kind, changed}: "150 W stock"; set off stock "170 W (stock
+// 150)" (changed: accent, the tail resets); a value the firmware moved by
+// itself (not set) keeps its own note ("firmware ceiling", clockNote) and
+// is not a change of the profile's. `words` {stock, was: "(%1 %2)"}.
+function readout(value, stock, set, staged, unit, words, ownNote) {
+  var w = words || {}
+  var v = num(value), s = num(stock)
+  var shown = v !== null ? v : s
+  var out = { figure: shown !== null ? fmt(shown, 0) : "—", unit: String(unit || "").trim(), tail: "", kind: "none", changed: false }
+  var off = v !== null && s !== null && Math.abs(v - s) >= 1
+  if ((set || staged) && (off || s === null)) {
+    out.changed = v !== null
+    if (s !== null) { out.tail = String(w.was || "(%1 %2)").replace("%1", w.stock || "stock").replace("%2", fmt(s, 0)); out.kind = "was" }
+    return out
+  }
+  if (off && ownNote) { out.tail = String(ownNote); out.kind = "rest"; return out }
+  if (s !== null) { out.tail = String(w.stock || "stock"); out.kind = "rest" }
+  return out
+}
+
+// The "Using the GPU" line's right side: "VRAM 0.8 / 8.0 GiB · 3 apps" as
+// parts (the total only when known: vramTotal); [] without a reading.
+// `words` {vram "VRAM", apps(n) "3 apps"}.
+function clientsHint(st, info, count, words) {
+  var w = words || {}
+  var r = reading(st)
+  var used = r ? num(r.vram_used_mib) : null
+  var out = []
+  if (used !== null) {
+    out.push([w.vram || "VRAM", "w"], [(used / 1024).toFixed(1), "n"])
+    var total = vramTotal(st, info)
+    if (total !== null && total >= used) out.push(["/", "w"], [(total / 1024).toFixed(1), "n"])
+    out.push(["GiB", "w"])
+  }
+  var n = num(count) || 0
+  if (n > 0) {
+    if (out.length) out.push(["·", "w"])
+    var apps = typeof w.apps === "function" ? String(w.apps(n)) : n + (n === 1 ? " app" : " apps")
+    var m = /^(\d+)\s+(.*)$/.exec(apps)
+    if (m) out.push([m[1], "n"], [m[2], "w"])
+    else out.push([apps, "w"])
+  }
+  return out
+}
+
+// The legend row's right end: the core voltage and how busy the GPU is,
+// "0.65 V · busy 39 %" as parts; [] with neither.
+function stripExtra(st, busyWord) {
+  var r = reading(st)
+  var out = []
+  var mv = r ? num(r.voltage_mv) : null
+  if (mv !== null && mv > 0) out.push([(mv / 1000).toFixed(2), "n"], ["V", "w"])
+  var busy = r ? num(r.busy) : null
+  if (busy !== null) {
+    if (out.length) out.push(["·", "w"])
+    out.push([busyWord || "busy", "w"], [fmt(busy, 0), "n"], ["%", "w"])
+  }
+  return out
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
+    strips: strips, stripExtra: stripExtra, readout: readout, clientsHint: clientsHint,
     SUMMARY_CHARS: SUMMARY_CHARS, wasPart: wasPart, fitWas: fitWas,
     figure: figure, limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary, throttleHeader: throttleHeader,
     limitOff: limitOff, limitsChanged: limitsChanged, limitsStockText: limitsStockText, stockKnobs: stockKnobs,
