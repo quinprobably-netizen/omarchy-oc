@@ -215,6 +215,14 @@ function applyRequest(staged, active) {
   return { profile: s.profile, changes: s.changes, apply: true }
 }
 
+// The pages that carry the Apply bar themselves, in their bottom slot
+// (components/StageBar.qml `inPage`): the bar above the page stands aside
+// there.
+var STAGE_IN_PAGE = ["cpu", "gpu"]
+function stageInPage(page) {
+  return STAGE_IN_PAGE.indexOf(String(page)) >= 0
+}
+
 function stagedCount(staged) {
   if (!staged || !staged.changes) return 0
   return Object.keys(staged.changes).length
@@ -1984,6 +1992,176 @@ function sliderNote(stagedNow, note, resetText, value, active) {
   return { row: !stagedNow && (hasNote || hasReset), note: hasNote, reset: hasReset }
 }
 
+// One slider row's readout on the CPU and GPU pages, on one line right of
+// the track: the figure (mono), its unit, then a dim tail that says where
+// the value stands:
+//   at stock         "5273 MHz stock" / "88 W spec" (AMD's published
+//                    figure: nothing read the firmware's own)
+//   changed          "4800 MHz (stock 5273)": the figure in accent; the
+//                    tail is the way back (a click resets the row)
+//   held             "120 W held until reboot": another profile's limit
+//                    the firmware keeps (urgent)
+//   heldOwn          "120 W until reboot": the active profile's own
+//                    limit that only a reboot undoes (dim)
+// `view` a limitView / cpuClockView / GPU row ({value, stock, stockSpec,
+// set, staged, held, heldOwn}); `unit` "MHz"; `words` {stock: "stock",
+// spec: "spec", was: "(%1 %2)", held, heldOwn}. {figure, unit, tail,
+// kind: "rest" | "was" | "held" | "heldOwn" | "none", changed}.
+function rowReadout(view, unit, words) {
+  var w = words || {}
+  var v = view ? num(view.value) : null
+  var stock = view ? num(view.stock) : null
+  var word = view && view.stockSpec ? String(w.spec || "spec") : String(w.stock || "stock")
+  var shown = v !== null ? v : stock
+  var out = { figure: shown !== null ? fmt(shown, 0) : "—", unit: String(unit || "").trim(), tail: "", kind: "none", changed: false }
+  if (view && view.held) {
+    out.tail = String(w.held || "held until reboot")
+    out.kind = "held"
+    out.changed = true
+    return out
+  }
+  var off = v !== null && (stock === null ? !!(view && (view.set || view.staged)) : Math.abs(v - stock) >= 0.5)
+  out.changed = off
+  if (view && view.heldOwn && w.heldOwn) {
+    out.tail = String(w.heldOwn)
+    out.kind = "heldOwn"
+    return out
+  }
+  if (stock === null) return out
+  if (off) {
+    out.tail = String(w.was || "(%1 %2)").replace("%1", word).replace("%2", fmt(stock, 0))
+    out.kind = "was"
+  } else {
+    out.tail = word
+    out.kind = "rest"
+  }
+  return out
+}
+
+// The bottom Apply bar's two lines for the staged set: `what` each change
+// from → to ("PPT fast 88 → 100 W · C3 0 → −5"), `does` what Apply leads
+// to, exactly:
+//   only SMU power limits, stock unreadable (stockUnreadable: no Keep or
+//   fallback can put them back)    "after Apply: holds until reboot"
+//   the rest (Curve Optimizer, GPU PL1, limits with a readable stock)
+//                                  "after Apply: 20 s to keep"
+//   both                           "after Apply: 20 s to keep C3 · PPT
+//                                  fast holds until reboot"
+// `labels` names the keys as the pages do ({"smu.fast_w": "PPT fast",
+// co_core: "C%1", co_all: "CO all cores", "gpu.power_w": "Power
+// (PL1)"}); `words` {holds, keep, both, stock}. {what, does, items}.
+var STAGE_UNITS = {
+  "smu.fast_w": " W", "smu.slow_w": " W", "smu.stapm_w": " W", "smu.tctl_c": " °C", "smu.tdc_a": " A",
+  "smu.edc_a": " A", "smu.soc_tdc_a": " A", "smu.soc_edc_a": " A", "gpu.power_w": " W", "gpu.min_mhz": " MHz",
+  "gpu.max_mhz": " MHz", "gpu.power_window_ms": " ms", "cpu.max_mhz": " MHz", "cpu.max_mhz_dense": " MHz", "cpu.min_mhz": " MHz"
+}
+function stageBarView(st, staged, labels, words) {
+  var l = labels || {}
+  var w = words || {}
+  var changes = staged && staged.changes ? staged.changes : {}
+  var p = st ? profileEntry(st, st.active) : null
+  var tune = p ? p.tune : null
+  var held = stockUnreadable(st)
+  var items = [], keep = [], hold = []
+  for (var key in changes) {
+    if (!Object.prototype.hasOwnProperty.call(changes, key)) continue
+    var parts = key.split(".")
+    var co = parts[0] === "smu" && (parts[1] === "co_all" || parts[1] === "co_cores")
+    var name = parts[1] === "co_cores" ? String(l.co_core || "C%1").replace("%1", parts[2])
+      : parts[1] === "co_all" ? String(l.co_all || "CO all cores")
+      : l[key] ? String(l[key]) : STAGED_LABELS[key] ? STAGED_LABELS[key][0] : plain(key)
+    var from = null
+    if (co) {
+      var all = coAll(tune, null)
+      var own = parts[1] === "co_cores" && tune && tune.smu && tune.smu.co_cores ? num(tune.smu.co_cores[parts[2]]) : null
+      from = parts[1] === "co_all" ? all : own !== null ? own : all
+    } else if (parts[0] === "smu") {
+      var stem = parts[1].replace(/_(w|a|c)$/, "")
+      var lv = limitView(st, stem, key, tune, null)
+      from = lv.value !== null ? lv.value : lv.stock
+    } else if (key === "gpu.power_w") {
+      var gt = tune && tune.gpu ? num(tune.gpu.power_w) : null
+      var gk = st && st.gpu && st.gpu.knobs ? num(st.gpu.knobs.power_w) : null
+      from = gt !== null ? gt : gk
+    } else if (parts[0] === "gpu" || parts[0] === "cpu") {
+      var t0 = tune && tune[parts[0]] ? num(tune[parts[0]][parts[1]]) : null
+      var k0 = st && st[parts[0]] && st[parts[0]].knobs ? num(st[parts[0]].knobs[parts[1]]) : null
+      from = t0 !== null ? t0 : k0
+    }
+    var to = changes[key]
+    var unit = STAGE_UNITS[key] || ""
+    var f = function(x) { return co ? (num(x) === null ? "0" : fmtCo(num(x)).replace("±", "")) : num(x) === null ? "" : fmt(x, 0) }
+    var toText = clears(to) ? String(w.stock || "stock") : f(to) + unit
+    var fromText = from === null ? "" : f(from) + (clears(to) ? unit : "")
+    items.push(name + " " + (fromText !== "" ? fromText + " → " : "→ ") + toText)
+    var limitKey = parts[0] === "smu" && !co
+    if (limitKey && held) hold.push(name)
+    else keep.push(name)
+  }
+  var secs = st ? num(st.confirm_seconds) : null
+  var s = secs !== null && secs > 0 ? fmt(secs, 0) : "20"
+  var does = ""
+  if (items.length) {
+    if (keep.length && hold.length) does = String(w.both || "after Apply: %1 s to keep %2 · %3 holds until reboot")
+      .replace("%1", s).replace("%2", keep.join(", ")).replace("%3", hold.join(", "))
+    else if (hold.length) does = String(w.holds || "after Apply: holds until reboot")
+    else does = String(w.keep || "after Apply: %1 s to keep").replace("%1", s)
+  }
+  return { what: items.join(" · "), does: does, items: items }
+}
+
+// The CPU chart's three strips (components/LiveStrip.qml): {key, label,
+// values, values2, max, limitAt, now, lim, hot}, `now` and `lim` as
+// Segments parts. Clock: each core tier's clock (`tiers` {fast, dense},
+// lib/live.js's record at the history's times; a part without dense cores
+// has one line) against the max clock in force; Temp: Tctl against its
+// limit; Power: the package against PPT. Each strip's scale tops out at
+// CPU_CHART_RATIO × its limit, the limit a dashed line. `words` {clock,
+// temp, power, limit "limit", ppt "PPT"}.
+function cpuStrips(st, tune, tiers, words) {
+  var w = words || {}
+  var refs = cpuChartRefs(st, tune)
+  var tf = tiers && tiers.fast ? tiers.fast : [], td = tiers && tiers.dense ? tiers.dense : []
+  var hasDense = !!(st && st.cpu && st.cpu.knobs && st.cpu.knobs.has_dense)
+  var temp = series(st, "cpu_temp"), watts = series(st, "cpu_w")
+  var lastOf = function(vals) {
+    for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
+    return null
+  }
+  var r = reading(st, "cpu")
+  var tc = { fast: null, dense: null }
+  if (r && r.tier_mhz && typeof r.tier_mhz === "object") { tc.fast = num(r.tier_mhz.fast); tc.dense = num(r.tier_mhz.dense) }
+  if (tc.fast === null) tc.fast = lastOf(tf)
+  if (tc.dense === null) tc.dense = lastOf(td)
+  if (tc.fast === null && r) tc.fast = num(r.mhz_avg)
+  var clockNow = []
+  if (tc.fast !== null) clockNow.push([fmt(tc.fast, 0), "n"])
+  if (hasDense && tc.dense !== null) { if (clockNow.length) clockNow.push(["·", "w"]); clockNow.push([fmt(tc.dense, 0), "n"]) }
+  if (clockNow.length) clockNow.push(["MHz", "w"])
+  var ceiling = refs.ceiling !== null ? refs.ceiling : CPU_MHZ_FALLBACK
+  var lastT = lastOf(temp)
+  var hot = lastT !== null && refs.tctl !== null && lastT >= refs.tctl - 5
+  var lastW = lastOf(watts)
+  var pptTop = refs.ppt !== null && refs.ppt > 0 ? refs.ppt * CPU_CHART_RATIO : null
+  if (pptTop === null) {
+    var peak = 0
+    for (var j = 0; j < watts.length; j++) if (isFinite(watts[j]) && watts[j] > peak) peak = watts[j]
+    pptTop = Math.max(50, Math.ceil(peak * 1.25 / 10) * 10)
+  }
+  return [
+    { key: "clock", label: w.clock || "Clock", values: tf, values2: hasDense ? td : [], max: ceiling * CPU_CHART_RATIO,
+      limitAt: ceiling, now: clockNow, lim: [], hot: false, unit: "MHz" },
+    { key: "temp", label: w.temp || "Temp", values: temp, values2: [], max: (refs.tctl !== null ? refs.tctl : CPU_TEMP_MAX_C / CPU_CHART_RATIO) * CPU_CHART_RATIO,
+      limitAt: refs.tctl, hot: hot, unit: "°C",
+      now: lastT !== null ? [[fmt(lastT, 0), "n"], ["°C", "w"]] : [],
+      lim: refs.tctl !== null ? [["/", "w"], [fmt(refs.tctl, 0), "n"], [w.limit || "limit", "w"]] : [] },
+    { key: "power", label: w.power || "Power", values: watts, values2: [], max: pptTop,
+      limitAt: refs.ppt, hot: false, unit: "W",
+      now: lastW !== null ? [[fmt(lastW, 0), "n"], ["W", "w"]] : [],
+      lim: refs.ppt !== null ? [["/", "w"], [fmt(refs.ppt, 0), "n"], [w.ppt || "PPT", "w"]] : [] }
+  ]
+}
+
 // Any staged SMU change: the profile's test result predates what the
 // tiles and sliders show.
 function stagedSmu(stagedChanges) {
@@ -2468,7 +2646,7 @@ if (typeof module !== "undefined") {
     PAGE_ALIASES: PAGE_ALIASES, RAIL: RAIL, pageKey: pageKey, pageKeyOrEmpty: pageKeyOrEmpty, pageEntry: pageEntry,
     isRailPage: isRailPage, isSubPage: isSubPage, railIndex: railIndex, backTarget: backTarget, railKey: railKey,
     railStep: railStep, navigate: navigate,
-    clears: clears, num: num, sliderNote: sliderNote, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
+    clears: clears, num: num, sliderNote: sliderNote, rowReadout: rowReadout, stageBarView: stageBarView, stageInPage: stageInPage, STAGE_IN_PAGE: STAGE_IN_PAGE, cpuStrips: cpuStrips, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileRows: profileRows,

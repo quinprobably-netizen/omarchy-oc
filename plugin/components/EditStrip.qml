@@ -5,83 +5,77 @@ import "../Model.js" as Model
 import "../lib/cpu.js" as CpuLib
 import "../lib/tokens.js" as Tokens
 
-// Where an edit on this page goes, said plainly in one subtitle line (the
-// page header's second line: PageHeader `editNote: true` shows it; no box):
+// The CPU and GPU pages' subtitle, one line under the title: the part,
+// what is active and where an edit goes (lib/cpu.js headerNote):
 //
-//   Perf is active · editing saves a copy as Custom          (a built-in)
-//   co-test is active · edits save to it · 󰄬 kept and tested 7 h ago
+//   Ryzen 5 8500G · Perf active · an edit saves a copy as Custom
+//   Ryzen 5 8500G · Custom active · Perf + 1 change
+//   Ryzen 5 8500G · Perf active · 1 change waiting for Apply
+//   Ryzen 5 8500G · co-test active · edits save to it · 󰄬 kept and tested 7 h ago
 //
-// Profiles by their display label (Model.profileLabel, the owner's own as
-// typed) in fg: the active one, and while it is a built-in the copy an
-// edit makes (Model.editNote's rule: the first edit forks it into Custom);
-// the words between them in the caption's dim. For a profile of the
-// user's own, after a "·", what is known about it (lib/cpu.js editStrip):
-// fg with a ✓ when its tests passed, urgent with a ✗ when one failed, dim
-// otherwise. Nothing more for a built-in. One line always: past the width
-// the names elide first (to their share of the room), then the verdict.
-// `shown` is false without a status or an active profile the status lists.
+// The words dim, profile names fg, the panel's Custom (off a built-in) and
+// a staged count in the accent; for the owner's own profile the verdict
+// after a "·" (fg with a ✓ when its tests passed, urgent with a ✗ when one
+// failed, dim otherwise). One line always: past the width the verdict
+// elides, then the part's name. PageHeader's `editNote` shows the same
+// strip without a lead. `shown` is false without a status or an active
+// profile the status lists.
 //
-//   root   required: the panel (colours, type, status, active, strings)
+//   root          required: the panel (colours, type, status, active, strings)
+//   lead          the part ("Ryzen 5 8500G"), first, dim; "" for none
+//   stagedCount   changes waiting for Apply (root.staged by default)
 Item {
   id: strip
 
   required property var root
+  property string lead: ""
+  property int stagedCount: Model.stagedCount(root.staged)
   readonly property var strings: root.strings
-  readonly property var view: CpuLib.editStrip(root.status, root.active, {
-    keptTested: strings.t("cpu.strip.kept_tested"),
-    tested: strings.t("cpu.strip.tested"), failed: strings.t("cpu.strip.failed"),
-    kept: strings.t("cpu.strip.kept"), unkept: strings.t("cpu.strip.unkept"), untested: strings.t("cpu.strip.untested"),
-    perCoreUntested: strings.t("cpu.strip.percore_untested")
+  readonly property var view: CpuLib.headerNote(root.status, root.active, stagedCount, {
+    active: strings.t("cpu.note.active"), fork: strings.t("cpu.note.fork"), own: strings.t("cpu.note.own"),
+    derived: strings.t("cpu.note.derived"), same: strings.t("cpu.note.same"),
+    change: function(n) { return strings.tn("cpu.note.change", n).arg(n) },
+    waiting: function(n) { return strings.tn("cpu.note.waiting", n).arg(n) },
+    verdicts: {
+      keptTested: strings.t("cpu.strip.kept_tested"),
+      tested: strings.t("cpu.strip.tested"), failed: strings.t("cpu.strip.failed"),
+      kept: strings.t("cpu.strip.kept"), unkept: strings.t("cpu.strip.unkept"), untested: strings.t("cpu.strip.untested"),
+      perCoreUntested: strings.t("cpu.strip.percore_untested")
+    }
   }, Model.profileLabel, Model.perCoreUntested)
   readonly property bool shown: root.alive && view !== null
   readonly property string verdictState: view ? view.state : ""
   readonly property color tone: verdictState === "pass" ? root.okColor : verdictState === "fail" ? root.urgent : root.dim
-  readonly property bool forks: !!view && view.fork
   readonly property bool hasVerdict: !!view && view.verdict !== ""
-  // The sentence in parts, the names apart (lib/cpu.js stripParts).
-  readonly property var sentence: view ? CpuLib.stripParts(strings.t(forks ? "cpu.strip.fork" : "cpu.strip.own"),
-    view.active, view.target) : []
-
-  FontMetrics { id: wordMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall }
-  FontMetrics { id: nameMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall; font.weight: Font.Medium }
-  readonly property real wordsWidth: {
-    void wordMetrics.height
-    var w = 0
-    for (var i = 0; i < sentence.length; i++) if (!sentence[i].name) w += wordMetrics.advanceWidth(sentence[i].text)
-    return w
+  // The sentence: the lead, then the note's parts.
+  readonly property var sentence: {
+    var out = []
+    if (lead !== "") out.push({ text: lead, kind: "lead" }, { text: " · ", kind: "w" })
+    var p = view ? view.parts : []
+    for (var i = 0; i < p.length; i++) out.push(p[i])
+    return out
   }
-  readonly property real namesWidth: {
-    void nameMetrics.height
-    var w = 0
-    for (var i = 0; i < sentence.length; i++) if (sentence[i].name) w += nameMetrics.advanceWidth(sentence[i].text)
-    return w
-  }
-  readonly property int nameCount: {
-    var n = 0
-    for (var i = 0; i < sentence.length; i++) if (sentence[i].name) n++
-    return n
-  }
-  // The verdict's natural width with its "·" and mark.
-  readonly property real verdictNatural: hasVerdict
-    ? Style.space(6) * 2 + sepText.implicitWidth + (verdictState !== "" ? markText.implicitWidth + verdictRow.spacing : 0)
-      + verdictLine.naturalWidth : 0
-  // What a profile name may take before it elides: the room after the
-  // words and the verdict, split between the names. The names come first:
-  // the verdict gives way (elides) down to `verdictMin` before they do.
-  readonly property real verdictMin: hasVerdict ? Math.min(verdictNatural, Style.space(90)) : 0
-  readonly property real nameRoom: nameCount === 0 ? 0
-    : Math.max(Style.space(40), (strip.width - strip.wordsWidth - strip.verdictMin) / nameCount)
 
   implicitHeight: wordMetrics.height
+  FontMetrics { id: wordMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall }
+  FontMetrics { id: nameMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall; font.weight: Font.Medium }
+  // Everything but the lead, measured: the lead takes what is left.
+  readonly property real restWidth: {
+    void (wordMetrics.height + nameMetrics.height)
+    var w = 0
+    for (var i = 0; i < sentence.length; i++) {
+      var p = sentence[i]
+      if (p.kind === "lead") continue
+      w += (p.kind === "w" ? wordMetrics : nameMetrics).advanceWidth(p.text)
+    }
+    return w
+  }
 
   HoverHandler { id: hover }
   Controls.ToolTip.visible: hover.hovered && strip.visible
   Controls.ToolTip.delay: 600
   Controls.ToolTip.text: strings.t("cpu.strip.tip")
 
-  // "Perf is active · editing saves a copy as Custom": the names fg
-  // (eliding past their share of the row), the words between them as they
-  // are (their spaces included, so the row has no gap).
   Row {
     id: sentenceRow
     spacing: 0
@@ -90,19 +84,24 @@ Item {
       Text {
         id: part
         required property var modelData
-        width: part.modelData.name ? Math.min(part.implicitWidth, strip.nameRoom) : part.implicitWidth
+        required property int index
+        // The lead gives way first when the line is too long.
+        width: part.modelData.kind === "lead"
+          ? Math.min(part.implicitWidth, Math.max(Style.space(40), strip.width - strip.restWidth - strip.verdictWidth))
+          : part.implicitWidth
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: part.modelData.text
-        color: part.modelData.name ? strip.root.fg : strip.root.dim
+        color: part.modelData.kind === "name" ? strip.root.fg : part.modelData.kind === "a" ? strip.root.accent : strip.root.dim
         font.family: strip.root.sansFamily
         font.pixelSize: strip.root.typeSmall
-        font.weight: part.modelData.name ? Font.Medium : Font.Normal
+        font.weight: part.modelData.kind === "name" || (part.modelData.kind === "a" && part.index <= 2) ? Font.Medium : Font.Normal
       }
     }
   }
-  // " · 󰄬 kept and tested 3 h ago": the figure mono, the words sans; it
-  // elides once the names are as short as they go.
+  // " · 󰄬 kept and tested 3 h ago": the figure mono, the words sans.
+  readonly property real verdictWidth: hasVerdict ? Math.min(Style.space(150), sepText.implicitWidth + Style.space(12)
+    + (markText.visible ? markText.implicitWidth + verdictRow.spacing : 0) + verdictLine.naturalWidth) : 0
   Text {
     id: sepText
     visible: strip.hasVerdict
