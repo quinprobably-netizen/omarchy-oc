@@ -288,7 +288,8 @@ gpu.power_w         PL1 sustained power limit, W
 gpu.power_window_ms PL1 averaging window
 gpu.power_profile   base | power_saving
 platform.aspm       default | performance | powersave | powersupersave
-fans.profile        omarchy-fans profile: silent | balanced | performance | full | custom
+fans.profile        fan curve: silent | balanced | performance | full | custom (custom runs fans.curves)
+fans.curves         own curves, role -> sensor -> [[°C, %], ...] as JSON
 (value \"stock\" clears a key)"
     );
 }

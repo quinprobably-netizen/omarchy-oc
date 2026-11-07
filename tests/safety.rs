@@ -753,3 +753,119 @@ fn status_carries_throttle_latch_session_peaks_and_vram() {
     assert!(st["history"]["series"]["vram_used_pct"].is_array());
     assert_eq!(st["health"]["recent_events"], json!([]));
 }
+
+// ---- fans join the profile system ------------------------------------------
+
+/// A stand-in for omarchy-fand's control socket under the fake root: the
+/// profile / curve (fork on first edit) / curve-remove / tuning commands,
+/// with the state the test reads back.
+#[derive(Default)]
+struct FakeFand {
+    profile: String,
+    custom: serde_json::Map<String, Value>,
+    tuning: Value,
+    log: Vec<Value>,
+}
+
+fn fake_fand(root: &std::path::Path) -> std::sync::Arc<std::sync::Mutex<FakeFand>> {
+    use std::io::{BufRead, BufReader, Write};
+    // Fans::call and Fans::sample map $OMARCHY_FANS_RUN through the fake root.
+    unsafe { std::env::set_var("OMARCHY_FANS_RUN", "/fans") };
+    let dir = root.join("fans");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("status.json"), r#"{"profile":"balanced","mode":"curve","fans":[]}"#).unwrap();
+    let state = std::sync::Arc::new(std::sync::Mutex::new(FakeFand { profile: "balanced".into(), ..Default::default() }));
+    let preset = json!({"cpu": {"cpu": [[30, 20], [80, 100]]}, "case": {"cpu": [[30, 20], [80, 100]], "gpu": [[40, 20], [85, 100]]}, "gpu": {"gpu": [[50, 0], [90, 100]]}});
+    let sock = std::os::unix::net::UnixListener::bind(dir.join("control.sock")).unwrap();
+    let st = state.clone();
+    std::thread::spawn(move || {
+        for s in sock.incoming().flatten() {
+            let mut line = String::new();
+            let mut w = s.try_clone().unwrap();
+            BufReader::new(s).read_line(&mut line).unwrap();
+            let req: Value = serde_json::from_str(&line).unwrap();
+            let mut f = st.lock().unwrap();
+            f.log.push(req.clone());
+            let (role, sensor) = (req["role"].as_str().unwrap_or("").to_string(), req["sensor"].as_str().unwrap_or("").to_string());
+            let result = match req["cmd"].as_str().unwrap() {
+                "profile" => {
+                    f.profile = req["name"].as_str().unwrap().into();
+                    json!({"profile": f.profile})
+                }
+                "curve" => {
+                    if f.profile != "custom" {
+                        f.custom = preset.as_object().unwrap().clone();
+                    }
+                    f.custom.entry(role).or_insert(json!({}))[&sensor] = req["points"].clone();
+                    f.profile = "custom".into();
+                    json!({"profile": "custom", "curves": f.custom})
+                }
+                "curve-remove" => {
+                    if let Some(o) = f.custom.get_mut(&role).and_then(Value::as_object_mut).filter(|o| o.len() > 1) {
+                        o.remove(&sensor);
+                    }
+                    json!({"curves": f.custom})
+                }
+                "tuning" => {
+                    f.tuning = req.clone();
+                    json!({})
+                }
+                other => panic!("unexpected fand command {other}"),
+            };
+            let _ = w.write_all(format!("{}\n", json!({"ok": true, "result": result})).as_bytes());
+        }
+    });
+    state
+}
+
+#[test]
+fn fan_edits_fork_into_custom_and_own_curves_run_from_the_profile() {
+    let f = Fake::new("fan-fork");
+    let fand = fake_fand(&f.root);
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "apply", "profile": "performance"})).unwrap();
+    assert_eq!(fand.lock().unwrap().profile, "performance", "Perf sets the Cool curve");
+
+    // A curve preset picked on the Fans page while Perf is active: a copy
+    // of Perf, saved as custom and made active, runs it.
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "performance", "changes": {"fans.profile": "silent"}})).unwrap();
+    assert_eq!(res["profile"], json!("custom"), "{res}");
+    assert_eq!(c.active, "custom");
+    assert_eq!(fand.lock().unwrap().profile, "silent");
+    assert_eq!(c.cfg.profiles["custom"].cpu.governor.as_deref(), Some("performance"), "the rest is Perf's");
+
+    // A dragged point on custom: the whole curve set, saved in the profile
+    // and pushed into omarchy-fand's custom slot; the slot's case/gpu curve,
+    // which the profile does not have, goes.
+    let curves = json!({"cpu": {"cpu": [[40, 10], [80, 100]]}, "case": {"cpu": [[50, 20], [90, 100]]}, "gpu": {"gpu": [[55, 0], [90, 100]]}});
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "custom", "changes": {
+        "fans.profile": "custom", "fans.curves": curves, "fans.tuning": {"ramp_up": 12.0, "ramp_down": 2.0, "hysteresis": 4.0}}})).unwrap();
+    assert_eq!(res["profile"], json!("custom"), "{res}");
+    assert_eq!(res["report"]["errors"], json!([]), "{res}");
+    {
+        let fd = fand.lock().unwrap();
+        assert_eq!(fd.profile, "custom");
+        assert_eq!(Value::Object(fd.custom.clone()), json!({"cpu": {"cpu": [[40.0, 10.0], [80.0, 100.0]]}, "case": {"cpu": [[50.0, 20.0], [90.0, 100.0]]}, "gpu": {"gpu": [[55.0, 0.0], [90.0, 100.0]]}}));
+        assert_eq!(fd.tuning["ramp_up"], json!(12.0));
+    }
+    assert!(c.cfg.profiles["custom"].fans.runs_own_curves());
+
+    // Another profile's preset, then custom again: its own curves come back
+    // from the profile, not from whatever the slot held.
+    call(&mut c, json!({"cmd": "apply", "profile": "eco"})).unwrap();
+    assert_eq!(fand.lock().unwrap().profile, "silent");
+    fand.lock().unwrap().custom.clear();
+    call(&mut c, json!({"cmd": "apply", "profile": "custom"})).unwrap();
+    {
+        let fd = fand.lock().unwrap();
+        assert_eq!(fd.profile, "custom");
+        assert_eq!(fd.custom["gpu"]["gpu"], json!([[55.0, 0.0], [90.0, 100.0]]));
+        assert!(fd.custom["case"].get("gpu").is_none());
+    }
+
+    // A preset picked on custom keeps the own curves on file, unused.
+    call(&mut c, json!({"cmd": "edit", "profile": "custom", "changes": {"fans.profile": "full"}})).unwrap();
+    assert_eq!(fand.lock().unwrap().profile, "full");
+    assert!(c.cfg.profiles["custom"].fans.curves.is_some());
+    assert_eq!(c.active, "custom");
+}

@@ -5,34 +5,46 @@ import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
+import "../lib/cpu.js" as CpuLib
 import "../components"
 
 // Fans page (the A+B design): what the qqq.fans widget did, through
 // omarchy-ocd's `fans` proxy to omarchy-fand.
 //
 //   Fans
-//   Cool curve · set by Perf
-//   Quiet  Normal ┌Cool┐ Full  Edited          (the curves: tabs on the card)
+//   Cool curve · from Perf
+//   󰒓 Perf is active · editing saves a copy as Custom   (EditStrip)
+//   Quiet  Normal ┌Cool┐ Full  Custom        (the curves: tabs on the card)
 //   ┌─────────────┘    └───────────────────────┐
 //   │ CPU     Case 1  Case 2  GPU                 (the fan picker: whose  │
 //   │ 874 rpm …                                   curve the chart shows,  │
 //   │                                             the picked name in      │
 //   │                                             semibold; what each     │
 //   │                                             follows: its tooltip)   │
-//   │ Speed % by CPU temperature ?     held 41 °C → 38 % │
+//   │ Speed % by CPU temperature ?      now 41 °C → 38 % │
 //   │ (the curve editor)                                     │
 //   └─────────────────────────────────────────────┘
 //   Sensors                          hottest Chipset 55 °C ⌄
 //   [Calibrate fans]                      Hand fans to BIOS [ ]
 //
-// The card heading's "held 41 °C" is the page's one temperature for the
+// Fans are part of the profile system, like the CPU and GPU pages: a tab
+// or a curve drag is a live edit of the active profile (`edit`), so on a
+// built-in it saves a copy as Custom, which becomes active, and on the
+// owner's own profile it saves to it. A dragged curve is the profile's own
+// (tune.fans.curves, run through omarchy-fand's custom slot); its tab is
+// named after the profile ("Custom"), shown while the profile holds one.
+// The caption and Home name the curve actually running
+// (Model.fanCurveState). Calibrate, re-test and the BIOS hand-over stay
+// omarchy-fand's own commands.
+//
+// The card heading's "now 41 °C" is the page's one temperature for the
 // picked fan (the smoothed one its curve reads); the header carries none.
 // What a drag does is the "?"'s (and the ? / F1 key's), not a line.
 //
 // Two statuses: `st` is omarchy-ocd's pushed status (live rpm/percent in
-// st.fans.fans every tick, the board sensors); `fst` is omarchy-fand's full
-// status (curves, sensors, calibration), polled every 2 s while the panel
-// is open.
+// st.fans.fans every tick, the board sensors, the profiles); `fst` is
+// omarchy-fand's full status (curves, sensors, calibration), polled every
+// 2 s while the panel is open.
 Column {
   id: page
 
@@ -90,9 +102,45 @@ Column {
   readonly property var sensorOptions: Fans.sensorOptions(fst, tabs, role)
   readonly property string stopText: Fans.stopText(fst, tab)
   readonly property string followsText: Fans.followsText(fst, tab)
+  // ---- the curves in the profile system ----
+  // Where an edit goes: the active profile, or the copy the daemon's reply
+  // named after a fork (`forkedTo`) until the status catches up, so a
+  // second edit in that second lands in the copy instead of forking again.
+  property string forkedTo: ""
+  // The fan edits sent and not yet in the status ({profile, changes}): the
+  // tabs and caption show them at once (Fans.overlayFans).
+  property var pendingFans: null
+  readonly property string activeName: root.active
+  readonly property string editProfile: forkedTo !== "" ? forkedTo : activeName
+  readonly property var editEntry: Model.profileEntry(st, editProfile) || Model.profileEntry(st, activeName)
+  readonly property var editTune: Fans.overlayFans(editEntry ? editEntry.tune : null,
+    pendingFans && pendingFans.profile === editProfile ? pendingFans.changes : null)
+  // The curve actually running (one answer with Home, Model.fanCurveState).
+  readonly property var curveState: fansAlive
+    ? Model.fanCurveState(fst.profile, fst.mode, editTune, editProfile)
+    : ({ kind: "", id: "", name: "", setBy: "" })
+  readonly property bool hasOwnCurve: Model.hasOwnFanCurves(editTune)
+  // {fork, active, target}: what the strip says, for the curve's help.
+  readonly property var editView: {
+    var e = Model.profileEntry(st, editProfile)
+    if (!e) return null
+    return { fork: !!e.builtin, active: CpuLib.profileName(e.name, !!e.builtin, Model.profileLabel),
+      target: CpuLib.editTarget(st, editProfile, Model.profileLabel) }
+  }
+  onActiveNameChanged: {
+    forkedTo = ""
+    if (pendingFans && pendingFans.profile !== activeName) pendingFans = null
+  }
+  onStChanged: {
+    if (!pendingFans) return
+    var e = Model.profileEntry(st, pendingFans.profile)
+    if (e && Fans.fansSettled(e.tune, pendingFans.changes)) pendingFans = null
+  }
+  Timer { id: pendingTimer; interval: 4000; onTriggered: page.pendingFans = null }
+
   // The curve's help (the card heading's "?"): what a drag does here
-  // first, then what an edit does, what 0 % does, what the curve follows.
-  readonly property string curveHelp: Fans.curveHelp(strings.t, fst, fansAlive, calibrating, biosMode, stopText, followsText)
+  // first and where it is saved, then what 0 % does, what the curve follows.
+  readonly property string curveHelp: Fans.curveHelp(strings.t, editView, calibrating, biosMode, stopText, followsText)
 
   function pickFan(i) {
     if (i < 0 || i >= columns.length || !columns[i].hasCurve) return
@@ -137,6 +185,7 @@ Column {
   function refresh() {
     if (polling) { refreshAgain = true; return }
     polling = true
+    var seq = editSeq
     root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
       if (!page) return
       page.polling = false
@@ -144,6 +193,8 @@ Column {
       if (ok && r && typeof r === "object" && Array.isArray(r.fans)) {
         page.fst = r
         page.statusError = ""
+        // A status asked after the last edit landed shows its curves.
+        if (seq === page.editSeq && !page.busy && page.queue.length === 0) page.localCurves = null
       } else {
         page.fst = null
         page.statusError = Model.requestError(ok, r)
@@ -153,24 +204,66 @@ Column {
   }
 
   // Commands go out one at a time, in order, so a fast series of curve
-  // edits lands on omarchy-fand in the order it was made. Each reply is
-  // followed by a status refresh, which also resolves the editor's draft.
-  // Calibrate and re-test reply at once too (omarchy-fand runs them on a
-  // thread and reports progress in its status), so they take the same queue.
+  // edits lands in the order it was made. Each reply is followed by a
+  // status refresh, which also resolves the editor's draft. Calibrate and
+  // re-test reply at once too (omarchy-fand runs them on a thread and
+  // reports progress in its status), so they take the same queue.
+  //   {fand: req}            an omarchy-fand command, through the proxy
+  //   {edit: fn}             a live edit of the profile: fn() builds its
+  //                          changes when it goes out, from what was sent
+  //                          before it (`localCurves`)
   property var queue: []
   property bool busy: false
+  // The curve set the last curve edit sent, until a status asked after it
+  // shows it: the next drag builds on it, not on an older status.
+  property var localCurves: null
+  property int editSeq: 0
 
   function send(req) {
-    queue = queue.concat([req])
+    queue = queue.concat([{ fand: req }])
+    pump()
+  }
+
+  function sendEdit(build) {
+    queue = queue.concat([{ edit: build }])
     pump()
   }
 
   function pump() {
     if (busy || queue.length === 0) return
-    var req = queue[0]
+    var job = queue[0]
     queue = queue.slice(1)
+    if (job.edit) {
+      var changes = job.edit()
+      if (!changes) { pump(); return }
+      var target = editProfile
+      if (target === "") return
+      busy = true
+      if (changes["fans.curves"]) localCurves = changes["fans.curves"]
+      pendingFans = { profile: target, changes: changes }
+      pendingTimer.restart()
+      root.client.request("edit", { profile: target, changes: changes }, function(ok, r) {
+        if (!page) return
+        page.busy = false
+        page.editSeq++
+        // The copy a built-in forked into takes the next edits.
+        if (ok && r && r.profile) {
+          if (String(r.profile) !== page.activeName) page.forkedTo = String(r.profile)
+          if (page.pendingFans) page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
+        } else {
+          page.pendingFans = null
+          page.localCurves = null
+        }
+        page.fansError = ""
+        // The footer and per-key report, as for any live edit.
+        page.root.requestDone(ok, r, Object.keys(changes))
+        page.refresh()
+        page.pump()
+      })
+      return
+    }
     busy = true
-    root.client.request("fans", { req: req }, function(ok, r) {
+    root.client.request("fans", { req: job.fand }, function(ok, r) {
       if (!page) return
       page.busy = false
       page.fansError = Model.requestError(ok, r)
@@ -179,14 +272,25 @@ Column {
     })
   }
 
-  function setProfile(id) {
-    if (!id) return
-    send({ cmd: "profile", name: String(id) })
+  // A curve tab: a live edit of the active profile (Fans.curveChoice), or
+  // straight to omarchy-fand when the profile already sets that preset.
+  function chooseCurve(value) {
+    var c = Fans.curveChoice(value, curveState, editTune)
+    if (!c) return
+    if (c.fand) { send(c.fand); return }
+    var changes = c.edit
+    sendEdit(function() { return changes })
   }
 
+  // A dragged curve: the whole running set with this curve in it, saved as
+  // the profile's own (Fans.curveEdit), built when it goes out.
   function saveCurve(points) {
-    var req = Fans.curveRequest(tab, points)
-    if (req) send(req)
+    var t = tab
+    if (!t) return
+    sendEdit(function() {
+      if (!page.fst) return null
+      return Fans.curveEdit(page.localCurves || page.fst.curves, t, points, page.fst.tuning, page.curveState.kind === "own")
+    })
   }
 
   function setBios(on) {
@@ -328,18 +432,26 @@ Column {
   // No corner figure: the temperature that matters is the picked fan's,
   // in the card's heading. A lost or critical sensor is the Sensors
   // summary's (urgent), a stalled fan its picker column's. The caption is
-  // the curve in force and, when the active profile picked it (a profile
-  // may set a curve: Perf sets Cool), which one: "Cool curve · set by Perf".
-  readonly property var activeProfile: Model.profileEntry(st, root.active)
-  readonly property string curveSetBy: Fans.curveSetBy(fst,
-    activeProfile && activeProfile.tune && activeProfile.tune.fans ? activeProfile.tune.fans.profile : null,
-    Model.profileLabel(root.active))
+  // the curve actually running and where it comes from (Fans.caption):
+  // "Cool curve · from Perf", "Custom curve · hand-edited", "BIOS control".
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("page.fans")
-    caption: Fans.caption(page.fst, page.fansAlive, page.curveSetBy)
+    caption: Fans.caption(page.fst, page.fansAlive, page.curveState)
   }
+
+  // ---- where edits go ----
+  // The CPU and GPU pages' strip: "Perf is active · editing saves a copy
+  // as Custom", or "Custom is active · edits save to it". Only while
+  // omarchy-fand is there to edit.
+  EditStrip {
+    id: stripBox
+    root: page.root
+    width: parent.width
+    visible: page.fansAlive && stripBox.view !== null
+  }
+  Item { visible: stripBox.visible; width: 1; height: Style.space(4) }
 
   // omarchy-fand away: the offline card's anatomy (the status poll is the
   // retry, every 2 s while the panel is open).
@@ -367,9 +479,10 @@ Column {
   }
 
   // ---- the curves and the card ----
-  // Everything here takes effect as it is touched. A tab picks the curve
-  // (Quiet … Edited); in the card, the fan picker over the chart picks the
-  // fan whose curve the chart shows.
+  // Everything here takes effect as it is touched, as a live edit of the
+  // active profile. A tab picks the curve (Quiet … Full, then the
+  // profile's own, named after it); in the card, the fan picker over the
+  // chart picks the fan whose curve the chart shows.
   Column {
     id: curveBlock
     visible: page.fansAlive && (page.tab !== null || page.columns.length > 0)
@@ -377,19 +490,20 @@ Column {
     spacing: 0
 
     HelpMark {
-      text: page.curveHelp + " " + page.strings.t("fans.bios.info")
+      text: page.strings.t("fans.tabs.tip") + " " + page.curveHelp + " " + page.strings.t("fans.bios.info")
     }
 
     CurveTabs {
       id: presetTabs
       root: page.root
       hasCursor: page.focused === presetTabs
-      options: Fans.profileOptions(page.fst)
-      // In BIOS mode no set is in force: no tab is selected.
-      value: page.fansAlive && !page.biosMode ? String(page.fst.profile || "") : ""
+      options: Fans.curveOptions(page.fst, page.curveState, page.hasOwnCurve, Model.homeLabel(page.editProfile))
+      // In BIOS mode no curve runs: no tab is selected.
+      value: Fans.curveValue(page.curveState)
       enabled: page.fansAlive && !page.calibrating
       fill: page.root.wellFill
-      onChanged: function(v) { page.setProfile(v) }
+      tooltipText: page.strings.t("fans.tabs.tip")
+      onChanged: function(v) { page.chooseCurve(v) }
     }
 
     Item {
@@ -564,7 +678,7 @@ Column {
 
         Item { visible: page.tab !== null; width: 1; height: Style.space(14) }
 
-        // "Speed % by CPU temperature ?          held 51 °C → 46 %": what
+        // "Speed % by CPU temperature ?          now 51 °C → 46 %": what
         // the chart plots (said once here: the y axis is fan speed %), the
         // curve's help behind the "?", and the live point. A role with two
         // curves names them in a small switch instead: "Speed % by
@@ -613,7 +727,7 @@ Column {
             }
           }
 
-          // The live operating point, "held 55 °C → 8 %": the temperature
+          // The live operating point, "now 55 °C → 8 %": the temperature
           // the curve is read at (omarchy-fand's smoothed one, which is not
           // the sensor's instantaneous reading; the tooltip says so) and
           // the speed it sets there.

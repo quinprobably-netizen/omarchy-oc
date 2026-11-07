@@ -73,11 +73,94 @@ pub struct PlatformTune {
     pub aspm: Option<String>,
 }
 
+/// A profile's own fan curves: role ("cpu", "case", "gpu") → sensor
+/// ("cpu", "gpu", "vram", "nvme") → points `[°C, %]`, omarchy-fand's shape.
+pub type FanCurves = BTreeMap<String, BTreeMap<String, Vec<[f64; 2]>>>;
+
+/// omarchy-fand's curve roles and sensors, and its profiles.
+pub const FAN_ROLES: [&str; 3] = ["cpu", "case", "gpu"];
+pub const FAN_SENSORS: [&str; 4] = ["cpu", "gpu", "vram", "nvme"];
+pub const FAN_PROFILES: [&str; 5] = ["silent", "balanced", "performance", "full", "custom"];
+
+/// How fast a curve's fans follow it (omarchy-fand's tuning: %/s up and
+/// down, and the temperature hysteresis in °C).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct FanTuning {
+    pub ramp_up: Option<f64>,
+    pub ramp_down: Option<f64>,
+    pub hysteresis: Option<f64>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct FanTune {
-    /// omarchy-fans profile to select with this tune.
+    /// omarchy-fans profile to select with this tune. "custom" with
+    /// `curves` set runs the profile's own curves.
     pub profile: Option<String>,
+    /// The profile's own curves (the panel's hand-edited curve). Kept while
+    /// `profile` names a preset, so picking the own curve again restores
+    /// them; applied only while `profile` is "custom", by pushing them into
+    /// omarchy-fand's custom slot.
+    pub curves: Option<FanCurves>,
+    /// The ramp rates and hysteresis the own curves run with (those of the
+    /// preset they were edited from); omarchy-fand's custom slot keeps its
+    /// own when unset.
+    pub tuning: Option<FanTuning>,
+}
+
+impl FanTune {
+    /// Whether applying this tune runs its own curves.
+    pub fn runs_own_curves(&self) -> bool {
+        self.profile.as_deref() == Some("custom") && self.curves.as_ref().is_some_and(|c| !c.is_empty())
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(p) = &self.profile {
+            if !FAN_PROFILES.contains(&p.as_str()) {
+                return Err(format!("fans.profile must be one of {}, not {p}", FAN_PROFILES.join(", ")));
+            }
+        }
+        if let Some(curves) = &self.curves {
+            for (role, by_sensor) in curves {
+                if !FAN_ROLES.contains(&role.as_str()) {
+                    return Err(format!("fans.curves: unknown role {role}"));
+                }
+                for (sensor, pts) in by_sensor {
+                    if !FAN_SENSORS.contains(&sensor.as_str()) {
+                        return Err(format!("fans.curves.{role}: unknown sensor {sensor}"));
+                    }
+                    check_curve(pts).map_err(|e| format!("fans.curves.{role}.{sensor}: {e}"))?;
+                }
+            }
+        }
+        if let Some(t) = &self.tuning {
+            check("fans.tuning.ramp_up", t.ramp_up, (1.0, 100.0))?;
+            check("fans.tuning.ramp_down", t.ramp_down, (0.5, 100.0))?;
+            check("fans.tuning.hysteresis", t.hysteresis, (0.0, 10.0))?;
+        }
+        Ok(())
+    }
+}
+
+/// omarchy-fand's curve rules (curve::validate there): 1–8 points, 0–110 °C
+/// and 0–100 %, temperatures rising, percent never falling.
+fn check_curve(pts: &[[f64; 2]]) -> Result<(), String> {
+    if pts.is_empty() || pts.len() > 8 {
+        return Err("a curve needs 1-8 points".into());
+    }
+    if pts.iter().any(|&[t, p]| !(0.0..=110.0).contains(&t) || !(0.0..=100.0).contains(&p)) {
+        return Err("temp must be 0-110 and percent 0-100".into());
+    }
+    for w in pts.windows(2) {
+        if w[1][0] <= w[0][0] {
+            return Err("temperatures must increase".into());
+        }
+        if w[1][1] < w[0][1] {
+            return Err("percent must not decrease as temperature rises".into());
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -181,6 +264,7 @@ impl Tune {
                 return Err(format!("gpu.power_profile must be base or power_saving, not {p}"));
             }
         }
+        self.fans.validate()?;
         if let Some(a) = &self.platform.aspm {
             if !["default", "performance", "powersave", "powersupersave"].contains(&a.as_str()) {
                 return Err(format!("platform.aspm: unknown policy {a}"));
@@ -442,6 +526,56 @@ mod tests {
         // Unknown stock: any GPU power value is risky, clearing is not.
         assert!(key_is_risky("gpu.power_w", &json!(100), None));
         assert!(!key_is_risky("gpu.power_w", &json!(""), None));
+    }
+
+    #[test]
+    fn fan_curves_set_live_and_validate() {
+        use serde_json::json;
+        // The panel's curve edit: the whole set, as one live-edit batch.
+        let curves = json!({"cpu": {"cpu": [[40, 10], [60, 30], [80, 100]]}, "case": {"cpu": [[50, 20], [90, 100]], "gpu": [[60, 0], [85, 100]]}});
+        let tuning = json!({"ramp_up": 35.0, "ramp_down": 5.0, "hysteresis": 2.0});
+        let mut t = builtins()["performance"].clone();
+        for (k, v) in [("fans.profile", json!("custom")), ("fans.curves", curves.clone()), ("fans.tuning", tuning)] {
+            assert!(!key_is_risky(k, &v, Some(150.0)), "{k} is safe");
+            t.set_key(k, &value_text(&v)).unwrap();
+        }
+        assert!(t.fans.runs_own_curves());
+        assert_eq!(t.fans.curves.as_ref().unwrap()["case"]["gpu"], vec![[60.0, 0.0], [85.0, 100.0]]);
+        assert_eq!(t.fans.tuning.as_ref().unwrap().ramp_up, Some(35.0));
+        assert!(!t.risky(Some(150.0)), "own curves are not an overclock");
+        assert_eq!(t.fingerprint(), builtins()["performance"].fingerprint(), "nor do they touch the stability record");
+        // A preset keeps the own curves on file but does not run them.
+        t.set_key("fans.profile", "silent").unwrap();
+        assert!(!t.fans.runs_own_curves());
+        assert!(t.fans.curves.is_some());
+        // Round trip through the config file.
+        let back: Tune = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back, t);
+        // A config written before curves existed still loads.
+        let old: Tune = serde_json::from_value(json!({"fans": {"profile": "silent"}})).unwrap();
+        assert_eq!(old.fans.curves, None);
+        // Clearing works like any key.
+        t.set_key("fans.curves", "").unwrap();
+        assert_eq!(t.fans.curves, None);
+
+        // omarchy-fand's rules, refused here before they reach it.
+        for (k, v) in [
+            ("fans.profile", json!("turbo")),
+            ("fans.curves", json!({"cpu": {"cpu": [[60, 30], [40, 10]]}})),
+            ("fans.curves", json!({"cpu": {"cpu": [[40, 50], [60, 30]]}})),
+            ("fans.curves", json!({"cpu": {"cpu": [[40, 150]]}})),
+            ("fans.curves", json!({"cpu": {"cpu": []}})),
+            ("fans.curves", json!({"pump": {"cpu": [[40, 10]]}})),
+            ("fans.curves", json!({"cpu": {"chipset": [[40, 10]]}})),
+            ("fans.tuning", json!({"ramp_up": 0.0})),
+            ("fans.tuning", json!({"hysteresis": 20.0})),
+        ] {
+            let mut t = Tune::default();
+            assert!(t.set_key(k, &value_text(&v)).is_err(), "{k}={v} must be refused");
+        }
+        let mut t = Tune::default();
+        t.set_key("fans.profile", "custom").unwrap();
+        assert!(!t.fans.runs_own_curves(), "custom without curves is omarchy-fand's own slot");
     }
 
     #[test]
