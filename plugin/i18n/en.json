@@ -27,10 +27,10 @@
   "home.safety": "Safety",
   "home.safety.tip": "Watchdog, fall back, rules and apply at boot: the Safety page",
   "home.safety.auto.off": "Automation off",
-  "home.safety.auto.none": "Automation: no rules",
+  "home.safety.auto.none": "Automation on · no rules",
   "home.safety.auto.rules": {
-    "one": "Automation: %1 rule",
-    "other": "Automation: %1 rules"
+    "one": "Automation on · %1 rule",
+    "other": "Automation on · %1 rules"
   },
   "home.safety.auto.to": "→ %1",
   "home.state.active": "active",

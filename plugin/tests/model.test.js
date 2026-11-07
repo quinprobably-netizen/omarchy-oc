@@ -197,7 +197,7 @@ test("profile labels and rows", () => {
   assert.deepEqual(M.profileRows(null), { builtins: [], mine: [] })
 })
 
-test("Home's Safety line: the watchdog, then 'Automation off' / 'Automation: N rules', an urgent alert for errors or a recent trip", () => {
+test("Home's Safety line: the watchdog, then 'Automation off' / 'Automation on · N rules', an urgent alert for errors or a recent trip", () => {
   const strings = require("../i18n/en.json")
   const t = k => strings[k]
   const tn = (k, n) => { const v = strings[k]; return typeof v === "object" ? (n === 1 ? v.one : v.other) : v }
@@ -206,13 +206,13 @@ test("Home's Safety line: the watchdog, then 'Automation off' / 'Automation: N r
   assert.deepEqual(M.homeSafety({ ...status, watchdog: wd, rules }, t, tn), { summary: "Watchdog on · Automation off", alert: "" },
     "off, however many rules there are")
   assert.deepEqual(M.homeSafety({ ...status, watchdog: { ...wd, enabled: false }, auto_switch: true, rules }, t, tn),
-    { summary: "Watchdog off · Automation: 2 rules", alert: "" })
+    { summary: "Watchdog off · Automation on · 2 rules", alert: "" })
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, rules: rules.slice(1) }, t, tn).summary,
-    "Watchdog on · Automation: 1 rule")
+    "Watchdog on · Automation on · 1 rule")
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, rules: [] }, t, tn).summary,
-    "Watchdog on · Automation: no rules", "on with nothing to switch")
+    "Watchdog on · Automation on · no rules", "on with nothing to switch")
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "max", rules }, t, tn).summary,
-    "Watchdog on · Automation: 2 rules → Max", "the profile a rule chose, by its label")
+    "Watchdog on · Automation on · 2 rules → Max", "the profile a rule chose, by its label")
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "<b>", rules }, t, tn).summary,
     "Watchdog on · Automation: 2 rules → ‹b›", "neutralised")
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "custom", rules }, t, tn).summary,
