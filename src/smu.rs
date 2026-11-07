@@ -417,6 +417,13 @@ impl Smu {
     }
 }
 
+/// A `read_table` error that no later attempt can fix: the host cannot
+/// read the table's memory, or the firmware has no table. Callers stop
+/// retrying on these (each attempt is three mailbox transactions).
+pub fn table_error_is_permanent(e: &str) -> bool {
+    e.starts_with("/dev/mem") || e.contains("no table address")
+}
+
 /// Curve Optimizer argument: a 20-bit two's-complement count.
 pub fn co_arg(v: i32) -> u32 {
     (v as u32) & 0xFFFFF
@@ -433,6 +440,17 @@ pub fn co_core_arg(core: u32, v: i32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_table_that_cannot_be_read_is_not_retried() {
+        // The transfer is three mailbox commands per attempt; once the
+        // host side has shown it cannot read the result, stop asking.
+        assert!(table_error_is_permanent("/dev/mem at 0x45e300000: Bad address (os error 14)"));
+        assert!(table_error_is_permanent("/dev/mem: Permission denied (os error 13)"));
+        assert!(table_error_is_permanent("SMU returned no table address"));
+        assert!(!table_error_is_permanent("table transfer: busy"));
+        assert!(!table_error_is_permanent("table version: timeout"));
+    }
 
     #[test]
     fn co_encoding() {

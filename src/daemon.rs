@@ -116,6 +116,8 @@ pub struct Core {
     smu_error: Option<String>,
     pm: Option<PmLimits>,
     pm_error: Option<String>,
+    /// False once `read_table` failed for a reason no retry can fix.
+    pm_retry: bool,
     smu_stock: Option<PmLimits>,
     smu_applied: SmuTune,
     needs_reboot: Vec<String>,
@@ -208,6 +210,7 @@ impl Core {
                 Err(e) => pm_error = Some(e),
             }
         }
+        let pm_retry = !pm_error.as_deref().is_some_and(crate::smu::table_error_is_permanent);
         if smu_stock.is_none() && smu_applied.is_empty() {
             if let Some(t) = &pm {
                 smu_stock = Some(t.clone());
@@ -234,6 +237,7 @@ impl Core {
             smu_error,
             pm,
             pm_error,
+            pm_retry,
             smu_stock,
             smu_applied,
             needs_reboot: Vec::new(),
@@ -647,13 +651,16 @@ impl Core {
         self.mem.sample();
         self.platform.sample();
         self.fans.sample();
-        if let Some(s) = &self.smu {
+        if self.pm_retry && let Some(s) = &self.smu {
             match s.read_table(&self.sys) {
                 Ok(p) => {
                     self.pm = Some(p);
                     self.pm_error = None;
                 }
-                Err(e) => self.pm_error = Some(e),
+                Err(e) => {
+                    self.pm_retry = !crate::smu::table_error_is_permanent(&e);
+                    self.pm_error = Some(e);
+                }
             }
         }
         self.push_history(t);
