@@ -6,7 +6,7 @@ import qs.Commons as Commons
 // One profile on Home's list (the owner's daily task: switch profile). A
 // click applies it. What it does, in plain words, on one line:
 //
-//   󰓅  Perf      full speed · Cool curve                    ✓ active
+//   󰓅  Perf      full speed · Cool curve                      active
 //   󱐋  Max       PPT 120 W · Cool curve              risky · untested
 //                20 s to keep or revert · PPT stays until reboot
 //
@@ -113,7 +113,7 @@ Item {
     font.pixelSize: row.root.typeSmall
   }
 
-  // The state words, right-aligned: "✓ active", "risky · ✓ 2 min short".
+  // The state words, right-aligned: "active", "risky · ✓ 2 min short".
   Row {
     id: stateRow
     x: row.width - row.pad - width

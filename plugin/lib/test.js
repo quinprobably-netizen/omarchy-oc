@@ -555,8 +555,8 @@ function profileCrashes(st, name) {
 // One recorded result as the page lists it. `coHint`: an all-core CPU
 // pass on a profile with Curve Optimizer set and no per-core pass
 // (perCoreUntested) says little about the per-core margins, so the page
-// points at the per-core test; the Results cell then says "all-core
-// only" after its ✓ and length (`coUntested`, resultCell). `cell` is the
+// points at the per-core test; the Results cell then says "per-core
+// untested" after its ✓ and length (`coUntested`, resultCell). `cell` is the
 // length. `peaks`: peaksLine ("" for a result recorded without them).
 function resultRow(p, kind, r, now, labelFn) {
   var short = isShort(r.seconds)
@@ -582,8 +582,8 @@ function resultRow(p, kind, r, now, labelFn) {
     // (not when the per-core run kept apart failed: "untested" would be wrong)
     coHint: untested && !(p.cpu_per_core_test && p.cpu_per_core_test.passed === false),
     coUntested: untested,
-    // The cell's figure, the length ("short" / "all-core only" follow it
-    // as words: resultCell).
+    // The cell's figure, the length ("short" / "per-core untested" follow
+    // it as words: resultCell).
     cell: fmtLength(r.seconds),
     peaks: peaksLine(pk, kind),
     peakPart: peaksParts(pk, kind).peak,
@@ -669,15 +669,16 @@ function testHistory(st, labelFn) {
   return out
 }
 
-// The Results table: one line per risky profile with a recorded CPU or
-// GPU result, each with both (resultRow, or null), the active profile
-// first (listed even untested when it is risky), the rest newest result
-// first. [{name, label, active, cpu, gpu, ago, crashes}]; `ago` is the
-// newest result's. Only a risky profile carries test words (the daemon's
-// `risky`: SMU limits, Curve Optimizer, the GPU's power limit above
-// stock), so a safe one is not listed, unless a run on it failed (a real
-// fault). The memory test's verdict is the machine's (a BIOS setting),
-// not a profile's: the Memory page and Home's memory readout carry it.
+// The Results table: one line per risky profile, tested or not, each with
+// both results (resultRow, or null: the cell reads "untested"), the
+// active profile first, the rest newest result first, the untested ones
+// last. [{name, label, active, cpu, gpu, ago, crashes}]; `ago` is the
+// newest result's ("" untested). Only a risky profile carries test words
+// (the daemon's `risky`: SMU limits, Curve Optimizer, the GPU's power
+// limit above stock), so a safe one is not listed, unless a run on it
+// failed (a real fault). The memory test's verdict is the machine's (a
+// BIOS setting), not a profile's: the Memory page and Home's memory
+// readout carry it.
 function resultsTable(st, active, labelFn) {
   var profiles = st && st.profiles ? st.profiles : []
   var now = st ? st.time : null
@@ -691,7 +692,6 @@ function resultsTable(st, active, labelFn) {
     var risky = p.risky === true
     var failed = (cpu !== null && !cpu.passed) || (gpu !== null && !gpu.passed)
     if (!risky && !failed) continue
-    if (cpu === null && gpu === null && !isActive) continue
     var newest = [cpu, gpu].reduce(function(a, r) { return r !== null && (a === null || r.time > a.time) ? r : a }, null)
     out.push({
       name: String(p.name),
@@ -704,6 +704,7 @@ function resultsTable(st, active, labelFn) {
       crashes: profileCrashes(st, p.name)
     })
   }
+  // (a stable sort: untested ones keep the daemon's order)
   out.sort(function(a, b) { return a.active !== b.active ? (a.active ? -1 : 1) : b.time - a.time })
   return out
 }
@@ -742,29 +743,33 @@ function doneHeadline(done, seconds, elapsed, words) {
   return out
 }
 
-// One Results cell (a resultRow, or null): {glyph, text, note, tone, tip}.
-// Every pass reads the same way, its ✓ and its length; what limits it
-// follows as dim words (`note`), visible, never tooltip-only:
-//   "✓ 30 min"                       a pass of SHORT_SECONDS or more
-//   "✓ 2 min short"                  a shorter one (words.short)
-//   "✓ 40 min all-core only"         an all-core pass on a Curve Optimizer
-//                                    profile no per-core run passed on
-//                                    (`coUntested`, words.allcore)
-//   "✓ 2 min short · all-core only"  both
-//   "✗ 3 errors" / "✗ 2 min"         a failure (the watchdog stepped in)
-//   "—"                              no result for that part
+// One Results cell (a resultRow, or null): {glyph, text, note, notes,
+// tone, tip}. Every pass reads the same way, its ✓ and its length; what
+// limits it follows as dim words (`notes`, joined with " ·" as `note`),
+// visible, never tooltip-only:
+//   "✓ 30 min"                           a pass of SHORT_SECONDS or more
+//   "✓ 2 min short"                      a shorter one (words.short)
+//   "✓ 40 min per-core untested"         an all-core pass on a Curve
+//                                        Optimizer profile no per-core run
+//                                        passed on (`coUntested`,
+//                                        words.coUntested)
+//   "✓ 2 min short · per-core untested"  both (the page may set the last
+//                                        on a line of its own)
+//   "✗ 3 errors" / "✗ 2 min"             a failure (the watchdog stepped in)
+//   "untested"                           no result for that part
+//                                        (words.untested)
 // `tone`: "ok" a pass, "urgent" a failure, "none" no result. `tip` says
 // what the words mean (words.shortTip, words.percore; one a line).
-// `words` {errors(n): the "%1 errors" form, short, shortTip, allcore,
-// percore}.
+// `words` {errors(n): the "%1 errors" form, short, shortTip, coUntested,
+// percore, untested}.
 function resultCell(r, words) {
   var w = words || {}
-  if (!r) return { glyph: "", text: "—", note: "", tone: "none", tip: "" }
+  if (!r) return { glyph: "", text: String(w.untested || "untested"), note: "", notes: [], tone: "none", tip: "" }
   var len = r.cell || r.length || ""
   if (!r.passed) {
     var n = num(r.errors) || 0
     var errs = n > 0 && typeof w.errors === "function" ? String(w.errors(n)).replace("%1", String(n)) : ""
-    return { glyph: "✗", text: errs || len, note: "", tone: "urgent", tip: "" }
+    return { glyph: "✗", text: errs || len, note: "", notes: [], tone: "urgent", tip: "" }
   }
   var notes = [], tips = []
   if (!(num(r.seconds) !== null && !isShort(r.seconds))) {
@@ -772,10 +777,30 @@ function resultCell(r, words) {
     if (w.shortTip) tips.push(String(w.shortTip))
   }
   if (r.coUntested) {
-    notes.push(String(w.allcore || "all-core only"))
+    notes.push(String(w.coUntested || "per-core untested"))
     if (w.percore) tips.push(String(w.percore))
   }
-  return { glyph: "✓", text: len, note: notes.join(" · "), tone: "ok", tip: tips.join("\n") }
+  return { glyph: "✓", text: len, note: notes.join(" · "), notes: notes, tone: "ok", tip: tips.join("\n") }
+}
+
+// The Test page's caption for a profile that needs no test: it says so,
+// then the machine's memory test (memVerdict, a BIOS setting) unless that
+// passed, so a safe profile never reads as an all-clear it is not:
+//   "Perf needs no test · memory untested at 6400 MT/s"
+//   "Perf needs no test · memory partly tested at 6400 MT/s"
+//   "Perf needs no test · memory ✗ failed at 6400 MT/s"
+//   "Perf needs no test"                     the memory test passed
+// (the speed left out when unknown). `words` {safe: "%1 needs no test",
+// untested, partial, failed, at: "at %1 MT/s"}.
+function safeCaption(st, label, words) {
+  var w = words || {}
+  var head = String(w.safe || "%1 needs no test").replace("%1", plain(label))
+  var v = memVerdict(st)
+  if (v.state === "pass") return head
+  var word = v.state === "fail" ? String(w.failed || "memory ✗ failed")
+    : v.state === "partial" ? String(w.partial || "memory partly tested") : String(w.untested || "memory untested")
+  if (v.mts !== null) word += " " + String(w.at || "at %1 MT/s").replace("%1", String(v.mts))
+  return head + " · " + word
 }
 
 // What the memory test will cover if started now, as the daemon sizes it
@@ -1073,7 +1098,7 @@ if (typeof module !== "undefined") {
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
     TRACE_TEMP_FLOOR_C: TRACE_TEMP_FLOOR_C, tracePower: tracePower, doneHeadline: doneHeadline, resultCell: resultCell, memTestPlan: memTestPlan,
-    resultsTable: resultsTable, kindArg: kindArg, memTestLine: memTestLine, memVerdict: memVerdict, homeMemTest: homeMemTest,
+    resultsTable: resultsTable, safeCaption: safeCaption, kindArg: kindArg, memTestLine: memTestLine, memVerdict: memVerdict, homeMemTest: homeMemTest,
     peaksLine: peaksLine, profileCrashes: profileCrashes, tierClocks: tierClocks, resultCoreTiles: resultCoreTiles, peaksParts: peaksParts, resultLines: resultLines, listOf: listOf
   }
 }

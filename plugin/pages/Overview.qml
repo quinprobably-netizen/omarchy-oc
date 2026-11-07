@@ -11,24 +11,28 @@ import "../components"
 
 // Home (the A+B design): the owner's daily task is switching profile, so
 // the profile list dominates. The header is one plain sentence on where
-// things stand, the profile's name as the title: "Perf active ·
-// · · · Automation off", "Max active · not kept · untested ··· Automation
-// off" (only a risky profile carries test words). Then one row per
+// things stand, the profile's name as the title: "Perf active", "Max
+// active · not kept · untested" (only a risky profile carries test
+// words; the automation is the Safety line's). Then one row per
 // profile (components/ProfileRow.qml, Model.profileRows), the built-ins
 // then the owner's own under "Yours": icon, name, what it does ("full
-// speed · Cool curve"), and on the right "✓ active" or, on a risky one,
+// speed · Cool curve"), and on the right "active" or, on a risky one,
 // "risky · untested" / "risky · ✓ 2 min short" / "risky · ✗ failed", with
 // a second dim line saying what applying it does ("20 s to keep or revert
 // · PPT stays until reboot"). A click applies; the active row is filled
 // and outlined in accent. Under the list four
-// compact readouts (CPU, GPU, CPU fan, Memory: the RAM's bar and the
-// machine's memory test, "6400 MT/s · untested"), each a door to its page,
+// compact readouts (CPU and GPU with their bare draw, "14 W"; CPU fan;
+// Memory: the RAM's bar and the machine's memory test, "6400 MT/s ·
+// untested"; the second pair the same height), each a door to its page,
 // their marks neutral (the RAM bar in dim: accent is for state only);
-// the Safety line, a door to Safety ("Watchdog on · Automation: off",
-// "Automation: 2 rules"); and the Stability test line, a door to the Test page (on the
-// active profile's own test, per core for a Curve Optimizer profile) with
-// a risky profile's test state on its right ("Max ✓ 30 min · 2 h ago",
-// Model.homeTestSummary).
+// the Safety line, a door to Safety ("Watchdog on · Automation off",
+// "Automation: 2 rules"); and the Stability test line, a door to the Test
+// page (on the active profile's own test, per core for a Curve Optimizer
+// profile) with the ACTIVE profile's test state on its right
+// (Model.homeTestSummary): a risky one's own verdict ("co-test · per-core
+// untested", "Max · ✓ 30 min · 2 h ago"), a safe one's "Perf: no test
+// needed · memory untested" (the memory part until the memory test
+// passed: never a false all-clear).
 //
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
@@ -69,8 +73,9 @@ Column {
   readonly property var rows: Model.profileRows(st, strings.t)
   readonly property var allRows: rows.builtins.concat(rows.mine)
   readonly property var activeEntry: st ? Model.profileEntry(st, st.active) : null
-  // The Stability test line's summary and tooltip.
-  readonly property var testState: Model.homeTestSummary(st)
+  // The Stability test line's summary and tooltip: the active profile's,
+  // the memory test's verdict after a safe one.
+  readonly property var testState: Model.homeTestSummary(st, strings.t, memTest.state)
   // The test the active profile calls for: per core when it sets Curve
   // Optimizer (the Test page picks the same by default).
   readonly property string testKind: T.defaultKind(activeEntry ? activeEntry.tune : null)
@@ -215,6 +220,8 @@ Column {
     property bool hasCursor: false
     default property alias content: body.data
     readonly property bool hot: roMouse.containsMouse || hasCursor
+    // Where the content starts, under the name.
+    readonly property real bodyY: body.y
     function keyActivate() { page.openRow(door) }
 
     implicitHeight: Style.space(60)
@@ -410,8 +417,7 @@ Column {
   // Offline, the plain page header; else the state sentence is the
   // header: the active profile's name at the title's place and size,
   // "active" in accent after it, then what else holds for that profile
-  // ("· kept · ✓ 30 min", dim), and on the right the automation words
-  // ("Automation off").
+  // ("· kept · ✓ 30 min", dim). The automation is the Safety line's.
   PageHeader {
     visible: !page.alive || page.head.name === ""
     root: page.root
@@ -453,18 +459,8 @@ Column {
       visible: page.head.detail.length > 0
       root: page.root
       size: page.root.typeSmall
-      maxWidth: Math.max(0, headAuto.x - x - Style.space(10))
+      maxWidth: Math.max(0, parent.width - x)
       parts: page.head.detail
-    }
-    Text {
-      id: headAuto
-      x: parent.width - width
-      anchors.baseline: headName.baseline
-      textFormat: Text.PlainText
-      text: page.head.automation
-      color: page.dim
-      font.family: page.root.sansFamily
-      font.pixelSize: page.root.typeSmall
     }
   }
 
@@ -575,6 +571,11 @@ Column {
     columnSpacing: Style.space(24)
     rowSpacing: Style.space(16)
     readonly property real cell: (width - columnSpacing) / 2
+    // The second pair (CPU fan, Memory) one height: the taller content
+    // (the Memory card's bar and test line), so their hover fills and
+    // cursor rings match.
+    readonly property real lowerHeight: Math.max(Style.space(60),
+      Math.max(fansFigure.implicitHeight, memRows.y + memRows.implicitHeight) + fansRow.bodyY + Style.space(6))
 
     Readout {
       id: cpuRow
@@ -583,8 +584,9 @@ Column {
       door: "cpu"
       tip: Model.tilePeaks(page.st, "cpu").tip
       hasCursor: page.focused === cpuRow
-      // Taller by the clock line under the figure, when there is one.
-      implicitHeight: Style.space(60) + cpuFigure.subHeight
+      // Taller by the clock line under a figure, when there is one: the
+      // pair one height, as the lower pair.
+      implicitHeight: Style.space(60) + Math.max(cpuFigure.subHeight, gpuFigure.subHeight)
       Figure { id: cpuFigure; width: parent.width; reading: page.cpu }
     }
     Readout {
@@ -594,7 +596,7 @@ Column {
       door: "gpu"
       tip: Model.tilePeaks(page.st, "gpu").tip
       hasCursor: page.focused === gpuRow
-      implicitHeight: Style.space(60) + gpuFigure.subHeight
+      implicitHeight: Style.space(60) + Math.max(cpuFigure.subHeight, gpuFigure.subHeight)
       Figure { id: gpuFigure; width: parent.width; reading: page.gpu }
     }
     Readout {
@@ -604,7 +606,8 @@ Column {
       door: "fans"
       tip: [page.fans.tip, Model.tilePeaks(page.st, "fans").tip].filter(function(s) { return s !== "" }).join("\n")
       hasCursor: page.focused === fansRow
-      Figure { width: parent.width; reading: page.fans }
+      implicitHeight: readouts.lowerHeight
+      Figure { id: fansFigure; width: parent.width; reading: page.fans }
     }
     Readout {
       id: memRow
@@ -613,6 +616,7 @@ Column {
       door: "memory"
       tip: page.memTip
       hasCursor: page.focused === memRow
+      implicitHeight: readouts.lowerHeight
       // The RAM's bar (a name column, the track, the figure right
       // aligned), then the memory test's state on a line of its own. The
       // VRAM's use is the GPU card's and page's.

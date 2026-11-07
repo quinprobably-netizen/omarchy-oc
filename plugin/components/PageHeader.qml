@@ -113,7 +113,10 @@ Item {
           id: backLabel
           textFormat: Text.PlainText
           text: head.backText
-          color: backMouse.containsMouse || head.backCursor ? head.root.fg : Qt.rgba(head.root.fg.r, head.root.fg.g, head.root.fg.b, 0.78)
+          // In fg: a link, not a caption (the caption after it is dim);
+          // underlined under the pointer.
+          color: head.root.fg
+          font.underline: backMouse.containsMouse
           font.family: head.root.sansFamily
           font.pixelSize: head.root.typeSmall
         }

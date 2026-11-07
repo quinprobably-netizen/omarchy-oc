@@ -19,7 +19,8 @@ import "../components"
 //
 //   prove      the run card, the page's dominant element: what to prove as
 //              tabs (CPU all cores · CPU per core · GPU · Memory) over a well that
-//              says in one sentence what that test does, then "Run for
+//              says in one dim line what that test does (the full
+//              description its tooltip), then "Run for
 //              [length]" and Start on one row (the per-core test: "Each
 //              core for [5 | 10 | 20 min]", its whole length under it,
 //              "≈ 1 h for 6 cores"). While a test runs the same
@@ -32,17 +33,19 @@ import "../components"
 //              card's place (components/OptimizeCard.qml); it takes the
 //              tab over while it runs or waits.
 //   read       Results · risky profiles: Profile | CPU | GPU | last run, one
-//              line per risky profile; every pass its ✓ and length ("✓ 40
-//              min"), then dim words for what limits it ("✓ 2 min short",
-//              "✓ 2 min short · all-core only" for a Curve Optimizer
-//              profile's all-core pass), "✗ 3 errors" urgent, "—" for none;
-//              a profile with no run reads only "untested". The active
-//              profile first (in the semibold; the header names it) with
-//              what its last run measured. Only risky profiles carry test
-//              words, so a safe one is not listed (unless a run on it
-//              failed) and the header says "Perf is safe — no test
-//              needed" in place of "On Perf"; the memory
-//              verdict is the machine's, on the Memory page and Home. Each
+//              line per risky profile, tested or not; every pass its ✓ and
+//              length ("✓ 40 min"), then dim words for what limits it ("✓ 2
+//              min short", "✓ 2 min short · per-core untested" for a Curve
+//              Optimizer profile's all-core pass, the last words on a line
+//              of their own when the column is too narrow), "✗ 3 errors"
+//              urgent, "untested" (dim) for none. The active profile first
+//              (in the semibold; the header names it) with what its last
+//              run measured. Only risky profiles carry test words, so a
+//              safe one is not listed (unless a run on it failed) and the
+//              header says "Perf needs no test · memory untested at 6400
+//              MT/s" in place of "On Perf" (the machine's memory test
+//              after it until that passed: never a false all-clear); the
+//              memory verdict is the machine's, on the Memory page and Home. Each
 //              profile keeps one result per part, so this is the whole
 //              record (no separate history).
 //
@@ -343,10 +346,12 @@ Column {
 
   // One Results cell (T.resultCell): every pass its ✓ (okColor) and its
   // length in fg, then what limits it as visible dim words: "✓ 2 min
-  // short", "✓ 2 min short · all-core only" (a Curve Optimizer profile's
-  // all-core pass, per-core untested); the tooltip says what they mean.
-  // "✗ 3 errors" / "✗ 2 min" in urgent for a failure; a dim "—" for none.
-  // The words elide at the cell's width, never the figure.
+  // short", "✓ 2 min short · per-core untested" (a Curve Optimizer
+  // profile's all-core pass); the tooltip says what they mean. When the
+  // words do not fit the column, the last goes on a line of its own under
+  // the figure ("✓ 2 min short" over "per-core untested"). "✗ 3 errors" /
+  // "✗ 2 min" in urgent for a failure; a dim "untested" for none. The
+  // words elide at the cell's width, never the figure.
   component ResultCell: Item {
     id: cell
     property var result: null
@@ -354,45 +359,71 @@ Column {
       errors: function(n) { return page.strings.tn("test.errors", n) },
       short: page.strings.t("test.results.short"),
       shortTip: page.strings.t("test.results.short.tip"),
-      allcore: page.strings.t("test.results.allcore"),
-      percore: page.strings.t("test.results.percore")
+      coUntested: page.strings.t("test.results.percore.untested"),
+      percore: page.strings.t("test.results.percore"),
+      untested: page.strings.t("test.results.untested")
     })
     readonly property bool failed: shown.tone === "urgent"
     readonly property bool none: shown.tone === "none"
+    readonly property var notes: shown.notes || []
+    // All the words on the figure's line, or all but the last when they
+    // would run past the cell.
+    readonly property real fullWidth: (glyphText.visible ? glyphText.implicitWidth + cellRow.spacing : 0)
+      + lengthText.implicitWidth + (notes.length ? cellRow.spacing + noteMetrics.advanceWidth : 0)
+    readonly property bool wrapNote: notes.length > 1 && fullWidth > width
+    readonly property string lineNote: wrapNote ? notes.slice(0, -1).join(" · ") : shown.note
     implicitWidth: cellRow.implicitWidth
-    implicitHeight: cellRow.implicitHeight
+    implicitHeight: cellColumn.implicitHeight
+    TextMetrics { id: noteMetrics; font.family: page.sans; font.pixelSize: page.root.typeSmall; text: cell.shown.note }
     HoverHandler { id: cellHover }
     Controls.ToolTip.visible: cellHover.hovered && cell.shown.tip !== ""
     Controls.ToolTip.delay: 400
     Controls.ToolTip.text: cell.shown.tip
-    Row {
-      id: cellRow
+    Column {
+      id: cellColumn
       anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(5)
-      Text {
-        id: glyphText
-        visible: cell.shown.glyph !== ""
-        anchors.baseline: lengthText.baseline
-        textFormat: Text.PlainText
-        text: cell.shown.glyph
-        color: cell.failed ? page.urgent : page.okColor
-        font.family: page.sans
-        font.pixelSize: page.root.typeBody
+      width: parent.width
+      spacing: Style.space(1)
+      Row {
+        id: cellRow
+        spacing: Style.space(5)
+        Text {
+          id: glyphText
+          visible: cell.shown.glyph !== ""
+          anchors.baseline: lengthText.baseline
+          textFormat: Text.PlainText
+          text: cell.shown.glyph
+          color: cell.failed ? page.urgent : page.okColor
+          font.family: page.sans
+          font.pixelSize: page.root.typeBody
+        }
+        Segments {
+          id: lengthText
+          root: page.root
+          parts: Tokens.parts(cell.shown.text, cell.failed ? "u" : "n", cell.failed ? "u" : cell.none ? "w" : "f")
+          wordColor: cell.failed ? page.urgent : cell.none ? page.dim : page.fg
+          numberColor: page.fg
+        }
+        Text {
+          visible: cell.lineNote !== ""
+          width: Math.max(0, Math.min(implicitWidth, cell.width - lengthText.width - (glyphText.visible ? glyphText.width + cellRow.spacing : 0) - cellRow.spacing))
+          anchors.baseline: lengthText.baseline
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: cell.lineNote
+          color: page.dim
+          font.family: page.sans
+          font.pixelSize: page.root.typeSmall
+        }
       }
-      Segments {
-        id: lengthText
-        root: page.root
-        parts: Tokens.parts(cell.shown.text, cell.failed ? "u" : "n", cell.failed ? "u" : "f")
-        wordColor: cell.failed ? page.urgent : cell.none ? page.dim : page.fg
-        numberColor: page.fg
-      }
+      // The last words, under the figure, when they did not fit beside it.
       Text {
-        visible: cell.shown.note !== ""
-        width: Math.max(0, Math.min(implicitWidth, cell.width - lengthText.width - (glyphText.visible ? glyphText.width + cellRow.spacing : 0) - cellRow.spacing))
-        anchors.baseline: lengthText.baseline
+        visible: cell.wrapNote
+        x: lengthText.x
+        width: Math.max(0, Math.min(implicitWidth, cell.width - x))
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: cell.shown.note
+        text: cell.wrapNote ? cell.notes[cell.notes.length - 1] : ""
         color: page.dim
         font.family: page.sans
         font.pixelSize: page.root.typeSmall
@@ -403,15 +434,21 @@ Column {
   // ---- header ----
   // The caption names the profile a test runs on ("On co-test") when it is
   // one Results lists (risky, or a run on it failed) or a test runs; a safe
-  // active profile says so instead ("Perf is safe — no test needed"). While
-  // a test runs the corner figure is the elapsed clock.
+  // active profile says it needs none, then the machine's memory test
+  // until that passed ("Perf needs no test · memory untested at 6400
+  // MT/s", T.safeCaption: never a false all-clear). While a test runs the
+  // corner figure is the elapsed clock.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("test.title")
     caption: !page.st ? page.strings.t("overview.offline")
       : page.running || page.activeListed ? page.strings.t("test.profile").arg(page.shownProfileLabel)
-      : page.strings.t("test.safe").arg(page.shownProfileLabel)
+      : T.safeCaption(page.st, page.shownProfileLabel, {
+          safe: page.strings.t("test.safe"), untested: page.strings.t("test.safe.mem.untested"),
+          partial: page.strings.t("test.safe.mem.partial"), failed: page.strings.t("test.safe.mem.failed"),
+          at: page.strings.t("test.safe.mem.at")
+        })
     value: page.st && page.running ? T.fmtClock(page.elapsed) : ""
     valueLabel: page.running ? page.strings.t("test.elapsed") : ""
   }
@@ -618,17 +655,22 @@ Column {
         width: parent.width
         spacing: Style.space(12)
 
-        // What the picked test does, in one sentence (and, for the
-        // per-core test picked for a CO profile, that it was picked).
+        // What the picked test does, in one dim line; the full
+        // description is its tooltip.
         Text {
+          id: aboutText
           width: parent.width
-          wrapMode: Text.Wrap
+          elide: Text.ElideRight
+          maximumLineCount: 1
           textFormat: Text.PlainText
           text: page.strings.t("test.about." + page.kind)
-          color: Qt.tint(page.dim, Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.35))
+          color: page.dim
           font.family: page.sans
-          font.pixelSize: page.root.typeBody
-          lineHeight: 1.08
+          font.pixelSize: page.root.typeSmall
+          HoverHandler { id: aboutHover }
+          Controls.ToolTip.visible: aboutHover.hovered
+          Controls.ToolTip.delay: 400
+          Controls.ToolTip.text: page.strings.t("test.about." + page.kind + ".tip")
         }
 
         // "Run for [2 min | 10 min | 30 min | 1 h]" (the per-core test:
@@ -778,16 +820,18 @@ Column {
 
   // The column names, dim: Profile · CPU · GPU · last run (right-aligned
   // over the ages). The CPU column is the wide one: its cell may carry
-  // "short · all-core only" after the figure.
+  // "short · per-core untested" after the figure. A real gutter between
+  // the columns: a cell ends `gutter` short of the next.
   Item {
     id: resultsHead
     visible: page.alive && !page.running && page.results.length > 0
     width: parent.width
     implicitHeight: Style.space(24)
-    readonly property real cpuX: Math.round(width * 0.22)
-    readonly property real gpuX: Math.round(width * 0.67)
-    // A result cell's width: to the next column, less a gap.
-    readonly property real colWidth: gpuX - cpuX - Style.space(8)
+    readonly property real gutter: Style.space(20)
+    readonly property real cpuX: Math.round(width * 0.2)
+    readonly property real gpuX: Math.round(width * 0.6)
+    // A result cell's width: to the next column, less the gutter.
+    readonly property real colWidth: gpuX - cpuX - gutter
     component ColumnName: Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -821,7 +865,8 @@ Column {
 
       Item {
         width: parent.width
-        implicitHeight: Style.space(40)
+        // Taller when a cell's last words take a line of their own.
+        implicitHeight: Math.max(Style.space(40), cpuCell.implicitHeight + Style.space(16), gpuCell.implicitHeight + Style.space(16))
         Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
         // The active profile: its name in the semibold (the header says
         // "On Perf", so no word follows it). Every cell is clipped to its
@@ -838,30 +883,19 @@ Column {
           font.pixelSize: page.root.typeBody
           font.weight: resultRow.modelData.active ? Font.DemiBold : Font.Normal
         }
-        // A part with no result is a dim "—"; a profile with no run at all
-        // reads only "untested", in the CPU column.
-        ResultCell { visible: !resultRow.untested; x: resultsHead.cpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
+        // A part with no result reads a dim "untested".
+        ResultCell { id: cpuCell; x: resultsHead.cpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
         ResultCell {
-          visible: !resultRow.untested
+          id: gpuCell
           x: resultsHead.gpuX
-          width: Math.max(0, Math.min(resultsHead.colWidth, agoText.x - resultsHead.gpuX - Style.space(6)))
+          width: Math.max(0, Math.min(resultsHead.colWidth, (agoText.text !== "" ? agoText.x - resultsHead.gutter : parent.width) - resultsHead.gpuX))
           clip: true
           anchors.verticalCenter: parent.verticalCenter
           result: resultRow.gpu
         }
         Text {
-          visible: resultRow.untested
-          x: resultsHead.cpuX
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: page.strings.t("test.results.untested")
-          color: page.dim
-          font.family: page.sans
-          font.pixelSize: page.root.typeBody
-        }
-        Text {
           id: agoText
-          visible: !resultRow.untested
+          visible: text !== ""
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText

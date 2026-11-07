@@ -358,7 +358,7 @@ test("profileResults: the profile's CPU then GPU result, tagged short, with the 
   assert.equal(noCo[0].short, true)
 })
 
-test("Results on a CO profile: an all-core pass says 'all-core only' until a per-core run passed", () => {
+test("Results on a CO profile: an all-core pass says 'per-core untested' until a per-core run passed", () => {
   const [cpu, gpu] = T.profileResults(resultsStatus, "co-test")
   assert.deepEqual([cpu.cell, cpu.coUntested, cpu.coHint], ["2 min", true, true])
   assert.deepEqual([gpu.cell, gpu.coUntested, gpu.coHint], ["1 min", false, false], "a GPU run is just its length")
@@ -387,11 +387,11 @@ test("Results on a CO profile: an all-core pass says 'all-core only' until a per
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
   assert.match(page, /T\.resultCell\(result,/)
   assert.match(page, /t\("test\.results\.short"\)/)
-  assert.deepEqual(T.resultCell(cpu, { allcore: "all-core only", percore: "per-core untested" }),
-    { glyph: "✓", text: "2 min", note: "short · all-core only", tone: "ok", tip: "per-core untested" },
+  assert.deepEqual(T.resultCell(cpu, { coUntested: "per-core untested", percore: "Per-core untested: run the per-core test" }),
+    { glyph: "✓", text: "2 min", note: "short · per-core untested", notes: ["short", "per-core untested"], tone: "ok", tip: "Per-core untested: run the per-core test" },
     "an all-core pass on a CO profile: ✓ as any pass, the words say why it is not enough")
-  assert.deepEqual(T.resultCell(r), { glyph: "✓", text: "30 min", note: "", tone: "ok", tip: "" })
-  assert.equal(T.resultCell(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0]).note, "all-core only",
+  assert.deepEqual(T.resultCell(r), { glyph: "✓", text: "30 min", note: "", notes: [], tone: "ok", tip: "" })
+  assert.equal(T.resultCell(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0]).note, "per-core untested",
     "a long all-core pass is still per-core untested")
 })
 
@@ -472,13 +472,13 @@ test("the Test page: the run card proves, Results reads a verdict per profile (n
   assert.equal((page.match(/primary: true/g) || []).length, 1, "one primary button")
   assert.equal(strings["test.start"], "Start test")
   // The active Results row: no accent bar and no "active" word (the
-  // header says "On Perf"); a row with no result reads only "untested".
+  // header says "On Perf").
   assert.ok(!/accent bar a changed Section/.test(page))
   assert.ok(!/test\.results\.active/.test(page))
   assert.equal(strings["test.results.active"], undefined)
-  // A row with no run reads only "untested" (R27): no "—" cells beside it.
-  assert.ok(/visible: !resultRow\.untested/.test(page), "an untested row hides its cells")
-  assert.ok(/visible: resultRow\.untested[\s\S]{0,200}test\.results\.untested/.test(page), "and says untested")
+  // A part with no result reads "untested" in its own cell (R31), never "—".
+  assert.ok(/untested: page\.strings\.t\("test\.results\.untested"\)/.test(page), "each empty cell says untested")
+  assert.ok(!/visible: !resultRow\.untested/.test(page), "an untested row keeps both cells")
   // The trace's temperature turns urgent when hot, as on the CPU page.
   assert.match(page, /tempHot: String\(root\.urgent\)/)
   // Cards sit in the content column: nothing bleeds past it.
@@ -504,7 +504,7 @@ test("kindArg: the opener's test kind", () => {
   assert.equal(T.kindArg({}), "")
 })
 
-test("resultsTable: a line per tested risky profile, the active one first (even untested); safe ones only for a failure", () => {
+test("resultsTable: a line per risky profile, tested or not, the active one first; safe ones only for a failure", () => {
   const rows = T.resultsTable(resultsStatus, "max")
   assert.deepEqual(rows.map(r => r.name), ["max", "co-test"])
   assert.equal(rows[0].active, true)
@@ -517,7 +517,13 @@ test("resultsTable: a line per tested risky profile, the active one first (even 
   assert.equal(untested[0].name, "mine", "the active risky profile is listed untested")
   assert.equal(untested[0].cpu, null)
   assert.equal(untested[0].gpu, null)
-  assert.ok(!T.resultsTable(withMine, "max").some(r => r.name === "mine"), "an untested risky profile that is not active: not listed")
+  const notActive = T.resultsTable(withMine, "max")
+  assert.deepEqual(notActive.map(r => r.name), ["max", "co-test", "mine"], "an untested risky profile, not active: listed, after the tested ones")
+  assert.deepEqual([notActive[2].cpu, notActive[2].gpu, notActive[2].ago], [null, null, ""], "its cells read untested, no age")
+  // The live case: Perf active (safe), co-test tested, Max untested: both risky ones listed.
+  const live = { time: 1000, profiles: [{ name: "performance", risky: false, tune: {} }, { name: "max", risky: true, tune: { smu: { fast_w: 120 } } },
+    { name: "co-test", risky: true, tune: { smu: { co_all: -5 } }, cpu_test: { passed: true, seconds: 120, time: 900 } }] }
+  assert.deepEqual(T.resultsTable(live, "performance").map(r => r.name), ["co-test", "max"], "Max listed, untested")
   // A safe profile carries no test words: not listed, active or tested, unless a run on it failed.
   const pass = { passed: true, errors: 0, seconds: 1800, time: 1793937900 }
   const safe = { ...resultsStatus, profiles: resultsStatus.profiles.concat([{ name: "eco", risky: false, tune: {} }, { name: "performance", risky: false, tune: {}, cpu_test: pass }]) }

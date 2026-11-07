@@ -7,36 +7,44 @@ const strings = require("../i18n/en.json")
 
 const errorWords = { errors: n => (n === 1 ? strings["test.errors"].one : strings["test.errors"].other) }
 
-test("resultCell: ✓ on every pass with its length; 'short' and 'all-core only' as visible dim words; failures urgent", () => {
+test("resultCell: ✓ on every pass with its length; 'short' and 'per-core untested' as visible dim words; failures urgent; 'untested' for none", () => {
   const row = (r, tune) => T.profileResults({ time: 10, profiles: [{ name: "p", tune: tune || null, cpu_test: { time: 1, ...r } }] }, "p")[0]
   const w = { ...errorWords, short: strings["test.results.short"], shortTip: strings["test.results.short.tip"],
-    allcore: strings["test.results.allcore"], percore: strings["test.results.percore"] }
+    coUntested: strings["test.results.percore.untested"], percore: strings["test.results.percore"], untested: strings["test.results.untested"] }
   assert.equal(strings["test.results.short"], "short")
-  assert.equal(strings["test.results.allcore"], "all-core only")
-  assert.deepEqual(T.resultCell(null, w), { glyph: "", text: "—", note: "", tone: "none", tip: "" })
+  assert.equal(strings["test.results.percore.untested"], "per-core untested")
+  assert.equal(strings["test.results.allcore"], undefined, "'all-core only' went: 'per-core untested' says it")
+  assert.deepEqual(T.resultCell(null, w), { glyph: "", text: "untested", note: "", notes: [], tone: "none", tip: "" }, "no result: untested")
+  assert.equal(T.resultCell(null).text, "untested")
   assert.deepEqual(T.resultCell(row({ passed: true, seconds: 120 }), w),
-    { glyph: "✓", text: "2 min", note: "short", tone: "ok", tip: strings["test.results.short.tip"] },
+    { glyph: "✓", text: "2 min", note: "short", notes: ["short"], tone: "ok", tip: strings["test.results.short.tip"] },
     "a short pass: ✓ and its length as any pass, then the dim word")
   assert.equal(T.resultCell(row({ passed: true, seconds: 1799 }), w).note, "short")
-  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 1800 }), w), { glyph: "✓", text: "30 min", note: "", tone: "ok", tip: "" })
-  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 3600 }), w), { glyph: "✓", text: "1 h", note: "", tone: "ok", tip: "" })
+  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 1800 }), w), { glyph: "✓", text: "30 min", note: "", notes: [], tone: "ok", tip: "" })
+  assert.deepEqual(T.resultCell(row({ passed: true, seconds: 3600 }), w), { glyph: "✓", text: "1 h", note: "", notes: [], tone: "ok", tip: "" })
   assert.equal(T.resultCell(row({ passed: true }), w).note, "short", "a pass of unknown length is not a long one")
   // A Curve Optimizer profile's all-core pass, no per-core run passed: the words say so.
   const co = { smu: { co_all: -5 } }
   assert.deepEqual(T.resultCell(row({ passed: true, seconds: 120 }, co), w),
-    { glyph: "✓", text: "2 min", note: "short · all-core only", tone: "ok", tip: strings["test.results.short.tip"] + "\n" + strings["test.results.percore"] })
+    { glyph: "✓", text: "2 min", note: "short · per-core untested", notes: ["short", "per-core untested"], tone: "ok",
+      tip: strings["test.results.short.tip"] + "\n" + strings["test.results.percore"] })
   assert.deepEqual(T.resultCell(row({ passed: true, seconds: 2400 }, co), w),
-    { glyph: "✓", text: "40 min", note: "all-core only", tone: "ok", tip: strings["test.results.percore"] })
+    { glyph: "✓", text: "40 min", note: "per-core untested", notes: ["per-core untested"], tone: "ok", tip: strings["test.results.percore"] })
   assert.equal(T.resultCell(row({ passed: true, seconds: 2400, kind: "cpu-per-core" }, co), w).note, "", "the per-core pass itself: no words")
-  assert.deepEqual(T.resultCell(row({ passed: false, errors: 3, seconds: 1800 }), w), { glyph: "✗", text: "3 errors", note: "", tone: "urgent", tip: "" })
+  assert.deepEqual(T.resultCell(row({ passed: false, errors: 3, seconds: 1800 }), w), { glyph: "✗", text: "3 errors", note: "", notes: [], tone: "urgent", tip: "" })
   assert.equal(T.resultCell(row({ passed: false, errors: 1, seconds: 1800 }), w).text, "1 error")
-  assert.deepEqual(T.resultCell(row({ passed: false, errors: 0, seconds: 120 }), w), { glyph: "✗", text: "2 min", note: "", tone: "urgent", tip: "" }, "the watchdog stepped in")
+  assert.deepEqual(T.resultCell(row({ passed: false, errors: 0, seconds: 120 }), w), { glyph: "✗", text: "2 min", note: "", notes: [], tone: "urgent", tip: "" }, "the watchdog stepped in")
   // The live record: co-test's CPU and GPU cells read alike (both ✓, both "short").
   const live = { time: 1000, active: "performance", profiles: [{ name: "co-test", risky: true, tune: co,
     cpu_test: { passed: true, errors: 0, seconds: 120.3, time: 100 }, gpu_test: { passed: true, errors: 0, seconds: 60.06, time: 180 } }] }
   const line = T.resultsTable(live, "performance")[0]
   assert.deepEqual([line.cpu, line.gpu].map(r => { const c = T.resultCell(r, w); return [c.glyph, c.text, c.note].join(" ") }),
-    ["✓ 2 min short · all-core only", "✓ 1 min short"])
+    ["✓ 2 min short · per-core untested", "✓ 1 min short"])
+  // The page: the last words on a line of their own when the column is too narrow; real gutters between columns.
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
+  assert.match(page, /readonly property bool wrapNote: notes\.length > 1 && fullWidth > width/)
+  assert.match(page, /readonly property real gutter: Style\.space\(20\)/)
+  assert.match(page, /colWidth: gpuX - cpuX - gutter/)
 })
 
 test("doneHeadline: every pass its ✓ and length; a short one the dim word", () => {
@@ -51,13 +59,26 @@ test("doneHeadline: every pass its ✓ and length; a short one the dim word", ()
   assert.equal(strings["test.clean"], undefined, "'no errors' went: the ✓ says it")
 })
 
-test("Results heads its table: 'Results · risky profiles', Profile | CPU | GPU | last run; a safe active profile says so", () => {
+test("Results heads its table: 'Results · risky profiles', Profile | CPU | GPU | last run; a safe active profile needs no test, the memory after it", () => {
   assert.equal(strings["test.results"], "Results · risky profiles")
   assert.equal(strings["test.results.profile"], "Profile")
   assert.equal(strings["test.results.last"], "last run")
-  assert.equal(strings["test.safe"].replace("%1", "Perf"), "Perf is safe — no test needed")
+  const w = { safe: strings["test.safe"], untested: strings["test.safe.mem.untested"], partial: strings["test.safe.mem.partial"],
+    failed: strings["test.safe.mem.failed"], at: strings["test.safe.mem.at"] }
+  const mem = (state, extra) => ({ mem: { mts: 6400, verdict: { state }, ...extra } })
+  const rec = { test: { passed: true, mts: 6400, seconds: 1800, time: 1 } }
+  // Never a false all-clear, never the word "safe".
+  assert.equal(T.safeCaption(mem("untested"), "Perf", w), "Perf needs no test · memory untested at 6400 MT/s")
+  assert.equal(T.safeCaption(mem("partial", rec), "Perf", w), "Perf needs no test · memory partly tested at 6400 MT/s")
+  assert.equal(T.safeCaption(mem("failed", rec), "Perf", w), "Perf needs no test · memory ✗ failed at 6400 MT/s")
+  assert.equal(T.safeCaption(mem("passed", rec), "Perf", w), "Perf needs no test", "the memory passed: nothing more")
+  assert.equal(T.safeCaption({}, "Perf", w), "Perf needs no test · memory untested", "the speed unknown: left out")
+  assert.equal(T.safeCaption(null, "Eco"), "Eco needs no test · memory untested")
+  assert.ok(!/safe/.test(T.safeCaption(mem("untested"), "Perf", w)))
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
-  for (const k of ["test.results.profile", "test.results.cpu", "test.results.gpu", "test.results.last", "test.safe", "test.results.allcore", "test.results.short.tip"])
+  assert.match(page, /T\.safeCaption\(page\.st, page\.shownProfileLabel,/)
+  for (const k of ["test.results.profile", "test.results.cpu", "test.results.gpu", "test.results.last", "test.safe", "test.safe.mem.untested",
+    "test.safe.mem.partial", "test.safe.mem.failed", "test.safe.mem.at", "test.results.percore.untested", "test.results.untested", "test.results.short.tip"])
     assert.ok(page.includes('t("' + k + '")'), k)
   assert.match(page, /readonly property bool activeListed: results\.some/)
 })
@@ -78,11 +99,19 @@ test("memTestPlan: the daemon's sizing (70 % of available, a 2 GiB or 1/8 margin
   assert.match(page, /t\("test\.mem\.plan"\)/)
 })
 
-test("each test's one sentence names its workload", () => {
-  assert.match(strings["test.about.cpu"], /AVX-512.*AVX2.*FMA.*integer.*memory blocks/)
-  assert.match(strings["test.about.cpu"], /checked/)
-  assert.match(strings["test.about.cpu-per-core"], /light SSE FFT and integer bursts with idle gaps/)
-  assert.match(strings["test.about.gpu"], /compute kernel/)
-  assert.match(strings["test.about.mem"], /own-address, walking-bit, random and moving-inversion patterns/)
-  for (const k of T.KINDS) assert.equal((strings["test.about." + k].match(/\. [A-Z]/g) || []).length, 0, k + ": one sentence")
+test("each test's one dim line says what it does; its tooltip names the workload", () => {
+  assert.match(strings["test.about.cpu"], /checked bit for bit/)
+  assert.match(strings["test.about.cpu.tip"], /AVX-512.*AVX2.*FMA.*integer.*memory blocks/)
+  assert.match(strings["test.about.cpu-per-core.tip"], /light SSE FFT and integer bursts with idle gaps/)
+  assert.match(strings["test.about.gpu.tip"], /compute kernel/)
+  assert.match(strings["test.about.mem.tip"], /own-address, walking-bit, random and moving-inversion patterns/)
+  for (const k of T.KINDS) {
+    const line = strings["test.about." + k]
+    assert.ok(line.length <= 56, k + ": one short line (" + line.length + ")")
+    assert.ok(!/[,;.]/.test(line), k + ": '·' between facts, no commas")
+    assert.equal((strings["test.about." + k + ".tip"].match(/\. [A-Z]/g) || []).length, 0, k + ": the tooltip one sentence")
+  }
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
+  assert.match(page, /id: aboutText[\s\S]{0,200}maximumLineCount: 1[\s\S]{0,200}color: page\.dim/, "one dim line")
+  assert.match(page, /t\("test\.about\." \+ page\.kind \+ "\.tip"\)/, "the full description is its tooltip")
 })

@@ -366,7 +366,7 @@ function profileEntry(st, name) {
 //
 // Home's dominant element: one row per profile, the built-ins then the
 // owner's own ("Yours"), each saying what it does ("full speed · Cool
-// curve") and where it stands ("✓ active", "risky · untested"). A click
+// curve") and where it stands ("active", "risky · untested"). A click
 // applies (rowAction).
 
 // A profile's recorded stability tests (its cpu_test / gpu_test, one per
@@ -549,7 +549,7 @@ function homeLabel(name) {
 //                       (profileEffect)
 //   state               the right-hand words, [{text, kind}] (kind
 //                       "active" accent, "fault" urgent, "" dim):
-//                         the active one          "✓ active"
+//                         the active one          "active"
 //                         a risky one             "risky · untested",
 //                                                 "risky · ✓ 2 min short",
 //                                                 "risky · ✓ 30 min",
@@ -734,83 +734,79 @@ function activeTestSummary(st) {
   return { parts: parts.concat(when()), tip: tip, state: "pass" }
 }
 
-// Home's Stability test line: the last result in a few words, on the
-// line's right as Segments parts (figures mono, words sans), whichever
-// profile it was on: {parts, tip, state: "none" | "untested" | "pass" |
-// "fail"}. Only profiles that carry test words count (profileTestState:
-// a risky one, or any with a failed run); the active one when it does,
-// else the one with the newest run.
-//   "co-test ✓ GPU 1 min short · 21 h ago"   the newest run passed: its
-//                                            part, length, "short" under
-//                                            30 min, how long ago
-//   "co-test ✓ all-core 2 min short · 2 h ago"  a Curve Optimizer
-//                                            profile's CPU run says which
-//                                            (all-core / per-core)
-//   "Max ✓ CPU 40 min · 3 d ago"
-//   "co-test ✗ CPU failed · 2 h ago"         a failed run on the profile
-//                                            wins over its passes (a real
-//                                            fault), in urgent
-//   "Max untested"                           the active risky profile has
-//                                            no run on record
-// Nothing ("none") when no such profile has a run and the active one is
-// safe. `tip` is that profile's full record, one fact a line
-// (activeTestLine's text and hint: "co-test passed CPU 2 min and GPU 1
-// min · 21 h ago\nPer-core untested").
-function homeTestSummary(st) {
+// Home's Stability test line: the ACTIVE profile's test state in a few
+// words, on the line's right as Segments parts (figures mono, words sans):
+// {parts, tip, state: "safe" | "untested" | "partial" | "pass" | "fail" |
+// "none"}. A risky profile (or one with a failed run: profileTestState)
+// reads its own verdict after its name:
+//   "co-test · per-core untested"        sets Curve Optimizer, no per-core
+//                                        run passed
+//   "Max · untested"                     no run on record
+//   "Max · ✓ 30 min · 2 h ago"           the longest passed run, "short"
+//                                        under 30 min, how long ago the
+//                                        newest ran
+//   "co-test · ✗ all-core failed · 2 h ago"   a failed run wins, in
+//                                        urgent (on any profile: a real
+//                                        fault)
+// A safe one needs no test, and the machine's memory test (a BIOS
+// setting, lib/test.js memVerdict: `memState` "" untested, "partial",
+// "pass", "fail") follows it unless it passed, so the line never reads as
+// an all-clear it is not:
+//   "Perf: no test needed · memory untested"
+//   "Perf: no test needed"               the memory test passed
+//   "Perf: no test needed · memory ✗ failed"   (urgent)
+// `t` the panel's strings (home.stability.*; the keys stand in without
+// it). `tip` the full record (activeTestLine's text and hint) for a
+// risky one. Nothing ("none") without an active profile it knows.
+function homeTestSummary(st, t, memState) {
   var none = { parts: [], tip: "", state: "none" }
-  if (!st) return none
-  var newestOf = function(list) {
-    var best = null
-    list.forEach(function(t) { if (best === null || (t.time !== null && (best.time === null || t.time > best.time))) best = t })
-    return best
+  var p = st ? profileEntry(st, st.active) : null
+  if (!p) return none
+  var tt = typeof t === "function" ? t : function(k) { return k }
+  var w = function(k) { return String(tt(k)) }
+  var label = homeLabel(p.name)
+  var s = profileTestState(p)
+  if (!s) {
+    var parts = [[w("home.stability.safe").replace("%1", label), "w"]]
+    var m = memState === undefined || memState === null ? "" : String(memState)
+    if (m !== "pass") {
+      var memWord = m === "fail" ? w("home.stability.mem.failed") : m === "partial" ? w("home.stability.mem.partial") : w("home.stability.mem.untested")
+      parts.push(["·", "w"], [memWord, m === "fail" ? "u" : "w"])
+    }
+    return { parts: parts, tip: "", state: "safe" }
   }
-  var active = profileEntry(st, st.active)
-  var p = profileTestState(active) ? active : null
-  if (p === null) {
-    var newest = null
-    var profiles = Array.isArray(st.profiles) ? st.profiles : []
-    profiles.forEach(function(q) {
-      if (!q || !profileTestState(q)) return
-      var t = newestOf(profileTests(q))
-      // (a run of unknown age counts, as the oldest)
-      if (t !== null && (newest === null || (t.time !== null && (newest.time === null || t.time > newest.time)))) newest = { time: t.time, profile: q }
-    })
-    if (newest === null) return none
-    p = newest.profile
-  }
-  // The full record, as the line under the old grid said it.
-  var on = {}
-  for (var k in st) on[k] = st[k]
-  on.active = p.name
-  var line = activeTestLine(on)
+  var line = activeTestLine(st)
   var tip = [line.text, line.hint].filter(function(x) { return x !== "" }).join("\n")
-  var parts = [[homeLabel(p.name), "w"]]
+  var head = [[label, "w"], ["·", "w"]]
+  if (s.state === "untested") return { parts: head.concat([["untested", "w"]]), tip: tip, state: "untested" }
+  if (s.state === "partial") return { parts: head.concat([["per-core untested", "w"]]), tip: tip, state: "partial" }
   var tests = profileTests(p)
-  if (!tests.length) return { parts: parts.concat([["untested", "w"]]), tip: tip, state: "untested" }
-  var failed = tests.filter(function(t) { return !t.passed })
-  var run = newestOf(failed.length ? failed : tests)
-  var word = setsCo(p) && run.kind === "cpu" ? (run.perCore ? "per-core" : "all-core") : TEST_KIND_WORDS[run.kind]
-  var a = run.time !== null ? ago(run.time, st.time) : ""
+  var newest = null
+  tests.forEach(function(x) { if (x.time !== null && (newest === null || x.time > newest)) newest = x.time })
+  var a = newest !== null ? ago(newest, st.time) : ""
   var when = a !== "" ? [["·", "w"]].concat(figureParts(a, "w")) : []
-  if (!run.passed) return { parts: parts.concat([["✗ " + word + " failed", "u"]], when), tip: tip, state: "fail" }
-  var d = fmtDuration(run.seconds)
-  parts = parts.concat([["✓", "f"], [word, "w"]], d !== "" ? figureParts(d, "w") : [])
-  if (run.seconds === null || run.seconds < SHORT_TEST_SECONDS) parts.push(["short", "w"])
-  return { parts: parts.concat(when), tip: tip, state: "pass" }
+  if (s.state === "fail") {
+    var f = s.failed
+    var word = setsCo(p) && f.kind === "cpu" ? (f.perCore ? "per-core" : "all-core") : TEST_KIND_WORDS[f.kind]
+    return { parts: head.concat([["✗ " + word + " failed", "u"]], when), tip: tip, state: "fail" }
+  }
+  var d = fmtDuration(s.seconds)
+  var out = head.concat([["✓", "f"]], d !== "" ? figureParts(d, "w") : [])
+  if (s.seconds === null || s.seconds < SHORT_TEST_SECONDS) out.push(["short", "w"])
+  return { parts: out.concat(when), tip: tip, state: "pass" }
 }
 
 // Home's header, above the profile list: the one plain sentence on where the
 // panel stands, as Segments parts (the profile's name in fg). One word for
-// the profile in force, "active" (as its row says), and one for
-// the rules, "Automation" (as Home's Safety line says):
-//   "Perf active · Automation off"            (a safe profile: no test words)
-//   "Max active · not kept · untested · Automation → Max"
-//   "Max active · reverting in 14 s · untested · Automation off"  (Keep window)
-//   "co-test active · kept · per-core untested · Automation on"
+// the profile in force, "active" (as its row says):
+//   "Perf active"                          (a safe profile: no test words)
+//   "Max active · not kept · untested"
+//   "Max active · reverting in 14 s · untested"   (Keep window)
+//   "co-test active · kept · per-core untested"
 // Kept or not only for a risky profile (a safe one has no Keep window);
-// the test state is activeTestSummary's without its age; the automation
-// words home.state.auto.* (`t` the panel's strings). {parts: []} without
-// a status or an active profile it knows.
+// the test state is activeTestSummary's without its age. The automation
+// is the Safety line's ("Automation off"), not the header's. {parts: []}
+// without a status or an active profile it knows.
 function homeState(st, t) {
   var p = st ? profileEntry(st, st.active) : null
   if (!p) return { parts: [] }
@@ -824,22 +820,18 @@ function homeState(st, t) {
   var test = activeTestSummary(st).parts.slice(1)
   for (var i = 0; i < test.length; i++) if (test[i][0] === "·") { test = test.slice(0, i); break }
   add(test)
-  add([[!st.auto_switch ? String(tt("home.state.auto.off"))
-    : st.auto_profile ? String(tt("home.state.auto.to")).replace("%1", homeLabel(st.auto_profile))
-    : String(tt("home.state.auto.on")), "w"]])
   return { parts: parts }
 }
 
 // homeState's sentence as Home's header lays it out: the profile's name
-// (the title), "active" (accent) after it, the rest of what it says about
-// the profile (`detail`, Segments parts starting with "·": "· kept · ✓ 30
-// min"), and the automation words on the right ("Automation off").
-// {name: "", word: "", detail: [], automation: ""} without an active
+// (the title), "active" (accent) after it, and the rest of what it says
+// about the profile (`detail`, Segments parts starting with "·": "· kept
+// · ✓ 30 min"). {name: "", word: "", detail: []} without an active
 // profile.
 function homeHead(st, t) {
   var p = homeState(st, t).parts
-  if (p.length < 2) return { name: "", word: "", detail: [], automation: "" }
-  return { name: p[0][0], word: p[1][0], detail: p.slice(2, -2), automation: p[p.length - 1][0] }
+  if (p.length < 2) return { name: "", word: "", detail: [] }
+  return { name: p[0][0], word: p[1][0], detail: p.slice(2) }
 }
 
 // "30 min" as Segments parts, each figure its own mono part: [["30",
@@ -981,8 +973,8 @@ function heldUntilReboot(st) {
 // Home's Safety line, a door to the Safety page (`t`/`tn` are strings.t /
 // strings.tn): {summary, alert}.
 //   summary  the watchdog in the Safety page's words, then the rules as
-//            "Automation: off / N rules" (home.safety.auto.*): "Watchdog
-//            on · Automation: off", "Watchdog off · Automation: 2 rules",
+//            "Automation off" or "Automation: N rules" (home.safety.auto.*): "Watchdog
+//            on · Automation off", "Watchdog off · Automation: 2 rules",
 //            "Watchdog on · Automation: 1 rule → Max" (a rule's profile in
 //            force), "Automation: no rules" (switched on, nothing to
 //            switch); the watchdog part only from a daemon that reports one
@@ -1108,11 +1100,8 @@ function cpuTierClocks(st) {
   return out
 }
 
-// CPU: the package temperature, then its draw, against the PPT limit in
-// force only when that is a real limit, "17 / 120 W" (cpuChartRefs, the
-// CPU chart's PPT line: the active profile's limit, else what the SMU
-// reports or the stock it read); against AMD's spec figure, which nothing
-// read back, the draw alone, "17 W". Then the clock. On a hybrid
+// CPU: the package temperature, then its draw, bare ("17 W", as the GPU
+// card's: the limit is the CPU page's). Then the clock. On a hybrid
 // part each core type's clock is a line of its own under the figure
 // (`sub`, cpuTierClocks: "52 °C  17 W" over "Zen 4 5087 · Zen 4c
 // 3712 MHz"; on one line it would not fit the readout); else the busiest
@@ -1120,10 +1109,7 @@ function cpuTierClocks(st) {
 // CPU page's "busiest core"), "52 °C  17 W  5273 MHz", `sub` [].
 function homeCpu(st) {
   var r = reading(st, "cpu")
-  var p = r ? profileEntry(st, st.active) : null
-  var refs = r ? cpuChartRefs(st, p ? p.tune : null) : null
-  var ppt = refs && !refs.pptSpec ? refs.ppt : null
-  var draw = [r ? r.package_w : null, ppt !== null && ppt > 0 ? [ppt, "W"] : "W"]
+  var draw = [r ? r.package_w : null, "W"]
   var tiers = cpuTierClocks(st)
   if (tiers.length) {
     var out = readout(r ? r.temp : null, "°C", [draw])
@@ -1135,10 +1121,8 @@ function homeCpu(st) {
   return readout(r ? r.temp : null, "°C", [draw, [busiest, "MHz"]])
 }
 
-// GPU: temperature and board power against the PL1 in force (the knobs'
-// power_w, as the GPU page's power limit reads it), "51 °C  43 / 150 W"
-// as the CPU's draw against its PPT (the draw alone without a limit), and
-// under them (`sub`, as the CPU's clocks) the clock and the memory's
+// GPU: temperature and board power, bare as the CPU's draw ("51 °C
+// 43 W": the power limit is the GPU page's), and under them (`sub`, as the CPU's clocks) the clock and the memory's
 // temperature: "700 MHz · mem 52 °C" ("VRAM" means VRAM usage only, the
 // Memory readout's bar). xe reports act_mhz 0 while the GT sleeps in rc6,
 // which reads `idleText` ("idle") instead of a clock; a reading without
@@ -1149,8 +1133,7 @@ function homeGpu(st, idleText) {
   var r = g ? g.reading : null
   var mhz = r ? num(r.act_mhz) : null
   var vram = r ? num(r.vram_temp) : null
-  var pl1 = g && g.knobs ? num(g.knobs.power_w) : null
-  var out = readout(r ? r.temp : null, "°C", [[r ? r.power_w : null, pl1 !== null && pl1 > 0 ? [pl1, "W"] : "W"]])
+  var out = readout(r ? r.temp : null, "°C", [[r ? r.power_w : null, "W"]])
   var sub = []
   if (mhz === 0) sub.push([idleText || "idle", "w"])
   else if (mhz !== null) sub.push([fmt(mhz, 0), "n"], ["MHz", "w"])
