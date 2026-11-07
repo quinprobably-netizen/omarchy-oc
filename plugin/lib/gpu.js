@@ -606,18 +606,6 @@ function throttleTip(st) {
 // in fg, n figure, h hint, u urgent, a accent: a value off stock (the
 // Section shows the stock one in its tooltip).
 
-// The header's corner figure, temperature then board power: [["40","n"],
-// ["°C","w"],["  42","n"],["W","w"]]; either alone; [] with neither.
-function figure(st) {
-  var r = reading(st)
-  var t = r ? num(r.temp) : null
-  var w = r ? num(r.power_w) : null
-  var out = []
-  if (t !== null) out.push([fmt(t, 0), "n"], ["°C", "w"])
-  if (w !== null) out.push([(out.length ? "  " : "") + fmt(w, 0), "n"], ["W", "w"])
-  return out
-}
-
 // A changed value says what it was, right after it while the summary
 // stays short (lib/cpu.js fitWas, the same rule: this file has no
 // imports): "PL1 190 W (stock 150)"; past `budget` characters the
@@ -774,10 +762,12 @@ function throttleHeader(throttle, onText) {
 // The GPU chart's three strips (components/LiveStrip.qml), in
 // Model.cpuStrips' shape: Clock against the max clock in force (rp0
 // without one), "700 MHz / 2400 max" ("idle" while the GT sleeps, rc6
-// blips held as chartSeries does); Temp, the GPU and its memory as two
-// lines against the watchdog's trip, "41 · 50 °C / 100 trip"; Power
-// against PL1, "42 W / 150 PL1". `hold` chart.js holdBlips; `words`
-// {clock, temp, power, max "max", trip "trip", pl1 "PL1", idle "idle"}.
+// blips held as chartSeries does); Temp, the GPU's line against the
+// watchdog's trip with its memory in the readout only, as Home's card
+// names it: "41 °C · mem 50 °C / 100 trip" (values2 carries the memory
+// for a past sample's readout, `line2` false: not drawn); Power against
+// PL1, "42 W / 150 PL1". `hold` chart.js holdBlips; `words` {clock, temp,
+// power, max "max", trip "trip", pl1 "PL1", idle "idle", mem "mem"}.
 function strips(st, hold, words) {
   var w = words || {}
   var k = knobs(st)
@@ -792,15 +782,17 @@ function strips(st, hold, words) {
   var trip = tripC(st)
   var lt = last(temp), lv = last(vram), lw = last(watts)
   var tempNow = []
-  if (lt !== null) tempNow.push([fmt(lt, 0), "n"])
-  if (lv !== null) { if (tempNow.length) tempNow.push(["·", "w"]); tempNow.push([fmt(lv, 0), "n"]) }
-  if (tempNow.length) tempNow.push(["°C", "w"])
+  if (lt !== null) tempNow.push([fmt(lt, 0), "n"], ["°C", "w"])
+  if (lv !== null) {
+    if (tempNow.length) tempNow.push(["·", "w"])
+    tempNow.push([w.mem || "mem", "w"], [fmt(lv, 0), "n"], ["°C", "w"])
+  }
   return [
     { key: "clock", label: w.clock || "Clock", values: mhz, values2: [], max: clockLimit * CHART_RATIO, limitAt: clockLimit,
       hot: false, unit: "MHz",
       now: lastMhz === null ? [] : lastMhz === 0 ? [[w.idle || "idle", "w"]] : [[fmt(lastMhz, 0), "n"], ["MHz", "w"]],
       lim: [["/", "w"], [fmt(clockLimit, 0), "n"], [w.max || "max", "w"]] },
-    { key: "temp", label: w.temp || "Temp", values: temp, values2: vram,
+    { key: "temp", label: w.temp || "Temp", values: temp, values2: vram, line2: false, names: ["", w.mem || "mem"], unitEach: true,
       max: (trip !== null ? trip : TEMP_MAX_C / CHART_RATIO) * CHART_RATIO, limitAt: trip, hot: isHot(st, temp), unit: "°C",
       now: tempNow, lim: trip !== null ? [["/", "w"], [fmt(trip, 0), "n"], [w.trip || "trip", "w"]] : [] },
     { key: "power", label: w.power || "Power", values: watts, values2: [],
@@ -856,9 +848,10 @@ function clientsHint(st, info, count, words) {
   return out
 }
 
-// The legend row's right end: the core voltage and how busy the GPU is,
-// "0.65 V · busy 39 %" as parts; [] with neither.
-function stripExtra(st, busyWord) {
+// The legend row's right end: the core voltage and how much of the time
+// the GPU is awake (out of RC6), "0.65 V · awake 39 %" as parts; [] with
+// neither.
+function stripExtra(st, awakeWord) {
   var r = reading(st)
   var out = []
   var mv = r ? num(r.voltage_mv) : null
@@ -866,7 +859,7 @@ function stripExtra(st, busyWord) {
   var busy = r ? num(r.busy) : null
   if (busy !== null) {
     if (out.length) out.push(["·", "w"])
-    out.push([busyWord || "busy", "w"], [fmt(busy, 0), "n"], ["%", "w"])
+    out.push([awakeWord || "awake", "w"], [fmt(busy, 0), "n"], ["%", "w"])
   }
   return out
 }
@@ -875,7 +868,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     strips: strips, stripExtra: stripExtra, readout: readout, clientsHint: clientsHint,
     SUMMARY_CHARS: SUMMARY_CHARS, wasPart: wasPart, fitWas: fitWas,
-    figure: figure, limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary, throttleHeader: throttleHeader,
+    limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary, throttleHeader: throttleHeader,
     limitOff: limitOff, limitsChanged: limitsChanged, limitsStockText: limitsStockText, stockKnobs: stockKnobs,
     STOCK_PROFILE: STOCK_PROFILE, stockProfile: stockProfile, profileChanged: profileChanged, profileLabel: profileLabel,
     CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, shareOf: shareOf, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,

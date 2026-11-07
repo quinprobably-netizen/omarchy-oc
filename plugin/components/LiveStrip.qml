@@ -1,23 +1,31 @@
 import QtQuick
+import QtQuick.Controls
 import qs.Commons
 import "../lib/chart.js" as ChartLib
 
-// One strip of the CPU and GPU pages' live chart, on one line:
+// One strip of the CPU and GPU pages' live chart:
 //
-//   Clock  ‾‾\_/‾‾‾‾‾\__/‾‾‾ - - - - - -   3626 · 2904 MHz
+//   Clock  ‾‾\_/‾‾‾‾‾\__/‾‾‾ - - - -   Zen 4 3626 · Zen 4c 2904 MHz
+//                                                         / 5273 max
 //
-// the reading's name (sans, dim), its trace over the pushed history (a
-// neutral line on a faint fill; `values2` a second, dimmer line: the other
-// core tier, the GPU's memory), the limit in force as a dashed line, and
-// on the right the reading now (`now`, Segments parts: figures mono in
-// fg, urgent while `hot`) with the limit after it (`lim`, "/ 95 limit",
-// fainter). The scale runs from 0 to `max`.
+// the reading's name (sans, dim; `tip` a tooltip on it), its trace over
+// the pushed history (a neutral line on a faint fill; `values2` a second,
+// dimmer line, dashed while `dash2`: the Zen 4c tier; `line2: false` keeps
+// values2 for the readout only, the GPU's memory), the limit in force as
+// a dashed line, and on the right the reading now (`now`, Segments parts:
+// figures mono in fg, urgent while `hot`) with the limit under it (`lim`,
+// "/ 95 limit", smaller and fainter), both right-aligned. The scale runs
+// from 0 to `max`.
 //
 // Hover (or the page's keyboard cursor on the chart, `cursorIndex`) reads
 // a past sample: a hairline at that sample and its value in the readout,
-// with how long ago (`ageText`) in the limit's place. `hovered(index)`
-// reports the sample under the pointer (−1 on leaving) so every strip of
-// a chart follows the same one.
+// labelled as `now` is (`names` the two values' words, "Zen 4"/"Zen 4c" or
+// ""/"mem"; `unitEach` the unit after each value; `suffix` a word after
+// the unit, "pkg"), with how long ago (`ageText`) in the limit's place.
+// `hovered(index)` reports the sample under the pointer (−1 on leaving) so
+// every strip of a chart follows the same one. `readoutNeed` is the
+// natural width of the wider of `now` and `lim`: the page sizes every
+// strip's `readoutWidth` to the widest, so the plots share one width.
 Item {
   id: strip
 
@@ -31,6 +39,12 @@ Item {
   property var lim: []
   property bool hot: false
   property string unit: ""
+  property var names: []
+  property bool unitEach: false
+  property string suffix: ""
+  property bool line2: true
+  property bool dash2: false
+  property string tip: ""
   // The sample to read (−1: the newest, the readout shows `now`).
   property int cursorIndex: -1
   property string ageText: ""
@@ -59,19 +73,39 @@ Item {
     var v = list && i >= 0 && i < list.length ? Number(list[i]) : NaN
     return isFinite(v) ? v : null
   }
-  // The readout for a past sample: "3412 · 2903 MHz" and "45 s ago".
-  readonly property var cursorParts: {
-    if (cursorIndex < 0) return []
-    var a = valueAt(values, cursorIndex), b = valueAt(values2, cursorIndex)
+  // The readout for a past sample, labelled as `now` ("Zen 4 3412 · Zen
+  // 4c 2903 MHz", "41 °C · mem 50 °C", "12 W pkg"), "45 s ago" after it.
+  function sampleParts(a, b, figure) {
+    var nm = names || []
     var out = []
-    if (a !== null) out.push([String(Math.round(a)), "n"])
-    if (b !== null && values2 && values2.length) { if (out.length) out.push(["·", "w"]); out.push([String(Math.round(b)), "n"]) }
-    if (out.length && unit !== "") out.push([unit, "w"])
+    var push = function(name, v) {
+      if (out.length) out.push(["·", "w"])
+      if (name) out.push([String(name), "w"])
+      out.push([figure !== undefined ? figure : String(Math.round(v)), "n"])
+      if (unitEach && unit !== "") out.push([unit, "w"])
+    }
+    if (a !== null) push(nm.length > 0 ? nm[0] : "", a)
+    if (b !== null) push(nm.length > 1 ? nm[1] : "", b)
+    if (out.length && !unitEach && unit !== "") out.push([unit, "w"])
+    if (out.length && suffix !== "") out.push([suffix, "w"])
     if (!out.length) out.push(["—", "w"])
     return out
   }
+  readonly property var cursorParts: {
+    if (cursorIndex < 0) return []
+    var b = values2 && values2.length ? valueAt(values2, cursorIndex) : null
+    return sampleParts(valueAt(values, cursorIndex), b)
+  }
+  // The widest a sample's readout gets: every figure as wide as the
+  // scale's top ("8888"), so neither a reading growing a digit nor a
+  // hovered sample outgrows the room the page gave it.
+  readonly property var widestParts: sampleParts(values && values.length ? 0 : null, values2 && values2.length ? 0 : null,
+    String(Math.round(Math.max(1, Number(max) || 1))).replace(/\d/g, "8"))
+  // The readout's natural width (`now` over `lim`, and the widest sample),
+  // for the page.
+  readonly property real readoutNeed: Math.max(nowMeasure.naturalWidth, limMeasure.naturalWidth, widestMeasure.naturalWidth)
 
-  implicitHeight: Style.space(28)
+  implicitHeight: Style.space(34)
 
   Text {
     anchors.verticalCenter: parent.verticalCenter
@@ -82,6 +116,10 @@ Item {
     color: strip.root.dim
     font.family: strip.root.sansFamily
     font.pixelSize: strip.root.typeSmall
+    HoverHandler { id: labelHover; enabled: strip.tip !== "" }
+    ToolTip.visible: labelHover.hovered && strip.tip !== ""
+    ToolTip.delay: 400
+    ToolTip.text: strip.tip
   }
 
   Item {
@@ -96,7 +134,7 @@ Item {
       anchors.fill: parent
       renderTarget: Canvas.Image
       // Repaint on any input change.
-      readonly property var inputs: [strip.values, strip.values2, strip.max, strip.limitAt, strip.mark, strip.mark2, width, height]
+      readonly property var inputs: [strip.values, strip.values2, strip.line2, strip.dash2, strip.max, strip.limitAt, strip.mark, strip.mark2, width, height]
       onInputsChanged: requestPaint()
       onPaint: {
         var g = getContext("2d")
@@ -107,7 +145,7 @@ Item {
         function yOf(v) { return h - 1 - Math.max(0, Math.min(1, v / top)) * (h - 3) }
         function xOf(i) { return n <= 1 ? w : i * w / (n - 1) }
         // Unbroken runs of finite samples; a lone sample is a dot.
-        function trace(raw, color, fill) {
+        function trace(raw, color, fill, dash) {
           if (!raw || raw.length === 0) return
           // Gaps of a sample or two are bridged (a missed sensor read).
           var list = ChartLib.bridge(raw, 2)
@@ -132,12 +170,14 @@ Item {
               g.strokeStyle = color
               g.lineWidth = 1.3
               g.lineJoin = "round"
+              g.setLineDash(dash ? [4, 3] : [])
               g.stroke()
+              g.setLineDash([])
             }
           }
         }
         trace(strip.values, strip.mark, true)
-        trace(strip.values2, strip.mark2, false)
+        if (strip.line2) trace(strip.values2, strip.mark2, false, strip.dash2)
         trace(strip.values, strip.mark, false)
         var lim = strip.limitAt === null || strip.limitAt === undefined ? NaN : Number(strip.limitAt)
         if (isFinite(lim)) {
@@ -177,19 +217,27 @@ Item {
     }
   }
 
-  Row {
+  // Measures only: `now` and `lim` as they read at rest.
+  Segments { id: nowMeasure; visible: false; root: strip.root; size: strip.root.typeBody; parts: strip.partsOf(strip.now) }
+  Segments { id: limMeasure; visible: false; root: strip.root; size: strip.root.typeSmall; parts: strip.partsOf(strip.lim) }
+  Segments { id: widestMeasure; visible: false; root: strip.root; size: strip.root.typeBody; parts: strip.widestParts }
+
+  // The reading over its limit, right-aligned: two short lines instead of
+  // one long one, so the labelled readouts leave the plot its width.
+  Column {
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
-    spacing: Style.space(4)
+    spacing: 0
     Segments {
       id: nowText
+      anchors.right: parent.right
       root: strip.root
       size: strip.root.typeBody
       parts: strip.cursorIndex >= 0 ? strip.cursorParts : strip.partsOf(strip.now)
       numberColor: strip.hot && strip.cursorIndex < 0 ? strip.root.urgent : strip.root.fg
     }
     Segments {
-      anchors.baseline: nowText.baseline
+      anchors.right: parent.right
       root: strip.root
       size: strip.root.typeSmall
       parts: strip.cursorIndex >= 0 ? (strip.ageText !== "" ? [[strip.ageText, "h"]] : []) : strip.partsOf(strip.lim)

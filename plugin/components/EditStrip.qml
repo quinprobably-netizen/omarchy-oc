@@ -8,7 +8,7 @@ import "../lib/tokens.js" as Tokens
 // The CPU and GPU pages' subtitle, one line under the title: the part,
 // what is active and where an edit goes (lib/cpu.js headerNote):
 //
-//   Ryzen 5 8500G · Perf active · an edit saves a copy as Custom
+//   Ryzen 5 8500G · Perf active · edits save a copy as Custom
 //   Ryzen 5 8500G · Custom active · Perf + 1 change
 //   Ryzen 5 8500G · Perf active · 1 change waiting for Apply
 //   Ryzen 5 8500G · co-test active · edits save to it · 󰄬 kept and tested 7 h ago

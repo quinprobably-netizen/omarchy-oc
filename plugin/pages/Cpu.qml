@@ -14,31 +14,33 @@ import "../components"
 // CPU page (the owner's approved mockup, profmock/cpu*.png): everything
 // open on one screen, top to bottom:
 //
-//   CPU                                                   50 °C  23 W
-//   Ryzen 5 8500G · Perf active · an edit saves a copy as Custom
-//   Clock   ~~~~~~~~ - - - -                          3626 · 2904 MHz
-//   Temp    ~~~~~~~~ - - - -                          50 °C / 95 limit
-//   Power   ~~~~~~~~ - - - -                          23 W / 88 PPT
-//   ─ Zen 4  ─ Zen 4c  - - limit · last 2 min                Vcore 1.22 V
-//   Power state  (SMT · C-states ▾)        applies now · saves to Custom
+//   CPU
+//   Ryzen 5 8500G · Perf active · edits save a copy as Custom
+//   Clock   ~~~~ - - -        Zen 4 3626 · Zen 4c 2904 MHz / 5273 max
+//   Temp    ~~~~ - - -                             50 °C / 95 limit
+//   Power   ~~~~ - - -                         23 W pkg / 88 PPT spec
+//   last 2 min                                           Vcore 1.22 V
+//   Power state  SMT · C-states ⌄
 //   [driver mode] [governor] [boost]
-//   Clocks                                  applies now · saves to Custom
+//   Clocks
 //   Max Zen 4 / Max Zen 4c / Min sliders
-//   Power limits                       needs Apply · holds until reboot
-//   PPT fast / PPT slow / Temp limit sliders (TDC · EDC ▾)
+//   Power limits  TDC · EDC ⌄          needs Apply · holds until reboot
+//   PPT fast / PPT slow / Temp limit sliders
 //   Curve Optimizer           needs Apply · reverts in 20 s unless kept
 //   [All] Zen 4 [C0][C4] Zen 4c [C1][C2][C3][C5]
 //   Per-core test ›                     CO search ›
-//   ┌ the bottom slot: the last event, or the Apply bar ┐
+//   the bottom slot: the page's last live edit (dim text), or the Apply bar
 //
 // The live chart is always open (LiveStrip; the tier clocks are recorded
 // here per status, lib/live.js); hover or the keyboard cursor on it reads
-// a past sample. A slider off stock is accent with "(stock N)" after its
-// value (a click on that resets it). Rarely touched settings (SMT,
-// C-states, EPP; TDC, EDC, STAPM) sit behind a small disclosure on their
-// section's line, open by themselves while any of them is off stock. The
-// bottom slot (StageBar inPage) sits at the foot of the panel: the last
-// thing that happened at rest, the Apply bar while changes wait.
+// a past sample. A live section says nothing on its line (an edit just
+// applies); a staged one says exactly what Apply leads to. A slider off
+// stock is accent with "(stock N)" after its value (a click on that
+// resets it). Rarely touched settings (SMT, C-states, EPP; TDC, EDC,
+// STAPM) sit behind a disclosure on their section's line, open by
+// themselves while any of them is off stock. The bottom slot (StageBar
+// inPage) sits at the foot of the panel: no box at rest, the Apply bar
+// while changes wait.
 Column {
   id: page
 
@@ -71,7 +73,6 @@ Column {
     co_all: strings.t("cpu.co"), co_core: strings.t("cpu.co.core_field")
   })
   readonly property var stockNotice: Model.smuStockNotice(st, fieldLabels)
-  readonly property var head: Model.cpuHeadline(st)
   readonly property var idleView: Model.cpuIdleView(st)
   readonly property var tiles: Model.coreTiles(st, tune, null, stagedChanges)
   readonly property var testLine: Model.cpuTestSummary(profile ? profile.cpu_test : null)
@@ -82,14 +83,29 @@ Column {
   readonly property bool hasDense: !!(knobs && knobs.has_dense)
   readonly property var readoutWords: ({
     stock: strings.t("cpu.readout.stock"), spec: strings.t("cpu.readout.spec"), was: strings.t("cpu.readout.was"),
-    held: strings.t("cpu.readout.held"), heldOwn: strings.t("cpu.readout.held_own") })
-  readonly property real readoutWidth: Style.space(170)
-  // What a change does, said on each section's line (lib/cpu.js editHint).
+    held: strings.t("cpu.readout.held"), heldOwn: strings.t("cpu.readout.held_own"),
+    firmwareMax: strings.t("cpu.readout.firmware_max") })
+  // The sliders' value column: every row's figure right-aligned in the
+  // widest figure, the column as wide as the widest row needs (each row's
+  // own tail or the "(stock N)" an edit would bring), so the tracks run up
+  // to it and end together (components/LimitSlider.qml).
+  readonly property var sliderItems: clockItems.concat(limitItems)
+  readonly property real figureColumn: {
+    var w = 0
+    for (var i = 0; i < sliderItems.length; i++) if (sliderItems[i]) w = Math.max(w, sliderItems[i].figureNeed)
+    return Math.ceil(w)
+  }
+  readonly property real readoutWidth: {
+    var w = 0
+    for (var i = 0; i < sliderItems.length; i++) if (sliderItems[i]) w = Math.max(w, sliderItems[i].restNeed)
+    return Math.max(Style.space(90), Math.ceil(figureColumn + w))
+  }
+  function wasTail(word, value) { return readoutWords.was.arg(word).arg(Model.fmt(value, 0)) }
+  // What a staged change does, said on its section's line (lib/cpu.js
+  // editHint); a live section says nothing: an edit there just applies.
   readonly property string editTarget: CpuLib.editTarget(st, root.active, Model.profileLabel)
   readonly property var hintWords: ({
-    live: strings.t("cpu.hint.live"), liveBare: strings.t("cpu.hint.live_bare"),
     staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
-  readonly property string liveHint: CpuLib.editHint(false, editTarget, null, hintWords)
   readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
   // A power limit the firmware can't report back holds until reboot,
   // whatever Keep or Revert does (the owner's correction).
@@ -126,14 +142,27 @@ Column {
   }
   readonly property var strips: Model.cpuStrips(st, tune, tierSeries, {
     clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
-    limit: strings.t("cpu.chart.limit"), ppt: strings.t("cpu.chart.ppt") })
+    limit: strings.t("cpu.chart.limit"), ppt: strings.t("cpu.chart.ppt"), max: strings.t("gpu.chart.max"),
+    fast: strings.t("cpu.chart.fast"), dense: strings.t("cpu.chart.dense"), pkg: strings.t("cpu.chart.pkg"),
+    spec: strings.t("cpu.readout.spec") })
+  // Every strip's readout as wide as the widest one's: the plots share one
+  // width and one time axis.
+  readonly property real chartReadout: {
+    void stripRepeater.count
+    var w = 0
+    for (var i = 0; i < stripRepeater.count; i++) {
+      var s = stripRepeater.itemAt(i)
+      if (s) w = Math.max(w, s.readoutNeed)
+    }
+    return Math.max(Style.space(120), Math.ceil(w) + Style.space(12))
+  }
   // The sample being read (hover or the keyboard), −1 for now.
   property int chartCursor: -1
   readonly property real chartTick: ChartLib.historyTick(st ? st.history : null)
 
   // ---- the bottom slot ----
   property var lastEdit: Live.edit()
-  readonly property string restText: CpuLib.slotText(lastEdit, st ? st.message : "", Model.daemonMessage(st, st ? st.message : ""))
+  readonly property string restText: CpuLib.slotText(lastEdit, st ? st.message : "")
   readonly property var editLabels: ({
     "cpu.max_mhz": hasDense ? strings.t("cpu.clock.max_fast") : strings.t("cpu.clock.max"),
     "cpu.max_mhz_dense": strings.t("cpu.clock.max_dense"), "cpu.min_mhz": strings.t("cpu.clock.min"),
@@ -174,6 +203,7 @@ Column {
   function applyStaged() {
     Live.setEdit(null)
     lastEdit = null
+    applying = true
     root.applyStaged()
   }
 
@@ -259,11 +289,17 @@ Column {
 
   spacing: 0
 
-  // The daemon's message is the bottom slot's at rest: the panel's toast
-  // at the foot would only cover the slot with the same words.
+  // The panel's toast at the foot would cover the bottom slot while it
+  // speaks (the page's own edit, or the Apply bar); otherwise the daemon's
+  // message toasts as on every page, an Apply's own result included.
+  property bool applying: false
   Connections {
     target: page.root
-    function onToastTextChanged() { if (page.root.toastText !== "") Qt.callLater(page.root.dropToast) }
+    function onToastTextChanged() {
+      if (page.root.toastText !== "" && (page.restText !== "" || (Model.stagedCount(page.root.staged) > 0 && !page.applying)))
+        Qt.callLater(page.root.dropToast)
+    }
+    function onStagedChanged() { page.applying = false }
   }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
@@ -291,7 +327,8 @@ Column {
   }
 
   // ---- small parts ----
-  // "SMT · C-states ▾": a dim link that opens a section's rarer settings.
+  // "SMT · C-states ⌄": a control (fg, with its chevron) that opens a
+  // section's rarer settings; underlined under the pointer.
   component Disclosure: Item {
     id: dis
     property string text: ""
@@ -309,16 +346,17 @@ Column {
       Text {
         textFormat: Text.PlainText
         text: dis.text
-        color: disMouse.containsMouse || dis.hasCursor ? page.fg : page.root.dim2
+        color: page.fg
         font.family: page.sans
         font.pixelSize: page.noteSize
+        font.underline: disMouse.containsMouse
       }
       Text {
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         // 󰅀 / 󰅃
         text: dis.open ? String.fromCodePoint(0xF0143) : String.fromCodePoint(0xF0140)
-        color: disMouse.containsMouse || dis.hasCursor ? page.fg : page.root.dim2
+        color: page.fg
         font.family: page.fontFamily
         font.pixelSize: page.noteSize
       }
@@ -355,7 +393,8 @@ Column {
     font.pixelSize: page.noteSize
   }
 
-  // One Curve Optimizer cell: "C3   −5" (accent off 0, staged or picked).
+  // One Curve Optimizer cell: "C3   −5" (the value accent off 0 or staged,
+  // "±0" dim at stock; the border accent while changed, staged or picked).
   component CoCell: Rectangle {
     id: cell
     property string key: ""
@@ -399,8 +438,10 @@ Column {
       anchors.rightMargin: Style.space(7)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: CpuLib.fmtCo(cell.value)
-      color: cell.changed || cell.staged ? page.accent : page.fg
+      // "±0" at stock, sitting back as the stepper's does; any other
+      // offset (or a staged one) in the accent.
+      text: Model.fmtCo(cell.value)
+      color: cell.value !== 0 || cell.staged ? page.accent : page.dim
       font.family: page.fontFamily
       font.pixelSize: page.root.typeBody
       font.weight: Font.Medium
@@ -424,29 +465,14 @@ Column {
     width: parent.width
     spacing: 0
 
-    // ---- header: title, temperature and package power; the subtitle ----
-    Item {
+    // ---- header: the title and the subtitle (the temperature and power
+    // are the chart's readouts, not repeated here) ----
+    PageHeader {
+      id: header
+      root: page.root
       width: parent.width
-      implicitHeight: header.implicitHeight
-      PageHeader {
-        id: header
-        root: page.root
-        width: parent.width
-        title: page.strings.t("page.cpu")
-        caption: !page.st ? page.strings.t("overview.offline") : ""
-        valueParts: CpuLib.figure(page.st)
-        valueUrgent: page.head.urgent
-      }
-      // Which sensor the temperature is (Tctl), over the figure only.
-      Item {
-        anchors.right: parent.right
-        width: parent.width * 0.3
-        height: header.topHeight
-        HoverHandler { id: tempHover }
-        Controls.ToolTip.visible: tempHover.hovered && page.head.value !== ""
-        Controls.ToolTip.delay: 400
-        Controls.ToolTip.text: page.strings.t("cpu.temp.tip")
-      }
+      title: page.strings.t("page.cpu")
+      caption: !page.st ? page.strings.t("overview.offline") : ""
     }
     Item { visible: noteStrip.visible; width: 1; height: Style.space(4) }
     EditStrip {
@@ -478,48 +504,42 @@ Column {
         id: chartColumn
         width: parent.width
         Repeater {
+          id: stripRepeater
           model: page.strips
           LiveStrip {
             required property var modelData
             width: chartColumn.width
             root: page.root
             label: modelData.label
+            // Which sensor the temperature is (Tctl).
+            tip: modelData.key === "temp" ? page.strings.t("cpu.temp.tip") : ""
             values: modelData.values
             values2: modelData.values2
+            names: modelData.names || []
+            suffix: modelData.suffix || ""
+            dash2: !!modelData.dash2
             max: modelData.max
             limitAt: modelData.limitAt
             now: modelData.now
             lim: modelData.lim
             hot: modelData.hot
             unit: modelData.unit
-            readoutWidth: page.readoutWidth - Style.space(10)
+            readoutWidth: page.chartReadout
             cursorIndex: page.chartCursor
             ageText: page.chartCursor >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(page.chartCursor, chartBox.count, page.chartTick), "") : ""
             onHovered: function(i) { page.chartCursor = i >= chartBox.count - 1 ? -1 : i }
           }
         }
-        // The legend: each line's name, the dashed limit and the window;
-        // the board's Vcore on the right.
+        // Under the plots: the window they cover; the board's Vcore on the
+        // right. (The readouts name each line: no swatch legend.)
         Item {
           width: parent.width
           implicitHeight: Style.space(16)
-          Row {
+          SegCaption {
             x: Style.space(56)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(5)
-            Repeater {
-              model: page.hasDense ? [[page.strings.t("cpu.chart.fast"), 0.82], [page.strings.t("cpu.chart.dense"), 0.5]] : []
-              Row {
-                required property var modelData
-                spacing: Style.space(5)
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Style.space(10); height: 2; color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, modelData[1]) }
-                SegCaption { text: modelData[0] }
-                Item { width: Style.space(4); height: 1 }
-              }
-            }
-            SegCaption {
-              text: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.chart.window").arg(Model.historySpan(page.st)) : page.strings.t("cpu.chart.window_bare")
-            }
+            visible: text !== ""
+            text: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.chart.window").arg(Model.historySpan(page.st)) : ""
           }
           Segments {
             anchors.right: parent.right
@@ -543,7 +563,6 @@ Column {
       root: page.root
       visible: page.alive
       title: page.strings.t("cpu.state")
-      hint: page.liveHint
       Disclosure {
         id: stateMore
         text: page.eppRow ? page.strings.t("cpu.state.more_epp") : page.strings.t("cpu.state.more")
@@ -690,7 +709,6 @@ Column {
       root: page.root
       visible: page.alive
       title: page.strings.t("cpu.clocks")
-      hint: page.liveHint
       info: page.strings.t("cpu.clocks.info")
     }
     Repeater {
@@ -704,6 +722,8 @@ Column {
         readonly property var view: page.clockViews[modelData.which]
         readonly property var ro: Model.rowReadout(view, "MHz", page.readoutWords)
         readonly property bool failed: page.rowError(view.key) !== ""
+        // At the firmware's own ceiling, above AMD's rating.
+        readonly property bool firmwareMax: ro.kind === "rest" && ro.tail === page.readoutWords.firmwareMax
         // Max Zen 4c only on a hybrid part whose dense cores have a
         // ceiling of their own.
         visible: modelData.which !== "max_dense" || (page.hasDense && view.max < page.clockViews.max.max)
@@ -715,6 +735,8 @@ Column {
         label: modelData.label
         labelWidth: page.root.labelWidth
         readoutWidth: page.readoutWidth
+        figureWidth: page.figureColumn
+        reserveTail: Model.num(view.stock) !== null ? page.wasTail(page.readoutWords.stock, view.stock) : ""
         value: view.value
         stock: view.stock
         from: view.min
@@ -726,7 +748,7 @@ Column {
         unitText: ro.unit
         tail: failed ? page.strings.t("cpu.limit.failed") : ro.tail
         tailKind: failed ? "fail" : ro.kind
-        tailTip: view.spec !== null && view.which !== "min" ? page.strings.t("cpu.readout.driver_tip").arg(Model.fmt(view.spec, 0)) : ""
+        tailTip: firmwareMax && !failed ? page.strings.t("cpu.readout.firmware_max_tip").arg(Model.fmt(view.spec, 0)) : ""
         changed: ro.changed
         resetText: view.set ? page.strings.t("cpu.readout.reset") : ""
         onReset: page.edit(view.key, null)
@@ -791,6 +813,9 @@ Column {
         label: modelData.label
         labelWidth: page.root.labelWidth
         readoutWidth: page.readoutWidth
+        figureWidth: page.figureColumn
+        reserveTail: Model.num(view.stock) !== null
+          ? page.wasTail(view.stockSpec ? page.readoutWords.spec : page.readoutWords.stock, view.stock) : ""
         value: view.value
         stock: view.stock
         from: view.min
@@ -927,7 +952,8 @@ Column {
         from: -50
         to: 30
         clearText: page.strings.t("cpu.co.reset")
-        highlight: Model.stagedHas(page.stagedChanges, page.pickedKey) || (!!page.pickedTile && page.pickedTile.override)
+        // Any offset off 0 (or a staged one) in the accent; "±0" stays dim.
+        highlight: page.pickedValue !== 0 || Model.stagedHas(page.stagedChanges, page.pickedKey)
         warn: Model.coBeyondBios(page.pickedValue)
         hint: coStepper.warn ? page.strings.t("cpu.co.beyond") : ""
         enabled: page.smuOk && page.coPick !== ""

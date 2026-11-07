@@ -51,11 +51,10 @@ test("identity: the part and its cores in words", () => {
   assert.equal(C.identity(null), "")
 })
 
-test("figure: temperature then package power, figures mono", () => {
-  assert.deepEqual(C.figure(status), [["52", "n"], ["°C", "w"], ["  19", "n"], ["W", "w"]])
-  assert.deepEqual(C.figure({ cpu: { reading: { package_w: 7.6 } } }), [["8", "n"], ["W", "w"]])
-  assert.deepEqual(C.figure({ cpu: { reading: { temp: 40 } } }), [["40", "n"], ["°C", "w"]])
-  assert.deepEqual(C.figure(null), [])
+test("no header figure: the temperature and power are the chart's readouts", () => {
+  assert.equal(C.figure, undefined)
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
+  assert.doesNotMatch(src, /valueParts:/, "the CPU header has no corner figure")
 })
 
 test("editStrip: the active profile, where an edit goes, and its verdict; built-ins by label, the owner's names as typed", () => {
@@ -87,30 +86,29 @@ test("editStrip: the active profile, where an edit goes, and its verdict; built-
   // copy as Custom", "co-test is active · edits save to it".
   const strings = require("../i18n/en.json")
   const say = (key, a, t) => C.stripParts(strings[key], a, t).map((p) => p.text).join("")
-  assert.equal(say("cpu.strip.fork", "Perf", "Custom"), "Perf is active · editing saves a copy as Custom")
-  assert.equal(say("cpu.strip.own", "co-test", "co-test"), "co-test is active · edits save to it")
+  assert.equal(say("cpu.strip.fork", "Perf", "Custom"), "Perf active · edits save a copy as Custom")
+  assert.equal(say("cpu.strip.own", "co-test", "co-test"), "co-test active · edits save to it")
   assert.deepEqual(C.stripParts("%1 is active · editing saves a copy as %2", "Perf", "Custom"),
     [{ text: "Perf", name: true }, { text: " is active · editing saves a copy as ", name: false }, { text: "Custom", name: true }])
   assert.deepEqual(C.stripParts("%1 x", "", "T"), [{ text: " x", name: false }], "an empty name is dropped")
 })
 
-test("what a change does: one hint grammar for live and staged sections; where an edit is saved", () => {
+test("what a change does: only the exceptions are said (needs Apply); where an edit is saved", () => {
   const strings = require("../i18n/en.json")
-  const w = { live: strings["cpu.hint.live"], liveBare: strings["cpu.hint.live_bare"],
-    staged: strings["cpu.hint.staged"], stagedBare: strings["cpu.hint.staged_bare"] }
-  assert.equal(C.editHint(false, "Custom", null, w), "applies now · saves to Custom")
-  assert.equal(C.editHint(false, "", null, w), "applies now")
+  const w = { staged: strings["cpu.hint.staged"], stagedBare: strings["cpu.hint.staged_bare"] }
+  assert.equal(strings["cpu.hint.live"], undefined, "a live section says nothing: no 'applies now · saves to Custom'")
+  assert.equal(strings["cpu.hint.staged_held"], "needs Apply · holds until reboot")
   assert.equal(C.editHint(true, "", 20, w), "needs Apply · reverts in 20 s unless kept")
   assert.equal(C.editHint(true, "", null, w), "needs Apply")
   assert.equal(C.editHint(true, "x"), "needs Apply", "the defaults say the same")
   assert.equal(C.editTarget({ ...status, active: "balanced" }, "balanced", M.profileLabel), "Custom", "a built-in forks")
   assert.equal(C.editTarget(status, "co-test", M.profileLabel), "co-test", "the owner's own as typed")
   assert.equal(C.editTarget(status, "nope", M.profileLabel), "")
-  // Every CPU/GPU section that edits says it; no "changes need Apply" left.
+  // Only a staged section says what it does; no "changes need Apply" left.
   const fs = require("fs"), path = require("path")
   for (const f of ["Cpu.qml", "Gpu.qml"]) {
     const src = fs.readFileSync(path.join(__dirname, "../pages", f), "utf8")
-    assert.match(src, /liveHint/, f)
+    assert.doesNotMatch(src, /liveHint|applies now/, f)
     assert.match(src, /stagedHint/, f)
   }
   assert.equal(Object.values(strings).filter((s) => s === "changes need Apply").length, 0)
