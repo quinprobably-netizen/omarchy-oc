@@ -254,12 +254,13 @@ test("overlayFans / fansSettled: a sent fan edit shows at once, until the status
   assert.equal(F.fansSettled(perf, null), true)
 })
 
-test("Home and the tiles say the profile's own curve as such", () => {
-  assert.equal(M.fanEffect({ profile: "performance" }), "Cool fans")
-  assert.equal(M.fanEffect({ profile: "custom", curves: own }), "edited fans")
-  assert.equal(M.fanEffect({ profile: "silent", curves: own }), "Quiet fans", "own curves on file, a preset picked")
+test("Home's rows say the profile's own curve as such: '<Name> curve'", () => {
+  assert.equal(M.fanEffect({ profile: "performance" }), "Cool curve")
+  assert.equal(M.fanEffect({ profile: "custom", curves: own }, "co-test"), "co-test curve", "named after the profile, as fanCurveState")
+  assert.equal(M.fanEffect({ profile: "custom", curves: own }), "Own curve")
+  assert.equal(M.fanEffect({ profile: "silent", curves: own }), "Quiet curve", "own curves on file, a preset picked")
   assert.equal(M.fanEffect(null), "")
-  assert.deepEqual(M.profileEffect({ name: "custom", tune: { cpu: { governor: "performance" }, fans: { profile: "custom", curves: own } } }), ["full speed", "edited fans"])
+  assert.deepEqual(M.profileEffect({ name: "custom", tune: { cpu: { governor: "performance" }, fans: { profile: "custom", curves: own } } }), ["full speed", "Custom curve"])
   assert.equal(M.profileSummary({ name: "custom", tune: { fans: { profile: "custom", curves: own } } }), "own fan curve")
   const st = {
     active: "custom",
