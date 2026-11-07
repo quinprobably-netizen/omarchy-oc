@@ -555,8 +555,8 @@ function profileCrashes(st, name) {
 // One recorded result as the page lists it. `coHint`: an all-core CPU
 // pass on a profile with Curve Optimizer set and no per-core pass
 // (perCoreUntested) says little about the per-core margins, so the page
-// points at the per-core test; the Results cell then reads "all-core
-// 2 min" with its ✓ dim (`coUntested`). On a CO profile `cell` names the
+// points at the per-core test; the Results cell then reads its length
+// with no ✓ (`coUntested`, resultCell). On a CO profile `cell` names the
 // CPU run's kind ("all-core 2 min", "per-core 30 min"); else it is
 // `length`. `peaks`: peaksLine ("" for a result recorded without them).
 function resultRow(p, kind, r, now, labelFn) {
@@ -583,8 +583,8 @@ function resultRow(p, kind, r, now, labelFn) {
     // (not when the per-core run kept apart failed: "untested" would be wrong)
     coHint: untested && !(p.cpu_per_core_test && p.cpu_per_core_test.passed === false),
     coUntested: untested,
-    // The cell is the length alone: its column is narrow, and the dim ✓
-    // plus the "per-core untested" hint already say an all-core run.
+    // The cell is the length alone: its column is narrow, and the missing
+    // ✓ (resultCell) plus the "per-core untested" hint say an all-core run.
     cell: fmtLength(r.seconds),
     peaks: peaksLine(pk, kind),
     peakPart: peaksParts(pk, kind).peak,
@@ -713,21 +713,65 @@ function resultsTable(st, active, labelFn) {
 // {state: "pass" | "fail" | "stopped" | "", glyph: "✓" | "✗" | "", text,
 // errors ("3 errors" or ""), note ("not recorded" or "")}: the page draws
 // the glyph in okColor / urgent, the text in fg, the errors urgent.
+//
+// As in Results (resultCell), the ✓ is for a pass of SHORT_SECONDS or
+// more: a shorter pass reads its length and `words.clean` ("2 min · no
+// errors"), no glyph.
 function doneHeadline(done, seconds, elapsed, words) {
   var w = words || {}
   if (!done) return { state: "", glyph: "", text: "", errors: "", note: "" }
   var errs = num(done.errors) || 0
   var t = num(elapsed), planned = num(seconds)
+  var ran = done.passed && planned !== null ? planned : t !== null ? t : planned
+  var verified = !!done.passed && ran !== null && !isShort(ran)
   var out = {
     state: done.interrupted ? "stopped" : done.passed ? "pass" : "fail",
-    glyph: done.interrupted ? "" : done.passed ? "✓" : "✗",
+    glyph: done.interrupted ? "" : done.passed ? (verified ? "✓" : "") : "✗",
     text: "",
     errors: errs > 0 && typeof w.errors === "function" ? String(w.errors(errs)).replace("%1", String(errs)) : "",
     note: done.recorded ? "" : String(w.unrecorded || "")
   }
   if (done.interrupted) out.text = String(w.stopped || "Stopped at %1").replace("%1", t !== null ? fmtClock(t) : "").replace(/\s+$/, "").replace(/ at$/, "")
-  else out.text = fmtLength(done.passed && planned !== null ? planned : t !== null ? t : planned)
+  else out.text = fmtLength(ran) + (done.passed && !verified && w.clean ? " · " + w.clean : "")
   return out
+}
+
+// One Results cell (a resultRow, or null): {glyph, text, tone}. The ✓ is
+// kept for what counts as tested: a pass of SHORT_SECONDS or more ("✓ 30
+// min"; on a Curve Optimizer profile only once the per-core test passed,
+// `coUntested`); a shorter pass is its length alone ("2 min"); a failure is
+// "✗" and its errors ("✗ 3 errors"), else its length ("✗ 2 min": the
+// watchdog stepped in); no result is "—". `tone` "ok" | "urgent" | "fg":
+// the page draws the glyph in okColor, a failure urgent, the rest fg
+// (nothing dim). `words.errors(n)`: the "%1 errors" form.
+function resultCell(r, words) {
+  var w = words || {}
+  if (!r) return { glyph: "", text: "—", tone: "fg" }
+  var len = r.cell || r.length || ""
+  if (!r.passed) {
+    var n = num(r.errors) || 0
+    var errs = n > 0 && typeof w.errors === "function" ? String(w.errors(n)).replace("%1", String(n)) : ""
+    return { glyph: "✗", text: errs || len, tone: "urgent" }
+  }
+  var verified = num(r.seconds) !== null && !isShort(r.seconds) && !r.coUntested
+  return { glyph: verified ? "✓" : "", text: len || "—", tone: verified ? "ok" : "fg" }
+}
+
+// What the memory test will cover if started now, as the daemon sizes it
+// (memtest::size_mib: SHARE of status.mem.reading.available_mib, never
+// closer than margin_mib to it): {mib, totalMib}, or null when the reading
+// is missing or that leaves under MEM_MIN_TEST_MIB (the daemon refuses).
+var MEM_SHARE = 0.70
+var MEM_MIN_MARGIN_MIB = 2048
+var MEM_MIN_TEST_MIB = 256
+function memTestPlan(st) {
+  var r = st && st.mem && st.mem.reading && typeof st.mem.reading === "object" ? st.mem.reading : null
+  var total = r ? num(r.total_mib) : null, avail = r ? num(r.available_mib) : null
+  if (total === null || avail === null || total <= 0 || avail < 0) return null
+  var margin = Math.max(MEM_MIN_MARGIN_MIB, Math.floor(total / 8))
+  var limit = Math.min(Math.floor(avail * MEM_SHARE), Math.max(0, avail - margin))
+  if (limit < MEM_MIN_TEST_MIB) return null
+  return { mib: limit, totalMib: total }
 }
 
 // The test kind an opener asked for (root.pageArgs.kind): "percore",
@@ -962,7 +1006,7 @@ if (typeof module !== "undefined") {
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
-    TRACE_TEMP_FLOOR_C: TRACE_TEMP_FLOOR_C, tracePower: tracePower, doneHeadline: doneHeadline,
+    TRACE_TEMP_FLOOR_C: TRACE_TEMP_FLOOR_C, tracePower: tracePower, doneHeadline: doneHeadline, resultCell: resultCell, memTestPlan: memTestPlan,
     resultsTable: resultsTable, kindArg: kindArg, memTestLine: memTestLine,
     peaksLine: peaksLine, profileCrashes: profileCrashes, tierClocks: tierClocks, resultCoreTiles: resultCoreTiles, peaksParts: peaksParts, resultLines: resultLines, listOf: listOf
   }

@@ -15,7 +15,9 @@ test("mem is a test kind with its tab, sentence, and column", () => {
   assert.ok(T.KINDS.includes("mem"))
   assert.equal(strings["test.kind.mem"], "Memory")
   assert.ok(strings["test.about.mem"])
-  assert.equal(strings["test.results.mem"], "Mem")
+  assert.equal(strings["test.results.mem"], "Memory")
+  // The sentence names the tester's patterns.
+  assert.match(strings["test.about.mem"], /own-address.*walking.*random.*moving-inversion/)
   assert.equal(strings["test.last.mem"], "Memory test")
   assert.equal(T.kindArg({ kind: "mem" }), "mem")
   assert.equal(T.kindArg({ kind: "memory" }), "mem")

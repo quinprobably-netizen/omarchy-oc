@@ -31,8 +31,9 @@ import "../components"
 //              card's place (components/OptimizeCard.qml); it takes the
 //              tab over while it runs or waits.
 //   read       Results: one line per profile with its CPU, GPU and memory verdict
-//              ("✓ 40 min", "✗ 3 errors"; a profile with none reads only
-//              "untested"), the active profile first (in the semibold; the
+//              ("✓ 40 min" only for a pass of 30 min or more, "2 min" for a
+//              shorter one, "✗ 3 errors", "—" for none; a profile with none
+//              ends in "untested"), the active profile first (in the semibold; the
 //              header names it) with what its last run measured. Each
 //              profile keeps one result per part, so this is the whole
 //              record (no separate history).
@@ -175,8 +176,8 @@ Column {
   // panel's data roles; the per-core run's phases on the progress bar.
   readonly property bool traceIsGpu: shownKind === "gpu"
   // The clock in the data tint; the temperature (and the power, which is
-  // only text) neutral, also when hot.
-  readonly property var traceColors: ({ clock: String(root.dataColor), temp: String(root.dim), tempHot: String(root.dim), power: String(root.dim) })
+  // only text) neutral until it runs hot, then urgent as on the CPU page.
+  readonly property var traceColors: ({ clock: String(root.dataColor), temp: String(root.dim), tempHot: String(root.urgent), power: String(root.dim) })
   readonly property var traceSeries: !running ? [] : traceIsGpu
     ? Gpu.chartSeries(st, traceColors,
         { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
@@ -226,8 +227,12 @@ Column {
   readonly property var done: T.doneHeadline(view.done, view.total, view.elapsed, {
     errors: function(n) { return strings.tn("test.errors", n) },
     unrecorded: strings.t("test.unrecorded"),
-    stopped: strings.t("test.done.stopped")
+    stopped: strings.t("test.done.stopped"),
+    clean: strings.t("test.clean")
   })
+  // What a memory run started now covers (the daemon's sizing), null when
+  // the daemon would refuse it.
+  readonly property var memPlan: T.memTestPlan(st)
 
   function headline() {
     var v = view, s = strings
@@ -323,34 +328,31 @@ Column {
     font.pixelSize: page.root.typeSmall
   }
 
-  // One recorded result in a Results cell: "✓ 40 min" (the glyph in
-  // okColor), "✗ 3 errors" (urgent; the length is in the active profile's
-  // line below, and three columns leave no room for both), "✗ 2 min" for a
-  // failure without errors (the watchdog stepped in), "—" when none. On a
-  // Curve Optimizer profile the CPU run says its kind ("✓ per-core 30 min");
-  // an all-core pass there is not "tested" yet (T.resultRow coUntested): its
-  // ✓ is dim.
+  // One Results cell (T.resultCell): "✓ 30 min" (the glyph in okColor) for
+  // a pass of 30 min or more, the length alone ("2 min") for a shorter one
+  // or an all-core pass on a Curve Optimizer profile still per-core
+  // untested, "✗ 3 errors" / "✗ 2 min" in urgent for a failure, "—" when
+  // none. Nothing is dimmed.
   component ResultCell: Row {
     id: cell
     property var result: null
-    readonly property bool hasErrors: result !== null && result.errors > 0
+    readonly property var shown: T.resultCell(result, { errors: function(n) { return page.strings.tn("test.errors", n) } })
+    readonly property bool failed: shown.tone === "urgent"
     spacing: Style.space(5)
     Text {
+      visible: cell.shown.glyph !== ""
       anchors.baseline: lengthText.baseline
       textFormat: Text.PlainText
-      text: cell.result === null ? "—" : cell.result.passed ? "✓" : "✗"
-      color: cell.result === null || cell.result.coUntested ? page.dim : cell.result.passed ? page.okColor : page.urgent
+      text: cell.shown.glyph
+      color: cell.failed ? page.urgent : page.okColor
       font.family: page.sans
       font.pixelSize: page.root.typeBody
     }
     Segments {
       id: lengthText
-      visible: cell.result !== null
       root: page.root
-      parts: cell.result === null ? []
-        : cell.hasErrors ? Tokens.parts(page.strings.tn("test.errors", cell.result.errors).arg(cell.result.errors), "u", "u")
-        : Tokens.parts(cell.result.cell || cell.result.length)
-      wordColor: cell.hasErrors ? page.urgent : page.dim
+      parts: Tokens.parts(cell.shown.text, cell.failed ? "u" : "n", cell.failed ? "u" : "f")
+      wordColor: cell.failed ? page.urgent : page.fg
     }
   }
 
@@ -374,7 +376,6 @@ Column {
   Item {
     id: kindTabs
     visible: page.alive
-    x: -page.root.wellBleed
     enabled: page.alive && !page.running
     implicitWidth: tabRow.implicitWidth
     implicitHeight: tabRow.implicitHeight
@@ -459,16 +460,18 @@ Column {
   }
 
   // ---- the run card ----
+  // In the content column (one inset for cards), its text inset as far as
+  // the tabs' labels.
   Item {
     id: card
     visible: page.alive && !page.isOpt
     width: parent.width
     implicitHeight: cardBody.implicitHeight + 2 * pad
     readonly property real pad: Style.space(12)
+    readonly property real hpad: Style.space(14)
 
     Rectangle {
-      x: -page.root.wellBleed
-      width: card.width + 2 * page.root.wellBleed
+      width: card.width
       height: card.height
       radius: Style.cornerRadius + 2
       // Square under the first tab while it is the picked one.
@@ -478,8 +481,9 @@ Column {
 
     Column {
       id: cardBody
+      x: card.hpad
       y: card.pad
-      width: card.width
+      width: card.width - 2 * card.hpad
       spacing: Style.space(12)
 
       // ---- the run: live, or the one that just ended ----
@@ -689,6 +693,17 @@ Column {
           parts: Tokens.parts(page.strings.t("test.length.percore")
             .arg(T.fmtApprox(page.perCoreTotal)).arg(Math.max(1, page.coreList.length)))
         }
+        // The memory test: how much it will cover, sized as the daemon
+        // sizes it ("Will test ≈ 4.9 of 15.2 GiB").
+        Segments {
+          visible: page.kind === "mem" && !!(page.st && page.st.mem && page.st.mem.reading)
+          root: page.root
+          size: page.root.typeSmall
+          maxWidth: parent.width
+          parts: Tokens.parts(page.memPlan !== null
+            ? T.coverage(page.memPlan.mib, page.memPlan.totalMib, page.strings.t("test.mem.plan"))
+            : page.strings.t("test.mem.toolittle"))
+        }
         Note {
           visible: page.startError !== ""
           text: page.startError
@@ -703,8 +718,7 @@ Column {
   Item { visible: page.suggestion !== null && !page.isOpt; width: 1; height: Style.space(10) }
   Rectangle {
     visible: page.alive && page.suggestion !== null && !page.isOpt
-    x: -page.root.wellBleed
-    width: parent.width + 2 * page.root.wellBleed
+    width: parent.width
     implicitHeight: suggestRow.implicitHeight + Style.space(18)
     radius: Style.cornerRadius + 2
     color: Qt.rgba(page.urgent.r, page.urgent.g, page.urgent.b, 0.12)
@@ -716,8 +730,8 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: page.root.wellBleed
-      anchors.rightMargin: page.root.wellBleed
+      anchors.leftMargin: Style.space(14)
+      anchors.rightMargin: Style.space(14)
       spacing: Style.space(10)
 
       Text {
@@ -763,14 +777,16 @@ Column {
     readonly property real memX: Math.round(width * 0.7)
     // A result cell's width: to the next column, less a gap.
     readonly property real colWidth: gpuX - cpuX - Style.space(6)
+    // "Results" as Home labels its sections ("CPU", "Memory"): the small
+    // sans a shade under fg, so it heads the table instead of reading as
+    // one more profile row; the column names dim beside it.
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: page.strings.t("test.results")
-      color: page.fg
+      color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.8)
       font.family: page.sans
-      font.pixelSize: page.root.typeBody
-      font.weight: Font.Medium
+      font.pixelSize: page.root.typeSmall
     }
     Text {
       visible: page.results.length > 0
@@ -842,12 +858,11 @@ Column {
           font.pixelSize: page.root.typeBody
           font.weight: resultRow.modelData.active ? Font.DemiBold : Font.Normal
         }
-        // A profile with no result at all: only "untested" at the right
-        // end, no row of dashes.
-        ResultCell { visible: !resultRow.untested; x: resultsHead.cpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
-        ResultCell { visible: !resultRow.untested; x: resultsHead.gpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
+        // Every cell says something: "—" where a part has no result, also
+        // on a profile with none at all ("untested" at the right end).
+        ResultCell { x: resultsHead.cpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
+        ResultCell { x: resultsHead.gpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
         ResultCell {
-          visible: !resultRow.untested
           x: resultsHead.memX
           width: Math.max(0, Math.min(resultsHead.colWidth, agoText.x - resultsHead.memX - Style.space(6)))
           clip: true

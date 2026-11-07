@@ -386,7 +386,9 @@ impl Core {
 
     /// `status.optimize`: the job, or `{"state": "idle"}`; with `estimate`,
     /// how long a fresh search with the default options takes at most on
-    /// the active profile (for the CPU page's "~N h").
+    /// the active profile (for the CPU page's "~N h"), and `defaults`,
+    /// those options (what Start uses: the step, its length, the margin
+    /// the Test page's text states).
     pub(super) fn opt_status(&self) -> Value {
         let t = now();
         let mut v = match &self.opt {
@@ -395,6 +397,7 @@ impl Core {
         };
         let base = self.cfg.profile(&self.active).unwrap_or_default();
         v["estimate"] = json!(Job::estimate(&Options::default(), &base, &self.physical_cores()).map(f64::round));
+        v["defaults"] = json!(Options::default());
         v["available"] = json!(self.smu.is_some());
         v
     }

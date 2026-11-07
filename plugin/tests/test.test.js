@@ -358,7 +358,7 @@ test("profileResults: the profile's CPU then GPU result, tagged short, with the 
   assert.equal(noCo[0].short, true)
 })
 
-test("Results on a CO profile: the CPU run's kind, an all-core pass dim until a per-core run passed", () => {
+test("Results on a CO profile: the CPU run's kind, an all-core pass without ✓ until a per-core run passed", () => {
   const [cpu, gpu] = T.profileResults(resultsStatus, "co-test")
   assert.deepEqual([cpu.cell, cpu.coUntested, cpu.coHint], ["2 min", true, true])
   assert.deepEqual([gpu.cell, gpu.coUntested, gpu.coHint], ["1 min", false, false], "a GPU run is just its length")
@@ -383,10 +383,15 @@ test("Results on a CO profile: the CPU run's kind, an all-core pass dim until a 
   // No CO: the plain length, never dim.
   const noCo = T.profileResults({ time: 1, profiles: [{ name: "p", tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")[0]
   assert.deepEqual([noCo.cell, noCo.coUntested], ["2 min", false])
-  // The page wires it: the cell's words and its dim ✓.
+  // The page wires it through resultCell, nothing dim.
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
-  assert.match(page, /Tokens\.parts\(cell\.result\.cell \|\| cell\.result\.length\)/)
-  assert.match(page, /cell\.result\.coUntested \? page\.dim/)
+  assert.match(page, /T\.resultCell\(result,/)
+  const cellSrc = page.slice(page.indexOf("component ResultCell"), page.indexOf("// ---- header ----"))
+  assert.ok(!/page\.dim/.test(cellSrc), "no dimming in a Results cell")
+  assert.deepEqual(T.resultCell(cpu), { glyph: "", text: "2 min", tone: "fg" }, "an all-core pass on a CO profile: no ✓")
+  assert.deepEqual(T.resultCell(r), { glyph: "✓", text: "30 min", tone: "ok" })
+  assert.deepEqual(T.resultCell(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0]).glyph, "",
+    "a long all-core pass is still per-core untested")
 })
 
 test("profileVerdict: fail beats pass, nothing recorded is untested", () => {
@@ -470,7 +475,13 @@ test("the Test page: the run card proves, Results reads a verdict per profile (n
   assert.ok(!/accent bar a changed Section/.test(page))
   assert.ok(!/test\.results\.active/.test(page))
   assert.equal(strings["test.results.active"], undefined)
-  assert.match(page, /visible: !resultRow\.untested/)
+  // Every cell says something: "—" also on an untested row.
+  assert.ok(!/visible: !resultRow\.untested/.test(page), "an untested row keeps its cells")
+  // The trace's temperature turns urgent when hot, as on the CPU page.
+  assert.match(page, /tempHot: String\(root\.urgent\)/)
+  // Cards sit in the content column: nothing bleeds past it.
+  assert.ok(!/wellBleed/.test(page), "the Test page's cards and tabs stay in the column")
+  assert.ok(!/wellBleed/.test(require("fs").readFileSync(require("path").join(__dirname, "../components/OptimizeCard.qml"), "utf8")))
   // Every result cell clips to its column.
   assert.equal((page.match(/ResultCell \{[^}]*clip: true/g) || []).length, 3)
   // The per-core test goes by its length per core.

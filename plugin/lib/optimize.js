@@ -10,7 +10,8 @@
 // "search" | "confirm" | "done" | "failed", offset, best, deepest, trials:
 // [{offset, phase, passed, errors, crashed?}]}], final: {attempts, trials},
 // result: {core: offset} | null, eta, message, started, finished, loaded,
-// estimate, available}. An older daemon sends no `optimize`.
+// estimate, available, defaults (the options Start uses)}. An older daemon
+// sends no `optimize`.
 //
 // The result is a set of CANDIDATE offsets, not a verdict: each core's
 // value is backed off from the deepest one that passed (`deepest`) by the
@@ -177,15 +178,56 @@ function headline(j, words) {
   return { text: "", state: "" }
 }
 
-// Progress of the whole search, 0..1: load done against load done plus
-// the most that is left (the ETA is an upper bound, so this runs behind
-// rather than ahead).
+// Progress of the whole search, 0..1, by cores finished: each core in the
+// search is one share and the final all-core run one more, so the bar
+// only moves when a core gets its candidate (a core stays done through
+// later back-offs) and fills when the search is done. It never moves
+// backwards, as a time-based share would when a failure adds steps.
 function progress(j) {
   if (!j) return 0
   if (j.state === "done") return 1
-  var done = loadedSeconds(j)
-  var left = num(j.eta) || 0
-  return done + left > 0 ? Math.max(0, Math.min(1, done / (done + left))) : 0
+  var list = j.cores || []
+  var finished = 0
+  for (var i = 0; i < list.length; i++) {
+    var s = list[i] ? String(list[i].state || "") : ""
+    if (s === "done" || s === "failed") finished++
+  }
+  return list.length > 0 ? Math.min(1, finished / (list.length + 1)) : 0
+}
+
+// The search's options as Start would use them (`next`: the daemon's
+// `defaults`) or as the job runs (its `options`), else the daemon's
+// defaults as of writing (src/optimize.rs Options::default).
+var DEFAULTS = { floor: -30, step: 5, seconds: 120, confirm_seconds: 300, final_seconds: 600, margin: 1 }
+function options(j, next) {
+  var o = j ? (next ? j.defaults || j.options : j.options || j.defaults) : null
+  var out = {}
+  for (var k in DEFAULTS) {
+    var v = o && typeof o === "object" ? num(o[k]) : null
+    out[k] = v !== null ? v : DEFAULTS[k]
+  }
+  return out
+}
+
+// A step's length: "2 min", "90 s", "1 h".
+function fmtStep(seconds) {
+  var s = Math.max(0, Math.round(num(seconds) || 0))
+  if (s >= 3600 && s % 3600 === 0) return (s / 3600) + " h"
+  if (s >= 60 && s % 60 === 0) return (s / 60) + " min"
+  return s + " s"
+}
+
+// The search explained with its own numbers: `tpl` (en.json opt.about)
+// takes %1 the step's length, %2 its size, %3 the floor, %4 the margin
+// (`words.marginOne` "one step (%1)", `words.marginMany` "%1 steps (%2)",
+// in steps and offset units), %5 the estimate.
+function aboutText(o, estimate, tpl, words) {
+  var w = words || {}
+  var m = Math.max(0, Math.round(o.margin))
+  var margin = m === 1 ? String(w.marginOne || "one step (%1)").replace("%1", String(o.step))
+    : String(w.marginMany || "%1 steps (%2)").replace("%1", String(m)).replace("%2", String(m * o.step))
+  return String(tpl || "").replace("%1", fmtStep(o.seconds)).replace("%2", String(o.step)).replace("%3", fmtCo(o.floor))
+    .replace("%4", margin).replace("%5", estimate)
 }
 
 // Seconds of load the search has done: the finished steps and the one
@@ -253,6 +295,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     VIEW: VIEW, job: job, state: state, running: running, active: active, viewArg: viewArg,
     fmtCo: fmtCo, fmtAbout: fmtAbout, fmtLeft: fmtLeft, tiles: tiles, headline: headline, progress: progress,
+    DEFAULTS: DEFAULTS, options: options, fmtStep: fmtStep, aboutText: aboutText,
     stepLeft: stepLeft, loadedSeconds: loadedSeconds, cpuLine: cpuLine, resultText: resultText, canUse: canUse, trialText: trialText
   }
 }
