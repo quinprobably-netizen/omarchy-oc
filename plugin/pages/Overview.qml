@@ -10,14 +10,17 @@ import "../lib/auto.js" as Auto
 import "../components"
 
 // Home (the A+B design): the owner's daily task is switching profile, so
-// the profile grid dominates. First one plain sentence on where things
-// stand ("Perf active · Automation off", "Max active · not kept · untested
-// · Automation off": only a risky profile carries test words); then one
-// five-across grid of equal tiles, the built-ins then the user's own,
-// each with a fixed two-line body saying what the profile does ("full
-// speed", "Cool fans") and, on a risky one, its test state ("untested",
-// "✓ 30 min") under a "risky" corner tag; a click applies, the active one
-// is filled and outlined in accent and says "active". Under the grid four
+// the profile list dominates. The header is one plain sentence on where
+// things stand, the profile's name as the title: "Perf active ·
+// · · · Automation off", "Max active · not kept · untested ··· Automation
+// off" (only a risky profile carries test words). Then one row per
+// profile (components/ProfileRow.qml, Model.profileRows), the built-ins
+// then the owner's own under "Yours": icon, name, what it does ("full
+// speed · Cool curve"), and on the right "✓ active" or, on a risky one,
+// "risky · untested" / "risky · ✓ 2 min short" / "risky · ✗ failed", with
+// a second dim line saying what applying it does ("20 s to keep or revert
+// · PPT stays until reboot"). A click applies; the active row is filled
+// and outlined in accent. Under the list four
 // compact readouts (CPU, GPU, CPU fan, Memory: the RAM's bar and the
 // machine's memory test, "6400 MT/s · untested"), each a door to its page,
 // their marks neutral (the RAM bar in dim: accent is for state only);
@@ -30,9 +33,12 @@ import "../components"
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
 // until reboot and Keep/Revert cannot undo them. The first click arms the
-// tile (an urgent outline; the state sentence above the grid says why and
-// asks for the second click) for 6 s or until another tile is clicked;
-// the second applies. Enter needs two presses too.
+// row (an urgent outline; its second line turns urgent and asks for the
+// second click) for 6 s or until another row is clicked; the second
+// applies. Enter needs two presses too.
+//
+// Keyboard: the list is one Tab stop; it starts on the active row, ↑/↓
+// (and ←/→) walk the rows, Enter applies the focused one.
 Column {
   id: page
 
@@ -46,6 +52,8 @@ Column {
   readonly property color dim: root.dim
   readonly property color accent: root.accent
   readonly property color urgent: root.urgent
+  // The fourth type size: the "Yours" group label.
+  readonly property int typeCaption: Style.font.caption
 
   // omarchy-fand's profiles ({id, label}), asked once per panel open and
   // again now and then: the Fans readout names the curve in force as the
@@ -58,8 +66,8 @@ Column {
     return ""
   }
 
-  readonly property var tiles: Model.profileTiles(st)
-  readonly property var allTiles: tiles.builtins.concat(tiles.mine)
+  readonly property var rows: Model.profileRows(st, strings.t)
+  readonly property var allRows: rows.builtins.concat(rows.mine)
   readonly property var activeEntry: st ? Model.profileEntry(st, st.active) : null
   // The Stability test line's summary and tooltip.
   readonly property var testState: Model.homeTestSummary(st)
@@ -95,18 +103,18 @@ Column {
     return [trip.state === "trip" ? strings.t("safety.watchdog.tripped").arg(trip.text) : "", Model.healthTip(st), strings.t("home.safety.tip")]
       .filter(function(s) { return s !== "" }).join("\n")
   }
-  // Home's first line (Model.homeState).
-  readonly property var sentence: Model.homeState(st, strings.t)
+  // Home's header: the state sentence laid out (Model.homeHead).
+  readonly property var head: Model.homeHead(st, strings.t)
 
   // The profile waiting for its second click ("" for none).
   property string armed: ""
 
   spacing: 0
 
-  // The active tile does nothing: applying it again changes nothing, and
+  // The active row does nothing: applying it again changes nothing, and
   // for a risky profile it would reopen Keep/Revert.
-  function applyTile(name) {
-    var action = Model.tileAction(st, name, armed)
+  function applyRow(name) {
+    var action = Model.rowAction(st, name, armed)
     if (action === "arm") {
       armed = name
       armTimer.restart()
@@ -119,7 +127,7 @@ Column {
 
   Timer { id: armTimer; interval: 6000; onTriggered: page.armed = "" }
 
-  // Esc disarms an armed tile before it closes the panel (Panel.qml).
+  // Esc disarms an armed row before it closes the panel (Panel.qml).
   function cancel() {
     if (armed === "") return false
     armed = ""
@@ -139,17 +147,24 @@ Column {
 
   onAliveChanged: if (!alive) { fanProfiles = null; armed = "" }
 
-  // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  // The grid is one stop (←/→ walk the tiles in reading order, starting on
-  // the active one); every other door is a stop of its own.
+  // ---- keyboard (lib/focus.js; Panel.qml routes Tab, the arrows and Enter here) ----
+  // The list is one stop (↑/↓ and ←/→ walk the rows, starting on the
+  // active one); every other door is a stop of its own.
   property int cursor: -1
-  readonly property var focusables: [heldLine, grid, cpuRow, gpuRow, fansRow, memRow, safetyRow, testRow]
+  readonly property var focusables: [heldLine, list, cpuRow, gpuRow, fansRow, memRow, safetyRow, testRow]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
     Focus.enter(Focus.current(focusables, cursor))
   }
   function stepFocused(dx) { Focus.step(focused, dx) }
+  // ↑/↓ (Panel.qml asks before it walks the rail): true when the focused
+  // control took the key, the list moving its row (it stops at its ends).
+  function stepFocusedVertical(dy) {
+    if (focused !== list) return false
+    list.keyStep(dy)
+    return true
+  }
   function activate() { Focus.activate(focused) }
 
   Timer {
@@ -370,70 +385,88 @@ Column {
     }
   }
 
-  // One tile of the grid; `offset` is where its list starts in the
-  // grid's keyboard order.
-  component GridTile: ProfileTile {
+  // One row of the list; `offset` is where its group starts in the
+  // list's keyboard order.
+  component ListRow: ProfileRow {
     required property var modelData
     required property int index
     property int offset: 0
+    width: list.width
     root: page.root
     icon: modelData.icon
     label: modelData.label
-    lines: Model.tileLines(modelData)
-    readonly property var corner: Model.tileCorner(modelData, grid.cornerWords)
-    cornerText: corner.text
-    cornerKind: corner.kind
+    effect: modelData.effect
+    stateParts: modelData.state
+    note: modelData.note
+    armedNote: page.strings.t("home.row.armed")
     active: modelData.on
     armed: page.armed !== "" && page.armed === modelData.name
-    hasCursor: page.focused === grid && grid.keyAt === offset + index
-    tooltipText: Model.profileTileTip(modelData, Model.armBeforeApply(page.st, modelData.name), grid.tipWords)
-    onClicked: page.applyTile(modelData.name)
+    hasCursor: page.focused === list && list.keyAt === offset + index
+    tooltipText: Model.profileRowTip(modelData, list.tipWords)
+    onClicked: page.applyRow(modelData.name)
   }
 
   // ---- header ----
-  // No figure on the right: Home's headline is the grid itself.
+  // Offline, the plain page header; else the state sentence is the
+  // header: the active profile's name at the title's place and size,
+  // "active" in accent after it, then what else holds for that profile
+  // ("· kept · ✓ 30 min", dim), and on the right the automation words
+  // ("Automation off").
   PageHeader {
+    visible: !page.alive || page.head.name === ""
     root: page.root
     width: parent.width
     title: page.strings.t("home.title")
     caption: page.st ? "" : page.strings.t("overview.offline")
   }
 
-  Item { width: 1; height: Style.space(6) }
-
-  // ---- the state sentence ----
-  // Home's first line: where the panel stands, in one plain sentence
-  // ("Max active · not kept · untested · Automation off", Model.homeState). While a tile
-  // is armed it says instead what that tile's second click does, on the
-  // same one line, so the tile waiting for that click does not move.
   Item {
-    id: stateLine
-    visible: page.alive
+    id: headLine
+    visible: page.alive && page.head.name !== ""
     width: parent.width
-    implicitHeight: stateText.implicitHeight
-    Segments {
-      id: stateText
-      visible: page.armed === ""
-      root: page.root
-      size: page.root.typeBody
-      maxWidth: parent.width
-      parts: page.sentence.parts
-    }
+    implicitHeight: headName.implicitHeight + Style.space(16)
+
     Text {
-      id: armedText
-      visible: page.armed !== ""
-      width: parent.width
-      anchors.baseline: stateText.baseline
+      id: headName
+      width: Math.min(implicitWidth, parent.width * 0.5)
       elide: Text.ElideRight
       textFormat: Text.PlainText
-      text: page.armed !== "" ? page.strings.t("home.armed").arg(Model.homeLabel(page.armed)) : ""
-      color: page.urgent
+      text: page.head.name
+      color: page.fg
+      font.family: page.root.sansFamily
+      font.pixelSize: page.root.typeTitle
+      font.weight: Font.DemiBold
+    }
+    Text {
+      id: headWord
+      x: headName.width + Style.space(8)
+      anchors.baseline: headName.baseline
+      textFormat: Text.PlainText
+      text: page.head.word
+      color: page.accent
       font.family: page.root.sansFamily
       font.pixelSize: page.root.typeBody
     }
+    Segments {
+      x: headWord.x + headWord.width + Style.space(6)
+      y: headName.baselineOffset - baselineOffset
+      visible: page.head.detail.length > 0
+      root: page.root
+      size: page.root.typeSmall
+      maxWidth: Math.max(0, headAuto.x - x - Style.space(10))
+      parts: page.head.detail
+    }
+    Text {
+      id: headAuto
+      x: parent.width - width
+      anchors.baseline: headName.baseline
+      textFormat: Text.PlainText
+      text: page.head.automation
+      color: page.dim
+      font.family: page.root.sansFamily
+      font.pixelSize: page.root.typeSmall
+    }
   }
-
-  Item { width: 1; height: Style.space(12) }
 
   // ---- limits held until reboot (a door to the CPU page) ----
   // The SMU keeps an earlier profile's limits when their stock values
@@ -476,52 +509,62 @@ Column {
     }
   }
 
-  // ---- the profile grid ----
-  // Five across, built-ins then the user's own, one tile a cell: every
-  // tile the same size, so all their edges line up. The gaps are narrow
-  // so a tile's lines ("Normal fans") fit inside its equal padding.
-  Grid {
-    id: grid
+  // ---- the profile list ----
+  // One row a profile: the built-ins, then the owner's own under "Yours".
+  Column {
+    id: list
     visible: page.alive
     width: parent.width
-    columns: 5
-    spacing: Style.space(6)
-    readonly property real cell: (width - (columns - 1) * spacing) / columns
 
-    // One keyboard stop: it starts on the active profile, ←/→ walk the
-    // tiles (built-ins, then the user's), Enter applies the focused one.
+    // One keyboard stop: it starts on the active profile, ↑/↓ (and ←/→)
+    // walk the rows (built-ins, then the owner's), Enter applies the
+    // focused one.
     property int keyIndex: 0
-    readonly property int keyCount: page.allTiles.length
+    readonly property int keyCount: page.allRows.length
     readonly property bool keyEnabled: keyCount > 0
     readonly property int keyAt: Focus.clamp(keyIndex, keyCount)
     function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, keyCount, dx) }
-    function keyActivate() { if (keyAt >= 0) page.applyTile(page.allTiles[keyAt].name) }
+    function keyActivate() { if (keyAt >= 0) page.applyRow(page.allRows[keyAt].name) }
     function keyEnter() {
-      for (var i = 0; i < page.allTiles.length; i++) if (page.allTiles[i].on) keyIndex = i
+      for (var i = 0; i < page.allRows.length; i++) if (page.allRows[i].on) keyIndex = i
     }
 
-    readonly property var cornerWords: ({ active: page.strings.t("home.tile.active"), risky: page.strings.t("home.tile.risky_tag") })
     readonly property var tipWords: ({
       active: page.strings.t("profiles.active"),
       crashed: page.strings.t("profiles.crashed"),
       neverkept: page.strings.t("profiles.neverkept").arg(page.st && page.st.confirm_seconds ? page.st.confirm_seconds : 20),
-      risky: page.strings.t("home.tile.risky").arg(page.st && page.st.confirm_seconds ? page.st.confirm_seconds : 20),
       armed: page.strings.t("profiles.armed.tip")
     })
 
     Repeater {
-      model: page.tiles.builtins
-      GridTile { width: grid.cell }
+      model: page.rows.builtins
+      ListRow {}
+    }
+    // "Yours": the owner's own profiles, names as typed.
+    Item {
+      visible: page.rows.mine.length > 0
+      width: parent.width
+      height: Style.space(30)
+      Text {
+        x: Style.space(10)
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Style.space(5)
+        textFormat: Text.PlainText
+        text: page.strings.t("home.yours")
+        color: page.root.dim2
+        font.family: page.root.sansFamily
+        font.pixelSize: page.typeCaption
+        font.capitalization: Font.AllUppercase
+        font.letterSpacing: 1
+      }
     }
     Repeater {
-      model: page.tiles.mine
-      GridTile { width: grid.cell; offset: page.tiles.builtins.length }
+      model: page.rows.mine
+      ListRow { offset: page.rows.builtins.length }
     }
   }
 
-  Item { visible: page.alive; width: 1; height: Style.space(16) }
-  Rectangle { visible: page.alive; width: parent.width; height: 1; color: page.root.lineColor }
-  Item { visible: page.alive; width: 1; height: Style.space(16) }
+  Item { visible: page.alive; width: 1; height: Style.space(18) }
 
   // ---- live readouts ----
   Grid {

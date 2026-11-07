@@ -619,7 +619,8 @@ Panel {
       id: keyCatcher
       anchors.fill: parent
       blocked: root.textEditing
-      // Up/Down walk the rail (and drop the page cursor). Tab and Shift+Tab
+      // Up/Down walk the rail (and drop the page cursor), except on a page
+      // control that takes them (stepFocusedVertical). Tab and Shift+Tab
       // move the page's cursor; while it is on a control, Left/Right adjust
       // that control, otherwise they walk the rail too. Enter keeps pending
       // settings, else activates the focused control. Esc closes.
@@ -632,6 +633,12 @@ Panel {
         }
         if (dy === 0 && root.pageHasCursor() && typeof p.stepFocused === "function") {
           p.stepFocused(dx)
+          return
+        }
+        // A vertical group under the cursor (Home's profile list) takes
+        // Up/Down itself when the page says so.
+        if (dy !== 0 && root.pageHasCursor() && typeof p.stepFocusedVertical === "function" && p.stepFocusedVertical(dy)) {
+          Qt.callLater(root.revealCursor)
           return
         }
         root.clearPageCursor()
