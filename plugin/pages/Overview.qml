@@ -10,22 +10,24 @@ import "../lib/auto.js" as Auto
 import "../components"
 
 // Home (the A+B design): the owner's daily task is switching profile, so
-// the profile grid dominates. Built-ins on one row (icon, name, a verdict
-// the profile earned, if any), the user's own under them, larger, with
-// what they change; a click applies, the active one is filled and outlined
-// in accent, its icon in accent. Under the grid the active profile's test
-// record and a Test action (the Test page): only once there is a record,
-// or for a profile that sets risky values; then four compact readouts
-// (CPU, GPU, CPU fan, Memory), each a door to its page; the Safety line, a
-// door to Safety in that page's words ("Watchdog on · Auto off"); and the
-// Stability test line, a door to the Test page.
+// the profile grid dominates. First one plain sentence on where things
+// stand ("Running Perf · untested · Auto off"); then one five-across grid
+// of equal tiles, the built-ins then the user's own, each saying what the
+// profile does ("full speed", "Cool fans") and, on a risky one, what a
+// click starts ("20 s to keep"); a click applies, the active one is
+// filled and outlined in accent and says "active". Under the grid four compact readouts (CPU, GPU, CPU fan,
+// Memory), each a door to its page; the Safety line, a door to Safety in
+// that page's words ("Watchdog on · Auto off"); and the Stability test
+// line, a door to the Test page (on the active profile's own test, per
+// core for a Curve Optimizer profile) with that profile's test state on
+// its right ("Perf ✓ 30 min · 2 h ago", Model.homeTestSummary).
 //
 // A profile that sets SMU power limits is a two-click apply while the
 // stock table is unreadable (Model.armBeforeApply): those limits stay
 // until reboot and Keep/Revert cannot undo them. The first click arms the
-// tile (an urgent outline; the test line under the grid says why and asks
-// for the second click, so nothing moves) for 6 s or until another tile
-// is clicked; the second applies. Enter needs two presses too.
+// tile (an urgent outline; the state sentence above the grid says why and
+// asks for the second click) for 6 s or until another tile is clicked;
+// the second applies. Enter needs two presses too.
 Column {
   id: page
 
@@ -54,7 +56,8 @@ Column {
   readonly property var tiles: Model.profileTiles(st)
   readonly property var allTiles: tiles.builtins.concat(tiles.mine)
   readonly property var activeEntry: st ? Model.profileEntry(st, st.active) : null
-  readonly property var testLine: Model.activeTestLine(st)
+  // The Stability test line's summary and tooltip.
+  readonly property var testState: Model.homeTestSummary(st)
   // The test the active profile calls for: per core when it sets Curve
   // Optimizer (the Test page picks the same by default).
   readonly property string testKind: T.defaultKind(activeEntry ? activeEntry.tune : null)
@@ -73,9 +76,8 @@ Column {
     return [trip.state === "trip" ? strings.t("safety.watchdog.tripped").arg(trip.text) : "", Model.healthTip(st), strings.t("home.safety.tip")]
       .filter(function(s) { return s !== "" }).join("\n")
   }
-  // The test line and its Test action: while a tile is armed (the line
-  // says why), and otherwise only when there is something to say.
-  readonly property bool proofShown: alive && (armed !== "" || testLine.text !== "")
+  // Home's first line (Model.homeState).
+  readonly property var sentence: Model.homeState(st, strings.t)
 
   // The profile waiting for its second click ("" for none).
   property string armed: ""
@@ -107,9 +109,11 @@ Column {
   }
 
   // A readout's page: the rail pages directly, Memory and Test as
-  // sub-pages (their header offers "‹ Home").
+  // sub-pages (their header offers "‹ Home"); Test on the active
+  // profile's own test.
   function openRow(door) {
-    if (door === "memory" || door === "test") root.openPage(door)
+    if (door === "test") openTest()
+    else if (door === "memory") root.openPage(door)
     else root.showPage(door)
   }
   function openTest() { root.openPage("test", { kind: page.testKind }) }
@@ -120,7 +124,7 @@ Column {
   // The grid is one stop (←/→ walk the tiles in reading order, starting on
   // the active one); every other door is a stop of its own.
   property int cursor: -1
-  readonly property var focusables: [heldLine, grid, testButton, cpuRow, gpuRow, fansRow, memRow, safetyRow, testRow]
+  readonly property var focusables: [heldLine, grid, cpuRow, gpuRow, fansRow, memRow, safetyRow, testRow]
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -264,11 +268,13 @@ Column {
   }
 
   // A door to another page, one line between hairlines: name left; on the
-  // right an urgent alert (if any), what it is set to, a chevron.
+  // right an urgent alert (if any), what it is set to (`summary`, or
+  // Segments `parts` for one with figures), a chevron.
   component DoorLine: Item {
     id: dl
     property string name: ""
     property string summary: ""
+    property var parts: []
     property string alert: ""
     property string door: ""
     property string tip: ""
@@ -317,15 +323,15 @@ Column {
           font.family: page.root.sansFamily
           font.pixelSize: page.root.typeSmall
         }
-        Text {
-          visible: dl.summary !== ""
-          width: Math.min(implicitWidth, Math.max(0, dlSummary.room - (dlAlert.visible ? dlAlert.width + dlSummary.spacing : 0)))
-          elide: Text.ElideRight
-          textFormat: Text.PlainText
-          text: (dl.alert !== "" ? "· " : "") + dl.summary
-          color: dl.hot ? page.fg : page.dim
-          font.family: page.root.sansFamily
-          font.pixelSize: page.root.typeSmall
+        Segments {
+          readonly property var shown: dl.parts.length ? dl.parts : dl.summary !== "" ? [[dl.summary, "w"]] : []
+          visible: shown.length > 0
+          anchors.verticalCenter: parent.verticalCenter
+          root: page.root
+          size: page.root.typeSmall
+          maxWidth: Math.max(0, dlSummary.room - (dlAlert.visible ? dlAlert.width + dlSummary.spacing : 0))
+          parts: (dl.alert !== "" ? [["·", "w"]] : []).concat(shown)
+          wordColor: dl.hot ? page.fg : page.dim
         }
       }
       Chevron { id: dlChevron; anchors.verticalCenter: parent.verticalCenter; hot: dl.hot }
@@ -353,9 +359,11 @@ Column {
     root: page.root
     icon: modelData.icon
     label: modelData.label
-    verdictKind: modelData.verdict.kind
-    verdictText: modelData.verdict.text
-    changeItems: modelData.changeItems
+    effect: modelData.effect
+    readonly property var mark: Model.tileMark(modelData, page.st ? page.st.confirm_seconds : null)
+    markText: mark.text
+    markKind: mark.kind
+    activeText: page.strings.t("home.tile.active")
     active: modelData.on
     armed: page.armed !== "" && page.armed === modelData.name
     hasCursor: page.focused === grid && grid.keyAt === offset + index
@@ -372,7 +380,41 @@ Column {
     caption: page.st ? "" : page.strings.t("overview.offline")
   }
 
-  Item { width: 1; height: Style.space(14) }
+  Item { width: 1; height: Style.space(6) }
+
+  // ---- the state sentence ----
+  // Home's first line: where the panel stands, in one plain sentence
+  // ("Running Perf · untested · Auto off", Model.homeState). While a tile
+  // is armed it says instead what that tile's second click does, on the
+  // same one line, so the tile waiting for that click does not move.
+  Item {
+    id: stateLine
+    visible: page.alive
+    width: parent.width
+    implicitHeight: stateText.implicitHeight
+    Segments {
+      id: stateText
+      visible: page.armed === ""
+      root: page.root
+      size: page.root.typeBody
+      maxWidth: parent.width
+      parts: page.sentence.parts
+    }
+    Text {
+      id: armedText
+      visible: page.armed !== ""
+      width: parent.width
+      anchors.baseline: stateText.baseline
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: page.armed !== "" ? page.strings.t("home.armed").arg(Model.homeLabel(page.armed)) : ""
+      color: page.urgent
+      font.family: page.root.sansFamily
+      font.pixelSize: page.root.typeBody
+    }
+  }
+
+  Item { width: 1; height: Style.space(12) }
 
   // ---- limits held until reboot (a door to the CPU page) ----
   // The SMU keeps an earlier profile's limits when their stock values
@@ -416,11 +458,15 @@ Column {
   }
 
   // ---- the profile grid ----
-  Column {
+  // Five across, built-ins then the user's own, one tile a cell: every
+  // tile the same size, so all their edges line up.
+  Grid {
     id: grid
     visible: page.alive
     width: parent.width
+    columns: 5
     spacing: Style.space(8)
+    readonly property real cell: (width - (columns - 1) * spacing) / columns
 
     // One keyboard stop: it starts on the active profile, ←/→ walk the
     // tiles (built-ins, then the user's), Enter applies the focused one.
@@ -438,90 +484,17 @@ Column {
       active: page.strings.t("profiles.active"),
       crashed: page.strings.t("profiles.crashed"),
       neverkept: page.strings.t("profiles.neverkept").arg(page.st && page.st.confirm_seconds ? page.st.confirm_seconds : 20),
+      risky: page.strings.t("home.tile.risky").arg(page.st && page.st.confirm_seconds ? page.st.confirm_seconds : 20),
       armed: page.strings.t("profiles.armed.tip")
     })
 
-    Row {
-      id: builtinRow
-      spacing: Style.space(8)
-      readonly property int n: Math.max(1, page.tiles.builtins.length)
-      readonly property real cell: (grid.width - (n - 1) * spacing) / n
-      Repeater {
-        model: page.tiles.builtins
-        GridTile { width: builtinRow.cell }
-      }
+    Repeater {
+      model: page.tiles.builtins
+      GridTile { width: grid.cell }
     }
-
-    Grid {
-      id: mineGrid
-      visible: page.tiles.mine.length > 0
-      columns: 2
-      spacing: Style.space(8)
-      readonly property real cell: (grid.width - spacing) / 2
-      Repeater {
-        model: page.tiles.mine
-        GridTile { width: mineGrid.cell; offset: page.tiles.builtins.length }
-      }
-    }
-  }
-
-  Item { visible: page.proofShown; width: 1; height: Style.space(14) }
-
-  // ---- the active profile's test record, and the Test action ----
-  // While a tile is armed this line says what its second click does. A
-  // profile that sets nothing risky and has no record gets no line.
-  Item {
-    id: proof
-    visible: page.proofShown
-    width: parent.width
-    implicitHeight: Math.max(proofText.implicitHeight, testButton.height)
-
-    Column {
-      id: proofText
-      anchors.left: parent.left
-      anchors.right: testButton.left
-      anchors.rightMargin: Style.space(12)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-      Text {
-        width: parent.width
-        wrapMode: Text.Wrap
-        maximumLineCount: 2
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: page.armed !== ""
-          ? page.strings.t("home.armed").arg(Model.plain(Model.profileLabel(page.armed)))
-          : page.testLine.text
-        color: page.armed !== "" || page.testLine.state === "fail" ? page.urgent : page.fg
-        font.family: page.root.sansFamily
-        font.pixelSize: page.root.typeSmall
-      }
-      Text {
-        visible: page.armed === "" && text !== ""
-        width: parent.width
-        wrapMode: Text.Wrap
-        textFormat: Text.PlainText
-        text: page.testLine.hint
-        color: page.dim
-        font.family: page.root.sansFamily
-        font.pixelSize: page.root.typeSmall
-      }
-    }
-
-    // The panel's outlined neutral button: the grid holds the page's one
-    // primary action (switching), this one opens a page.
-    ActionButton {
-      id: testButton
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      primary: false
-      hasCursor: page.focused === testButton
-      iconText: String.fromCodePoint(0xF0093)  // 󰂓 flask
-      text: page.strings.t(page.testKind === "cpu-per-core" ? "home.test.percore" : "home.test")
-      tooltipText: page.strings.t("home.test.tip")
-      foreground: page.fg
-      accent: page.accent
-      onClicked: page.openTest()
+    Repeater {
+      model: page.tiles.mine
+      GridTile { width: grid.cell; offset: page.tiles.builtins.length }
     }
   }
 
@@ -663,8 +636,9 @@ Column {
     visible: page.alive
     width: parent.width
     name: page.strings.t("home.stability")
+    parts: page.testState.parts
     door: "test"
-    tip: page.strings.t("home.stability.tip")
+    tip: [page.testState.tip, page.strings.t("home.stability.tip")].filter(function(s) { return s !== "" }).join("\n")
     hasCursor: page.focused === testRow
   }
 }

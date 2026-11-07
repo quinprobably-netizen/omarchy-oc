@@ -14,9 +14,11 @@ import "../components"
 // right edge, where the table's Part column and the section lines end);
 // the percent is each row's tooltip, never on a bar. Then the fitted
 // modules (SMBIOS, root only) and SPD profiles when the daemon can read
-// them, with the one paragraph on what this page cannot show, and the
-// memory's last stability verdict at the speed it runs now (its Test opens
-// the Test page's Memory tab). Nothing here is tunable; the page reads
+// them (Slot and Part only: size, type and speed are the header's
+// caption), the memory's last stability verdict at the speed it runs now
+// (its Test opens the Test page's Memory tab), and one dim sentence on
+// what this page cannot read; why the verdict follows the speed and the
+// modules is the Modules "?". Nothing here is tunable; the page reads
 // `info` once and the status stream after that.
 // A full bar is not a fault (a full VRAM is llama-server working as
 // intended), so nothing on this page is urgent.
@@ -50,11 +52,13 @@ Column {
   readonly property var dimmTemps: Mem.dimmTemps(st, populated.length)
 
   // The memory test's verdict (status.mem.test at the speed and on the
-  // modules of now), with what it covered: "Memory test passed · 5.1 of
-  // 15.2 GiB · 30 min, 2 h ago", "Memory untested at 6400 MT/s".
+  // modules of now), with what it covered and what voids it: "passed ·
+  // 6400 MT/s · 5.1 of 15.2 GiB · re-test after BIOS changes", "untested
+  // at 6400 MT/s · re-test after BIOS changes"; `tip` "30 min · 2 h ago".
   readonly property var memTest: T.memTestLine(st, {
     pass: strings.t("memory.test.pass"), fail: strings.t("memory.test.fail"),
-    coverage: strings.t("memory.test.coverage"), when: strings.t("memory.test.when"),
+    speed: strings.t("memory.test.speed"), coverage: strings.t("memory.test.coverage"),
+    retest: strings.t("memory.test.retest"), when: strings.t("memory.test.when"),
     none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare")
   })
 
@@ -79,25 +83,13 @@ Column {
     text: Mem.widestSlot(page.dimms, page.strings.t("memory.dimm.slot"))
   }
 
-  // The speed column holds its header or its longest figure ("4800 (max
-  // 6000)"), whichever is wider; the part gets the rest.
-  TextMetrics { id: speedHead; font.family: page.sans; font.pixelSize: page.root.typeSmall; text: page.strings.t("memory.dimm.speed") }
-  TextMetrics {
-    id: speedMetrics
-    font.family: page.fontFamily
-    font.pixelSize: page.root.typeSmall
-    text: page.populated.reduce(function(a, r) { return String(r.speed).length > a.length ? String(r.speed) : a }, "")
-  }
-
+  // Two columns: the slot, as wide as its widest name, then the part
+  // (vendor and part number) in the rest, left aligned beside it.
   readonly property var columns: [
-    { key: "slot", label: strings.t("memory.dimm.slot"), width: Math.ceil(slotMetrics.width) + Style.space(10), right: false, mono: false },
-    { key: "size", label: strings.t("memory.dimm.size"), width: Style.space(62), right: false, mono: true },
-    { key: "type", label: strings.t("memory.dimm.type"), width: Style.space(50), right: false, mono: false },
-    { key: "speed", label: strings.t("memory.dimm.speed"), width: Math.ceil(Math.max(speedHead.width, speedMetrics.width)) + Style.space(12), right: false, mono: true },
-    { key: "part", label: strings.t("memory.dimm.part"), width: 0, right: true, mono: false }
+    { key: "slot", label: strings.t("memory.dimm.slot"), width: Math.ceil(slotMetrics.width) + Style.space(16), right: false, mono: false },
+    { key: "part", label: strings.t("memory.dimm.part"), width: 0, right: false, mono: false }
   ]
-  // The fixed columns and the gaps between all five: the Part column takes
-  // exactly the rest, so it ends on the page's right edge.
+  // The fixed column and the gap: the Part column takes exactly the rest.
   readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width }, 0) + (columns.length - 1) * Style.space(6)
 
   // The usage rows' one geometry: a name column, the track, a figure
@@ -233,12 +225,22 @@ Column {
     implicitHeight: Style.space(44)
     Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
     Text {
+      id: dimmsLabel
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: page.strings.t("memory.dimms")
       color: page.fg
       font.family: page.sans
       font.pixelSize: page.root.typeBody
+    }
+    // Why the verdict below follows the speed and the modules, not the
+    // timings.
+    InfoTip {
+      root: page.root
+      text: page.strings.t("memory.test.timings")
+      anchors.left: dimmsLabel.right
+      anchors.leftMargin: Style.space(4)
+      anchors.verticalCenter: dimmsLabel.verticalCenter
     }
     Text {
       visible: page.dimms.length > 0
@@ -337,32 +339,45 @@ Column {
 
     // The memory's last stability verdict, one line beside the modules it
     // is about: ✓ / ✗ in okColor / urgent, the words in fg (dim while
-    // untested), and Test, which opens the Test page's Memory tab.
+    // untested), and Test, which opens the Test page's Memory tab. The
+    // run's length and age are the line's tooltip.
     Item {
       width: parent.width
+      HoverHandler { id: memTestHover }
+      Controls.ToolTip.visible: memTestHover.hovered && page.memTest.tip !== ""
+      Controls.ToolTip.delay: 400
+      Controls.ToolTip.text: page.memTest.tip || ""
       implicitHeight: Math.max(memTestText.implicitHeight, memTestButton.implicitHeight) + Style.space(8)
-      Text {
-        id: memTestGlyph
-        visible: page.memTest.state !== ""
-        anchors.left: parent.left
-        anchors.baseline: memTestText.baseline
-        textFormat: Text.PlainText
-        text: page.memTest.state === "pass" ? "✓" : "✗"
-        color: page.memTest.state === "pass" ? page.root.okColor : page.root.urgent
-        font.family: page.sans
-        font.pixelSize: page.root.typeSmall
-        font.weight: Font.DemiBold
-      }
-      Segments {
+      // The facts flow: when the line is too long for the room beside Test
+      // it breaks between facts ("· re-test after BIOS changes" goes under),
+      // never inside one.
+      Flow {
         id: memTestText
-        anchors.left: memTestGlyph.visible ? memTestGlyph.right : parent.left
-        anchors.leftMargin: memTestGlyph.visible ? Style.space(5) : 0
+        anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        root: page.root
-        size: page.root.typeSmall
-        maxWidth: parent.width - memTestButton.width - Style.space(24)
-        parts: Tokens.parts(page.memTest.text)
-        wordColor: page.memTest.state === "" ? page.dim : page.fg
+        width: parent.width - memTestButton.width - Style.space(16)
+        spacing: Math.max(2, Math.round(page.root.typeSmall * 0.33))
+        readonly property var facts: String(page.memTest.text).split(" · ")
+        Text {
+          visible: page.memTest.state !== ""
+          textFormat: Text.PlainText
+          text: page.memTest.state === "pass" ? "✓" : "✗"
+          color: page.memTest.state === "pass" ? page.root.okColor : page.root.urgent
+          font.family: page.sans
+          font.pixelSize: page.root.typeSmall
+          font.weight: Font.DemiBold
+        }
+        Repeater {
+          model: memTestText.facts
+          Segments {
+            required property var modelData
+            required property int index
+            root: page.root
+            size: page.root.typeSmall
+            parts: Tokens.parts(String(modelData) + (index < memTestText.facts.length - 1 ? " ·" : ""))
+            wordColor: page.memTest.state === "" ? page.dim : page.fg
+          }
+        }
       }
       ActionButton {
         id: memTestButton
@@ -377,10 +392,9 @@ Column {
       }
     }
 
-    // Where the data comes from, why there are no timings (so the test
-    // verdict cannot track them) and what a single channel costs.
+    // Why there are no timings here, and what a single channel costs.
     Note {
-      text: page.strings.t("memory.timings") + " " + page.strings.t("memory.test.timings")
+      text: page.strings.t("memory.timings")
         + (page.singleChannel ? " " + page.strings.t("memory.single") + "." : "")
     }
   }
