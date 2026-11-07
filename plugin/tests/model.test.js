@@ -214,7 +214,7 @@ test("Home's Safety line: the watchdog, then 'Automation off' / 'Automation on �
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "max", rules }, t, tn).summary,
     "Watchdog on · Automation on · 2 rules → Max", "the profile a rule chose, by its label")
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "<b>", rules }, t, tn).summary,
-    "Watchdog on · Automation: 2 rules → ‹b›", "neutralised")
+    "Watchdog on · Automation on · 2 rules → ‹b›", "neutralised")
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "custom", rules }, t, tn).summary,
     "Watchdog on · Automation: 2 rules → Custom")
   const trip = { ...status, watchdog: { ...wd, last_trip: { time: 1000 - 7200, reason: "cpu_temp", value: 99, to: "stock" } } }
