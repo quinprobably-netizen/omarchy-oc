@@ -360,7 +360,7 @@ mod tests {
         c.save(&p).unwrap();
         let d = Config::load(&p);
         assert!(!d.profiles.contains_key("max"));
-        assert!(d.profile("max").unwrap().smu.co_all.is_some());
+        assert_eq!(d.profile("max").unwrap().smu.fast_w, Some(120), "the built-in, not the stored copy");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -30,11 +31,15 @@ import "../components"
 //              "optimize"): the daemon's Curve Optimizer search in the
 //              card's place (components/OptimizeCard.qml); it takes the
 //              tab over while it runs or waits.
-//   read       Results: one line per profile with its CPU, GPU and memory verdict
-//              ("✓ 40 min" only for a pass of 30 min or more, "2 min" for a
-//              shorter one, "✗ 3 errors", "—" for none; a profile with none
-//              ends in "untested"), the active profile first (in the semibold; the
-//              header names it) with what its last run measured. Each
+//   read       Results: one line per risky profile with its CPU and GPU
+//              verdict ("✓ 40 min" bright for a pass of 30 min or more,
+//              "✓ 2 min" dimmed for a shorter one, "short (< 30 min)" its
+//              tooltip, "✗ 3 errors" urgent, "—" for none; a profile with
+//              no run reads only "untested"), the active profile first (in
+//              the semibold; the header names it) with what its last run
+//              measured. Only risky profiles carry test words, so a safe
+//              one is not listed (unless a run on it failed); the memory
+//              verdict is the machine's, on the Memory page and Home. Each
 //              profile keeps one result per part, so this is the whole
 //              record (no separate history).
 //
@@ -136,7 +141,7 @@ Column {
   // The profile the page is about: the running test's, else the active one.
   readonly property string shownProfile: running && run ? run.profile : root.active
   readonly property string shownProfileLabel: Model.plain(Model.profileLabel(shownProfile))
-  // Results: a line per profile, the active one first.
+  // Results: a line per risky profile, the active one first.
   readonly property var results: T.resultsTable(st, root.active, Model.profileLabel)
   // The active profile sets Curve Optimizer: the per-core test is the one
   // that checks it, so it is picked until the user picks another.
@@ -176,7 +181,8 @@ Column {
   // panel's data roles; the per-core run's phases on the progress bar.
   readonly property bool traceIsGpu: shownKind === "gpu"
   // The clock in the data tint; the temperature (and the power, which is
-  // only text) neutral until it runs hot, then urgent as on the CPU page.
+  // only text) neutral until it runs hot, then urgent as on the CPU page
+  // (the series' `tempHot`, which T.traceBands keeps).
   readonly property var traceColors: ({ clock: String(root.dataColor), temp: String(root.dim), tempHot: String(root.urgent), power: String(root.dim) })
   readonly property var traceSeries: !running ? [] : traceIsGpu
     ? Gpu.chartSeries(st, traceColors,
@@ -328,23 +334,33 @@ Column {
     font.pixelSize: page.root.typeSmall
   }
 
-  // One Results cell (T.resultCell): "✓ 30 min" (the glyph in okColor) for
-  // a pass of 30 min or more, the length alone ("2 min") for a shorter one
-  // or an all-core pass on a Curve Optimizer profile still per-core
-  // untested, "✗ 3 errors" / "✗ 2 min" in urgent for a failure, "—" when
-  // none. Nothing is dimmed.
+  // One Results cell (T.resultCell): "✓ 30 min" bright (the glyph in
+  // okColor) for a pass of 30 min or more; "✓ 2 min" dimmed for a shorter
+  // one, its tooltip "short (< 30 min)"; an all-core pass on a Curve
+  // Optimizer profile still per-core untested its length alone, dimmed,
+  // the tooltip saying so; "✗ 3 errors" / "✗ 2 min" in urgent for a
+  // failure; a dim "—" for none.
   component ResultCell: Row {
     id: cell
     property var result: null
-    readonly property var shown: T.resultCell(result, { errors: function(n) { return page.strings.tn("test.errors", n) } })
+    readonly property var shown: T.resultCell(result, {
+      errors: function(n) { return page.strings.tn("test.errors", n) },
+      short: page.strings.t("test.results.short"),
+      percore: page.strings.t("test.results.percore")
+    })
     readonly property bool failed: shown.tone === "urgent"
+    readonly property bool dimmed: shown.tone === "short"
     spacing: Style.space(5)
+    HoverHandler { id: cellHover }
+    Controls.ToolTip.visible: cellHover.hovered && cell.shown.tip !== ""
+    Controls.ToolTip.delay: 400
+    Controls.ToolTip.text: cell.shown.tip
     Text {
       visible: cell.shown.glyph !== ""
       anchors.baseline: lengthText.baseline
       textFormat: Text.PlainText
       text: cell.shown.glyph
-      color: cell.failed ? page.urgent : page.okColor
+      color: cell.failed ? page.urgent : cell.dimmed ? page.dim : page.okColor
       font.family: page.sans
       font.pixelSize: page.root.typeBody
     }
@@ -352,7 +368,8 @@ Column {
       id: lengthText
       root: page.root
       parts: Tokens.parts(cell.shown.text, cell.failed ? "u" : "n", cell.failed ? "u" : "f")
-      wordColor: cell.failed ? page.urgent : page.fg
+      wordColor: cell.failed ? page.urgent : cell.dimmed ? page.dim : page.fg
+      numberColor: cell.dimmed ? page.dim : page.fg
     }
   }
 
@@ -533,7 +550,7 @@ Column {
           width: parent.width
           height: Style.space(130)
           color: "transparent"
-          series: T.traceBands(page.traceSeries, page.traceIsGpu, { temp: page.traceColors.temp, clock: page.traceColors.clock }, page.strings.t("test.trace.from"))
+          series: T.traceBands(page.traceSeries, page.traceIsGpu, { clock: page.traceColors.clock }, page.strings.t("test.trace.from"))
           weights: []
           tick: ChartLib.historyTick(page.st ? page.st.history : null)
           // The window, stated at the axis row's left end ("last 2 min").
@@ -772,9 +789,8 @@ Column {
     visible: page.alive && !page.running
     width: parent.width
     implicitHeight: Style.space(30)
-    readonly property real cpuX: Math.round(width * 0.3)
-    readonly property real gpuX: Math.round(width * 0.5)
-    readonly property real memX: Math.round(width * 0.7)
+    readonly property real cpuX: Math.round(width * 0.36)
+    readonly property real gpuX: Math.round(width * 0.62)
     // A result cell's width: to the next column, less a gap.
     readonly property real colWidth: gpuX - cpuX - Style.space(6)
     // "Results" as Home labels its sections ("CPU", "Memory"): the small
@@ -808,16 +824,6 @@ Column {
       font.family: page.sans
       font.pixelSize: page.root.typeSmall
     }
-    Text {
-      visible: page.results.length > 0
-      x: resultsHead.memX
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: page.strings.t("test.results.mem")
-      color: page.dim
-      font.family: page.sans
-      font.pixelSize: page.root.typeSmall
-    }
   }
 
   Note {
@@ -836,8 +842,7 @@ Column {
       spacing: 0
       readonly property var cpu: modelData.cpu
       readonly property var gpu: modelData.gpu
-      readonly property var mem: modelData.mem
-      readonly property bool untested: cpu === null && gpu === null && mem === null
+      readonly property bool untested: cpu === null && gpu === null
 
       Item {
         width: parent.width
@@ -845,8 +850,8 @@ Column {
         Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
         // The active profile: its name in the semibold (the header says
         // "On Perf", so no word follows it). Every cell is clipped to its
-        // column: the name to the CPU column, each result to the next
-        // column, the memory one to the "ago" at the right end.
+        // column: the name to the CPU column, the CPU result to the GPU
+        // column, the GPU one to the "ago" at the right end.
         Text {
           anchors.verticalCenter: parent.verticalCenter
           width: Math.min(implicitWidth, resultsHead.cpuX - Style.space(10))
@@ -858,23 +863,34 @@ Column {
           font.pixelSize: page.root.typeBody
           font.weight: resultRow.modelData.active ? Font.DemiBold : Font.Normal
         }
-        // Every cell says something: "—" where a part has no result, also
-        // on a profile with none at all ("untested" at the right end).
-        ResultCell { x: resultsHead.cpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
-        ResultCell { x: resultsHead.gpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.gpu }
+        // A part with no result is a dim "—"; a profile with no run at all
+        // reads only "untested", in the CPU column.
+        ResultCell { visible: !resultRow.untested; x: resultsHead.cpuX; width: resultsHead.colWidth; clip: true; anchors.verticalCenter: parent.verticalCenter; result: resultRow.cpu }
         ResultCell {
-          x: resultsHead.memX
-          width: Math.max(0, Math.min(resultsHead.colWidth, agoText.x - resultsHead.memX - Style.space(6)))
+          visible: !resultRow.untested
+          x: resultsHead.gpuX
+          width: Math.max(0, Math.min(resultsHead.colWidth, agoText.x - resultsHead.gpuX - Style.space(6)))
           clip: true
           anchors.verticalCenter: parent.verticalCenter
-          result: resultRow.mem
+          result: resultRow.gpu
+        }
+        Text {
+          visible: resultRow.untested
+          x: resultsHead.cpuX
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: page.strings.t("test.results.untested")
+          color: page.dim
+          font.family: page.sans
+          font.pixelSize: page.root.typeBody
         }
         Text {
           id: agoText
+          visible: !resultRow.untested
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
-          text: resultRow.untested ? page.strings.t("test.results.untested") : resultRow.modelData.ago
+          text: resultRow.modelData.ago
           color: page.dim
           font.family: page.sans
           font.pixelSize: page.root.typeSmall
@@ -893,7 +909,7 @@ Column {
         bottomPadding: Style.space(10)
 
         Repeater {
-          model: resultRow.modelData.active ? [resultRow.cpu, resultRow.gpu, resultRow.mem].filter(function(r) { return r !== null }) : []
+          model: resultRow.modelData.active ? [resultRow.cpu, resultRow.gpu].filter(function(r) { return r !== null }) : []
           Column {
             id: lastRun
             required property var modelData

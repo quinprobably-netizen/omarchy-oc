@@ -670,11 +670,15 @@ function testHistory(st, labelFn) {
   return out
 }
 
-// The Results table: one line per profile with a recorded result, each
-// with its CPU, GPU and memory result (resultRow, or null), the active
-// profile first (listed even untested, unless it is Stock, the baseline),
-// the rest newest result first. [{name, label, active, cpu, gpu, mem, ago,
-// crashes}]; `ago` is the newest result's.
+// The Results table: one line per risky profile with a recorded CPU or
+// GPU result, each with both (resultRow, or null), the active profile
+// first (listed even untested when it is risky), the rest newest result
+// first. [{name, label, active, cpu, gpu, ago, crashes}]; `ago` is the
+// newest result's. Only a risky profile carries test words (the daemon's
+// `risky`: SMU limits, Curve Optimizer, the GPU's power limit above
+// stock), so a safe one is not listed, unless a run on it failed (a real
+// fault). The memory test's verdict is the machine's (a BIOS setting),
+// not a profile's: the Memory page and Home's memory readout carry it.
 function resultsTable(st, active, labelFn) {
   var profiles = st && st.profiles ? st.profiles : []
   var now = st ? st.time : null
@@ -684,17 +688,18 @@ function resultsTable(st, active, labelFn) {
     if (!p) continue
     var cpu = p.cpu_test && typeof p.cpu_test === "object" ? resultRow(p, "cpu", p.cpu_test, now, labelFn) : null
     var gpu = p.gpu_test && typeof p.gpu_test === "object" ? resultRow(p, "gpu", p.gpu_test, now, labelFn) : null
-    var mem = p.mem_test && typeof p.mem_test === "object" ? resultRow(p, "mem", p.mem_test, now, labelFn) : null
     var isActive = String(p.name) === String(active)
-    if (cpu === null && gpu === null && mem === null && !(isActive && String(p.name) !== "stock")) continue
-    var newest = [cpu, gpu, mem].reduce(function(a, r) { return r !== null && (a === null || r.time > a.time) ? r : a }, null)
+    var risky = p.risky === true
+    var failed = (cpu !== null && !cpu.passed) || (gpu !== null && !gpu.passed)
+    if (!risky && !failed) continue
+    if (cpu === null && gpu === null && !isActive) continue
+    var newest = [cpu, gpu].reduce(function(a, r) { return r !== null && (a === null || r.time > a.time) ? r : a }, null)
     out.push({
       name: String(p.name),
       label: plain(typeof labelFn === "function" ? labelFn(p.name) : p.name),
       active: isActive,
       cpu: cpu,
       gpu: gpu,
-      mem: mem,
       time: newest ? newest.time : 0,
       ago: newest ? newest.ago : "",
       crashes: profileCrashes(st, p.name)
@@ -736,25 +741,28 @@ function doneHeadline(done, seconds, elapsed, words) {
   return out
 }
 
-// One Results cell (a resultRow, or null): {glyph, text, tone}. The ✓ is
-// kept for what counts as tested: a pass of SHORT_SECONDS or more ("✓ 30
-// min"; on a Curve Optimizer profile only once the per-core test passed,
-// `coUntested`); a shorter pass is its length alone ("2 min"); a failure is
-// "✗" and its errors ("✗ 3 errors"), else its length ("✗ 2 min": the
-// watchdog stepped in); no result is "—". `tone` "ok" | "urgent" | "fg":
-// the page draws the glyph in okColor, a failure urgent, the rest fg
-// (nothing dim). `words.errors(n)`: the "%1 errors" form.
+// One Results cell (a resultRow, or null): {glyph, text, tone, tip}.
+//   "✓ 30 min"  tone "ok": a pass of SHORT_SECONDS or more, bright
+//   "✓ 2 min"   tone "short": a shorter pass, dimmed, `tip` words.short
+//               ("short (< 30 min)")
+//   "2 min"     tone "short": an all-core pass on a Curve Optimizer profile
+//               no per-core run passed on (`coUntested`): no ✓, `tip`
+//               words.percore ("all-core only · per-core untested")
+//   "✗ 3 errors" / "✗ 2 min" (the watchdog stepped in)   tone "urgent"
+//   "—"         tone "short": no result for that part
+// `words` {errors(n): the "%1 errors" form, short, percore}.
 function resultCell(r, words) {
   var w = words || {}
-  if (!r) return { glyph: "", text: "—", tone: "fg" }
+  if (!r) return { glyph: "", text: "\u2014", tone: "short", tip: "" }
   var len = r.cell || r.length || ""
   if (!r.passed) {
     var n = num(r.errors) || 0
     var errs = n > 0 && typeof w.errors === "function" ? String(w.errors(n)).replace("%1", String(n)) : ""
-    return { glyph: "✗", text: errs || len, tone: "urgent" }
+    return { glyph: "✗", text: errs || len, tone: "urgent", tip: "" }
   }
-  var verified = num(r.seconds) !== null && !isShort(r.seconds) && !r.coUntested
-  return { glyph: verified ? "✓" : "", text: len || "—", tone: verified ? "ok" : "fg" }
+  if (r.coUntested) return { glyph: "", text: len || "\u2014", tone: "short", tip: String(w.percore || "") }
+  var long = num(r.seconds) !== null && !isShort(r.seconds)
+  return { glyph: "✓", text: len, tone: long ? "ok" : "short", tip: long ? "" : String(w.short || "") }
 }
 
 // What the memory test will cover if started now, as the daemon sizes it
@@ -804,17 +812,15 @@ function kindArg(args) {
 // "untested"}.
 function memTestLine(st, words) {
   var w = words || {}
-  var m = st && st.mem && typeof st.mem === "object" ? st.mem : null
-  var r = m && m.test && typeof m.test === "object" ? m.test : null
-  var now = num(m ? m.mts : null)
-  var then = r ? num(r.mts) : null
+  var v = memVerdict(st)
+  var now = v.mts
   var retest = String(w.retest === undefined ? "re-test after BIOS changes" : w.retest)
   var line = function(facts) { return facts.concat([retest]).filter(function(s) { return s !== "" }).join(" · ") }
   var untested = { state: "", tip: "",
     text: line([now !== null ? String(w.none || "untested at %1 MT/s").replace("%1", String(now)) : String(w.noneBare || "untested")]) }
-  if (r === null || (now !== null && then !== null && now !== then)) return untested
-  var partsNow = listOf(m.parts).map(String), partsThen = listOf(r.parts).map(String)
-  if (partsNow.length > 0 && partsThen.length > 0 && partsNow.join("\n") !== partsThen.join("\n")) return untested
+  if (v.state === "") return untested
+  var r = v.record
+  var then = num(r.mts)
   var passed = r.passed === true
   var out = [String(passed ? w.pass || "passed" : w.fail || "failed")]
   var mts = then !== null ? then : now
@@ -823,6 +829,36 @@ function memTestLine(st, words) {
   var when = String(w.when || "%1 · %2").replace("%1", fmtLength(r.seconds)).replace("%2", fmtAgo(st.time, r.time))
     .replace(/^\s*·\s*|\s*·\s*$/g, "").trim()
   return { state: passed ? "pass" : "fail", text: line(out), tip: when }
+}
+
+// The memory's own test verdict, keyed on the DIMM speed and the modules'
+// part numbers (memTestLine says how): {state: "pass" | "fail" | "", mts
+// (the speed now, else null), record (status.mem.test when it counts,
+// else null)}; "" untested.
+function memVerdict(st) {
+  var m = st && st.mem && typeof st.mem === "object" ? st.mem : null
+  var r = m && m.test && typeof m.test === "object" ? m.test : null
+  var now = num(m ? m.mts : null)
+  var then = r ? num(r.mts) : null
+  var untested = { state: "", mts: now, record: null }
+  if (r === null || (now !== null && then !== null && now !== then)) return untested
+  var partsNow = listOf(m.parts).map(String), partsThen = listOf(r.parts).map(String)
+  if (partsNow.length > 0 && partsThen.length > 0 && partsNow.join("\n") !== partsThen.join("\n")) return untested
+  return { state: r.passed === true ? "pass" : "fail", mts: now !== null ? now : then, record: r }
+}
+
+// Home's memory readout, the line under the RAM bar: the speed and the
+// memory test's verdict, "6400 MT/s · untested" (the verdict word in the
+// warning colour while untested), "6400 MT/s · ✓ passed", "6400 MT/s ·
+// ✗ failed" (urgent). {parts (the speed and "·" as Segments parts),
+// word, state: "" | "pass" | "fail"}; the speed is left out when unknown.
+// `words` {untested, pass, fail}.
+function homeMemTest(st, words) {
+  var w = words || {}
+  var v = memVerdict(st)
+  var parts = v.mts !== null ? [[String(v.mts), "n"], ["MT/s", "w"], ["·", "w"]] : []
+  var word = v.state === "pass" ? String(w.pass || "✓ passed") : v.state === "fail" ? String(w.fail || "✗ failed") : String(w.untested || "untested")
+  return { parts: parts, word: word, state: v.state }
 }
 
 // "5.1 of 15.2 GiB": the share of the memory a test covered, one decimal;
@@ -942,9 +978,9 @@ function errorShares(times, total) {
 // floor is said in the band's tag ("Temp from 30 °C", "Clock · avg from
 // 2600 MHz"; `from` "from %1"), so the plot is never read as starting at
 // 0, and no band is filled (a fill would read as an amount from 0).
-// `colors` {temp, clock} (optional) recolours them: the page draws the
-// temperature neutral (also when hot; the limit line says where hot is)
-// and the clock in the data tint.
+// `colors` {clock} (optional) recolours the clock (the data tint); the
+// temperature keeps the series' own colour, which the chart series turn
+// `tempHot` (urgent) near the limit, so a hot run shows in the trace.
 var TRACE_TEMP_FLOOR_C = 30
 function traceBands(series, gpu, colors, from) {
   var list = series || []
@@ -966,7 +1002,6 @@ function traceBands(series, gpu, colors, from) {
     t.min = raised ? TRACE_TEMP_FLOOR_C : num(temp.min)
     t.fill = false
     if (raised) tag(t, TRACE_TEMP_FLOOR_C, "°C")
-    if (c.temp) t.color = c.temp
     out.push(t)
   }
   if (clock !== null) {
@@ -1014,7 +1049,7 @@ if (typeof module !== "undefined") {
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
     TRACE_TEMP_FLOOR_C: TRACE_TEMP_FLOOR_C, tracePower: tracePower, doneHeadline: doneHeadline, resultCell: resultCell, memTestPlan: memTestPlan,
-    resultsTable: resultsTable, kindArg: kindArg, memTestLine: memTestLine,
+    resultsTable: resultsTable, kindArg: kindArg, memTestLine: memTestLine, memVerdict: memVerdict, homeMemTest: homeMemTest,
     peaksLine: peaksLine, profileCrashes: profileCrashes, tierClocks: tierClocks, resultCoreTiles: resultCoreTiles, peaksParts: peaksParts, resultLines: resultLines, listOf: listOf
   }
 }

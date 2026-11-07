@@ -332,10 +332,10 @@ const resultsStatus = {
   time: 1793940488, active: "co-test",
   profiles: [
     { name: "stock", cpu_test: null, gpu_test: null, tune: { smu: { co_all: null, co_cores: {} } } },
-    { name: "co-test", tune: { smu: { co_all: -5, co_cores: {} } },
+    { name: "co-test", risky: true, tune: { smu: { co_all: -5, co_cores: {} } },
       cpu_test: { detail: "Avx512, 37878 blocks", errors: 0, passed: true, seconds: 120.337, time: 1793937709 },
       gpu_test: { detail: "8889 GFLOPS, 417 GB/s", errors: 0, passed: true, seconds: 60.06, time: 1793937787 } },
-    { name: "max", tune: { smu: { co_all: null, co_cores: {} } },
+    { name: "max", risky: true, tune: { smu: { co_all: null, co_cores: {} } },
       cpu_test: { detail: "Avx512, 400 blocks", errors: 2, passed: false, seconds: 1800, time: 1793937000 }, gpu_test: null },
   ],
 }
@@ -383,13 +383,13 @@ test("Results on a CO profile: the CPU run's kind, an all-core pass without ✓ 
   // No CO: the plain length, never dim.
   const noCo = T.profileResults({ time: 1, profiles: [{ name: "p", tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")[0]
   assert.deepEqual([noCo.cell, noCo.coUntested], ["2 min", false])
-  // The page wires it through resultCell, nothing dim.
+  // The page wires it through resultCell: a short pass dimmed, with its tooltip.
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
   assert.match(page, /T\.resultCell\(result,/)
-  const cellSrc = page.slice(page.indexOf("component ResultCell"), page.indexOf("// ---- header ----"))
-  assert.ok(!/page\.dim/.test(cellSrc), "no dimming in a Results cell")
-  assert.deepEqual(T.resultCell(cpu), { glyph: "", text: "2 min", tone: "fg" }, "an all-core pass on a CO profile: no ✓")
-  assert.deepEqual(T.resultCell(r), { glyph: "✓", text: "30 min", tone: "ok" })
+  assert.match(page, /t\("test\.results\.short"\)/)
+  assert.deepEqual(T.resultCell(cpu, { percore: "all-core only" }), { glyph: "", text: "2 min", tone: "short", tip: "all-core only" },
+    "an all-core pass on a CO profile: no ✓, dimmed, the tooltip says why")
+  assert.deepEqual(T.resultCell(r), { glyph: "✓", text: "30 min", tone: "ok", tip: "" })
   assert.deepEqual(T.resultCell(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0]).glyph, "",
     "a long all-core pass is still per-core untested")
 })
@@ -475,15 +475,16 @@ test("the Test page: the run card proves, Results reads a verdict per profile (n
   assert.ok(!/accent bar a changed Section/.test(page))
   assert.ok(!/test\.results\.active/.test(page))
   assert.equal(strings["test.results.active"], undefined)
-  // Every cell says something: "—" also on an untested row.
-  assert.ok(!/visible: !resultRow\.untested/.test(page), "an untested row keeps its cells")
+  // A row with no run reads only "untested" (R27): no "—" cells beside it.
+  assert.ok(/visible: !resultRow\.untested/.test(page), "an untested row hides its cells")
+  assert.ok(/visible: resultRow\.untested[\s\S]{0,200}test\.results\.untested/.test(page), "and says untested")
   // The trace's temperature turns urgent when hot, as on the CPU page.
   assert.match(page, /tempHot: String\(root\.urgent\)/)
   // Cards sit in the content column: nothing bleeds past it.
   assert.ok(!/wellBleed/.test(page), "the Test page's cards and tabs stay in the column")
   assert.ok(!/wellBleed/.test(require("fs").readFileSync(require("path").join(__dirname, "../components/OptimizeCard.qml"), "utf8")))
   // Every result cell clips to its column.
-  assert.equal((page.match(/ResultCell \{[^}]*clip: true/g) || []).length, 3)
+  assert.equal((page.match(/ResultCell \{[^}]*clip: true/g) || []).length, 2, "CPU and GPU: no memory column")
   // The per-core test goes by its length per core.
   assert.match(page, /core_seconds: Math\.round\(Number\(coreSeconds\)\)/)
   assert.match(page, /page\.perCore \? T\.CORE_LENGTHS : T\.LENGTHS/)
@@ -502,20 +503,45 @@ test("kindArg: the opener's test kind", () => {
   assert.equal(T.kindArg({}), "")
 })
 
-test("resultsTable: a line per tested profile, the active one first (even untested), Stock only when tested", () => {
+test("resultsTable: a line per tested risky profile, the active one first (even untested); safe ones only for a failure", () => {
   const rows = T.resultsTable(resultsStatus, "max")
   assert.deepEqual(rows.map(r => r.name), ["max", "co-test"])
   assert.equal(rows[0].active, true)
   assert.ok(rows[0].cpu && rows[0].cpu.passed === false && rows[0].cpu.errors === 2 && rows[0].gpu === null)
   assert.ok(rows[1].cpu && rows[1].gpu, "co-test has both")
   assert.equal(rows[1].ago, rows[1].gpu.time > rows[1].cpu.time ? rows[1].gpu.ago : rows[1].cpu.ago, "the newest result's age")
-  const withEco = { ...resultsStatus, profiles: resultsStatus.profiles.concat([{ name: "eco", tune: null }]) }
-  const untested = T.resultsTable(withEco, "eco")
-  assert.equal(untested[0].name, "eco", "the active profile is listed untested")
+  assert.ok(rows.every(r => !("mem" in r)), "no memory column: its verdict is the machine's")
+  const withMine = { ...resultsStatus, profiles: resultsStatus.profiles.concat([{ name: "mine", risky: true, tune: { smu: { fast_w: 95 } } }]) }
+  const untested = T.resultsTable(withMine, "mine")
+  assert.equal(untested[0].name, "mine", "the active risky profile is listed untested")
   assert.equal(untested[0].cpu, null)
   assert.equal(untested[0].gpu, null)
-  assert.ok(!T.resultsTable(resultsStatus, "stock").some(r => r.name === "stock"), "Stock is the baseline: listed only once tested")
+  assert.ok(!T.resultsTable(withMine, "max").some(r => r.name === "mine"), "an untested risky profile that is not active: not listed")
+  // A safe profile carries no test words: not listed, active or tested, unless a run on it failed.
+  const pass = { passed: true, errors: 0, seconds: 1800, time: 1793937900 }
+  const safe = { ...resultsStatus, profiles: resultsStatus.profiles.concat([{ name: "eco", risky: false, tune: {} }, { name: "performance", risky: false, tune: {}, cpu_test: pass }]) }
+  assert.ok(!T.resultsTable(safe, "eco").some(r => r.name === "eco"), "a safe active profile: not listed")
+  assert.ok(!T.resultsTable(safe, "max").some(r => r.name === "performance"), "a safe profile's pass: not listed")
+  const bad = { ...resultsStatus, profiles: [{ name: "performance", risky: false, tune: {}, cpu_test: { ...pass, passed: false, errors: 1 } }] }
+  assert.deepEqual(T.resultsTable(bad, "max").map(r => r.name), ["performance"], "a failure is a fault: listed")
+  assert.ok(!T.resultsTable(resultsStatus, "stock").some(r => r.name === "stock"), "Stock is safe: never listed untested")
   assert.deepEqual(T.resultsTable(null, "max"), [])
+})
+
+test("traceBands: a hot run's temperature turns urgent (tempHot flows from the chart series)", () => {
+  const M = require("../Model.js")
+  const colors = { clock: "#data", temp: "#dim", tempHot: "#urgent", power: "#dim" }
+  const st = (temp) => ({ cpu: { model: "AMD Ryzen 5 8500G", reading: { temp }, knobs: { max_mhz: 5000 } },
+    smu: { limits: { tctl_c: 95, fast_w: 88 } },
+    history: { t: [1, 2, 3], series: { cpu_mhz: [4000, 4100, 4200], cpu_temp: [temp - 2, temp - 1, temp], cpu_ppt_w: [80, 82, 84] } } })
+  const tempOf = (s) => T.traceBands(M.cpuChartSeries(s, null, colors, {}), false, { clock: colors.clock }).find(b => b.key === "temp")
+  assert.equal(tempOf(st(60)).color, "#dim", "cool: neutral")
+  assert.equal(tempOf(st(94)).color, "#urgent", "within 5 °C of Tctl: urgent")
+  // The page passes only the clock's colour; an old caller's temp colour no longer overrides.
+  const hot = M.cpuChartSeries(st(94), null, colors, {})
+  assert.equal(T.traceBands(hot, false, { temp: "#dim", clock: "#data" }).find(b => b.key === "temp").color, "#urgent")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
+  assert.ok(!/traceBands\([^)]*temp:/.test(page), "the Test page leaves the temperature's colour to the series")
 })
 
 test("doneHeadline: an ended run in the Results' verdict form", () => {
@@ -620,7 +646,7 @@ test("traceBands: two bands, temperature and clock, floored so throttling shows;
   assert.equal(b[0].min, T.TRACE_TEMP_FLOOR_C)
   assert.equal(T.TRACE_TEMP_FLOOR_C, 30)
   assert.equal(b[0].max, 100)
-  assert.equal(b[0].color, "#neutral", "the temperature is neutral, also when hot")
+  assert.equal(b[0].color, "#hot", "the series' own colour: tempHot near the limit is never overridden")
   // Lines only, and each tag states its floor.
   assert.deepEqual(b.map(x => x.fill), [false, false], "no fill on the bands")
   assert.equal(b[0].label, "from 30 °C", "no label of its own: the floor alone")
