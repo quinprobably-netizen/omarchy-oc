@@ -749,29 +749,36 @@ function kindArg(args) {
 // another speed, or on other modules, says nothing about these: untested.
 // When either side of a key is unknown (no SMBIOS, a record made before
 // it was kept) that key does not count. Timings are not tracked (the page
-// says so). The verdict says how much it covered when the daemon kept it:
-// "Memory test passed · 5.1 of 15.2 GiB · 30 min, 2 h ago". `words`: {pass:
-// "Memory test passed", fail: "Memory test failed", coverage: "%1 of %2
-// GiB", when: "%1, %2" (the length, how long ago), none: "Memory untested
-// at %1 MT/s", noneBare: "Memory untested"}.
+// says so). The line under the Modules table, "·" between facts, ends on
+// what voids it: "passed · 6400 MT/s · 5.1 of 15.2 GiB · re-test after
+// BIOS changes" (the speed it ran at, how much it covered when the daemon
+// kept that), "untested at 6400 MT/s · re-test after BIOS changes"; `tip`
+// the run's length and age ("30 min · 2 h ago"), "" while untested.
+// `words`: {pass: "passed", fail: "failed", speed: "%1 MT/s", coverage:
+// "%1 of %2 GiB", retest: "re-test after BIOS changes", when: "%1 · %2"
+// (the length, how long ago), none: "untested at %1 MT/s", noneBare:
+// "untested"}.
 function memTestLine(st, words) {
   var w = words || {}
   var m = st && st.mem && typeof st.mem === "object" ? st.mem : null
   var r = m && m.test && typeof m.test === "object" ? m.test : null
   var now = num(m ? m.mts : null)
   var then = r ? num(r.mts) : null
-  var untested = { state: "", text: now !== null ? String(w.none || "Memory untested at %1 MT/s").replace("%1", String(now)) : String(w.noneBare || "Memory untested") }
+  var retest = String(w.retest === undefined ? "re-test after BIOS changes" : w.retest)
+  var line = function(facts) { return facts.concat([retest]).filter(function(s) { return s !== "" }).join(" · ") }
+  var untested = { state: "", tip: "",
+    text: line([now !== null ? String(w.none || "untested at %1 MT/s").replace("%1", String(now)) : String(w.noneBare || "untested")]) }
   if (r === null || (now !== null && then !== null && now !== then)) return untested
   var partsNow = listOf(m.parts).map(String), partsThen = listOf(r.parts).map(String)
   if (partsNow.length > 0 && partsThen.length > 0 && partsNow.join("\n") !== partsThen.join("\n")) return untested
   var passed = r.passed === true
-  var out = [String(passed ? w.pass || "Memory test passed" : w.fail || "Memory test failed")]
-  var cov = coverage(r.mib, r.total_mib, w.coverage)
-  if (cov !== "") out.push(cov)
-  var when = String(w.when || "%1, %2").replace("%1", fmtLength(r.seconds)).replace("%2", fmtAgo(st.time, r.time))
-    .replace(/^\s*,\s*|,\s*$/g, "").trim()
-  if (when !== "") out.push(when)
-  return { state: passed ? "pass" : "fail", text: out.join(" · ") }
+  var out = [String(passed ? w.pass || "passed" : w.fail || "failed")]
+  var mts = then !== null ? then : now
+  if (mts !== null) out.push(String(w.speed || "%1 MT/s").replace("%1", String(mts)))
+  out.push(coverage(r.mib, r.total_mib, w.coverage))
+  var when = String(w.when || "%1 · %2").replace("%1", fmtLength(r.seconds)).replace("%2", fmtAgo(st.time, r.time))
+    .replace(/^\s*·\s*|\s*·\s*$/g, "").trim()
+  return { state: passed ? "pass" : "fail", text: line(out), tip: when }
 }
 
 // "5.1 of 15.2 GiB": the share of the memory a test covered, one decimal;

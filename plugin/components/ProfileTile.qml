@@ -2,28 +2,31 @@ import QtQuick
 import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
-import "../Model.js" as Model
-import "../lib/tokens.js" as Tokens
 
-// One profile on Home's grid (the A+B design's dominant element): the
-// profile's icon, its name in the sans, and under it a verdict the profile
-// earned, if any; a tile of the user's own also says what it changes ("CO
-// all −5", as many of its changes as fit) on that line, right of the
-// verdict or in its place. The one
-// box on Home besides an open section's well. One name size (typeBody)
-// and one verdict size (typeSmall) for the built-ins' narrow tiles and
-// the user's wide ones.
+// One profile on Home's grid (the A+B design's dominant element), one cell
+// of the same five-across grid for the built-ins and the user's own, so
+// every tile edge lines up. What the profile does, in plain words:
 //
-//   active   the profile in force: an accent fill and outline, the icon in
-//            accent (no other mark); a click on it does nothing (the page
-//            ignores it), so it offers none
+//   ┌──────────────┐
+//   │ 󰓅      active │   icon; "active" (accent) on the profile in force
+//   │ Perf         │   name
+//   │ full speed   │   what it does (Model.profileEffect: the first two
+//   │ Cool fans    │   facts from its real tune, one a line)
+//   │ 20 s to keep │   `mark`: what a click does when it is more than a
+//   └──────────────┘   switch (a risky profile's Keep/Revert window), or a
+//                      real fault ("✗ failed", in urgent)
+//
+// The test-and-keep verdicts are the state sentence's above the grid (for
+// the active profile) and the tooltip's; the tiles carry no jargon. The
+// one box on Home besides an open section's well.
+//
+//   active   the profile in force: an accent fill and outline, the icon and
+//            the word "active" in accent; a click on it does nothing (the
+//            page ignores it), so it offers none
 //   armed    waiting for the second click of a two-click apply: an urgent
-//            outline (the page's line under the grid says why)
-//   verdictKind  Model.tileVerdict's kind. crashed and failed are real
-//            faults: a ✗ and the word in urgent. notkept ("not kept"): no
-//            mark, the words in fg carry the warning (risky and never kept
-//            is not broken). partial ("per-core untested") dim, no mark.
-//            tested: a dim ✓ and the words dim. "" draws nothing.
+//            outline (the state sentence says why)
+//   effect   [fact] (Model.profileEffect); the first two are shown
+//   markText / markKind  Model.tileMark: kind "fault" in urgent, "risk" dim
 //   hasCursor    the page's keyboard cursor is on this tile
 Rectangle {
   id: tile
@@ -31,28 +34,31 @@ Rectangle {
   required property var root
   property string icon: ""
   property string label: ""
-  property string verdictKind: ""
-  property string verdictText: ""
-  // What a profile of the user's changes (Model.profileChangeItems).
-  property var changeItems: []
+  property var effect: []
+  property string markText: ""
+  property string markKind: ""
   property bool active: false
   property bool armed: false
   property bool hasCursor: false
   property string tooltipText: ""
+  property string activeText: "active"
 
   signal clicked()
 
   readonly property bool hot: mouse.containsMouse && !active
-  // A built-in on the five-across row: tighter padding (the type stays).
-  readonly property bool narrow: width < Style.space(100)
-  readonly property real pad: narrow ? Style.space(10) : Style.space(12)
-  readonly property bool fault: verdictKind === "crashed" || verdictKind === "failed"
-  readonly property color verdictColor: fault ? root.urgent : verdictKind === "notkept" ? root.fg : root.dim
-  // ✗ (crashed, failed: the panel's one failure mark) · 󰄬 check (tested)
-  readonly property string verdictMark: fault ? "✗"
-    : verdictKind === "tested" ? String.fromCodePoint(0xF012C) : ""
+  readonly property real pad: Style.space(8)
+  // The smallest of the type sizes (Style.font.caption), for the mark.
+  readonly property int typeCaption: Style.font.caption
+  // Room for the text: from the pad to a hair short of the right edge.
+  readonly property real room: Math.max(0, width - pad - Style.space(3))
+  readonly property var lines: {
+    var out = []
+    var list = effect || []
+    for (var i = 0; i < list.length && out.length < 2; i++) out.push(String(list[i]))
+    return out
+  }
 
-  implicitHeight: Style.space(84)
+  implicitHeight: Style.space(98)
   radius: Style.cornerRadius * 1.5
   color: active ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.26)
     : hot ? root.hoverFill : root.restFill
@@ -67,7 +73,7 @@ Rectangle {
   Text {
     id: glyph
     x: tile.pad
-    y: Style.space(12)
+    y: Style.space(9)
     visible: tile.icon !== ""
     textFormat: Text.PlainText
     text: tile.icon
@@ -76,11 +82,25 @@ Rectangle {
     font.pixelSize: tile.root.typeBody
   }
 
+  // The profile in force says so in words, not only by its colour.
+  Text {
+    visible: tile.active
+    anchors.right: parent.right
+    anchors.rightMargin: Style.space(6)
+    anchors.verticalCenter: glyph.verticalCenter
+    textFormat: Text.PlainText
+    text: tile.activeText
+    color: tile.root.accent
+    font.family: tile.root.sansFamily
+    font.pixelSize: tile.root.typeSmall
+    font.weight: Font.DemiBold
+  }
+
   Text {
     id: nameText
     x: tile.pad
-    y: Style.space(38)
-    width: tile.width - tile.pad - Style.space(4)
+    y: Style.space(30)
+    width: tile.room
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: tile.label
@@ -90,65 +110,42 @@ Rectangle {
     font.weight: Font.DemiBold
   }
 
-  // The verdict on the left, what a user profile changes on the right,
-  // one baseline; the change gives way (elides) before the verdict.
-  Row {
-    id: verdictRow
+  // What it does: a fact a line, dim (fg on the active tile); a lone fact
+  // may take both lines ("same as" / "Stock").
+  Column {
     x: tile.pad
-    y: Style.space(59)
-    spacing: Style.space(4)
-    visible: tile.verdictText !== ""
-    Text {
-      id: verdictGlyph
-      visible: tile.verdictMark !== ""
-      anchors.baseline: verdictLabel.baseline
-      textFormat: Text.PlainText
-      text: tile.verdictMark
-      color: tile.verdictColor
-      // ✗ in the sans, as the label; the ✓ glyph from the icon font.
-      font.family: tile.fault ? tile.root.sansFamily : tile.root.fontFamily
-      font.pixelSize: tile.root.typeSmall
-      font.weight: tile.fault ? Font.DemiBold : Font.Normal
-    }
-    Text {
-      id: verdictLabel
-      width: Math.min(implicitWidth, tile.width - tile.pad - Style.space(4) - (verdictGlyph.visible ? verdictGlyph.width + verdictRow.spacing : 0))
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: tile.verdictText
-      color: tile.verdictColor
-      font.family: tile.root.sansFamily
-      font.pixelSize: tile.root.typeSmall
-      font.weight: tile.fault ? Font.Medium : Font.Normal
+    y: Style.space(49)
+    spacing: 0
+    Repeater {
+      model: tile.lines
+      Text {
+        required property var modelData
+        width: tile.room
+        wrapMode: tile.lines.length === 1 ? Text.WordWrap : Text.NoWrap
+        maximumLineCount: tile.lines.length === 1 ? 2 : 1
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: String(modelData)
+        color: tile.active ? tile.root.fg : tile.root.dim
+        font.family: tile.root.sansFamily
+        font.pixelSize: tile.root.typeSmall
+      }
     }
   }
 
-  // As many of the changes as fit, then "· …", measured as Segments draws
-  // them: figures in the mono (medium), words in the sans, a gap between.
-  FontMetrics { id: monoMetrics; font.family: tile.root.fontFamily; font.pixelSize: tile.root.typeSmall; font.weight: Font.Medium }
-  FontMetrics { id: sansMetrics; font.family: tile.root.sansFamily; font.pixelSize: tile.root.typeSmall }
-  readonly property real changeRoom: Math.max(0, tile.width - 2 * tile.pad - (verdictRow.visible ? verdictRow.width + Style.space(12) : 0))
-  function measureChange(s) {
-    var parts = Tokens.parts(s)
-    var w = Math.max(0, parts.length - 1) * Math.max(2, Math.round(tile.root.typeSmall * 0.33))
-    for (var i = 0; i < parts.length; i++)
-      w += Tokens.partMono(parts[i]) ? monoMetrics.advanceWidth(parts[i].text) : sansMetrics.advanceWidth(parts[i].text)
-    return w
-  }
-  readonly property string changeShown: {
-    void (monoMetrics.height + sansMetrics.height + changeRoom)
-    return Model.fitItems(changeItems, changeRoom, measureChange)
-  }
-  Segments {
-    id: changeText
-    visible: tile.changeShown !== ""
-    root: tile.root
-    // Right of the verdict; in its place when there is none.
-    x: verdictRow.visible ? tile.width - tile.pad - width : tile.pad
-    y: verdictRow.y + verdictLabel.y + verdictLabel.baselineOffset - changeText.baselineOffset
-    size: tile.root.typeSmall
-    parts: Tokens.parts(tile.changeShown)
-    maxWidth: tile.changeRoom
+  Text {
+    visible: tile.markText !== ""
+    x: tile.pad
+    y: Style.space(81)
+    width: tile.room
+    elide: Text.ElideRight
+    textFormat: Text.PlainText
+    text: tile.markText
+    color: tile.markKind === "fault" ? tile.root.urgent : tile.root.fg
+    opacity: tile.markKind === "fault" ? 1 : 0.8
+    font.family: tile.root.sansFamily
+    // The one caption-size text on a tile: a small mark, not a line.
+    font.pixelSize: tile.typeCaption
   }
 
   ToolTip {

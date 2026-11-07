@@ -425,8 +425,11 @@ function perCoreUntested(p) {
   return !(r && r.passed === true)
 }
 
-// The verdict under a tile's name: only a verdict the profile earned,
-// else nothing ({kind: "", text: ""}). By weight:
+// A profile's test-and-keep verdict ({kind, text, tip}; {kind: "", text:
+// "", tip: ""} for none). Home no longer prints it on the tiles (they say
+// what a profile does; the state sentence above the grid says how the
+// active one stands): `tip` is the line the tile's tooltip carries, and
+// crashed / failed mark the tile (tileMark). By weight:
 //   crashed   active during an unclean shutdown (`crashes`)
 //   failed    a recorded stability test failed ("failed test")
 //   notkept   risky (sets SMU values) and never kept through its Keep/Revert
@@ -435,24 +438,72 @@ function perCoreUntested(p) {
 //             run did (perCoreUntested): "per-core untested"
 //   tested    a recorded test passed: "tested 2 min" (the longest passed
 //             run), or "kept and tested" when also kept
-// crashed and failed are drawn in urgent with a ✗ (real faults); notkept
-// in fg with no mark (the words carry the warning); partial dim with no
-// mark; tested dim with a ✓ (components/ProfileTile.qml).
+// `tip` is "" when the tooltip's other lines already say it (crashed, not
+// kept): "Kept and tested · 30 min", "Per-core untested".
 function tileVerdict(p) {
-  var none = { kind: "", text: "" }
+  var none = { kind: "", text: "", tip: "" }
   if (!p) return none
   var tests = profileTests(p)
   var failed = tests.some(function(t) { return !t.passed })
-  if ((num(p.crashes) || 0) > 0) return { kind: "crashed", text: "crashed" }
-  if (failed) return { kind: "failed", text: "failed test" }
-  if (!!p.risky && !p.confirmed) return { kind: "notkept", text: "not kept" }
+  if ((num(p.crashes) || 0) > 0) return { kind: "crashed", text: "crashed", tip: "" }
+  if (failed) return { kind: "failed", text: "failed test", tip: "Failed a stability test" }
+  if (!!p.risky && !p.confirmed) return { kind: "notkept", text: "not kept", tip: "" }
   if (tests.length === 0) return none
-  if (perCoreUntested(p)) return { kind: "partial", text: "per-core untested" }
-  if (!!p.risky && !!p.confirmed) return { kind: "tested", text: "kept and tested" }
+  if (perCoreUntested(p)) return { kind: "partial", text: "per-core untested", tip: "Per-core untested" }
   var longest = null
-  tests.forEach(function(t) { if (t.seconds !== null && (longest === null || t.seconds > longest)) longest = t.seconds })
+  tests.forEach(function(t) { if (t.passed && t.seconds !== null && (longest === null || t.seconds > longest)) longest = t.seconds })
   var d = fmtDuration(longest)
-  return { kind: "tested", text: "tested" + (d !== "" ? " " + d : "") }
+  if (!!p.risky && !!p.confirmed)
+    return { kind: "tested", text: "kept and tested", tip: "Kept and tested" + (d !== "" ? " · " + d : "") }
+  return { kind: "tested", text: "tested" + (d !== "" ? " " + d : ""), tip: "Tested" + (d !== "" ? " " + d : "") }
+}
+
+// What a profile does, in the owner's terms, for its tile: a few short
+// facts from its real tune (one a line on the tile, the first two shown),
+// the big ones first:
+//   the SMU's power limit ("PPT 120 W") and Curve Optimizer ("CO all −5",
+//   "CO 3 cores"), what the CPU is set to be ("low power": boost off or the
+//   power EPP; "full speed": the performance governor or EPP; "boost on"),
+//   a clock cap ("≤ 4000 MHz"), the fan curve ("Cool fans"), the GPU's
+//   power limit ("GPU 190 W").
+// A profile that sets nothing: "baseline" for Stock itself, "same as
+// Stock" for any other; [] without a tune in the status.
+function profileEffect(p) {
+  if (!p || !p.tune) return []
+  var t = p.tune
+  var smu = t.smu || {}, cpu = t.cpu || {}, gpu = t.gpu || {}, fans = t.fans || {}
+  var out = []
+  var fast = num(smu.fast_w), slow = num(smu.slow_w), stapm = num(smu.stapm_w)
+  var ppt = fast !== null ? fast : slow !== null ? slow : stapm
+  if (ppt !== null) out.push("PPT " + ppt + " W")
+  var coCores = 0
+  if (smu.co_cores && typeof smu.co_cores === "object")
+    for (var k in smu.co_cores) if ((num(smu.co_cores[k]) || 0) !== 0) coCores++
+  if ((num(smu.co_all) || 0) !== 0) out.push("CO all " + fmtCo(smu.co_all))
+  else if (coCores) out.push("CO " + coCores + (coCores === 1 ? " core" : " cores"))
+  if (cpu.boost === false || cpu.epp === "power") out.push("low power")
+  else if (cpu.governor === "performance" || cpu.epp === "performance") out.push("full speed")
+  else if (cpu.boost === true) out.push("boost on")
+  if (num(cpu.max_mhz) !== null) out.push("≤ " + num(cpu.max_mhz) + " MHz")
+  if (fans.profile) out.push(fanProfileName(fans.profile) + " fans")
+  if (num(gpu.power_w) !== null) out.push("GPU " + num(gpu.power_w) + " W")
+  if (out.length === 0) return [p.name === "stock" ? "baseline" : "same as Stock"]
+  return out
+}
+
+// The small mark on a tile's last line, {text, kind}: what a click on it
+// does when that is more than switching ("20 s to keep": a risky profile
+// starts a Keep/Revert window of `confirmSeconds` and reverts unless
+// kept), or a real fault it carries ("✗ crashed", "✗ failed", kind
+// "fault", in urgent; it outranks the risk). The active tile carries none
+// (a click on it does nothing; it says "active" at its top).
+function tileMark(tile, confirmSeconds) {
+  if (!tile || tile.on) return { text: "", kind: "" }
+  var v = tile.verdict ? tile.verdict.kind : ""
+  if (v === "crashed") return { text: "✗ crashed", kind: "fault" }
+  if (v === "failed") return { text: "✗ failed", kind: "fault" }
+  if (tile.risky) return { text: (num(confirmSeconds) || 20) + " s to keep", kind: "risk" }
+  return { text: "", kind: "" }
 }
 
 // What a user profile changes, for its tile: profileSummary's parts, or
@@ -482,20 +533,31 @@ function fitItems(items, maxWidth, measure) {
   return list.slice(0, k).join(" · ") + " · …"
 }
 
-// The grid: {builtins: [tile], mine: [tile]}, each in the daemon's order.
-// A tile is {name, label, icon, on, builtin, verdict, change, changeItems, summary,
-// crashes, neverKept}; `on` is the active profile.
+// A profile's name as Home shows it: the built-ins' labels ("Perf"), the
+// owner's own names exactly as typed ("co-test"), and the panel's own fork
+// profile "custom" as "Custom" (lib/auto.js displayName's rule).
+function homeLabel(name) {
+  var s = plain(profileLabel(name))
+  return s === "custom" ? "Custom" : s
+}
+
+// The grid: {builtins: [tile], mine: [tile]}, each in the daemon's order;
+// Home lays both out in one five-across grid, the user's after the
+// built-ins. A tile is {name, label, icon, on, builtin, verdict, effect, risky, change,
+// changeItems, summary, crashes, neverKept}; `on` is the active profile.
 function profileTiles(st) {
   var out = { builtins: [], mine: [] }
   if (!st || !st.profiles) return out
   st.profiles.forEach(function(p) {
     var t = {
       name: p.name,
-      label: plain(profileLabel(p.name)),
+      label: homeLabel(p.name),
       icon: profileIcon(p.name),
       on: p.name === st.active,
       builtin: !!p.builtin,
       verdict: tileVerdict(p),
+      effect: profileEffect(p),
+      risky: !!p.risky,
       change: profileChange(p),
       changeItems: profileChangeItems(p),
       summary: profileSummary(p),
@@ -508,18 +570,22 @@ function profileTiles(st) {
   return out
 }
 
-// A tile's tooltip, one fact a line: "Active", what it sets, "Crashed 2×
-// at boot", never kept (and that it reverts unless kept), and why it needs
-// a second click (`arms`). `words` {active, crashed (%1 = the count),
-// neverkept, armed}.
+// A tile's tooltip, one fact a line: "Active", all it sets (the tile shows
+// the first facts of profileEffect), the verdict in full ("Kept and
+// tested · 30 min"), "Crashed 2× at boot", never kept (and that it reverts
+// unless kept) or else, for a risky one, what its "20 s to keep" means,
+// and why it needs a second click (`arms`). `words` {active, crashed (%1
+// = the count), neverkept, risky, armed}.
 function profileTileTip(tile, arms, words) {
   if (!tile) return ""
   var w = words || {}
   var lines = []
   if (tile.on && w.active) lines.push(w.active)
   if (tile.summary) lines.push(tile.summary)
+  if (tile.verdict && tile.verdict.tip) lines.push(tile.verdict.tip)
   if (tile.crashes > 0 && w.crashed) lines.push(String(w.crashed).replace("%1", tile.crashes))
   if (tile.neverKept && w.neverkept) lines.push(w.neverkept)
+  else if (tile.risky && !tile.on && w.risky) lines.push(w.risky)
   if (arms && !tile.on && w.armed) lines.push(w.armed)
   return lines.join("\n")
 }
@@ -540,7 +606,7 @@ var TEST_KIND_WORDS = { cpu: "CPU", gpu: "GPU" }
 function activeTestLine(st) {
   var p = st ? profileEntry(st, st.active) : null
   if (!p) return { text: "", hint: "", state: "none" }
-  var label = plain(profileLabel(p.name))
+  var label = homeLabel(p.name)
   var tests = profileTests(p)
   if (tests.length === 0) return { text: p.risky ? label + " has no stability test yet" : "", hint: "", state: "none" }
   var co = setsCo(p)
@@ -562,11 +628,99 @@ function activeTestLine(st) {
   var short = !!cpu && cpu.passed && cpu.seconds !== null && cpu.seconds < SHORT_TEST_SECONDS && co
   var untested = !failed.length && perCoreUntested(p)
   return {
-    text: label + " " + clauses.join(" and ") + (when !== "" ? ", " + when : ""),
+    text: label + " " + clauses.join(" and ") + (when !== "" ? " · " + when : ""),
     hint: untested ? "Per-core untested"
       : short ? "Short runs say little about CO margins" : "",
     state: failed.length ? "fail" : "pass"
   }
+}
+
+// Home's Stability test line: the active profile's test state in a few
+// words, on the line's right as Segments parts (figures mono, words sans):
+// {parts, tip, state: "none" | "untested" | "partial" | "pass" | "fail"}.
+//   "Perf untested"                    no test on record
+//   "co-test per-core untested"        sets Curve Optimizer and no per-core
+//                                      run passed (perCoreUntested)
+//   "Perf ✓ 30 min · 2 h ago"          passed: the longest passed run, and
+//                                      how long ago the newest ran
+//   "co-test ✗ CPU failed · 2 h ago"   a recorded run failed: the mark and
+//                                      what failed in urgent (a real fault)
+// `tip` is the full record, one fact a line (activeTestLine's text and
+// hint: "co-test passed CPU 2 min and GPU 1 min · 7 h ago").
+function homeTestSummary(st) {
+  var p = st ? profileEntry(st, st.active) : null
+  if (!p) return { parts: [], tip: "", state: "none" }
+  var label = homeLabel(p.name)
+  var line = activeTestLine(st)
+  var tip = [line.text, line.hint].filter(function(s) { return s !== "" }).join("\n")
+  var tests = profileTests(p)
+  var parts = [[label, "w"]]
+  var newest = null
+  tests.forEach(function(t) { if (t.time !== null && (newest === null || t.time > newest)) newest = t.time })
+  var when = function() {
+    var a = newest !== null ? ago(newest, st.time) : ""
+    return a !== "" ? [["·", "w"]].concat(figureParts(a, "w")) : []
+  }
+  if (tests.length === 0) return { parts: parts.concat([["untested", "w"]]), tip: tip, state: "untested" }
+  var failed = tests.filter(function(t) { return !t.passed })
+  if (failed.length) {
+    var co = setsCo(p)
+    var t = failed[0]
+    var word = co && t.kind === "cpu" ? (t.perCore ? "per-core" : "CPU") : TEST_KIND_WORDS[t.kind]
+    return { parts: parts.concat([["✗ " + word + " failed", "u"]], when()), tip: tip, state: "fail" }
+  }
+  if (perCoreUntested(p)) return { parts: parts.concat([["per-core untested", "w"]]), tip: tip, state: "partial" }
+  var longest = null
+  tests.forEach(function(t) { if (t.seconds !== null && (longest === null || t.seconds > longest)) longest = t.seconds })
+  var d = fmtDuration(longest)
+  parts.push(["✓", "w"])
+  if (d !== "") parts = parts.concat(figureParts(d, "w"))
+  else parts.push(["passed", "w"])
+  return { parts: parts.concat(when()), tip: tip, state: "pass" }
+}
+
+// Home's first line, above the grid: the one plain sentence on where the
+// panel stands, as Segments parts (the profile's name in fg):
+//   "Running Perf · untested · Auto off"
+//   "Running Max · not kept · untested · Auto → Max"
+//   "Running Max · reverting in 14 s · untested · Auto off"  (Keep window)
+//   "Running co-test · kept · per-core untested · Auto on"
+// Kept or not only for a risky profile (a safe one has no Keep window);
+// the test state is homeTestSummary's without its age; the automation word Safety's
+// (safety.auto.*: `t` the panel's strings). {parts: []} without a status
+// or an active profile it knows.
+function homeState(st, t) {
+  var p = st ? profileEntry(st, st.active) : null
+  if (!p) return { parts: [] }
+  var parts = [["Running", "w"], [homeLabel(p.name), "f"]]
+  var add = function(more) { if (more.length) parts = parts.concat([["·", "w"]], more) }
+  var rem = pendingRemaining(st)
+  if (rem >= 0 && String(st.pending.profile || "") === String(p.name)) add([["reverting in", "w"], [String(rem), "n"], ["s", "w"]])
+  else if (p.risky) add([[p.confirmed ? "kept" : "not kept", "w"]])
+  // The test state without its age (the Stability test line has it).
+  var test = homeTestSummary(st).parts.slice(1)
+  for (var i = 0; i < test.length; i++) if (test[i][0] === "·") { test = test.slice(0, i); break }
+  add(test)
+  var tt = typeof t === "function" ? t : function(k) { return k }
+  add([[!st.auto_switch ? String(tt("safety.auto.off"))
+    : st.auto_profile ? String(tt("safety.auto.to")).replace("%1", homeLabel(st.auto_profile))
+    : String(tt("safety.auto.on")), "w"]])
+  return { parts: parts }
+}
+
+// "30 min" as Segments parts, each figure its own mono part: [["30",
+// "n"], ["min", "w"]]; the words between in `wordKind`. (lib/tokens.js
+// parts, which this file cannot import.)
+function figureParts(text, wordKind) {
+  var out = [], words = []
+  String(text).trim().split(/\s+/).forEach(function(tok) {
+    if (/^[−+±-]?\d[\d.,:]*%?$/.test(tok)) {
+      if (words.length) { out.push([words.join(" "), wordKind]); words = [] }
+      out.push([tok, "n"])
+    } else if (tok !== "") words.push(tok)
+  })
+  if (words.length) out.push([words.join(" "), wordKind])
+  return out
 }
 
 // What a click on the tile for `name` does: "none" for the active profile
@@ -837,24 +991,28 @@ function homeCpu(st) {
   return readout(r ? r.temp : null, "°C", [draw, [busiest, "MHz"]])
 }
 
-// GPU: temperature and board power, and under them (`sub`, as the CPU's
-// clocks) the clock and the VRAM's temperature: "51 °C  43 W" over
-// "700 MHz · VRAM 52 °C". xe reports act_mhz 0 while the GT sleeps in
-// rc6, which reads `idleText` ("idle") instead of a clock; a reading
-// without vram_temp leaves the VRAM part out. `label` names the card
-// ("GPU · Arc A580").
+// GPU: temperature and board power against the PL1 in force (the knobs'
+// power_w, as the GPU page's power limit reads it), "51 °C  43 / 150 W"
+// as the CPU's draw against its PPT (the draw alone without a limit), and
+// under them (`sub`, as the CPU's clocks) the clock and the memory's
+// temperature: "700 MHz · mem 52 °C" ("VRAM" means VRAM usage only, the
+// Memory readout's bar). xe reports act_mhz 0 while the GT sleeps in rc6,
+// which reads `idleText` ("idle") instead of a clock; a reading without
+// vram_temp leaves the mem part out. `label` names the card ("GPU · Arc
+// A580").
 function homeGpu(st, idleText) {
   var g = st ? st.gpu : null
   var r = g ? g.reading : null
   var mhz = r ? num(r.act_mhz) : null
   var vram = r ? num(r.vram_temp) : null
-  var out = readout(r ? r.temp : null, "°C", [[r ? r.power_w : null, "W"]])
+  var pl1 = g && g.knobs ? num(g.knobs.power_w) : null
+  var out = readout(r ? r.temp : null, "°C", [[r ? r.power_w : null, pl1 !== null && pl1 > 0 ? [pl1, "W"] : "W"]])
   var sub = []
   if (mhz === 0) sub.push([idleText || "idle", "w"])
   else if (mhz !== null) sub.push([fmt(mhz, 0), "n"], ["MHz", "w"])
   if (vram !== null) {
     if (sub.length) sub.push(["·", "w"])
-    sub.push(["VRAM", "w"], [fmt(vram, 0), "n"], ["°C", "w"])
+    sub.push(["mem", "w"], [fmt(vram, 0), "n"], ["°C", "w"])
   }
   out.sub = sub
   out.label = "GPU" + (g && g.name ? " · " + plain(g.name) : "")
@@ -2124,6 +2282,7 @@ if (typeof module !== "undefined") {
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileTiles: profileTiles,
+    homeLabel: homeLabel, homeTestSummary: homeTestSummary, figureParts: figureParts, homeState: homeState, profileEffect: profileEffect, tileMark: tileMark,
     homeSafety: homeSafety, TRIP_RECENT_SECONDS: TRIP_RECENT_SECONDS, daemonMessage: daemonMessage, series: series, homeCpu: homeCpu, homeGpu: homeGpu, homeMemory: homeMemory,
     homeFans: homeFans, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
     profileTileTip: profileTileTip, tileAction: tileAction, ago: ago, healthParts: healthParts, healthCounts: healthCounts, healthTip: healthTip, tilePeaks: tilePeaks,
