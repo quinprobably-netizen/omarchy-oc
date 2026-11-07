@@ -12,7 +12,7 @@ import "../components"
 // omarchy-ocd's `fans` proxy to omarchy-fand.
 //
 //   Fans
-//   Cool curve · from Perf · edits save as Custom   (caption + edit notice)
+//   Cool curve · Perf active · edits save a copy as Custom   (caption)
 //   Quiet  Normal ┌Cool┐ Full  Custom        (the curves: tabs on the card)
 //   ┌─────────────┘    └───────────────────────┐
 //   │ CPU               Case 1   Case 2   GPU     (the fan picker: whose  │
@@ -21,9 +21,9 @@ import "../components"
 //   │                                             like a tab, with its    │
 //   │                                             commanded duty)         │
 //   │ Speed % by CPU temperature ?                                │
-//   │ (the curve editor; the live dot labelled "48 °C → 43 %")    │
+//   │ (the curve editor; the live ◆ labelled "48 °C → 43 %")      │
 //   └─────────────────────────────────────────────┘
-//   Smoothing               up 3 s · down 20 s · hold 2 °C ⌄
+//   Smoothing   speed up 3 s · slow down 20 s · ignore < 2 °C ⌄
 //   Sensors                          hottest Chipset 55 °C ⌄
 //   [Calibrate fans]                      Hand fans to BIOS [ ]
 //
@@ -436,7 +436,8 @@ Column {
     }
   }
 
-  // A visible "?" (dim; fg on hover or while the keyboard holds it open):
+  // A visible "?" (dim, findable; fg on hover or while the keyboard holds
+  // it open):
   // the curve's help on hover, and the tip the "?" / F1 key opens for the
   // card's controls (lib/focus.js helpFor finds it as the nearest above).
   component HelpGlyph: Item {
@@ -452,7 +453,7 @@ Column {
       anchors.centerIn: parent
       textFormat: Text.PlainText
       text: "?"
-      color: glyphHover.hovered || glyph.keyOpen ? page.fg : page.root.dim2
+      color: glyphHover.hovered || glyph.keyOpen ? page.fg : page.dim
       font.family: page.sans
       font.pixelSize: page.root.typeSmall
       font.weight: Font.DemiBold
@@ -473,11 +474,11 @@ Column {
   // No corner figure: the temperature that matters is the picked fan's,
   // labelled at its dot on the chart. A lost or critical sensor is the
   // Sensors summary's (urgent), a stalled fan its picker column's. The
-  // caption is the curve actually running, where it comes from and where
-  // an edit goes, one line where it fits (Fans.caption): "Cool curve · from
-  // Perf · edits save as Custom", "Custom curve · hand-edited · edits save
-  // to it", "BIOS control". The edit notice sits in the subtitle as on the
-  // CPU and GPU pages: no box.
+  // caption is the curve actually running, the active profile and where
+  // an edit goes, one line, in the CPU and GPU pages' words (Fans.caption):
+  // "Cool curve · Perf active · edits save a copy as Custom", "Custom
+  // curve · hand-edited · edits save to it", "BIOS control". The edit
+  // notice sits in the subtitle as on the CPU and GPU pages: no box.
   PageHeader {
     root: page.root
     width: parent.width

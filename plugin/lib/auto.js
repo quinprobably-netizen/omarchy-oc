@@ -182,25 +182,40 @@ function limitsStickOnFallback(st) {
   return !(st.smu && st.smu.stock)
 }
 
+// The CPU SMU power limits a tune can set (PPT, STAPM, Tctl, TDC, EDC): not
+// the Curve Optimizer, which a fallback takes back.
+var SMU_LIMIT_KEYS = ["fast_w", "slow_w", "stapm_w", "tctl_c", "tdc_a", "edc_a"]
+function setsSmuLimits(p) {
+  var smu = p && p.tune && p.tune.smu ? p.tune.smu : null
+  if (!smu) return false
+  for (var j = 0; j < SMU_LIMIT_KEYS.length; j++) if (smu[SMU_LIMIT_KEYS[j]] !== null && smu[SMU_LIMIT_KEYS[j]] !== undefined) return true
+  return false
+}
+
 // Whether the active profile sets any CPU SMU power limit (not just the
 // Curve Optimizer): the only thing a fallback cannot take back.
 function activeSetsSmuLimits(st) {
   if (!st || !st.profiles || st.profiles.length === undefined) return false
-  var keys = ["fast_w", "slow_w", "stapm_w", "tctl_c", "tdc_a", "edc_a"]
   for (var i = 0; i < st.profiles.length; i++) {
     var p = st.profiles[i]
-    if (!p || p.name !== st.active) continue
-    var smu = p.tune && p.tune.smu ? p.tune.smu : null
-    if (!smu) return false
-    for (var j = 0; j < keys.length; j++) if (smu[keys[j]] !== null && smu[keys[j]] !== undefined) return true
-    return false
+    if (p && p.name === st.active) return setsSmuLimits(p)
   }
   return false
 }
 
-// The one conditional note under "Fall back to".
+// Whether any profile sets a CPU SMU power limit (Max's PPT): the watchdog
+// may fall back from any of them, so the caption is not the active one's.
+function anySetsSmuLimits(st) {
+  if (!st || !st.profiles || st.profiles.length === undefined) return false
+  for (var i = 0; i < st.profiles.length; i++) if (setsSmuLimits(st.profiles[i])) return true
+  return false
+}
+
+// The one conditional caption under "fall back to", "power limits stay
+// until reboot": some profile sets them and the chip cannot read its stock
+// limits back, so a fallback leaves them in force.
 function limitsNoteShown(st) {
-  return limitsStickOnFallback(st) && activeSetsSmuLimits(st)
+  return limitsStickOnFallback(st) && anySetsSmuLimits(st)
 }
 
 // ---- the Safety page -------------------------------------------------------
@@ -229,7 +244,7 @@ function monoFigures(text, mono) {
   // A no-break space stays one as an entity (StyledText would break at
   // the raw character).
   return s.replace(FIGURE_RE, function(m, lead, fig) { return lead + "<font face=\"" + face + "\">" + fig + "</font>" })
-    .replace(/\u00a0/g, "&nbsp;")
+    .replace(/\u00a0/g, "&nbsp;").replace(/\n/g, "<br>")
 }
 
 // The line under "Watchdog on": "Never tripped", "Last tripped 3 d ago ·
@@ -520,15 +535,16 @@ function errorsLine(t, tn, health) {
   return { text: String(t("safety.watchdog.errors.since")).replace("%1", facts.join(" · ")), urgent: mce > 0 || gpu > 0 }
 }
 
-// The revert row's hint: "unless you press Keep", and "· power limits stay
-// until reboot" when the chip cannot read its stock power limits back
-// (limitsStickOnFallback: a revert, like a fallback, cannot put them back).
-// Each fact holds together (no-break spaces inside it), so a narrow row
-// breaks the line after a "·", never inside a fact.
+// The revert row's hint: "unless you press Keep", and under it "power
+// limits stay until reboot" when the chip cannot read its stock power
+// limits back (limitsStickOnFallback: a revert, like a fallback, cannot put
+// them back). One fact per line (no-break spaces inside each): beside the
+// strip the two never fit on one line, and a joining "·" would dangle at
+// the end of the first.
 function revertHint(t, st) {
   var out = [String(t("safety.revert.hint"))]
   if (limitsStickOnFallback(st)) out.push(String(t("safety.revert.hint.limits")))
-  return out.map(function(f) { return f.replace(/ /g, " ") }).join(" · ")
+  return out.map(function(f) { return f.replace(/ /g, "\u00a0") }).join("\n")
 }
 
 function errorCountsShown(health) {
@@ -544,6 +560,7 @@ if (typeof module !== "undefined") {
     watchdogLine: watchdogLine, hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown,
+    SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, setsSmuLimits: setsSmuLimits, anySetsSmuLimits: anySetsSmuLimits,
     watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, bootProfile: bootProfile, bootRequests: bootRequests, bootHintStyled: bootHintStyled, profileNamed: profileNamed, displayName: displayName,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,

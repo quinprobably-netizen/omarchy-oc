@@ -107,7 +107,8 @@ Column {
 
   // The usage rows' one geometry: a name column, the track, a figure
   // column aligned on its slash — the used figures end at one x, the "/"
-  // sits in one place, the totals start at one x — as wide as the widest
+  // sits in one place, the totals end on the page's right edge — as wide
+  // as the widest
   // used part plus the slash plus the widest total (measured in the mono,
   // a little wider than Segments draws the units), so every track ends on
   // one edge too.
@@ -241,7 +242,10 @@ Column {
         frac: usageRow.modelData.frac === null ? 0 : Number(usageRow.modelData.frac)
       }
       // "8.7 / 15.2 GiB" on the column's slash: the used figure right-
-      // aligned to it, the total left-aligned after it.
+      // aligned to it, the total right-aligned to the page's right edge
+      // (every row's figure ends there, VRAM's shorter "8.0 GiB" too; one
+      // decimal each, so the totals still line up digit for digit). A
+      // figure with no slash ("—") ends on that edge as well.
       Item {
         id: figure
         anchors.right: parent.right
@@ -250,7 +254,7 @@ Column {
         height: usedPart.height
         Segments {
           id: usedPart
-          x: page.usedColumn - width
+          x: String(usageRow.modelData.total) !== "" ? page.usedColumn - width : figure.width - width
           root: page.root
           parts: Tokens.parts(String(usageRow.modelData.used))
         }
@@ -266,7 +270,7 @@ Column {
         }
         Segments {
           visible: String(usageRow.modelData.total) !== ""
-          x: page.usedColumn + page.slashColumn
+          x: figure.width - width
           anchors.baseline: usedPart.baseline
           root: page.root
           parts: Tokens.parts(String(usageRow.modelData.total))

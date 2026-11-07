@@ -20,15 +20,17 @@ import "../components"
 //                       GPU memory stays above [95 °C] / for [5 s] / or the
 //                       hardware reports an error [on] (under it the
 //                       kernel's count, "0 machine checks since boot",
-//                       urgent above 0) / fall back to [Stock ⌄]" — and
-//                       one dim paragraph on why the trip
-//                       sits above the throttle point. The card is drawn as
-//                       an open Section's well (it reaches root.wellBleed
-//                       past the column), so its words and controls sit on
-//                       the same left and right edges as every other row.
+//                       urgent above 0) / fall back to [Stock ⌄]" (under
+//                       its words "power limits stay until reboot" while
+//                       some profile sets them and the chip cannot read its
+//                       stock limits back) — and one dim paragraph on why
+//                       the trip sits above the throttle point. The card
+//                       sits in the content column (one inset for cards,
+//                       as on Fans and Test), its words and controls inset
+//                       inside it.
 //   two sentences       "Revert a risky profile after [10 s | 20 s | 60 s]
-//                       / unless you press Keep · power limits stay until
-//                       reboot" (the last fact only when the chip cannot
+//                       / unless you press Keep / power limits stay until
+//                       reboot" (the last line only when the chip cannot
 //                       read its stock limits back) and "At boot, apply
 //                       [Perf ⌄]" — what boot applies, one picker: Stock
 //                       applies nothing (Auto.bootProfile/bootRequests map
@@ -88,8 +90,8 @@ Column {
   property var fallbackProfiles: []
   property var matchers: []
   readonly property string base: st ? String(st.base || "") : ""
-  // The active profile sets CPU SMU limits and their stock values are
-  // unknown: a fallback leaves them in force until reboot.
+  // Some profile sets CPU SMU limits and their stock values are unknown:
+  // a fallback leaves them in force until reboot.
   readonly property bool limitsStick: Auto.limitsNoteShown(st)
   readonly property string fallback: wd ? String(wd.fallback || "") : ""
   // The rule whose profile picker is open (−1: none). Page state, not
@@ -446,22 +448,20 @@ Column {
   Item { width: 1; height: Style.space(16) }
 
   // ---- the watchdog card: the page's dominant element ----
-  // Drawn as an open Section's well: the fill reaches root.wellBleed past
-  // the column on each side while the words and controls stay on the
-  // column's edges, so every row on the page shares one left and one
-  // right edge (the open Automation well's too).
+  // In the content column (one inset for cards: the Fans and Test cards'
+  // edges), its words and controls inset inside it by `hpad`.
   Item {
     id: card
     visible: page.alive
     width: parent.width
     implicitHeight: cardBody.implicitHeight + bottomPad
-    readonly property real bleed: page.root.wellBleed !== undefined ? page.root.wellBleed : Style.space(8)
+    // The Fans card's inset (its fan picker's x).
+    readonly property real hpad: Style.space(12)
     // Section.bottomPad: the well ends as an open Section's does.
     readonly property real bottomPad: Style.space(14)
 
     Rectangle {
-      x: -card.bleed
-      width: card.width + 2 * card.bleed
+      width: card.width
       height: card.height
       radius: Style.cornerRadius
       color: page.root.wellFill
@@ -469,7 +469,8 @@ Column {
 
     Column {
       id: cardBody
-      width: card.width
+      x: card.hpad
+      width: card.width - 2 * card.hpad
       spacing: 0
 
       // "󰕥 Watchdog on" with its record under it, and the switch: the
@@ -641,9 +642,9 @@ Column {
             onToggled: function(on) { page.request("watchdog", { on_errors: on }) }
           }
         }
-        // Where a trip or an error lands. Only when the active profile
-        // sets CPU power limits whose stock values are unknown, a hint
-        // under it says what a fallback cannot put back.
+        // Where a trip or an error lands. While some profile sets CPU
+        // power limits whose stock values are unknown, the caption under
+        // it says what a fallback cannot put back.
         Sentence {
           text: page.strings.t("safety.watchdog.fallback")
           hint: page.limitsStick ? page.strings.t("auto.watchdog.fallback.hint") : ""
@@ -680,8 +681,9 @@ Column {
     // "Revert a risky profile after [10 s | 20 s | 60 s] / unless you
     // press Keep".
     text: page.strings.t("safety.revert")
-    // "unless you press Keep · power limits stay until reboot": the
-    // second fact only where the chip cannot read its stock limits back.
+    // "unless you press Keep" / "power limits stay until reboot", a line
+    // each: the second only where the chip cannot read its stock limits
+    // back.
     hint: Auto.revertHint(page.strings.t, page.st)
     Segmented {
       id: confirmSeg
