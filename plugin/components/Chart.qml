@@ -9,7 +9,7 @@ import "../lib/chart.js" as ChartLib
 // header row: its tag (the name, plus the scale top when no limit line
 // states a scale: "Clock · 2400 MHz", "Temp"; pinned, never elided: the
 // value gives way instead) on the left in dim text and
-// its live value on the right in the series colour, both on one baseline,
+// its live value on the right in fg (urgent while `hot`), both on one baseline,
 // so the three readouts line up. The plot fills the rest of the band. A
 // series with a real ceiling inside its scale (`limitAt`) gets a faint
 // dashed line there; its name ("max 2400 MHz", "PL1 150 W") is part of the
@@ -18,7 +18,9 @@ import "../lib/chart.js" as ChartLib
 // them one thin axis row reads `note` (the time window, "last 2 min") on
 // the left and `nowText` ("now") on the right: the direction of time.
 //
-//   series   [{values, color, label, value, min, max, fill, limit, limitAt}]
+//   series   [{values, color, label, value, min, max, fill, limit, limitAt, hot}]
+//            Lines are data marks, drawn neutral (markColor: fg at the
+//            `color`'s opacity); a `hot` series keeps its `color` (urgent).
 //            `min`/`max` pin the band's scale (a missing one comes from
 //            the data, lib/chart.js scaleOf). `fill` shades under the
 //            line. `limitAt` is a value on the scale to mark with a
@@ -91,6 +93,16 @@ Rectangle {
     keyIndex = Math.max(0, Math.min(n - 1, base + (dx < 0 ? -per : per)))
   }
   onHasCursorChanged: if (!hasCursor) keyIndex = -1
+
+  // A series' line is a data mark: neutral, the foreground at the
+  // series colour's own opacity (a page's clock tint draws solid fg, its
+  // temperature at 0.8, its power at 0.68), so the bands still differ by
+  // weight. Only a series in trouble (`hot`: near its limit) keeps its
+  // colour, the urgent one; the accent stays for state.
+  function markColor(s, c) {
+    if (s && s.hot) return c
+    return Qt.rgba(foreground.r, foreground.g, foreground.b, c && c.a !== undefined ? c.a : 1)
+  }
 
   readonly property color dim: Qt.darker(foreground, 1.4)
   // The fainter print (limit labels, the axis row): root.dim2 in Panel.qml.
@@ -195,7 +207,7 @@ Rectangle {
         var band = bandList[si]
         var vals = s.values || []
         var sc = ChartLib.scaleOf(s, null, null)
-        var c = typeof s.color === "string" && s.color !== "" ? Qt.color(s.color) : (s.color || fg)
+        var c = chart.markColor(s, typeof s.color === "string" && s.color !== "" ? Qt.color(s.color) : (s.color || fg))
         var top = band.top + chart.headerHeight, h = Math.max(0, band.height - chart.headerHeight)
         var yOf = function(v) { return ChartLib.bandY(v, sc, top, h, chart.padTop, chart.padBottom) }
 
@@ -218,7 +230,7 @@ Rectangle {
         // thinner and dimmer stroke, never filled.
         var ex = s.extra && typeof s.extra === "object" ? s.extra : null
         if (ex && ex.values && ex.values.length > 1) {
-          var ec = typeof ex.color === "string" && ex.color !== "" ? Qt.color(ex.color) : (ex.color || c)
+          var ec = typeof ex.color === "string" && ex.color !== "" ? chart.markColor(s, Qt.color(ex.color)) : c
           var exVals = ChartLib.bridge(ex.values, chart.maxGap)
           var exSegs = ChartLib.segments(ex.values, chart.minRun, chart.maxGap)
           ctx.strokeStyle = rgba(ec, 0.5)

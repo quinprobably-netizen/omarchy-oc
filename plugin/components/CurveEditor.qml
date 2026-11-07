@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import "../lib/fans.js" as Fans
@@ -18,9 +19,12 @@ import "../lib/tokens.js" as Tokens
 // the active profile's own curve (a live edit: a built-in forks into
 // Custom on the first edit), which the daemon runs through omarchy-fand.
 //
-// The live operating point is a dot on the curve (over the handles) with a
-// dashed line; its figures ("now 41 °C → 38 %") are the page's, in the
-// card's heading. The
+// The live operating point is a small dot on the curve (over the handles)
+// with a dashed line, labelled beside it ("48 °C → 43 %", `liveParts`)
+// below-right, where a curve that never falls leaves room (above-left when
+// that leaves the plot: Fans.liveLabelPos). The curve line is a data mark,
+// neutral (`dataColor`, fg); the handles are controls, ringed in the
+// accent. The
 // ticks ("100%", "40°") and the readout follow the type rule: figures in
 // the mono (`fontFamily`), units and words in the sans (`sansFamily`).
 Item {
@@ -44,10 +48,14 @@ Item {
   property real stopEnd: NaN
   property string stopLabel: ""
   property color foreground: Commons.Color.foreground
-  // `accent` is state (the handle under the cursor); the curve itself is a
-  // data mark in `dataColor` (the panel's tinted accent).
+  // `accent` is the controls' (the handles' rings, the handle under the
+  // cursor filled); the curve line is a data mark in `dataColor`, neutral.
   property color accent: Commons.Color.accent
-  property color dataColor: accent
+  property color dataColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.82)
+  // The live operating point's label: Segments parts ("48 °C → 43 %",
+  // Fans.liveParts; [] for none) and its tooltip.
+  property var liveParts: []
+  property string liveTip: ""
   property string fontFamily: Style.font.family
   property bool editable: true
 
@@ -219,13 +227,15 @@ Item {
         ctx.textBaseline = "top"
         ctx.fillText(root.axisLabel + " →", root.padL + Style.space(4), root.padT + Style.space(3))
       }
-      // what 0 % means, inside the stop zone when it has the room
+      // what 0 % means, inside the stop zone when it has the room: at its
+      // top, as the band's name (the live label takes the bottom of the
+      // zone when the curve is read at 0 %, above-left of its dot)
       if (stopW > 0 && root.stopLabel !== "") {
         var sw = ctx.measureText(root.stopLabel).width
         if (sw + Style.space(8) <= stopW) {
           ctx.textAlign = "left"
-          ctx.textBaseline = "bottom"
-          ctx.fillText(root.stopLabel, root.padL + Style.space(4), root.yOf(0) - Style.space(8))
+          ctx.textBaseline = "top"
+          ctx.fillText(root.stopLabel, root.padL + Style.space(4), root.padT + Style.space(4))
         }
       }
       if (!pts || pts.length === 0) return
@@ -279,7 +289,7 @@ Item {
       radius: width / 2
       color: hot ? root.accent : root.handleFill
       border.width: Math.max(2, Style.space(2))
-      border.color: hot ? root.accent : root.dataColor
+      border.color: root.accent
       visible: root.editable || hot
 
       Rectangle {
@@ -297,20 +307,54 @@ Item {
 
   // The live operating point's dot: drawn over the handles (a later
   // sibling), so it stays visible when the curve is read right at or next
-  // to a point; a ring in the chart's surface colour sets it off from the
-  // handle under it. Under the readout, and it takes no input.
+  // to a point; small (6 px) and solid fg, with a thin ring in the chart's
+  // surface colour, so it never merges with a handle's ring. Under the
+  // readout, and it takes no input.
   Rectangle {
     id: liveDot
     readonly property real at: Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp))
+    readonly property real cx: root.xOf(at)
+    readonly property real cy: root.yOf(visible ? Fans.interp(root.shown, root.currentTemp) : 0)
     visible: isFinite(root.currentTemp) && root.shown.length > 0
-    width: Style.space(10) + 2 * border.width
+    width: Style.space(6) + 2 * border.width
     height: width
     radius: width / 2
-    x: root.xOf(at) - width / 2
-    y: root.yOf(visible ? Fans.interp(root.shown, root.currentTemp) : 0) - height / 2
+    x: cx - width / 2
+    y: cy - height / 2
     color: root.foreground
-    border.width: Math.max(2, Style.space(2))
+    border.width: Math.max(1, Math.round(Style.space(2) * 0.75))
     border.color: root.handleFill
+  }
+
+  // "48 °C → 43 %" beside the live dot: the temperature the curve is read
+  // at and the speed it sets there. Below-right of the dot, where the
+  // curve never is (Fans.liveLabelPos); figures in the mono, units in the
+  // sans, no box. Hidden while a point's readout is up, so one value
+  // reads at a time.
+  Item {
+    id: liveLabel
+    // Clear of a handle on a flat stretch beside the dot.
+    readonly property real gap: root.handle / 2 + Style.space(2)
+    readonly property var plot: ({ left: root.padL + Style.space(2), top: root.padT, right: root.padL + root.plotW - Style.space(2),
+      bottom: root.padT + root.plotH - Style.space(2) })
+    readonly property var pos: Fans.liveLabelPos(liveDot.cx, liveDot.cy, width, height, plot, gap)
+    readonly property var typeRoot: ({ sansFamily: root.sansFamily, fontFamily: root.fontFamily, typeBody: Style.font.bodySmall,
+      fg: root.foreground, dim: root.labelColor, dim2: root.labelColor, accent: root.accent, urgent: root.accent })
+    visible: liveDot.visible && root.liveParts.length > 0 && !readout.visible
+    width: liveText.implicitWidth
+    height: liveText.implicitHeight
+    x: pos.x
+    y: pos.y
+    Segments {
+      id: liveText
+      root: liveLabel.typeRoot
+      size: Style.font.bodySmall
+      parts: root.liveParts
+    }
+    HoverHandler { id: liveHover }
+    Controls.ToolTip.visible: liveHover.hovered && root.liveTip !== ""
+    Controls.ToolTip.delay: 400
+    Controls.ToolTip.text: root.liveTip
   }
 
   // Value readout: the point under the pointer, being dragged or held by

@@ -135,9 +135,16 @@ impl FanTune {
             }
         }
         if let Some(t) = &self.tuning {
-            check("fans.tuning.ramp_up", t.ramp_up, (1.0, 100.0))?;
-            check("fans.tuning.ramp_down", t.ramp_down, (0.5, 100.0))?;
-            check("fans.tuning.hysteresis", t.hysteresis, (0.0, 10.0))?;
+            for (name, v, bounds) in [
+                ("fans.tuning.ramp_up", t.ramp_up, Bounds::FAN_RAMP_UP),
+                ("fans.tuning.ramp_down", t.ramp_down, Bounds::FAN_RAMP_DOWN),
+                ("fans.tuning.hysteresis", t.hysteresis, Bounds::FAN_HYSTERESIS),
+            ] {
+                if v.is_some_and(|x| !x.is_finite()) {
+                    return Err(format!("{name} must be a number"));
+                }
+                check(name, v, bounds)?;
+            }
         }
         Ok(())
     }
@@ -209,6 +216,13 @@ impl Bounds {
     pub const GPU_W: (f64, f64) = (30.0, 300.0);
     pub const GPU_WINDOW_MS: (u32, u32) = (1, 1_000_000);
     pub const CPU_MHZ: (u32, u32) = (200, 7000);
+    /// omarchy-fand's `tuning` ranges (it clamps to them; here a value
+    /// outside is refused): ramp rates in %/s, hysteresis in °C. The panel
+    /// shows the rates as the time a full sweep takes (100 / rate s), so
+    /// its steppers run 1–100 s up and 1–200 s down.
+    pub const FAN_RAMP_UP: (f64, f64) = (1.0, 100.0);
+    pub const FAN_RAMP_DOWN: (f64, f64) = (0.5, 100.0);
+    pub const FAN_HYSTERESIS: (f64, f64) = (0.0, 10.0);
 }
 
 fn check<T: PartialOrd + std::fmt::Display + Copy>(name: &str, v: Option<T>, (lo, hi): (T, T)) -> Result<(), String> {
@@ -589,6 +603,44 @@ mod tests {
         let mut t = Tune::default();
         t.set_key("fans.profile", "custom").unwrap();
         assert!(!t.fans.runs_own_curves(), "custom without curves is omarchy-fand's own slot");
+    }
+
+    #[test]
+    fn fan_tuning_takes_omarchy_fands_ranges() {
+        use serde_json::json;
+        // The panel's Smoothing steppers: 1-100 s up (100-1 %/s), 1-200 s
+        // down (100-0.5 %/s), 0-10 °C; their ends are accepted.
+        for v in [
+            json!({"ramp_up": 1.0, "ramp_down": 0.5, "hysteresis": 0.0}),
+            json!({"ramp_up": 100.0, "ramp_down": 100.0, "hysteresis": 10.0}),
+            json!({"ramp_up": 33.333, "ramp_down": 3.333, "hysteresis": 4.0}),
+            json!({"ramp_down": 2.0}),
+        ] {
+            let mut t = builtins()["performance"].clone();
+            t.set_key("fans.tuning", &value_text(&v)).unwrap_or_else(|e| panic!("{v}: {e}"));
+            assert!(!key_is_risky("fans.tuning", &v, Some(150.0)), "smoothing is not an overclock");
+            assert_eq!(t.fingerprint(), builtins()["performance"].fingerprint(), "nor part of the stability record");
+        }
+        // Past them, refused before omarchy-fand would clamp them; the tune
+        // is left as it was.
+        for v in [
+            json!({"ramp_up": 0.9}),
+            json!({"ramp_up": 100.5}),
+            json!({"ramp_down": 0.4}),
+            json!({"hysteresis": -1.0}),
+            json!({"hysteresis": 10.5}),
+            json!({"ramp_up": "fast"}),
+            json!({"ramp": 3.0}),
+        ] {
+            let mut t = builtins()["performance"].clone();
+            let before = t.clone();
+            assert!(t.set_key("fans.tuning", &value_text(&v)).is_err(), "{v} must be refused");
+            assert_eq!(t, before);
+        }
+        let mut t = Tune::default();
+        t.set_key("fans.tuning", &value_text(&json!({"ramp_up": 20.0, "ramp_down": 3.0, "hysteresis": 3.0}))).unwrap();
+        t.set_key("fans.tuning", "").unwrap();
+        assert_eq!(t.fans.tuning, None, "clears like any key");
     }
 
     #[test]

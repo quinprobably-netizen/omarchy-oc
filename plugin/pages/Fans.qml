@@ -12,18 +12,18 @@ import "../components"
 // omarchy-ocd's `fans` proxy to omarchy-fand.
 //
 //   Fans
-//   Cool curve · from Perf
-//   󰒓 Perf is active · editing saves a copy as Custom   (EditStrip)
+//   Cool curve · from Perf · edits save as Custom   (caption + edit notice)
 //   Quiet  Normal ┌Cool┐ Full  Custom        (the curves: tabs on the card)
 //   ┌─────────────┘    └───────────────────────┐
-//   │ CPU     Case 1  Case 2  GPU                 (the fan picker: whose  │
-//   │ 874 rpm …                                   curve the chart shows,  │
-//   │                                             the picked name in      │
-//   │                                             semibold; what each     │
-//   │                                             follows: its tooltip)   │
-//   │ Speed % by CPU temperature ?      now 41 °C → 38 % │
-//   │ (the curve editor)                                     │
+//   │ CPU               Case 1   Case 2   GPU     (the fan picker: whose  │
+//   │ 928 rpm · 43 %    1125 rpm …                curve the chart shows,  │
+//   │ ‾‾‾                                         the picked one marked   │
+//   │                                             like a tab, with its    │
+//   │                                             commanded duty)         │
+//   │ Speed % by CPU temperature ?                                │
+//   │ (the curve editor; the live dot labelled "48 °C → 43 %")    │
 //   └─────────────────────────────────────────────┘
+//   Smoothing               up 3 s · down 20 s · hold 2 °C ⌄
 //   Sensors                          hottest Chipset 55 °C ⌄
 //   [Calibrate fans]                      Hand fans to BIOS [ ]
 //
@@ -37,9 +37,11 @@ import "../components"
 // (Model.fanCurveState). Calibrate, re-test and the BIOS hand-over stay
 // omarchy-fand's own commands.
 //
-// The card heading's "now 41 °C" is the page's one temperature for the
-// picked fan (the smoothed one its curve reads); the header carries none.
-// What a drag does is the "?"'s (and the ? / F1 key's), not a line.
+// The live dot's label is the page's one temperature for the picked fan
+// (the smoothed one its curve reads); the header carries none. What a drag
+// does is the "?"'s (and the ? / F1 key's), not a line. Smoothing (how
+// fast the fans follow the curve: omarchy-fand's ramp rates and
+// hysteresis) is saved like a curve edit (Fans.tuningEdit).
 //
 // Two statuses: `st` is omarchy-ocd's pushed status (live rpm/percent in
 // st.fans.fans every tick, the board sensors, the profiles); `fst` is
@@ -120,7 +122,10 @@ Column {
     ? Model.fanCurveState(fst.profile, fst.mode, editTune, editProfile)
     : ({ kind: "", id: "", name: "", setBy: "" })
   readonly property bool hasOwnCurve: Model.hasOwnFanCurves(editTune)
-  // {fork, active, target}: what the strip says, for the curve's help.
+  readonly property var captionWords: ({ fork: strings.t("fans.caption.fork"), own: strings.t("fans.caption.own"),
+    it: strings.t("fans.caption.it"), active: strings.t("fans.caption.active") })
+  // {fork, active, target}: where an edit goes, for the caption's notice
+  // and the curve's help.
   readonly property var editView: {
     var e = Model.profileEntry(st, editProfile)
     if (!e) return null
@@ -194,7 +199,7 @@ Column {
         page.fst = r
         page.statusError = ""
         // A status asked after the last edit landed shows its curves.
-        if (seq === page.editSeq && !page.busy && page.queue.length === 0) page.localCurves = null
+        if (seq === page.editSeq && !page.busy && page.queue.length === 0) { page.localCurves = null; page.localTuning = null }
       } else {
         page.fst = null
         page.statusError = Model.requestError(ok, r)
@@ -253,6 +258,7 @@ Column {
         } else {
           page.pendingFans = null
           page.localCurves = null
+          page.localTuning = null
         }
         page.fansError = ""
         // The footer and per-key report, as for any live edit.
@@ -289,8 +295,42 @@ Column {
     if (!t) return
     sendEdit(function() {
       if (!page.fst) return null
-      return Fans.curveEdit(page.localCurves || page.fst.curves, t, points, page.fst.tuning, page.curveState.kind === "own")
+      return Fans.curveEdit(page.localCurves || page.fst.curves, t, points, page.localTuning || page.fst.tuning, page.curveState.kind === "own")
     })
+  }
+
+  // ---- smoothing ----
+  // omarchy-fand's ramp rates and hysteresis for the running curve set
+  // (its status `tuning`); a step shows at once (`localTuning`, until a
+  // status asked after the last edit shows it) and goes out as a live edit
+  // like a dragged point (Fans.tuningEdit): off a preset it saves the
+  // running curves as the profile's own with the new smoothing, so on a
+  // built-in it forks into Custom.
+  property var localTuning: null
+  readonly property var shownTuning: Fans.tuningOf(localTuning || (fansAlive ? fst.tuning : null))
+  readonly property bool smoothEditable: fansAlive && !calibrating && !biosMode && shownTuning !== null
+  // `key` one of Fans.TUNING_KEYS; `value` seconds for a rate, °C for the
+  // hysteresis.
+  // Steps made while an edit is out (a held stepper repeats) coalesce into
+  // one queued edit, which sends the latest smoothing when it goes out.
+  property bool smoothQueued: false
+  function setSmoothing(key, value) {
+    var t = Fans.withTuning(shownTuning, key, value)
+    if (!t || !smoothEditable) return
+    localTuning = t
+    if (smoothQueued) return
+    smoothQueued = true
+    sendEdit(function() {
+      page.smoothQueued = false
+      if (!page.fst) return null
+      return Fans.tuningEdit(page.localCurves || page.fst.curves, page.localTuning || t, page.curveState.kind === "own")
+    })
+  }
+  // A rate's stepper moved one step (`dir` ±1) from the time it shows.
+  function stepRate(key, dir) {
+    if (!shownTuning) return
+    var next = Fans.smoothStep(Fans.smoothSeconds(shownTuning[key]), dir, key)
+    if (next !== null) setSmoothing(key, next)
   }
 
   function setBios(on) {
@@ -333,6 +373,7 @@ Column {
   // switch.
   property int cursor: -1
   readonly property var focusables: [fandCard, presetTabs, fanPicker, retestStop, curveSwitch, curveEditor]
+    .concat(smoothSection.keys([upStepper, downStepper, holdStepper]))
     .concat(sensorsSection.keys([]))
     .concat([calibrateButton, biosToggle])
   readonly property var focused: Focus.current(focusables, cursor)
@@ -430,28 +471,19 @@ Column {
 
   // ---- header ----
   // No corner figure: the temperature that matters is the picked fan's,
-  // in the card's heading. A lost or critical sensor is the Sensors
-  // summary's (urgent), a stalled fan its picker column's. The caption is
-  // the curve actually running and where it comes from (Fans.caption):
-  // "Cool curve · from Perf", "Custom curve · hand-edited", "BIOS control".
+  // labelled at its dot on the chart. A lost or critical sensor is the
+  // Sensors summary's (urgent), a stalled fan its picker column's. The
+  // caption is the curve actually running, where it comes from and where
+  // an edit goes, one line where it fits (Fans.caption): "Cool curve · from
+  // Perf · edits save as Custom", "Custom curve · hand-edited · edits save
+  // to it", "BIOS control". The edit notice sits in the subtitle as on the
+  // CPU and GPU pages: no box.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("page.fans")
-    caption: Fans.caption(page.fst, page.fansAlive, page.curveState)
+    caption: Fans.caption(page.fst, page.fansAlive, page.curveState, page.editView, page.captionWords)
   }
-
-  // ---- where edits go ----
-  // The CPU and GPU pages' strip: "Perf is active · editing saves a copy
-  // as Custom", or "Custom is active · edits save to it". Only while
-  // omarchy-fand is there to edit.
-  EditStrip {
-    id: stripBox
-    root: page.root
-    width: parent.width
-    visible: page.fansAlive && stripBox.view !== null
-  }
-  Item { visible: stripBox.visible; width: 1; height: Style.space(4) }
 
   // omarchy-fand away: the offline card's anatomy (the status poll is the
   // retry, every 2 s while the panel is open).
@@ -526,9 +558,10 @@ Column {
 
         // ---- the fan picker: whose curve the chart shows ----
         // One plain readout per fan (name over rpm): the picked one's curve
-        // is the chart's, its name in semibold fg; the fans that share that
-        // curve (the case fans) read in fg too, the rest dim. No rule: the
-        // curve tabs are the card's one tab style.
+        // is the chart's, its name in semibold fg with the tabs' selected
+        // marker under it, and its readout adds the duty omarchy-fand
+        // commands ("928 rpm · 43 %"); the rest are dim. Each column is as
+        // wide as its readout, so the picked one's longer line has room.
         Item {
           id: pickerBlock
           visible: page.columns.length > 0
@@ -563,6 +596,7 @@ Column {
             Row {
               id: pickerRow
               width: parent.width
+              spacing: Style.space(18)
 
               Repeater {
                 id: fanRepeater
@@ -573,19 +607,18 @@ Column {
                   required property var modelData
                   required property int index
                   readonly property bool isPicked: index === page.pickedIndex
-                  readonly property bool shares: !isPicked && modelData.hasCurve && String(modelData.role) === page.role
                   readonly property bool deaf: Fans.ignoresPwm(modelData)
                   readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
-                  readonly property var rpm: Fans.rpmParts(modelData)
                   readonly property bool hot: colMouse.containsMouse
-                  readonly property bool last: index === page.columns.length - 1
+                  readonly property bool lit: isPicked || hot
 
-                  width: fanPicker.width / Math.max(1, page.columns.length)
+                  width: Math.max(fanName.implicitWidth, fanReadout.implicitWidth, deaf ? Style.space(84) : 0)
                   height: colStack.implicitHeight + Style.space(2)
 
                   MouseArea {
                     id: colMouse
-                    width: parent.width - (fanCol.last ? 0 : Style.space(10))
+                    x: -Style.space(4)
+                    width: parent.width + Style.space(8)
                     height: parent.height
                     hoverEnabled: true
                     cursorShape: fanCol.modelData.hasCurve ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -598,27 +631,36 @@ Column {
 
                   Column {
                     id: colStack
-                    width: parent.width - Style.space(10)
+                    width: parent.width
                     spacing: Style.space(3)
 
                     Text {
-                      width: parent.width
-                      elide: Text.ElideRight
+                      id: fanName
                       textFormat: Text.PlainText
                       text: fanCol.modelData.name
-                      color: fanCol.isPicked || fanCol.shares || fanCol.hot ? page.fg : page.dim
+                      color: fanCol.lit ? page.fg : page.dim
                       font.family: page.sans
                       font.pixelSize: page.root.typeSmall
                       font.weight: fanCol.isPicked ? Font.DemiBold : Font.Normal
+                      // The selected marker, as under the selected curve tab
+                      // (CurveTabs): the panel's one "this one" mark.
+                      Rectangle {
+                        visible: fanCol.isPicked
+                        y: parent.height + Style.space(1)
+                        width: parent.width
+                        height: presetTabs.markHeight
+                        radius: height / 2
+                        color: page.accent
+                      }
                     }
-                    // "874 rpm"; "off" at rest, "stalled" (urgent) when it
-                    // should spin.
+                    // "874 rpm", the picked fan "928 rpm · 43 %"; "off" at
+                    // rest, "stalled" (urgent) when it should spin.
                     Segments {
+                      id: fanReadout
                       root: page.root
                       size: page.root.typeBody
-                      parts: fanCol.rpm[1] !== "" ? [[fanCol.rpm[0], "n"], [fanCol.rpm[1], "w"]]
-                        : [[fanCol.rpm[0], fanCol.modelData.stalled ? "u" : "w"]]
-                      numberColor: fanCol.isPicked || fanCol.shares || fanCol.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.78)
+                      parts: Fans.pickerParts(fanCol.modelData, fanCol.isPicked && !page.biosMode)
+                      numberColor: fanCol.lit ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.78)
                     }
                     // What a fan's curves follow is its tooltip; only a
                     // fault takes a line.
@@ -678,11 +720,11 @@ Column {
 
         Item { visible: page.tab !== null; width: 1; height: Style.space(14) }
 
-        // "Speed % by CPU temperature ?          now 51 °C → 46 %": what
-        // the chart plots (said once here: the y axis is fan speed %), the
-        // curve's help behind the "?", and the live point. A role with two
-        // curves names them in a small switch instead: "Speed % by
-        // [CPU|GPU]".
+        // "Speed % by CPU temperature ?": what the chart plots (said once
+        // here: the y axis is fan speed %) and the curve's help behind the
+        // "?"; the live point is labelled at its dot on the chart. A role
+        // with two curves names them in a small switch instead: "Speed %
+        // by [CPU|GPU]".
         Item {
           visible: page.tab !== null
           x: Style.space(12)
@@ -727,24 +769,6 @@ Column {
             }
           }
 
-          // The live operating point, "now 55 °C → 8 %": the temperature
-          // the curve is read at (omarchy-fand's smoothed one, which is not
-          // the sensor's instantaneous reading; the tooltip says so) and
-          // the speed it sets there.
-          Segments {
-            id: liveReadout
-            root: page.root
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            size: page.root.typeSmall
-            // In BIOS mode no curve is in force: nothing to read off it.
-            parts: page.biosMode ? [] : Fans.liveParts(page.fst, page.tab, curveEditor.shown)
-            HoverHandler { id: liveHover }
-            Tip {
-              visible: liveHover.hovered && text !== ""
-              text: Fans.liveTip(page.fst, page.tab)
-            }
-          }
         }
 
         Item { visible: page.tab !== null; width: 1; height: Style.space(8) }
@@ -763,15 +787,128 @@ Column {
           currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
           stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
           stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
+          // The live operating point's label at its dot, "48 °C → 43 %"
+          // (none in BIOS mode: no curve is in force), its tooltip saying
+          // it is the smoothed reading.
+          liveParts: page.biosMode ? [] : Fans.liveParts(page.fst, page.tab, curveEditor.shown)
+          liveTip: Fans.liveTip(page.fst, page.tab)
+          // The curve is a data mark: neutral (the editor's default); the
+          // handles are controls, in the accent.
           foreground: page.fg
           accent: page.accent
-          dataColor: page.root.dataColor
           labelColor: page.dim
           fontFamily: page.fontFamily
           sansFamily: page.sans
           handleFill: Qt.tint(Commons.Color.popups.background, page.root.wellFill)
           editable: page.fansAlive && !page.calibrating
           onEdited: function(points) { page.saveCurve(points) }
+        }
+      }
+    }
+  }
+
+  // ---- smoothing ----
+  // Closed: "up 3 s · down 20 s · hold 2 °C". Open: three steppers in the
+  // Safety page's sentence style, plain words; "ramp" and "hysteresis"
+  // only in the help (the "?" key, the steppers' tooltips). A step saves
+  // like a dragged point (setSmoothing).
+  component SmoothRow: Item {
+    id: smoothRow
+    property alias text: smoothWords.text
+    default property alias control: smoothSlot.data
+    width: parent ? parent.width : 0
+    implicitHeight: Style.space(44)
+    Text {
+      id: smoothWords
+      anchors.left: parent.left
+      anchors.right: smoothSlot.left
+      anchors.rightMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      color: page.fg
+      font.family: page.sans
+      font.pixelSize: page.root.typeBody
+    }
+    Item {
+      id: smoothSlot
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      width: childrenRect.width
+      height: childrenRect.height
+    }
+  }
+
+  Item {
+    visible: page.fansAlive && page.shownTuning !== null
+    width: parent.width
+    height: smoothSection.height
+
+    Section {
+      id: smoothSection
+      root: page.root
+      width: parent.width
+      name: page.strings.t("fans.smooth")
+      summaryParts: Fans.smoothingParts(page.shownTuning)
+      hasCursor: page.focused === smoothSection.header
+      contentSpacing: 0
+
+      HelpMark { text: page.strings.t("fans.smooth.info") }
+
+      SmoothRow {
+        text: page.strings.t("fans.smooth.up")
+        Stepper {
+          id: upStepper
+          readonly property real seconds: page.shownTuning ? Fans.smoothSeconds(page.shownTuning.ramp_up) : NaN
+          hasCursor: page.focused === upStepper
+          enabled: page.smoothEditable
+          valueWidth: Style.space(52)
+          stripHeight: Style.space(28)
+          value: Fans.smoothIndex(seconds, "ramp_up")
+          valueText: Fans.secondsText(seconds)
+          from: 0
+          to: Fans.smoothSteps("ramp_up").length - 1
+          tooltipText: page.shownTuning ? page.strings.t("fans.smooth.rate.tip").arg(Math.round(page.shownTuning.ramp_up * 10) / 10) : ""
+          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+          fontSize: page.root.typeSmall
+          onChanged: function(v) { page.stepRate("ramp_up", v > value ? 1 : -1) }
+        }
+      }
+      SmoothRow {
+        text: page.strings.t("fans.smooth.down")
+        Stepper {
+          id: downStepper
+          readonly property real seconds: page.shownTuning ? Fans.smoothSeconds(page.shownTuning.ramp_down) : NaN
+          hasCursor: page.focused === downStepper
+          enabled: page.smoothEditable
+          valueWidth: Style.space(52)
+          stripHeight: Style.space(28)
+          value: Fans.smoothIndex(seconds, "ramp_down")
+          valueText: Fans.secondsText(seconds)
+          from: 0
+          to: Fans.smoothSteps("ramp_down").length - 1
+          tooltipText: page.shownTuning ? page.strings.t("fans.smooth.rate.tip").arg(Math.round(page.shownTuning.ramp_down * 10) / 10) : ""
+          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+          fontSize: page.root.typeSmall
+          onChanged: function(v) { page.stepRate("ramp_down", v > value ? 1 : -1) }
+        }
+      }
+      SmoothRow {
+        text: page.strings.t("fans.smooth.hold")
+        Stepper {
+          id: holdStepper
+          hasCursor: page.focused === holdStepper
+          enabled: page.smoothEditable
+          valueWidth: Style.space(52)
+          stripHeight: Style.space(28)
+          value: page.shownTuning ? Math.round(page.shownTuning.hysteresis) : 0
+          valueText: value + " °C"
+          from: Fans.TUNING_BOUNDS.hysteresis[0]
+          to: Fans.TUNING_BOUNDS.hysteresis[1]
+          tooltipText: page.strings.t("fans.smooth.hold.tip").arg(value)
+          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+          fontSize: page.root.typeSmall
+          onChanged: function(v) { page.setSmoothing("hysteresis", v) }
         }
       }
     }

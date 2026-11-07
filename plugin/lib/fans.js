@@ -278,17 +278,24 @@ function fanCount(n) {
 }
 
 // Under the title: the curve actually running (`cs`, Model.fanCurveState)
-// and where it comes from, the same name Home shows:
-//   "Cool curve · from Perf"         a preset the active profile sets
-//   "Cool curve"                     a preset no profile chose (the active
-//                                    one leaves the fans alone)
-//   "Custom curve · hand-edited"     the active profile's own curve
-//   "Edited curve · not in a profile" omarchy-fand's custom slot with no
+// and where it comes from, the same name Home shows, then where an edit
+// goes (the CPU and GPU pages' edit notice, here in the subtitle):
+//   "Cool curve · from Perf · edits save as Custom"   a built-in sets it
+//   "Cool curve · Perf active · edits save as Custom"  a preset the active
+//                                    built-in leaves alone
+//   "Cool curve · from co-test · edits save to it"    the owner's profile
+//   "Custom curve · hand-edited · edits save to it"   the profile's own curve
+//   "Edited curve · not in a profile · edits save as Custom"
+//                                    omarchy-fand's custom slot with no
 //                                    profile behind it
-//   "BIOS control"                   the board runs the fans
-// While omarchy-fand works, "· calibrating" or "· re-testing" after it
-// (the progress is the button's). Where an edit goes is the strip's.
-function caption(st, alive, cs) {
+//   "BIOS control"                   the board runs the fans (no notice)
+// While omarchy-fand works, "· calibrating" or "· re-testing" last (the
+// progress is the button's). `edit` is the page's {fork, active, target}
+// (lib/cpu.js's view: a built-in `active` forks into `target`); null
+// leaves the notice out. `words` {fork, own, it, active} are en.json's
+// fans.caption.* templates; English when absent.
+var CAPTION_WORDS = { fork: "edits save as %1", own: "edits save to %1", it: "edits save to it", active: "%1 active" }
+function caption(st, alive, cs, edit, words) {
   if (!st || !alive) return "Offline"
   var c = cs || {}
   var busy = st.calibration ? " · " + calibrationWord(st) : ""
@@ -297,7 +304,23 @@ function caption(st, alive, cs) {
   var from = c.kind === "own" ? " · hand-edited"
     : c.kind === "edited" ? " · not in a profile"
     : c.setBy ? " · from " + plain(c.setBy) : ""
-  return name + " curve" + from + busy
+  return name + " curve" + from + editNotice(c, edit, words) + busy
+}
+
+// The caption's edit notice, " · edits save as Custom"; "" without an
+// edit target. A preset the active profile does not set names the active
+// profile first (nothing else on the line does); when the line already
+// names the profile edits save to, "edits save to it".
+function editNotice(cs, edit, words) {
+  if (!edit || !edit.target) return ""
+  var c = cs || {}
+  var w = words || {}
+  var word = function(k) { return String(w[k] || CAPTION_WORDS[k]) }
+  var target = plain(edit.target), active = plain(edit.active || "")
+  var lead = c.kind === "preset" && !c.setBy && active !== "" ? " · " + word("active").replace("%1", active) : ""
+  if (edit.fork) return lead + " · " + word("fork").replace("%1", target)
+  var named = c.kind === "own" || (c.kind === "preset" && !!c.setBy) ? plain(c.setBy || "") : lead !== "" ? active : ""
+  return lead + " · " + (named === target ? word("it") : word("own").replace("%1", target))
 }
 
 function calibrationWord(st) {
@@ -750,13 +773,14 @@ function curveOwner(st, role) {
   return (ROLE_SHORT[role] || plain(role)) + " fan"
 }
 
-// The curve's live operating point for the card's corner, as Segments
-// parts: [["now","h"],["51","n"],["°C","w"],["→","h"],["46","n"],["%","w"]].
-// It is the temperature the curve is actually read at now, omarchy-fand's
-// smoothed (held) one, and the speed the curve sets there: the page's one
-// temperature for the picked fan. The tooltip (liveTip) says it is the
-// smoothed reading, with the sensor's instantaneous one. [] without a
-// reading.
+// The curve's live operating point, labelled beside its dot on the chart
+// (CurveEditor's live label, placed by liveLabelPos), as Segments parts:
+// [["51","n"],["°C","w"],["→","h"],["46","n"],["%","w"]]. It is the
+// temperature the curve is actually read at now, omarchy-fand's smoothed
+// (held) one, so a change to the smoothing shows in it, and the speed the
+// curve sets there: the page's one temperature for the picked fan. The
+// tooltip (liveTip) says it is the smoothed reading, with the sensor's
+// instantaneous one. [] without a reading.
 function liveParts(st, tab, points) {
   if (!tab) return []
   var s = sensor(st, tab.sensor)
@@ -764,10 +788,162 @@ function liveParts(st, tab, points) {
   var held = Number(s.held !== undefined && s.held !== null ? s.held : s.temp)
   if (!isFinite(held)) return []
   var p = interp(points || tab.points, held)
-  return [["now", "h"], [String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
+  return [[String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
 }
 
-// The live readout's tooltip: what "now" reads (the smoothed temperature
+// Where the live label goes beside the live dot at (`dx`, `dy`): `w` × `h`
+// is the label, `plot` {left, top, right, bottom} the chart's plot area,
+// `gap` the room between dot and label. A curve never falls as the
+// temperature rises, so below-right of the dot is free of it (the curve
+// there is at or above the dot) and so is above-left: below-right first,
+// above-left when that leaves the plot, clamped inside it as a last
+// resort. {x, y, side: "below-right" | "above-left"} (the label's
+// top-left corner).
+function liveLabelPos(dx, dy, w, h, plot, gap) {
+  var g = Number(gap) || 0
+  var p = plot || { left: 0, top: 0, right: 0, bottom: 0 }
+  var clampX = function(x) { return Math.max(p.left, Math.min(p.right - w, x)) }
+  var clampY = function(y) { return Math.max(p.top, Math.min(p.bottom - h, y)) }
+  var x = dx + g, y = dy + g
+  if (x + w <= p.right && y + h <= p.bottom) return { x: x, y: y, side: "below-right" }
+  return { x: clampX(dx - g - w), y: clampY(dy - g - h), side: "above-left" }
+}
+
+// The fan picker's readout for a fan: its rpm (rpmParts), and for the
+// picked fan the duty omarchy-fand commands, "928 rpm · 43 %" (none in
+// BIOS mode, where it commands nothing). Segments parts; a fan that should
+// spin but does not reads "stalled" in urgent.
+function pickerParts(f, picked) {
+  var rpm = rpmParts(f)
+  var out = rpm[1] !== "" ? [[rpm[0], "n"], [rpm[1], "w"]] : [[rpm[0], f && f.stalled ? "u" : "w"]]
+  var pct = f && f.percent !== null && f.percent !== undefined && isFinite(Number(f.percent)) ? Math.round(Number(f.percent)) : null
+  if (picked && pct !== null && !(f && f.stalled)) out = out.concat([["·", "h"], [String(pct), "n"], ["%", "w"]])
+  return out
+}
+
+// ---- smoothing: how fast the fans follow the curve ---------------------------
+// omarchy-fand runs every curve set with a ramp up and a ramp down rate
+// (%/s) and a hysteresis (°C a sensor must fall before the fans slow).
+// The panel says the rates as the time a full sweep (0 → 100 %) takes,
+// "Speed up over 3 s", so bigger reads slower; the hysteresis as
+// "Ignore drops under 2 °C". omarchy-fand's ranges (its `tuning` command
+// clamps to them; omarchy-ocd's FanTune::validate refuses outside them):
+// ramp up 1–100 %/s, ramp down 0.5–100 %/s, hysteresis 0–10 °C. The
+// steppers walk SMOOTH_SECONDS, capped per rate by its range (100 s for
+// the ramp up, 200 s for the ramp down); the hysteresis in 1 °C steps.
+var TUNING_BOUNDS = { ramp_up: [1, 100], ramp_down: [0.5, 100], hysteresis: [0, 10] }
+var TUNING_KEYS = ["ramp_up", "ramp_down", "hysteresis"]
+var SMOOTH_SECONDS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200]
+
+// The sweep time a rate gives, in seconds (100 % at `rate` %/s); NaN for
+// no rate.
+function smoothSeconds(rate) {
+  var r = Number(rate)
+  return rate === null || rate === undefined || !isFinite(r) || r <= 0 ? NaN : 100 / r
+}
+
+// The rate for a sweep time, %/s, rounded to 0.001 and inside the key's
+// range.
+function smoothRate(seconds, key) {
+  var b = TUNING_BOUNDS[key] || TUNING_BOUNDS.ramp_up
+  var r = 100 / Math.max(0.001, Number(seconds))
+  return Math.round(Math.max(b[0], Math.min(b[1], r)) * 1000) / 1000
+}
+
+// The steps a rate's stepper walks: SMOOTH_SECONDS up to its range's end.
+function smoothSteps(key) {
+  var b = TUNING_BOUNDS[key] || TUNING_BOUNDS.ramp_up
+  var most = 100 / b[0]
+  return SMOOTH_SECONDS.filter(function(s) { return s <= most + 1e-9 })
+}
+
+// The step nearest `seconds` (the stepper's position); 0 for none.
+function smoothIndex(seconds, key) {
+  var steps = smoothSteps(key)
+  var s = Number(seconds)
+  if (!isFinite(s)) return 0
+  var best = 0
+  for (var i = 1; i < steps.length; i++) if (Math.abs(steps[i] - s) < Math.abs(steps[best] - s)) best = i
+  return best
+}
+
+// One step from `seconds` in direction `dir` (±1): the next step strictly
+// past it, so a time between two steps (a preset's 33 s) goes to the
+// neighbour on that side; null at the end of the range.
+function smoothStep(seconds, dir, key) {
+  var steps = smoothSteps(key)
+  var s = Number(seconds)
+  if (!isFinite(s)) return steps[0]
+  if (dir > 0) { for (var i = 0; i < steps.length; i++) if (steps[i] > s + 0.05) return steps[i] }
+  else { for (var j = steps.length - 1; j >= 0; j--) if (steps[j] < s - 0.05) return steps[j] }
+  return null
+}
+
+// A sweep time as the stepper and the summary print it: "3 s", "33 s".
+function secondsText(seconds) {
+  var s = Number(seconds)
+  return isFinite(s) ? Math.max(1, Math.round(s)) + " s" : "—"
+}
+
+// omarchy-fand's tuning as numbers {ramp_up, ramp_down, hysteresis}; null
+// without a complete one.
+function tuningOf(t) {
+  if (!t || typeof t !== "object") return null
+  var out = {}
+  for (var i = 0; i < TUNING_KEYS.length; i++) {
+    var v = t[TUNING_KEYS[i]]
+    if (v === null || v === undefined || !isFinite(Number(v))) return null
+    out[TUNING_KEYS[i]] = Number(v)
+  }
+  return out
+}
+
+// The Smoothing section's summary, "up 3 s · down 20 s · hold 2 °C", as
+// Segments parts; [] without a tuning.
+function smoothingParts(tuning) {
+  var t = tuningOf(tuning)
+  if (!t) return []
+  var up = secondsText(smoothSeconds(t.ramp_up)).split(" "), down = secondsText(smoothSeconds(t.ramp_down)).split(" ")
+  return [["up", "w"], [up[0], "n"], [up[1], "w"], ["·", "h"], ["down", "w"], [down[0], "n"], [down[1], "w"], ["·", "h"],
+    ["hold", "w"], [String(Math.round(t.hysteresis)), "n"], ["°C", "w"]]
+}
+
+// `tuning` with one setting changed: a rate given as a sweep time
+// (`value` seconds, smoothRate), the hysteresis in °C (rounded, clamped).
+// null without a complete tuning or for an unknown key.
+function withTuning(tuning, key, value) {
+  var t = tuningOf(tuning)
+  if (!t || TUNING_KEYS.indexOf(key) < 0 || !isFinite(Number(value))) return null
+  if (key === "hysteresis") {
+    var b = TUNING_BOUNDS.hysteresis
+    t.hysteresis = Math.max(b[0], Math.min(b[1], Math.round(Number(value))))
+  } else {
+    t[key] = smoothRate(value, key)
+  }
+  return t
+}
+
+// The live edit a smoothing step sends, through the same path as a curve
+// drag (a built-in forks into Custom): while the profile's own curves run
+// only the tuning ({"fans.tuning": t}); off a preset (or omarchy-fand's
+// orphan slot) the running curve set too, as the profile's own, so the
+// curves stay what they were and run with the new smoothing. null without
+// a complete tuning.
+function tuningEdit(curves, tuning, ownRunning) {
+  var t = tuningOf(tuning)
+  if (!t) return null
+  if (ownRunning) return { "fans.tuning": t }
+  var set = {}
+  var src = curves && typeof curves === "object" ? curves : {}
+  for (var role in src) {
+    set[role] = {}
+    for (var sid in src[role]) set[role][sid] = clonePoints(src[role][sid]).map(function(p) { return [Math.round(p[0]), Math.round(p[1])] })
+  }
+  if (Object.keys(set).length === 0) return null
+  return { "fans.profile": "custom", "fans.curves": set, "fans.tuning": t }
+}
+
+// The live label's tooltip: what it reads (the smoothed temperature
 // the curve reads, not the sensor's instantaneous one), why, the speed it
 // sets, and what the sensor itself reads.
 function liveTip(st, tab) {
@@ -880,6 +1056,10 @@ if (typeof module !== "undefined") {
     KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
     nudgePoint: nudgePoint, keyReadoutText: keyReadoutText,
     fanCount: fanCount, roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, curveOwner: curveOwner, headingAxis: headingAxis, curveHelp: curveHelp,
-    liveParts: liveParts, liveTip: liveTip, sensorOptions: sensorOptions, sensorList: sensorList, sensorSummary: sensorSummary, rpmParts: rpmParts
+    liveParts: liveParts, liveTip: liveTip, sensorOptions: sensorOptions, sensorList: sensorList, sensorSummary: sensorSummary, rpmParts: rpmParts,
+    CAPTION_WORDS: CAPTION_WORDS, editNotice: editNotice, liveLabelPos: liveLabelPos, pickerParts: pickerParts,
+    TUNING_BOUNDS: TUNING_BOUNDS, TUNING_KEYS: TUNING_KEYS, SMOOTH_SECONDS: SMOOTH_SECONDS, smoothSeconds: smoothSeconds, smoothRate: smoothRate,
+    smoothSteps: smoothSteps, smoothIndex: smoothIndex, smoothStep: smoothStep, secondsText: secondsText, tuningOf: tuningOf,
+    smoothingParts: smoothingParts, withTuning: withTuning, tuningEdit: tuningEdit
   }
 }
