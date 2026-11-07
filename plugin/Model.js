@@ -944,7 +944,7 @@ function readout(figure, unit, groups) {
 }
 
 // Each core type's clock on a hybrid part (cpu.reading.tier_mhz, a newer
-// daemon: each tier's average effective clock over the last ~1 s sample,
+// daemon: each tier's average effective clock over the last ~5 s sample,
 // the busy-weighted mean of its threads' APERF/MPERF clocks; the one
 // source for Home's CPU readout and the CPU page header), Zen 4 first, in MHz (the
 // panel's one clock unit) with the unit once: [["Zen 4","w"],["5087","n"],
@@ -2200,7 +2200,7 @@ function takeLive(changes, profile) {
 // ---- in-flight live edits -------------------------------------------------
 //
 // A live batch leaves `liveChanges` the moment it is sent, but the daemon
-// only shows it in a status ~1 s later. Until then the sent values are the
+// only shows it in a status ~5 s later. Until then the sent values are the
 // daemon's view (a clock clamp must see them), so Panel keeps them here.
 
 // A new map: `inflight` with `sent` on top.
