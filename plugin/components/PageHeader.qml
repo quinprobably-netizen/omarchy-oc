@@ -16,7 +16,9 @@ import "../lib/tokens.js" as Tokens
 //   valueLabel   a small dim word under the figure ("CPU")
 //   valueLabelParts  instead of `valueLabel`, rich segments in the small
 //                size (the CPU page's "Zen 4 5087 · Zen 4c 3712 MHz")
-//   backText     a back link over the title on a sub-page ("‹ Home"). It
+//   backText     a back link left of the title, on its baseline, on a
+//                sub-page ("‹ Home  Memory"), so a title never moves
+//                down between pages. It
 //                follows root.backText (Panel.qml sets it while a sub-page
 //                is shown), so a page needs no wiring; set it to override.
 //   back()       the link was clicked (or activated from the keyboard); by
@@ -68,47 +70,57 @@ Item {
     anchors.top: parent.top
     spacing: Style.space(2)
 
-    // "‹ Home": back to the page this sub-page was opened from.
+    // The title row: on a sub-page "‹ Home" sits left of the title on the
+    // title's baseline, so the title keeps its height on every page (a
+    // link above it would push it down).
     Item {
-      id: backLink
-      visible: head.backText !== ""
-      width: backLabel.implicitWidth
-      height: backLabel.implicitHeight + Style.space(2)
-      function keyActivate() { head.back() }
-      Text {
-        id: backLabel
-        textFormat: Text.PlainText
-        text: head.backText
-        color: backMouse.containsMouse || head.backCursor ? head.root.fg : Qt.rgba(head.root.fg.r, head.root.fg.g, head.root.fg.b, 0.78)
-        font.family: head.root.sansFamily
-        font.pixelSize: head.root.typeSmall
-      }
-      MouseArea {
-        id: backMouse
-        anchors.fill: parent
-        anchors.margins: -Style.space(4)
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: head.back()
-      }
-      CursorRing {
-        visible: head.backCursor
-        baseRadius: Style.cornerRadius
-        foreground: head.root.fg
-        accent: head.root.accent
-      }
-    }
-
-    Text {
-      id: titleText
+      id: titleRow
       width: parent.width
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: head.title
-      color: head.root.fg
-      font.family: head.root.sansFamily
-      font.pixelSize: head.root.typeTitle
-      font.weight: Font.Medium
+      height: titleText.implicitHeight
+
+      // "‹ Home": back to the page this sub-page was opened from.
+      Item {
+        id: backLink
+        visible: head.backText !== ""
+        width: visible ? backLabel.implicitWidth : 0
+        height: backLabel.implicitHeight
+        y: titleText.baselineOffset - backLabel.baselineOffset
+        function keyActivate() { head.back() }
+        Text {
+          id: backLabel
+          textFormat: Text.PlainText
+          text: head.backText
+          color: backMouse.containsMouse || head.backCursor ? head.root.fg : Qt.rgba(head.root.fg.r, head.root.fg.g, head.root.fg.b, 0.78)
+          font.family: head.root.sansFamily
+          font.pixelSize: head.root.typeSmall
+        }
+        MouseArea {
+          id: backMouse
+          anchors.fill: parent
+          anchors.margins: -Style.space(4)
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: head.back()
+        }
+        CursorRing {
+          visible: head.backCursor
+          baseRadius: Style.cornerRadius
+          foreground: head.root.fg
+          accent: head.root.accent
+        }
+      }
+      Text {
+        id: titleText
+        x: backLink.visible ? backLink.width + Style.space(12) : 0
+        width: parent.width - x
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: head.title
+        color: head.root.fg
+        font.family: head.root.sansFamily
+        font.pixelSize: head.root.typeTitle
+        font.weight: Font.Medium
+      }
     }
     Text {
       visible: text !== ""
@@ -127,12 +139,12 @@ Item {
   }
 
   // The figure's baseline on the title's: the row drops by the title's
-  // ascent less the figure's (and by the back link's line on a sub-page).
+  // ascent less the figure's.
   Row {
     id: rightRow
     anchors.right: parent.right
     y: figureColumn.visible
-      ? Math.max(0, labels.y + titleText.y + titleText.baselineOffset - figureLine.baselineOffset)
+      ? Math.max(0, labels.y + titleRow.y + titleText.baselineOffset - figureLine.baselineOffset)
       : Math.max(0, (labels.implicitHeight - implicitHeight) / 2)
     spacing: Style.space(10)
 

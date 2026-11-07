@@ -1105,11 +1105,11 @@ function cpuChartSeries(st, tune, colors, labels) {
     ? String(l.spec || "%1 spec").replace("%1", fmt(refs.ppt, 0, " W"))
     : (l.ppt || "PPT") + " " + fmt(refs.ppt, 0, " W")
   // The fastest core's clock (cpu_mhz_max) as the band's extra line under
-  // the all-core average: "2954 MHz · peak core 5147 MHz".
+  // the all-core average: "2954 MHz · peak 5147 MHz".
   var peakMhz = series(st, "cpu_mhz_max")
   var hasPeak = peakMhz.some(function(v) { return isFinite(v) })
   var lastPeak = lastOf(peakMhz)
-  var peakWord = l.peakCore || "busiest core"
+  var peakWord = l.peakCore || "peak"
   var coreW = cpuCoreWatts(st)
   var lastW = lastOf(w)
   var powerValue = fmt(lastW, 0, " W") + (coreW !== "" && lastW !== null ? " · " + (l.cores || "cores") + " " + coreW : "")

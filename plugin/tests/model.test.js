@@ -202,21 +202,21 @@ test("Home's Safety line: the Safety page's words, an urgent alert for errors or
   const t = k => strings[k]
   const tn = (k, n) => { const v = strings[k]; return typeof v === "object" ? (n === 1 ? v.one : v.other) : v }
   const wd = { enabled: true, cpu_max_c: 98, gpu_max_c: 100, last_trip: null }
-  assert.deepEqual(M.homeSafety({ ...status, watchdog: wd }, t, tn), { summary: "Watchdog on · Auto off", alert: "" })
+  assert.deepEqual(M.homeSafety({ ...status, watchdog: wd }, t, tn), { summary: "Watchdog on · Rules off", alert: "" })
   assert.deepEqual(M.homeSafety({ ...status, watchdog: { ...wd, enabled: false }, auto_switch: true }, t, tn),
-    { summary: "Watchdog off · Auto on", alert: "" })
+    { summary: "Watchdog off · Rules on", alert: "" })
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "max" }, t, tn).summary,
-    "Watchdog on · Auto → Max", "the profile a rule chose, by its label")
+    "Watchdog on · Rules → Max", "the profile a rule chose, by its label")
   assert.equal(M.homeSafety({ ...status, watchdog: wd, auto_switch: true, auto_profile: "<b>" }, t, tn).summary,
-    "Watchdog on · Auto → ‹b›", "neutralised")
+    "Watchdog on · Rules → ‹b›", "neutralised")
   const trip = { ...status, watchdog: { ...wd, last_trip: { time: 1000 - 7200, reason: "cpu_temp", value: 99, to: "stock" } } }
-  assert.deepEqual(M.homeSafety(trip, t, tn), { summary: "Watchdog on · Auto off", alert: "Tripped 2 h ago" })
+  assert.deepEqual(M.homeSafety(trip, t, tn), { summary: "Watchdog on · Rules off", alert: "Tripped 2 h ago" })
   const old = { ...trip, time: 1000 + 2 * 86400 }
   assert.equal(M.homeSafety(old, t, tn).alert, "", "a trip more than a day ago is the tooltip's")
   assert.equal(M.homeSafety({ ...trip, health: { mce: 1, gpu_hangs: 0 } }, t, tn).alert, "1 MCE", "a real fault outranks the trip; zero counts left out")
   assert.equal(M.homeSafety({ ...trip, health: { mce: 2, gpu_hangs: 1 } }, t, tn).alert, "2 MCE · 1 GPU reset")
   assert.equal(M.homeSafety({ ...trip, health: { mce: 0, gpu_hangs: 3 } }, t, tn).alert, "3 GPU resets")
-  assert.deepEqual(M.homeSafety({ ...status, watchdog: null }, t, tn), { summary: "Auto off", alert: "" }, "no watchdog block: no watchdog word")
+  assert.deepEqual(M.homeSafety({ ...status, watchdog: null }, t, tn), { summary: "Rules off", alert: "" }, "no watchdog block: no watchdog word")
   assert.deepEqual(M.homeSafety(null, t, tn), { summary: "", alert: "" })
 })
 

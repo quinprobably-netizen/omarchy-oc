@@ -6,6 +6,12 @@ import "../lib/tokens.js" as Tokens
 
 // A pick-one strip: a dim pill with the chosen segment filled.
 //
+// The selected marker is the panel's one in-page "selected" look, shared
+// with CurveTabs (the Fans curve tabs and the Test page's tabs): the
+// chosen option's own surface (here the selected fill; a tab's is its
+// card), its label in fg at DemiBold, and a 2 px accent bar under the
+// label, as wide as the label. Unselected labels are dim.
+//
 // `options` is a string[] (label == value) or an array of {value, label}
 // (and `warn`, drawn only with `warnMarks`).
 // The caller owns the value: bind `value` to real state and act on
@@ -56,6 +62,8 @@ Rectangle {
 
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property int pad: Style.space(2)
+  // The selected marker's thickness (CurveTabs uses the same).
+  readonly property real markHeight: Math.max(2, Style.space(2))
   FontMetrics { id: figureMetrics; font.family: seg.figureFamily !== "" ? seg.figureFamily : seg.fontFamily; font.pixelSize: seg.fontSize }
   FontMetrics { id: wordMetrics; font.family: seg.fontFamily; font.pixelSize: seg.fontSize }
   readonly property real partsAscent: Math.max(figureMetrics.ascent, wordMetrics.ascent)
@@ -121,7 +129,7 @@ Rectangle {
             color: cell.on ? seg.foreground : seg.dim
             font.family: seg.fontFamily
             font.pixelSize: seg.fontSize
-            font.bold: cell.on
+            font.weight: cell.on ? Font.DemiBold : Font.Normal
           }
           // With `figureFamily`: the label in parts on one baseline.
           Row {
@@ -140,7 +148,7 @@ Rectangle {
                 color: cell.on ? seg.foreground : seg.dim
                 font.family: figure ? seg.figureFamily : seg.fontFamily
                 font.pixelSize: seg.fontSize
-                font.bold: cell.on
+                font.weight: cell.on ? Font.DemiBold : Font.Normal
               }
             }
           }
@@ -154,6 +162,18 @@ Rectangle {
             border.width: Math.max(1, Style.space(1.5))
             border.color: seg.urgent
           }
+        }
+
+        // The selected marker: an accent bar under the label (CurveTabs
+        // draws the same one).
+        Rectangle {
+          visible: cell.on
+          anchors.horizontalCenter: labelRow.horizontalCenter
+          y: Math.min(cell.height - height - Style.space(1), labelRow.y + labelRow.height + Style.space(1))
+          width: labelRow.width
+          height: seg.markHeight
+          radius: height / 2
+          color: seg.accent
         }
 
         MouseArea {

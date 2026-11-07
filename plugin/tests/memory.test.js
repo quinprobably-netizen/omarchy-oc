@@ -181,17 +181,23 @@ test("memCaption: sentence case, from SMBIOS when present: size, type-speed, cha
 test("usageRows: RAM, swap and VRAM with fractions, the figure and the percent; no pressure flag", () => {
   const u = Mem.usageRows(status, userInfo)
   assert.equal(u.length, 3)
-  assert.deepEqual(u[0], { key: "ram", frac: 0.767, value: "77 %", text: "11.7 / 15.2 GiB" })
-  assert.deepEqual(u[1], { key: "swap", frac: 4204 / 31182, value: "13 %", text: "4.1 / 30.5 GiB" })
-  assert.deepEqual(u[2], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB" })
+  assert.deepEqual(u[0], { key: "ram", frac: 0.767, value: "77 %", text: "11.7 / 15.2 GiB", used: "11.7", total: "15.2 GiB" })
+  assert.deepEqual(u[1], { key: "swap", frac: 4204 / 31182, value: "13 %", text: "4.1 / 30.5 GiB", used: "4.1", total: "30.5 GiB" })
+  assert.deepEqual(u[2], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB", used: "7.6", total: "8.0 GiB" })
   // Without the VRAM size, the bar has no fraction but the text keeps the used figure.
   const noInfo = Mem.usageRows(status, null)
-  assert.deepEqual(noInfo[2], { key: "vram", frac: null, value: "—", text: "7.6 GiB" })
+  assert.deepEqual(noInfo[2], { key: "vram", frac: null, value: "—", text: "7.6 GiB", used: "7.6 GiB", total: "" })
   // No swap: the row is dropped. Nothing at all: RAM only, empty.
   const noSwap = Mem.usageRows({ mem: { reading: { used_pct: 10, used_mib: 1024, total_mib: 10240, swap_total_mib: 0 } } }, null)
   assert.deepEqual(noSwap.map(r => r.key), ["ram"])
   assert.deepEqual(Mem.usageRows(null, null).map(r => r.key), ["ram"])
-  assert.deepEqual(Mem.usageRows(null, null)[0], { key: "ram", frac: null, value: "—", text: "—" })
+  assert.deepEqual(Mem.usageRows(null, null)[0], { key: "ram", frac: null, value: "—", text: "—", used: "—", total: "" })
+})
+
+test("figureSides: a usage figure split at its slash, so the rows line up on it", () => {
+  assert.deepEqual(Mem.figureSides("8.7 / 15.2 GiB"), { used: "8.7", total: "15.2 GiB" })
+  assert.deepEqual(Mem.figureSides("0.9 GiB"), { used: "0.9 GiB", total: "" })
+  assert.deepEqual(Mem.figureSides(null), { used: "", total: "" })
 })
 
 test("the timings note (the Modules heading's info) says the BIOS sets them and the panel does not read them, no more", () => {
@@ -238,9 +244,9 @@ test("usage rows: RAM, swap and VRAM alike; VRAM sized from the daemon without i
   assert.deepEqual(at(0.91, 0.91, 0.91).map(r => r.value), ["91 %", "91 %", "91 %"], "past 90 %: all three alike, none urgent")
   assert.ok(at(0.91, 0.91, 0.91).every(r => !("urgent" in r)))
   const daemonTotal = Mem.usageRows({ gpu: { reading: { vram_used_mib: 7733, vram_total_mib: 8192 } } }, null)
-  assert.deepEqual(daemonTotal[1], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB" })
+  assert.deepEqual(daemonTotal[1], { key: "vram", frac: 7733 / 8192, value: "94 %", text: "7.6 / 8.0 GiB", used: "7.6", total: "8.0 GiB" })
   const pctOnly = Mem.usageRows({ gpu: { reading: { vram_used_mib: 7733, vram_used_pct: 50 } } }, null)
-  assert.deepEqual(pctOnly[1], { key: "vram", frac: 0.5, value: "50 %", text: "7.6 GiB" })
+  assert.deepEqual(pctOnly[1], { key: "vram", frac: 0.5, value: "50 %", text: "7.6 GiB", used: "7.6 GiB", total: "" })
 })
 
 test("dimmTemps: a module's sensor reading, paired only when every module has one", () => {

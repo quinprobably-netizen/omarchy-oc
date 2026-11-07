@@ -258,7 +258,7 @@ function automationSummary(t, tn, st, autoLabel) {
 // applies a risky profile at boot only once it was kept (daemon.rs
 // apply_profile, Origin::Boot); a profile without overclock settings
 // always applies, so it has nothing to say, nor has Stock (nothing to
-// apply) or a switched-off boot apply. {kind, text}:
+// apply; bootProfile: also a switched-off boot apply). {kind, text}:
 //   ""         nothing                       (text "")
 //   "notkept"  "not kept — it won't be applied at boot"
 //   "untested" "kept · untested"             (no stability test)
@@ -268,9 +268,8 @@ function automationSummary(t, tn, st, autoLabel) {
 // `t` is strings.t.
 function bootHint(t, st, verdict) {
   var none = { kind: "", text: "" }
-  if (!st || !st.boot_apply) return none
-  var base = String(st.base || "stock")
-  if (base === "stock") return none
+  var base = bootProfile(st)
+  if (base === "" || base === "stock") return none
   var p = profileNamed(st, base)
   if (!p || p.risky !== true) return none
   if (p.confirmed !== true) return { kind: "notkept", text: String(t("safety.boot.notkept")) }
@@ -281,6 +280,43 @@ function bootHint(t, st, verdict) {
   if (kind === "partial") return { kind: "partial", text: kept + " · " + String(t("safety.boot.percore")) }
   if (kind === "") return { kind: "untested", text: kept + " · " + String(t("safety.boot.untested")) }
   return none
+}
+
+// What boot applies, as the boot row's one picker shows it: the daemon's
+// `base` while boot apply is on, else "stock". The daemon applies nothing
+// at boot both with boot apply off and with base "stock" (daemon.rs
+// startup: `boot_apply && base != "stock"`), so the two read as one
+// choice, Stock. "" offline.
+function bootProfile(st) {
+  if (!st) return ""
+  if (!st.boot_apply) return "stock"
+  var b = String(st.base || "")
+  return b === "" ? "stock" : b
+}
+
+// The requests a pick in the boot row sends, in order: [[cmd, args], …].
+//   Stock      `base stock` (the rules fall back to it, as to any boot
+//              profile), then `boot off`: nothing applies at boot, and it
+//              stays so when a profile is applied by hand later (a hand
+//              apply moves `base`, never `boot_apply`)
+//   a profile  `base <name>` (sets it without applying it), then `boot on`
+//              when boot apply was off (an old config, the daemon's
+//              two-unclean-shutdowns guard, or Stock picked here)
+// [] offline or for a pick that changes nothing.
+function bootRequests(st, pick) {
+  var v = String(pick === null || pick === undefined ? "" : pick)
+  if (v === "" || !st) return []
+  var on = !!st.boot_apply
+  var base = String(st.base || "")
+  var out = []
+  if (v === "stock") {
+    if (base !== "stock") out.push(["base", { profile: "stock" }])
+    if (on) out.push(["boot", { enabled: false }])
+    return out
+  }
+  if (base !== v) out.push(["base", { profile: v }])
+  if (!on) out.push(["boot", { enabled: true }])
+  return out
 }
 
 // bootHint as StyledText: the ✗ and what failed in `urgent` (the panel's
@@ -481,7 +517,7 @@ if (typeof module !== "undefined") {
     watchdogLine: watchdogLine, hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown,
-    watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, bootHintStyled: bootHintStyled, profileNamed: profileNamed, displayName: displayName,
+    watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, bootProfile: bootProfile, bootRequests: bootRequests, bootHintStyled: bootHintStyled, profileNamed: profileNamed, displayName: displayName,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,

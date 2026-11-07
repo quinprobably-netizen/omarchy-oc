@@ -24,8 +24,9 @@ import "../lib/tokens.js" as Tokens
 //
 // `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
 // mhz, test, errors}); `mhz` may be null (the clock line is then empty). A
-// verdict comes only from a per-core result: a strip along the bottom
-// (okColor passed, urgent failed). A live test (the Test page) sets `test`
+// verdict comes only from a per-core result: ✓ after the clock for a pass,
+// "3✗" and an urgent strip along the bottom for a failure. A live test
+// (the Test page) sets `test`
 // "run" for a core under load (accent strip, "…") and `errors` for the
 // count on a failed one ("3✗"). Tapping a tile emits `tapped(core)`;
 // `selected` outlines that core in the accent, as a staged or overridden
@@ -231,7 +232,9 @@ Item {
               }
 
               Rectangle {
-                visible: tile.modelData.test !== null && tile.modelData.test !== undefined
+                // A run (accent) or a failure (urgent) along the bottom; a pass
+                // is the ✓ alone (an accent strip would read as a selection).
+                visible: tile.modelData.test === "run" || tile.modelData.test === "fail"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom

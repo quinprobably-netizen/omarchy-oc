@@ -365,7 +365,7 @@ Column {
     name: page.strings.t("cpu.state")
     summaryParts: CpuLib.stateSummary(page.knobs, page.policy, Model.idleMax(page.knobs), page.cpuStock, page.tune, { was: page.wasWord })
     changed: CpuLib.stateChanged(page.knobs, page.policy, Model.idleMax(page.knobs), page.cpuStock, page.tune)
-    stock: CpuLib.stateStockText(page.cpuStock)
+    stock: CpuLib.stateStockText(page.cpuStock, page.knobs)
     hint: page.liveHint
     expanded: Sections.isOpen("cpu.state")
     onToggled: function(open) { Sections.setOpen("cpu.state", open) }
@@ -585,7 +585,8 @@ Column {
     // "15 / 88 W PPT": the package power now against the PPT limit.
     summaryParts: CpuLib.limitsSummary(page.limitViews, page.smuReason, {
       stock: page.strings.t("cpu.summary.stock"), unavailable: page.strings.t("cpu.summary.unavailable"),
-      held: page.strings.t("cpu.summary.held"), more: page.strings.t("cpu.summary.more"), was: page.wasWord },
+      held: page.strings.t("cpu.summary.held"), more: page.strings.t("cpu.summary.more"), was: page.wasWord,
+      spec: page.strings.t("cpu.summary.spec") },
       page.st && page.st.cpu && page.st.cpu.reading ? page.st.cpu.reading.package_w : null)
     changed: CpuLib.limitsChanged(page.limitViews)
     stock: CpuLib.limitsStockText(page.limitViews)

@@ -3,19 +3,26 @@ import qs.Commons
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 
-// The fan curves (Quiet … Edited) as tabs on top of the curve card (the A+B Fans page):
+// The panel's one set of card tabs: the fan curves on the Fans page
+// (Quiet … Custom) and the test kinds on the Test page (All cores … CO
+// search), one size and one look on both:
 //
-//    Quiet  Normal ┌▔▔▔▔┐ Full  Edited
+//    Quiet  Normal ┌▔▔▔▔┐ Full  Custom
 //   ┌──────────────┘Cool└──────────────────┐
-//   │ the card: the picked fan's curve │
+//   │ the card                              │
 //
 // The selected tab is filled with the card's colour (`fill`) and opens
-// into it, with an accent bar along its top; the others are plain dim
-// words. Same contract as Segmented: `options` [{value, label}], bind
-// `value` ("" selects none: the BIOS runs the fans), act on
+// into it; its label is fg at DemiBold with a 2 px accent bar under it —
+// the panel's one in-page "selected" marker, the same as a Segmented
+// strip's chosen cell. The others are plain dim words.
+//
+// Same contract as Segmented: `options` [{value, label}], bind `value`
+// ("" selects none: on Fans the BIOS runs the fans), act on
 // `changed(value)`. `hasCursor` rings the strip; Left/Right (`keyStep`)
-// pick the neighbouring set. `firstSelected` tells the card to square its
-// top-left corner under the first tab.
+// pick the neighbouring tab. `enabled: false` locks it (a test running,
+// fans calibrating): the selected tab stays lit, the others fade, nothing
+// takes a click. `firstSelected` tells the card to square its top-left
+// corner under the first tab; `radius` is the card's corner rounding.
 Item {
   id: tabs
 
@@ -23,7 +30,9 @@ Item {
   property var options: []
   property string value: ""
   property color fill: root.wellFill
-  property real fontSize: root.typeSmall
+  // One size on every page: the body size on a tab row Style.space(36)
+  // high.
+  property real fontSize: root.typeBody
   property bool hasCursor: false
   // The rounding of the tab's top corners and the card's.
   property real radius: Style.space(8)
@@ -42,6 +51,8 @@ Item {
   }
 
   readonly property bool firstSelected: options.length > 0 && String(options[0].value) === shownValue
+  // Segmented.markHeight: the selected marker's thickness.
+  readonly property real markHeight: Math.max(2, Style.space(2))
 
   function keyStep(dx) {
     var v = Focus.optionStep(Focus.optionValues(options), shownValue, dx)
@@ -50,7 +61,6 @@ Item {
 
   implicitWidth: row.implicitWidth
   implicitHeight: Style.space(36)
-  opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
   Row {
     id: row
@@ -78,25 +88,27 @@ Item {
           bottomLeftRadius: 0
           bottomRightRadius: 0
         }
-        Rectangle {
-          visible: cell.on
-          x: Style.space(14)
-          y: Style.space(2)
-          width: parent.width - Style.space(28)
-          height: Math.max(2, Style.space(2))
-          radius: height / 2
-          color: tabs.root.accent
-        }
 
         Text {
           id: label
           anchors.centerIn: parent
           textFormat: Text.PlainText
           text: String(cell.modelData.label)
-          color: cell.on || mouse.containsMouse ? tabs.root.fg : tabs.root.dim
+          color: cell.on || mouse.containsMouse && tabs.enabled ? tabs.root.fg
+            : tabs.enabled ? tabs.root.dim : Qt.rgba(tabs.root.dim.r, tabs.root.dim.g, tabs.root.dim.b, 0.6)
           font.family: tabs.root.sansFamily
           font.pixelSize: tabs.fontSize
           font.weight: cell.on ? Font.DemiBold : Font.Normal
+        }
+        // The selected marker (Segmented draws the same one).
+        Rectangle {
+          visible: cell.on
+          anchors.horizontalCenter: label.horizontalCenter
+          y: label.y + label.height + Style.space(1)
+          width: label.width
+          height: tabs.markHeight
+          radius: height / 2
+          color: tabs.root.accent
         }
 
         MouseArea {
