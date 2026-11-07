@@ -21,6 +21,8 @@ import "../lib/tokens.js" as Tokens
 //                       override or staged; "±0" dimmed at stock; urgent
 //                       past −30, outside the BIOS range)
 //     4957 MHz ✓        the core's clock now, and a verdict when there is one
+//                       (never elided: a tile too narrow drops the unit,
+//                       "3708 3✗")
 //
 // `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
 // mhz, test, errors}); `mhz` may be null (the clock line is then empty). A
@@ -39,7 +41,8 @@ import "../lib/tokens.js" as Tokens
 // A results-only grid (the Test page while a run shows): `showClock:
 // false` puts the tile's `verdictText` (the page's word for its state) on
 // the third line instead of the clock, and `interactive: false` drops the
-// hover fill, the pointer and the tap.
+// hover fill, the pointer and the tap. A tile with `reached: false` (the
+// Curve Optimizer search has not got to that core) keeps its figure dim.
 Item {
   id: grid
 
@@ -185,8 +188,12 @@ Item {
                   textFormat: Text.PlainText
                   text: Model.fmtCo(tile.modelData.co)
                   // Stock ("±0") sits back; a set value stands out, a marked one in
-                  // accent; past the BIOS range is urgent whatever else it is.
-                  color: tile.beyond ? grid.urgent : tile.marked ? grid.accent : Model.num(tile.modelData.co) === 0 ? grid.dim : grid.foreground
+                  // accent; past the BIOS range is urgent whatever else it is. A
+                  // core the Curve Optimizer search has not reached yet
+                  // (`reached: false`, lib/optimize.js tiles) stays dim: its
+                  // figure is not a finding yet.
+                  color: tile.beyond ? grid.urgent : tile.marked ? grid.accent
+                    : tile.modelData.reached === false || Model.num(tile.modelData.co) === 0 ? grid.dim : grid.foreground
                   font.family: grid.fontFamily
                   font.pixelSize: Style.font.subtitle
                   font.bold: true
@@ -197,9 +204,13 @@ Item {
                 // (`verdictLines`): every tile reserves it, so the rows do not
                 // jump as the phases move on. The slot is the reserved
                 // height; the text inside sizes itself (a height bound on a
-                // wrapping Text loops through its own layout).
+                // wrapping Text loops through its own layout). Centred, it
+                // takes the tile's width less 2 px a side (the core id keeps
+                // the column's inset): a ~70 px tile then holds "4957 MHz ✓"
+                // and "failed −15" whole.
                 Item {
-                  width: parent.width
+                  x: -Style.space(3)
+                  width: parent.width + Style.space(3) + Style.space(2)
                   height: grid.verdictLines > 1 && !grid.showClock
                     ? Math.ceil(lineMetrics.lineSpacing * grid.verdictLines) + 2
                     : lineText.implicitHeight
@@ -222,7 +233,12 @@ Item {
                       var sub = tile.modelData.verdictSub ? String(tile.modelData.verdictSub) : ""
                       if (!grid.showClock) return sub === "" ? word : word + (grid.verdictLines > 1 ? "\n" : " · ") + sub
                       var clock = Model.fmtMhz(tile.modelData.mhz)
-                      return [clock, v].filter(function(s) { return s !== "" }).join(" ")
+                      var full = [clock, v].filter(function(s) { return s !== "" }).join(" ")
+                      // The verdict is never elided: on a tile too narrow
+                      // for "3708 MHz 3✗" the unit goes first ("3708 3✗").
+                      void (lineMetrics.height + width)
+                      if (v === "" || lineMetrics.advanceWidth(full) <= width) return full
+                      return [clock.replace(/\s*MHz$/, ""), v].filter(function(s) { return s !== "" }).join(" ")
                     }
                     color: tile.modelData.test === "fail" ? grid.urgent : grid.dim
                     font.family: grid.fontFamily

@@ -62,6 +62,17 @@ test("tiles show the offset under test or found, and the trial that bounds it", 
   assert.ok(t.every(x => String(x.verdictSub).indexOf("✗") < 0), "no dim ✗")
 })
 
+test("a core's figure stays dim until the search reaches it", () => {
+  const t = O.tiles(coreTiles.map(x => ({ ...x, co: -5 })), running, {})
+  assert.deepEqual(t.map(x => x.reached), [true, true, false, false, false, false], "done, testing; waiting; outside the search")
+  // A waiting core that already ran a trial (a pause, a back-off) was reached.
+  const back = { ...running, cores: [{ core: 2, state: "waiting", offset: -5, trials: [trial(-10, false, { crashed: true })] }] }
+  assert.equal(O.tiles(coreTiles.slice(2, 3), back, {})[0].reached, true)
+  assert.equal(O.tiles(coreTiles.slice(0, 1), { ...running, cores: [{ core: 0, state: "search", offset: -5, trials: [] }] }, {})[0].reached, true)
+  const grid = require("fs").readFileSync(require("path").join(__dirname, "../components/CoreGrid.qml"), "utf8")
+  assert.match(grid, /modelData\.reached === false/, "CoreGrid dims the figure")
+})
+
 test("a done core backed off from its deepest pass says that pass under the candidate", () => {
   const j = { state: "done", cores: [
     { core: 0, state: "done", offset: -20, deepest: -25, trials: [trial(-25, true), trial(-30, false), trial(-25, true, { phase: "confirm" })] },

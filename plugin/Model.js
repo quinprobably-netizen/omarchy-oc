@@ -691,8 +691,9 @@ function activeTestLine(st) {
   }
 }
 
-// Home's Stability test line: the active profile's test state in a few
-// words, on the line's right as Segments parts (figures mono, words sans):
+// The active profile's test state in a few words, as Segments parts
+// (figures mono, words sans); homeState's sentence takes it without the
+// profile's name and age:
 // {parts, tip, state: "none" | "untested" | "partial" | "pass" | "fail"}.
 // Only a risky profile carries test words (profileTestState): a safe one
 // shows none ("none", no parts), unless a run on it failed.
@@ -705,7 +706,7 @@ function activeTestLine(st) {
 //                                      what failed in urgent (a real fault)
 // `tip` is the full record, one fact a line (activeTestLine's text and
 // hint: "co-test passed CPU 2 min and GPU 1 min · 7 h ago").
-function homeTestSummary(st) {
+function activeTestSummary(st) {
   var none = { parts: [], tip: "", state: "none" }
   var p = st ? profileEntry(st, st.active) : null
   var s = profileTestState(p)
@@ -734,6 +735,71 @@ function homeTestSummary(st) {
   return { parts: parts.concat(when()), tip: tip, state: "pass" }
 }
 
+// Home's Stability test line: the last result in a few words, on the
+// line's right as Segments parts (figures mono, words sans), whichever
+// profile it was on: {parts, tip, state: "none" | "untested" | "pass" |
+// "fail"}. Only profiles that carry test words count (profileTestState:
+// a risky one, or any with a failed run); the active one when it does,
+// else the one with the newest run.
+//   "co-test ✓ GPU 1 min short · 21 h ago"   the newest run passed: its
+//                                            part, length, "short" under
+//                                            30 min, how long ago
+//   "co-test ✓ all-core 2 min short · 2 h ago"  a Curve Optimizer
+//                                            profile's CPU run says which
+//                                            (all-core / per-core)
+//   "Max ✓ CPU 40 min · 3 d ago"
+//   "co-test ✗ CPU failed · 2 h ago"         a failed run on the profile
+//                                            wins over its passes (a real
+//                                            fault), in urgent
+//   "Max untested"                           the active risky profile has
+//                                            no run on record
+// Nothing ("none") when no such profile has a run and the active one is
+// safe. `tip` is that profile's full record, one fact a line
+// (activeTestLine's text and hint: "co-test passed CPU 2 min and GPU 1
+// min · 21 h ago\nPer-core untested").
+function homeTestSummary(st) {
+  var none = { parts: [], tip: "", state: "none" }
+  if (!st) return none
+  var newestOf = function(list) {
+    var best = null
+    list.forEach(function(t) { if (best === null || (t.time !== null && (best.time === null || t.time > best.time))) best = t })
+    return best
+  }
+  var active = profileEntry(st, st.active)
+  var p = profileTestState(active) ? active : null
+  if (p === null) {
+    var newest = null
+    var profiles = Array.isArray(st.profiles) ? st.profiles : []
+    profiles.forEach(function(q) {
+      if (!q || !profileTestState(q)) return
+      var t = newestOf(profileTests(q))
+      // (a run of unknown age counts, as the oldest)
+      if (t !== null && (newest === null || (t.time !== null && (newest.time === null || t.time > newest.time)))) newest = { time: t.time, profile: q }
+    })
+    if (newest === null) return none
+    p = newest.profile
+  }
+  // The full record, as the line under the old grid said it.
+  var on = {}
+  for (var k in st) on[k] = st[k]
+  on.active = p.name
+  var line = activeTestLine(on)
+  var tip = [line.text, line.hint].filter(function(x) { return x !== "" }).join("\n")
+  var parts = [[homeLabel(p.name), "w"]]
+  var tests = profileTests(p)
+  if (!tests.length) return { parts: parts.concat([["untested", "w"]]), tip: tip, state: "untested" }
+  var failed = tests.filter(function(t) { return !t.passed })
+  var run = newestOf(failed.length ? failed : tests)
+  var word = setsCo(p) && run.kind === "cpu" ? (run.perCore ? "per-core" : "all-core") : TEST_KIND_WORDS[run.kind]
+  var a = run.time !== null ? ago(run.time, st.time) : ""
+  var when = a !== "" ? [["·", "w"]].concat(figureParts(a, "w")) : []
+  if (!run.passed) return { parts: parts.concat([["✗ " + word + " failed", "u"]], when), tip: tip, state: "fail" }
+  var d = fmtDuration(run.seconds)
+  parts = parts.concat([["✓", "f"], [word, "w"]], d !== "" ? figureParts(d, "w") : [])
+  if (run.seconds === null || run.seconds < SHORT_TEST_SECONDS) parts.push(["short", "w"])
+  return { parts: parts.concat(when), tip: tip, state: "pass" }
+}
+
 // Home's first line, above the grid: the one plain sentence on where the
 // panel stands, as Segments parts (the profile's name in fg):
 //   "Running Perf · Auto off"            (a safe profile: no test words)
@@ -741,7 +807,7 @@ function homeTestSummary(st) {
 //   "Running Max · reverting in 14 s · untested · Auto off"  (Keep window)
 //   "Running co-test · kept · per-core untested · Auto on"
 // Kept or not only for a risky profile (a safe one has no Keep window);
-// the test state is homeTestSummary's without its age; the automation word Safety's
+// the test state is activeTestSummary's without its age; the automation word Safety's
 // (safety.auto.*: `t` the panel's strings). {parts: []} without a status
 // or an active profile it knows.
 function homeState(st, t) {
@@ -753,7 +819,7 @@ function homeState(st, t) {
   if (rem >= 0 && String(st.pending.profile || "") === String(p.name)) add([["reverting in", "w"], [String(rem), "n"], ["s", "w"]])
   else if (p.risky) add([[p.confirmed ? "kept" : "not kept", "w"]])
   // The test state without its age (the Stability test line has it).
-  var test = homeTestSummary(st).parts.slice(1)
+  var test = activeTestSummary(st).parts.slice(1)
   for (var i = 0; i < test.length; i++) if (test[i][0] === "·") { test = test.slice(0, i); break }
   add(test)
   var tt = typeof t === "function" ? t : function(k) { return k }
@@ -2390,7 +2456,7 @@ if (typeof module !== "undefined") {
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
     splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileTiles: profileTiles,
-    homeLabel: homeLabel, homeTestSummary: homeTestSummary, figureParts: figureParts, homeState: homeState, profileEffect: profileEffect, tileCorner: tileCorner, tileLines: tileLines,
+    homeLabel: homeLabel, homeTestSummary: homeTestSummary, activeTestSummary: activeTestSummary, figureParts: figureParts, homeState: homeState, profileEffect: profileEffect, tileCorner: tileCorner, tileLines: tileLines,
     homeSafety: homeSafety, TRIP_RECENT_SECONDS: TRIP_RECENT_SECONDS, daemonMessage: daemonMessage, series: series, homeCpu: homeCpu, homeGpu: homeGpu, homeMemory: homeMemory,
     homeFans: homeFans, fanList: fanList, fanCurveState: fanCurveState, fanEffect: fanEffect, hasOwnFanCurves: hasOwnFanCurves, runsOwnFanCurves: runsOwnFanCurves, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
     profileTileTip: profileTileTip, tileAction: tileAction, ago: ago, healthParts: healthParts, healthCounts: healthCounts, healthTip: healthTip, tilePeaks: tilePeaks,

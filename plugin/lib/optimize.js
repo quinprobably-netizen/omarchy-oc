@@ -108,7 +108,9 @@ function trialText(t, failedAt) {
 // deepest pass when the result was backed off from it ("passed −25",
 // `words.deepest`), else its failure; the last pass of the core under
 // test; a failure as `words.failedAt` ("failed −15"). A core outside the
-// search keeps its tile's value and `words.skipped`.
+// search keeps its tile's value and `words.skipped`. `reached`: false for
+// a core the search has not got to (waiting, no trial yet; or outside
+// it): CoreGrid keeps its figure dim, as it is no finding yet.
 function tiles(coreTiles, j, words) {
   var w = words || {}
   var deepestTpl = w.deepest !== undefined ? String(w.deepest) : "passed %1"
@@ -125,6 +127,7 @@ function tiles(coreTiles, j, words) {
     var c = coreEntry(j, t.core)
     if (c === null) {
       out.test = null
+      out.reached = false
       out.verdictText = skipped
       out.verdictSub = ""
       return out
@@ -133,6 +136,8 @@ function tiles(coreTiles, j, words) {
     var off = num(c.offset)
     if (off !== null) out.co = off
     var last = lastTrial(c)
+    // The search has got to this core: it ran a trial, or runs one now.
+    out.reached = s !== "waiting" || last !== null
     out.test = s === "testing" ? "run" : s === "done" ? "pass" : s === "failed" ? "fail" : null
     // A core the search will not reach any more (it failed or stopped): "—".
     var over = !!j && (j.state === "failed" || j.state === "stopped")
