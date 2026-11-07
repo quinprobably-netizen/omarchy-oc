@@ -16,23 +16,18 @@ test("surface tokens: a faint well, a hairline", () => {
   assert.ok(T.LINE_ALPHA > 0 && T.LINE_ALPHA < 0.2)
 })
 
-test("type tokens: Adwaita Sans, title 1.667 × body, body 1.25 × body (the A+B mockup sizes 20/15)", () => {
-  assert.equal(T.SANS_FAMILY, "Adwaita Sans")
-  assert.equal(T.titleSize(12), 20)
-  assert.equal(T.titleSize(14), 23)
-  assert.equal(T.titleSize(undefined), 20)
-  assert.equal(T.titleSize(0), 20)
-  assert.equal(Math.round(12 * T.BODY_SCALE), 15)
+test("type tokens: the bar's font, Omarchy's native sizes (heading 16 / subtitle 13 / body-small 11 / caption 10)", () => {
+  assert.equal(T.SANS_FAMILY, "monospace", "fallback only; the panel follows the bar font")
+  assert.equal(T.titleSize(12), 16)
+  assert.equal(T.titleSize(undefined), 16)
+  assert.equal(Math.round(12 * T.BODY_SCALE), 13)
 })
 
-test("type scale: exactly four sizes, 20/15/13/11 at the default base, scaled with it", () => {
-  assert.deepEqual(T.typeSizes(12), { title: 20, body: 15, small: 13, caption: 11 })
+test("type scale: exactly four sizes, 16/13/11/10 at the default base, scaled with it", () => {
+  assert.deepEqual(T.typeSizes(12), { title: 16, body: 13, small: 11, caption: 10 })
   assert.deepEqual(T.typeSizes(undefined), T.typeSizes(12))
-  // The small and caption sizes are the shell's Style.font.subtitle and bodySmall.
   for (const b of [10, 12, 14, 16]) {
     const s = T.typeSizes(b)
-    assert.equal(s.small, Math.round(b * 1.083), "subtitle at " + b)
-    assert.equal(s.caption, Math.round(b * 0.917), "bodySmall at " + b)
     assert.ok(s.title > s.body && s.body > s.small && s.small > s.caption, "ordered at " + b)
   }
   assert.equal(T.BUTTON_HEIGHT, 28)

@@ -41,11 +41,16 @@ var DISABLED_OPACITY = 0.45
 var WELL_FILL = 0.045
 var LINE_ALPHA = 0.11
 
-var SANS_FAMILY = "Adwaita Sans"
-var TITLE_SCALE = 1.667
-var BODY_SCALE = 1.25
-var SMALL_SCALE = 1.083    // Style.font.subtitle's
-var CAPTION_SCALE = 0.917  // Style.font.bodySmall's
+// One family, the bar's (Omarchy's native panels use the bar font for
+// everything; the owner asked for it). SANS_FAMILY is only the fallback when
+// no bar font is known; root.sansFamily follows root.fontFamily.
+var SANS_FAMILY = "monospace"
+// The native panels' sizes (Style.font): heading / subtitle / body-small /
+// caption = 16 / 13 / 11 / 10 at base 12.
+var TITLE_SCALE = 1.333    // Style.font.heading's
+var BODY_SCALE = 1.083     // Style.font.subtitle's
+var SMALL_SCALE = 0.917    // Style.font.bodySmall's
+var CAPTION_SCALE = 0.833  // Style.font.caption's
 
 var BUTTON_HEIGHT = 28
 var BUTTON_PAD = 12

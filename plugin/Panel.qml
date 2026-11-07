@@ -136,10 +136,11 @@ Panel {
   //   typeTitle  the page title (medium weight)
   //   typeBody   section and row names (fg), their summaries and figures
   //   typeSmall  secondary text: captions, hints, info prose (dim)
-  readonly property string sansFamily: Tokens.SANS_FAMILY
-  readonly property int typeTitle: Tokens.titleSize(Style.font.body)
-  readonly property int typeBody: Math.round(Style.font.body * Tokens.BODY_SCALE)
-  readonly property int typeSmall: Style.font.subtitle
+  // One family everywhere, the bar's, as in Omarchy's own panels.
+  readonly property string sansFamily: fontFamily
+  readonly property int typeTitle: Style.font.heading
+  readonly property int typeBody: Style.font.subtitle
+  readonly property int typeSmall: Style.font.bodySmall
 
   // Interaction tokens (lib/tokens.js; the components read the same
   // values): a clickable surface rests at restFill, takes hoverFill under
