@@ -19,7 +19,8 @@ Rectangle {
   property string value: ""
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
-  property string fontFamily: Style.font.family
+  // Words and units in the sans, figures in the mono (`figureFamily`).
+  property string fontFamily: Tokens.SANS_FAMILY
   property real fontSize: Style.font.caption
   property bool hasCursor: false
   // Off by default: when on, an option object with `warn: true` gets a
@@ -27,12 +28,16 @@ Rectangle {
   // as the Overview chips mark it).
   property bool warnMarks: false
   property color urgent: Commons.Color.urgent
-  // Opt-in (defaults keep the strip as it was): `stripHeight` (> 0) sets
-  // the strip's height, the panel's secondary control height
-  // (Style.space(28)); `figureFamily` draws a label's figures in that
-  // family (the mono) and its words and units in `fontFamily`, "20 s".
-  property real stripHeight: 0
-  property string figureFamily: ""
+  // One look for every pick-one strip: `stripHeight` is the panel's
+  // secondary control height (Style.space(28), the outlined buttons'), and
+  // a label's figures draw in `figureFamily` (the bar's mono) with its words
+  // and units in `fontFamily` (the sans): "20 s", "2 min", "1 h". A
+  // `stripHeight` of 0 or less means the same default height (a wrapper
+  // passing its own unset 0 through still gets it); `figureFamily: ""`
+  // draws each label whole in `fontFamily`.
+  property real stripHeight: Style.space(Tokens.BUTTON_HEIGHT)
+  property string figureFamily: Style.font.family
+  readonly property real shownHeight: stripHeight > 0 ? stripHeight : Style.space(Tokens.BUTTON_HEIGHT)
 
   signal changed(string value)
 
@@ -91,7 +96,7 @@ Rectangle {
         readonly property bool warned: seg.warnMarks && !!modelData && typeof modelData === "object" && modelData.warn === true
 
         implicitWidth: labelRow.implicitWidth + Style.space(16)
-        implicitHeight: seg.stripHeight > 0 ? seg.stripHeight - 2 * seg.pad : label.implicitHeight + Style.space(6)
+        implicitHeight: seg.shownHeight - 2 * seg.pad
         radius: seg.radius > 0 ? Math.max(2, seg.radius - seg.pad) : 0
         color: on ? Style.selectedFillFor(seg.foreground, seg.accent)
           // On the strip's rest fill: the sum reads as the hover fill.

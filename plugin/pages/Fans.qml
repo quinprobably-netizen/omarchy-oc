@@ -11,13 +11,14 @@ import "../components"
 // omarchy-ocd's `fans` proxy to omarchy-fand.
 //
 //   Fans
-//   Four fans on the Normal curve
-//   Quiet ┌Normal┐ Cool  Full  Edited          (the curves: tabs on the card)
-//   ┌─────┘      └─────────────────────────────┐
-//   │ ▔▔▔▔▔▔  ──────  ──────  ──────             (the fan picker: whose  │
-//   │ CPU     Case 1  Case 2  GPU                 curve the chart shows;  │
-//   │ 874 rpm …                                   what each follows: its  │
-//   │                                             tooltip)                │
+//   Cool curve · set by Perf
+//   Quiet  Normal ┌Cool┐ Full  Edited          (the curves: tabs on the card)
+//   ┌─────────────┘    └───────────────────────┐
+//   │ CPU     Case 1  Case 2  GPU                 (the fan picker: whose  │
+//   │ 874 rpm …                                   curve the chart shows,  │
+//   │                                             the picked name in      │
+//   │                                             semibold; what each     │
+//   │                                             follows: its tooltip)   │
 //   │ Speed % by CPU temperature ?     held 41 °C → 38 % │
 //   │ (the curve editor)                                     │
 //   └─────────────────────────────────────────────┘
@@ -326,12 +327,18 @@ Column {
   // ---- header ----
   // No corner figure: the temperature that matters is the picked fan's,
   // in the card's heading. A lost or critical sensor is the Sensors
-  // summary's (urgent), a stalled fan its picker column's.
+  // summary's (urgent), a stalled fan its picker column's. The caption is
+  // the curve in force and, when the active profile picked it (a profile
+  // may set a curve: Perf sets Cool), which one: "Cool curve · set by Perf".
+  readonly property var activeProfile: Model.profileEntry(st, root.active)
+  readonly property string curveSetBy: Fans.curveSetBy(fst,
+    activeProfile && activeProfile.tune && activeProfile.tune.fans ? activeProfile.tune.fans.profile : null,
+    Model.profileLabel(root.active))
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("page.fans")
-    caption: Fans.caption(page.fst, page.fansAlive, page.columns.length)
+    caption: Fans.caption(page.fst, page.fansAlive, page.curveSetBy)
   }
 
   // omarchy-fand away: the offline card's anatomy (the status poll is the
@@ -404,9 +411,10 @@ Column {
         spacing: 0
 
         // ---- the fan picker: whose curve the chart shows ----
-        // One column per fan: the picked one's curve is the chart's. Its
-        // rule is accent; the fans that share that curve (the case fans) a
-        // fainter one.
+        // One plain readout per fan (name over rpm): the picked one's curve
+        // is the chart's, its name in semibold fg; the fans that share that
+        // curve (the case fans) read in fg too, the rest dim. No rule: the
+        // curve tabs are the card's one tab style.
         Item {
           id: pickerBlock
           visible: page.columns.length > 0
@@ -461,15 +469,6 @@ Column {
                   width: fanPicker.width / Math.max(1, page.columns.length)
                   height: colStack.implicitHeight + Style.space(2)
 
-                  Rectangle {
-                    width: parent.width - (fanCol.last ? 0 : Style.space(10))
-                    height: Math.max(2, Style.space(2))
-                    radius: height / 2
-                    color: fanCol.isPicked ? page.accent
-                      : fanCol.shares ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.4)
-                      : page.root.lineColor
-                  }
-
                   MouseArea {
                     id: colMouse
                     width: parent.width - (fanCol.last ? 0 : Style.space(10))
@@ -485,7 +484,6 @@ Column {
 
                   Column {
                     id: colStack
-                    y: Style.space(8)
                     width: parent.width - Style.space(10)
                     spacing: Style.space(3)
 
@@ -494,7 +492,7 @@ Column {
                       elide: Text.ElideRight
                       textFormat: Text.PlainText
                       text: fanCol.modelData.name
-                      color: fanCol.isPicked || fanCol.hot ? page.fg : page.dim
+                      color: fanCol.isPicked || fanCol.shares || fanCol.hot ? page.fg : page.dim
                       font.family: page.sans
                       font.pixelSize: page.root.typeSmall
                       font.weight: fanCol.isPicked ? Font.DemiBold : Font.Normal
@@ -506,7 +504,7 @@ Column {
                       size: page.root.typeBody
                       parts: fanCol.rpm[1] !== "" ? [[fanCol.rpm[0], "n"], [fanCol.rpm[1], "w"]]
                         : [[fanCol.rpm[0], fanCol.modelData.stalled ? "u" : "w"]]
-                      numberColor: fanCol.isPicked || fanCol.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.78)
+                      numberColor: fanCol.isPicked || fanCol.shares || fanCol.hot ? page.fg : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.78)
                     }
                     // What a fan's curves follow is its tooltip; only a
                     // fault takes a line.

@@ -410,10 +410,10 @@ function chartSeries(st, colors, labels, hold) {
   // · 0.63 V".
   var volts = fmtVolts(r ? r.voltage_mv : null)
   var mvText = volts !== "" ? " · " + volts : ""
-  // The memory temperature in the Temp band's value only, "56 °C · VRAM
+  // The memory temperature in the Temp band's value only, "56 °C · mem
   // 64 °C" (every number carries its unit): one line in the band, the
   // core's, so the plot stays one thing.
-  var vramWord = l.vram || "VRAM"
+  var vramWord = l.vram || "mem"
   var lastTemp = last(temp), lastVram = last(series(st, "gpu_vram_temp"))
   return [
     // Like Temp and Power, the ceiling is a tagged line inside the band.
@@ -536,12 +536,12 @@ function reasonList(list) {
 }
 
 // Empty when the GPU is not throttling; otherwise the reasons the driver
-// gives ("PL1, thermal"), or "throttled" when it gives none.
+// gives ("PL1 · thermal"), or "throttled" when it gives none.
 function throttleText(st) {
   var r = reading(st)
   if (!r || !r.throttled) return ""
   var reasons = reasonList(r.throttle_reasons)
-  return reasons.length > 0 ? reasons.join(", ") : "throttled"
+  return reasons.length > 0 ? reasons.join(" · ") : "throttled"
 }
 
 // How long before `now` (the status's own clock) unix time `t` was:
@@ -559,7 +559,7 @@ function ago(t, now) {
 }
 
 // The last throttle the daemon latched (gpu.throttle_last), for the
-// "Throttle: none" line: "PL1, 4 min ago"; "" when none or unknown.
+// "Throttle: none" line: "PL1 · 4 min ago"; "" when none or unknown.
 function throttleLast(st) {
   var g = gpu(st)
   var tl = g && g.throttle_last && typeof g.throttle_last === "object" ? g.throttle_last : null
@@ -567,7 +567,7 @@ function throttleLast(st) {
   var reasons = reasonList(tl.reasons)
   var when = ago(tl.time, st.time)
   if (reasons.length === 0 && when === "") return ""
-  return (reasons.length > 0 ? reasons.join(", ") : "throttled") + (when !== "" ? ", " + when : "")
+  return (reasons.length > 0 ? reasons.join(" · ") : "throttled") + (when !== "" ? " · " + when : "")
 }
 
 // Just when, for the one-line "Throttle: none · last 4 min ago" (the
@@ -620,7 +620,7 @@ function figure(st) {
 
 // Limits: the PL1 and the clock range, "PL1 150 W · 1000–2400 MHz"; a
 // figure off stock in accent (the range as one figure when either end
-// is), ", stock" after it while none is. `v`: {power, powerOff, max,
+// is), "· stock" after it while none is. `v`: {power, powerOff, max,
 // maxOff, min, minOff} (limitsOff's flags); `words`: {stock}. [] with no
 // figure at all.
 function limitsSummary(v, words) {
@@ -636,7 +636,7 @@ function limitsSummary(v, words) {
       x.maxOff || x.minOff ? "a" : "n"], ["MHz", "w"])
   }
   if (out.length && !limitsChanged(x))
-    out.push([out.pop()[0] + ",", "w"], [w.stock || "stock", "w"])
+    out.push(["·", "w"], [w.stock || "stock", "w"])
   return out
 }
 
@@ -720,24 +720,26 @@ function profileLabel(options, value) {
   return value ? sentence(String(value).replace(/_/g, " ")) : ""
 }
 
-// Power profile: the profile in force and the throttle state, "Default,
-// no throttling" / "Default, throttling: PL1" (urgent); the profile in
-// accent while `changed` (profileChanged). `options` from profileOptions,
-// `value` the knob; `throttle` throttleText(st); `words`: {none: "no
-// throttling", on: "throttling: %1"}.
-function profileSummary(options, value, throttle, words, changed) {
-  var w = words || {}
+// Power profile: the profile in force, "Default"; in accent while
+// `changed` (profileChanged). `options` from profileOptions, `value` the
+// knob. A throttle is not here: the page header says it while it lasts
+// (throttleHeader).
+function profileSummary(options, value, changed) {
   var label = profileLabel(options, value)
-  var out = []
-  if (label !== "") out.push([label + ",", changed ? "a" : "w"])
-  if (throttle) out.push([String(w.on || "throttling: %1").replace("%1", throttle), "u"])
-  else out.push([w.none || "no throttling", "w"])
-  return out
+  return label !== "" ? [[label, changed ? "a" : "w"]] : []
+}
+
+// The page header's line under the figure while the GPU throttles,
+// "throttling: PL1" in urgent; [] while it does not (nothing to say then).
+// `throttle` is throttleText(st), `onText` "throttling: %1".
+function throttleHeader(throttle, onText) {
+  if (!throttle) return []
+  return [[String(onText || "throttling: %1").replace("%1", throttle), "u"]]
 }
 
 if (typeof module !== "undefined") {
   module.exports = {
-    figure: figure, limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary,
+    figure: figure, limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary, throttleHeader: throttleHeader,
     limitOff: limitOff, limitsChanged: limitsChanged, limitsStockText: limitsStockText, stockKnobs: stockKnobs,
     STOCK_PROFILE: STOCK_PROFILE, stockProfile: stockProfile, profileChanged: profileChanged, profileLabel: profileLabel,
     CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, shareOf: shareOf, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,

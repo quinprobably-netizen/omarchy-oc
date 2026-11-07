@@ -27,7 +27,10 @@ import "../lib/tokens.js" as Tokens
 //                back (Panel.escapeKey), so listing it is optional
 //   backCursor   the page's keyboard cursor is on the link
 //   (default)    extra items on the right, before the figure (a switch, a
-//                verdict line)
+//                verdict line), top-aligned with it
+// The figure's first line sits on the title's baseline on every page (with
+// or without a back link or a line under it); the caption and the line
+// under the figure follow below.
 Item {
   id: head
 
@@ -55,14 +58,14 @@ Item {
     return p.map(function (x) { return { text: x.text, kind: "u" } })
   }
 
-  implicitHeight: Math.max(labels.implicitHeight, rightRow.implicitHeight)
+  implicitHeight: Math.max(labels.implicitHeight, rightRow.y + rightRow.implicitHeight)
 
   Column {
     id: labels
     anchors.left: parent.left
     anchors.right: rightRow.left
     anchors.rightMargin: Style.space(10)
-    anchors.verticalCenter: parent.verticalCenter
+    anchors.top: parent.top
     spacing: Style.space(2)
 
     // "‹ Home": back to the page this sub-page was opened from.
@@ -97,6 +100,7 @@ Item {
     }
 
     Text {
+      id: titleText
       width: parent.width
       elide: Text.ElideRight
       textFormat: Text.PlainText
@@ -122,17 +126,22 @@ Item {
     }
   }
 
+  // The figure's baseline on the title's: the row drops by the title's
+  // ascent less the figure's (and by the back link's line on a sub-page).
   Row {
     id: rightRow
     anchors.right: parent.right
-    anchors.verticalCenter: parent.verticalCenter
+    y: figureColumn.visible
+      ? Math.max(0, labels.y + titleText.y + titleText.baselineOffset - figureLine.baselineOffset)
+      : Math.max(0, (labels.implicitHeight - implicitHeight) / 2)
     spacing: Style.space(10)
 
     Column {
+      id: figureColumn
       visible: head.figureParts.length > 0
-      anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(1)
       Segments {
+        id: figureLine
         anchors.right: parent.right
         root: head.root
         parts: head.figureParts

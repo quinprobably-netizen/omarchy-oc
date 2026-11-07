@@ -15,8 +15,10 @@ import "../components"
 // in place:
 //   Limits          the PL1 slider (live at or below stock, staged above)
 //                   and the min/max clock sliders (live)
-//   Power profile   xe's profile (live); its summary carries the throttle
-//                   state ("Default, no throttling")
+//   Power profile   xe's profile (live), "Default"; open, the throttle
+//                   line beside the segments
+// While the GPU throttles the header says why under its figure
+// ("throttling: PL1", urgent); nothing is said while it does not.
 //   Live charts     the live chart (clock, temperature, power)
 //   Using the GPU   the programs on the GPU, by VRAM
 // Every section starts closed; what the user opens stays open for the
@@ -153,7 +155,7 @@ Column {
   // The caption is hardware identity only; hovering the title and caption
   // shows the core voltage and what the PCIe link means (head.captionTip).
   // The figure: temperature and board power ("40 °C  42 W"), urgent while
-  // the GPU throttles.
+  // the GPU throttles, with the reason under it then ("throttling: PL1").
   Item {
     width: parent.width
     implicitHeight: header.implicitHeight
@@ -165,6 +167,7 @@ Column {
       title: page.strings.t("page.gpu")
       caption: page.st ? page.head.caption : page.strings.t("overview.offline")
       valueParts: page.shown ? Gpu.figure(page.st) : []
+      valueLabelParts: page.shown ? Gpu.throttleHeader(page.throttle, page.strings.t("gpu.throttle")) : []
       valueUrgent: page.throttle !== ""
     }
     // Over the left (title and caption) part only; it takes no clicks.
@@ -215,7 +218,7 @@ Column {
     divider: false
     hasCursor: page.focused === limitSection.header
     name: page.strings.t("gpu.limits")
-    // "PL1 150 W · 1000–2400 MHz" (", stock" while none is off stock).
+    // "PL1 150 W · 1000–2400 MHz" ("· stock" while none is off stock).
     summaryParts: Gpu.limitsSummary(page.limitsOff, { stock: page.strings.t("gpu.stock") })
     changed: Gpu.limitsChanged(page.limitsOff)
     stock: Gpu.limitsStockText(page.powerRow.stock, page.maxRow.stock, page.minRow.stock)
@@ -328,10 +331,10 @@ Column {
   }
 
   // ---- Power profile + throttle state ----
-  // The summary: the profile and whether the GPU throttles ("Default, no
-  // throttling"; "throttling: PL1" urgent). Open: the profile's segments
-  // and the throttle line with the last latched throttle and, on hover,
-  // every reason's count since the daemon started.
+  // The summary: the profile alone ("Default"; a throttle is the header's).
+  // Open: the profile's segments and the throttle line with the last
+  // latched throttle and, on hover, every reason's count since the daemon
+  // started.
   Section {
     id: profileSection
     visible: page.shown
@@ -339,8 +342,7 @@ Column {
     width: parent.width
     hasCursor: page.focused === profileSection.header
     name: page.strings.t("gpu.profile")
-    summaryParts: Gpu.profileSummary(page.profileOptions, page.profileValue, page.throttle,
-      { none: page.strings.t("gpu.throttle.none"), on: page.strings.t("gpu.throttle") }, page.profileOff)
+    summaryParts: Gpu.profileSummary(page.profileOptions, page.profileValue, page.profileOff)
     changed: page.profileOff
     stock: Gpu.profileLabel(page.profileOptions, page.profileStock)
     info: page.strings.t("gpu.profile.tip")
@@ -348,7 +350,7 @@ Column {
     onToggled: function(open) { Sections.setOpen("gpu.profile", open) }
 
     // The section's name is the row's: the segments stand alone, the
-    // throttle line right of them ("no throttling · last PL1, 4 min ago",
+    // throttle line right of them ("no throttling · last 4 min ago",
     // wrapping when long; every reason's count and time on hover).
     Item {
       width: parent.width

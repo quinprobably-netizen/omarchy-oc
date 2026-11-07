@@ -44,8 +44,8 @@ function sentence(s) {
 // ---- header ----------------------------------------------------------------
 
 // The model without the vendor and suffixes, then the core layout in words:
-// "Ryzen 5 8500G, 2 Zen 4 + 4 Zen 4c" (short: the clocks under the
-// corner figure share the row); "Ryzen 7 7700, 8 cores" without dense
+// "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c" (short: the clocks under the
+// corner figure share the row); "Ryzen 7 7700 · 8 cores" without dense
 // cores; the model alone without a core list; "" without a CPU block.
 function identity(st) {
   var c = st ? st.cpu : null
@@ -60,7 +60,7 @@ function identity(st) {
   var topo = ""
   if (c.knobs && c.knobs.has_dense && dense > 0) topo = fast + " Zen 4 + " + dense + " Zen 4c"
   else if (cores.length > 0) topo = cores.length + (cores.length === 1 ? " core" : " cores")
-  return [model, topo].filter(function(s) { return s !== "" }).join(", ")
+  return [model, topo].filter(function(s) { return s !== "" }).join(" · ")
 }
 
 // The header's corner figure, temperature then package power:
@@ -199,7 +199,7 @@ function policyWord(k, eppFree) {
   return eppFree && epp !== "" ? epp : gov !== "" ? gov : epp
 }
 
-// Power state: "Active, performance, boost on", then "SMT off" and the
+// Power state: "Active · performance · boost on", then "SMT off" and the
 // C-state cap ("≤C2") when not at their defaults, as items {text,
 // changed}: an item off stock (`stock` cpu.stock, `tune` the active
 // profile's; see stateDiffers) is changed, a C-state cap always (no cap
@@ -223,11 +223,15 @@ function stateItems(knobs, policy, idleMax, stock, tune) {
   return items
 }
 
-// The items as parts, comma-joined: changed ones accent, the rest words.
+// The items as parts with "·" between: changed ones accent, the rest
+// words (the dot itself never takes the accent).
 function itemParts(items) {
-  return items.map(function(it, i) {
-    return [it.text + (i < items.length - 1 ? "," : ""), it.changed ? "a" : "w"]
-  })
+  var out = []
+  for (var i = 0; i < items.length; i++) {
+    if (i > 0) out.push(["·", "w"])
+    out.push([items[i].text, items[i].changed ? "a" : "w"])
+  }
+  return out
 }
 
 function stateSummary(knobs, policy, idleMax, stock, tune) {
@@ -238,8 +242,8 @@ function stateChanged(knobs, policy, idleMax, stock, tune) {
   return stateItems(knobs, policy, idleMax, stock, tune).some(function(it) { return it.changed })
 }
 
-// The Power state at stock in the summary's words ("Active, performance,
-// boost on"); "" without cpu.stock.
+// The Power state at stock in the summary's words ("Active · performance
+// · boost on"); "" without cpu.stock.
 function stateStockText(stock) {
   var s = stock && typeof stock === "object" ? stock : null
   if (!s) return ""
@@ -250,7 +254,7 @@ function stateStockText(stock) {
   if (s.boost !== null && s.boost !== undefined) parts.push(s.boost ? "boost on" : "boost off")
   if (s.smt && s.smt !== "on") parts.push("SMT " + plain(s.smt))
   if (parts.length) parts[0] = sentence(parts[0])
-  return parts.join(", ")
+  return parts.join(" · ")
 }
 
 // A view's figure: the value in force, else the stock one; null with
@@ -343,7 +347,7 @@ function changedLimits(views) {
 // power now (status cpu.reading.package_w; without it no "15 /").
 //   unusable            [unavailable h]
 //   a value held        [held until reboot u] (only a reboot restores it)
-//   all at stock        "15 / 88 W PPT, stock"
+//   all at stock        "15 / 88 W PPT · stock"
 //   off stock           "15 / 120 W PPT" (120 accent while PPT is off
 //                       stock), then "+2 more" (accent) for the other
 //                       limits off stock (PPT slow counts only while PPT
@@ -368,7 +372,7 @@ function limitsSummary(views, reason, words, live) {
   }
   if (others.length > 0) out.push([String(w.more || "+%1 more").replace("%1", others.length), "a"])
   if (changed.length === 0) {
-    if (out.length) out[out.length - 1] = [out[out.length - 1][0] + ",", out[out.length - 1][1]]
+    if (out.length) out.push(["·", "w"])
     out.push([w.stock || "stock", "w"])
   }
   return out
@@ -394,7 +398,7 @@ function limitsStockText(views) {
   }).join(" · ")
 }
 
-// Curve Optimizer: "all cores −5", then ", 2 per core" when cores have
+// Curve Optimizer: "all cores −5", then "· 2 per core" when cores have
 // their own; "stock" with neither. The offsets are accent (stock is 0 on
 // every core).
 // `all` is Model.coAll, `tiles` Model.coreTiles. `words`: {all, perCore
@@ -409,8 +413,7 @@ function coSummary(all, tiles, reason, words) {
   if (a === 0 && own === 0) return [[w.stock || "stock", "w"]]
   var out = [[w.all || "all cores", "w"], [fmtCo(a), a !== 0 ? "a" : "n"]]
   if (own > 0) {
-    out[1] = [out[1][0] + ",", out[1][1]]
-    out.push([String(own), "a"], [String(w.perCore || "%1 per core").replace("%1", "").trim(), "w"])
+    out.push(["·", "w"], [String(own), "a"], [String(w.perCore || "%1 per core").replace("%1", "").trim(), "w"])
   }
   return out
 }

@@ -276,18 +276,31 @@ function fanCount(n) {
   return (k < COUNT_WORDS.length ? COUNT_WORDS[k] : String(k)) + (k === 1 ? " fan" : " fans")
 }
 
-// Under the title: how many fans and what runs them, "Four fans on the
-// Quiet curve" (by its tab's name, as Home says it); "Four fans under BIOS
-// control" when the board runs them (the BIOS switch is the alternative,
-// so there is no "curve mode"); "· calibrating" or "· re-testing" after it
-// while omarchy-fand works (the progress is the button's, not repeated
-// here). `n` defaults to the connected fans.
-function caption(st, alive, n) {
+// Under the title: the curve in force by its tab's name and, when the
+// active omarchy-ocd profile chose it, which profile: "Cool curve · from
+// Perf" (a profile may set a curve, tune.fans.profile: Eco sets Quiet,
+// Balanced Normal, Perf and Max Cool; applying the profile puts the fans
+// back on it); "Cool curve" when no profile chose it (picked here, or the
+// active profile leaves the fans alone). "BIOS control" when the board
+// runs them (the BIOS switch is the alternative, so there is no "curve
+// mode"); "· calibrating" or "· re-testing" after it while omarchy-fand
+// works (the progress is the button's, not repeated here). `setBy` is
+// curveSetBy's label ("" for none).
+function caption(st, alive, setBy) {
   if (!st || !alive) return "Offline"
-  var count = fanCount(n === undefined || n === null ? connectedFans(st).length : n)
-  var head = st.mode === "auto" ? count + " under BIOS control" : count + " on the " + profileShort(st) + " curve"
+  var head = st.mode === "auto" ? "BIOS control"
+    : profileShort(st) + " curve" + (setBy ? " · from " + plain(setBy) : "")
   if (!st.calibration) return head
   return head + " · " + (st.calibration.kind === "retest" ? "re-testing" : "calibrating")
+}
+
+// The active profile's label when it set the curve in force: its
+// tune.fans.profile (`tuneCurve`) is omarchy-fand's profile now; "" when
+// the profile sets no curve, the fans run another one, or the BIOS runs
+// them.
+function curveSetBy(st, tuneCurve, label) {
+  if (!st || st.mode === "auto" || !tuneCurve || !label) return ""
+  return String(tuneCurve) === String(st.profile) ? String(label) : ""
 }
 
 function capitalise(s) {
@@ -743,7 +756,7 @@ if (typeof module !== "undefined") {
     curveTabs: curveTabs, findTab: findTab, interp: interp, clonePoints: clonePoints, movePoint: movePoint,
     addPoint: addPoint, removePoint: removePoint, pointsArg: pointsArg, curveRequest: curveRequest,
     ignoresPwm: ignoresPwm, hasMax: hasMax, fanTag: fanTag, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
-    profileLabel: profileLabel, profileShort: profileShort, profileOptions: profileOptions, caption: caption, calibrationText: calibrationText,
+    profileLabel: profileLabel, profileShort: profileShort, profileOptions: profileOptions, caption: caption, curveSetBy: curveSetBy, calibrationText: calibrationText,
     fanRows: fanRows, rpmText: rpmText, percentText: percentText, speedShare: speedShare, hasStall: hasStall,
     hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,
     sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, axisLabel: axisLabel,

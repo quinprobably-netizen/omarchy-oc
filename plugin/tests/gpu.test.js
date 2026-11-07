@@ -176,13 +176,13 @@ test("throttle: reasons in the panel's words, the last one latched, counts in th
   assert.equal(G.reasonLabel("reason_vr_thermalert"), "VR thermal")
   assert.equal(G.reasonLabel("reason_new_thing"), "new thing")
   assert.equal(G.reasonLabel("<x>"), "‹x›")
-  assert.equal(G.throttleText({ gpu: { reading: { throttled: true, throttle_reasons: ["reason_pl1", "reason_thermal"] } } }), "PL1, thermal")
+  assert.equal(G.throttleText({ gpu: { reading: { throttled: true, throttle_reasons: ["reason_pl1", "reason_thermal"] } } }), "PL1 · thermal")
   const st = { time: 1000, gpu: { ...status.gpu, throttle_last: { time: 1000 - 250, reasons: ["reason_pl1"] },
     throttle_counts: { reason_pl1: 2, reason_thermal: 1 }, throttle_seconds: { reason_pl1: 37, reason_thermal: 300 } } }
-  assert.equal(G.throttleLast(st), "PL1, 4 min ago")
+  assert.equal(G.throttleLast(st), "PL1 · 4 min ago")
   assert.equal(G.throttleLast({ ...st, gpu: { ...st.gpu, throttle_last: null } }), "", "never throttled")
   assert.equal(G.throttleLast(status), "", "an older daemon")
-  assert.equal(G.throttleLast({ time: 1000, gpu: { throttle_last: { time: 999, reasons: [] } } }), "throttled, just now")
+  assert.equal(G.throttleLast({ time: 1000, gpu: { throttle_last: { time: 999, reasons: [] } } }), "throttled · just now")
   assert.equal(G.throttleTip(st), "Since the daemon started:\nthermal · 1× · 5 min\nPL1 · 2× · 37 s", "most time first")
   assert.equal(G.throttleTip({ gpu: { throttle_counts: {}, throttle_seconds: {} } }), "No throttling since the daemon started")
   assert.equal(G.throttleTip(status), "", "an older daemon: no tooltip")
@@ -405,7 +405,7 @@ test("profileOptions and throttleText", () => {
   assert.deepEqual(G.profileOptions(null), [])
   assert.equal(G.throttleText(status), "")
   const hot = { gpu: { reading: { throttled: true, throttle_reasons: ["thermal", "<x>"] } } }
-  assert.equal(G.throttleText(hot), "thermal, ‹x›")
+  assert.equal(G.throttleText(hot), "thermal · ‹x›")
   assert.equal(G.throttleText({ gpu: { reading: { throttled: true, throttle_reasons: [] } } }), "throttled")
 })
 
@@ -487,14 +487,14 @@ test("figure: temperature then board power", () => {
 test("limitsSummary: PL1 and the clock range; values off stock in accent, stock while none is", () => {
   const w = { stock: "stock" }
   assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 600 }, w),
-    [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["600–2400", "n"], ["MHz,", "w"], ["stock", "w"]])
+    [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["600–2400", "n"], ["MHz", "w"], ["·", "w"], ["stock", "w"]])
   assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 1000, minOff: true }, w),
     [["PL1", "w"], ["150", "n"], ["W ·", "w"], ["1000–2400", "a"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({ power: 120, powerOff: true, max: 2000, maxOff: true, min: 1000, minOff: true }, w),
     [["PL1", "w"], ["120", "a"], ["W ·", "w"], ["1000–2000", "a"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({ power: 190, powerOff: true, max: 2400 }, w),
     [["PL1", "w"], ["190", "a"], ["W ·", "w"], ["2400", "n"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 150 }, w), [["PL1", "w"], ["150", "n"], ["W,", "w"], ["stock", "w"]])
+  assert.deepEqual(G.limitsSummary({ power: 150 }, w), [["PL1", "w"], ["150", "n"], ["W", "w"], ["·", "w"], ["stock", "w"]])
   assert.deepEqual(G.limitsSummary({ max: 2400, maxOff: true }, w), [["2400", "a"], ["MHz", "w"]])
   assert.deepEqual(G.limitsSummary({}, w), [])
   // Off stock: set by the profile and not at the stock figure. Perf's min
@@ -543,12 +543,13 @@ test("clientsSummary: the program holding the most VRAM, then a count", () => {
   assert.deepEqual(G.clientsSummary([], { none: "nothing" }), [["nothing", "w"]])
 })
 
-test("profileSummary: the profile and the throttle state", () => {
+test("profileSummary: the profile alone; a throttle is the header's, only while it lasts", () => {
   const opts = G.profileOptions(status.gpu.knobs, { base: "Default" })
-  const w = { none: "no throttling", on: "throttling: %1" }
-  assert.deepEqual(G.profileSummary(opts, "base", "", w), [["Default,", "w"], ["no throttling", "w"]])
-  assert.deepEqual(G.profileSummary(opts, "power_saving", "", w, true), [["Power saving,", "a"], ["no throttling", "w"]])
+  assert.deepEqual(G.profileSummary(opts, "base"), [["Default", "w"]], "no 'no throttling'")
+  assert.deepEqual(G.profileSummary(opts, "power_saving", true), [["Power saving", "a"]])
   assert.equal(G.profileLabel(opts, "base"), "Default")
-  assert.deepEqual(G.profileSummary(opts, "power_saving", "PL1", w), [["Power saving,", "w"], ["throttling: PL1", "u"]])
-  assert.deepEqual(G.profileSummary([], "", "", w), [["no throttling", "w"]])
+  assert.deepEqual(G.profileSummary([], ""), [])
+  assert.deepEqual(G.throttleHeader("", "throttling: %1"), [], "nothing said while the GPU does not throttle")
+  assert.deepEqual(G.throttleHeader("PL1 · thermal", "throttling: %1"), [["throttling: PL1 · thermal", "u"]])
+  assert.deepEqual(G.throttleHeader("PL1"), [["throttling: PL1", "u"]])
 })

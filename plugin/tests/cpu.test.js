@@ -43,9 +43,9 @@ const words = {
 }
 
 test("identity: the part and its cores in words", () => {
-  assert.equal(C.identity(status), "Ryzen 5 8500G, 2 Zen 4 + 4 Zen 4c")
+  assert.equal(C.identity(status), "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c")
   const plainPart = { cpu: { model: "AMD Ryzen 7 7700 8-Core Processor", knobs: {}, cores: [1, 2, 3, 4, 5, 6, 7, 8].map((c) => ({ core: c })) } }
-  assert.equal(C.identity(plainPart), "Ryzen 7 7700, 8 cores")
+  assert.equal(C.identity(plainPart), "Ryzen 7 7700 · 8 cores")
   assert.equal(C.identity({ cpu: { model: "AMD Ryzen 5 8500G" } }), "Ryzen 5 8500G")
   assert.equal(C.identity({ cpu: { model: "<b>x</b>" } }), "‹b›x‹/b›")
   assert.equal(C.identity(null), "")
@@ -118,13 +118,13 @@ const words2 = (parts) => parts.map((p) => p[0]).join(" ")
 test("stateSummary: mode, the policy word, boost; SMT and the C-state cap when off default; off stock in accent", () => {
   const k = status.cpu.knobs
   const sum = (kn, idle, stock, tune) => C.stateSummary(kn, M.cpuPolicyView(kn), idle, stock, tune)
-  assert.deepEqual(sum(k, M.idleMax(k), cpuStock, null), [["Active,", "w"], ["performance,", "w"], ["boost on", "w"]])
+  assert.deepEqual(sum(k, M.idleMax(k), cpuStock, null), [["Active", "w"], ["·", "w"], ["performance", "w"], ["·", "w"], ["boost on", "w"]])
   const free = { ...k, governor: "powersave", epp: "balance_performance", epps: ["performance", "balance_performance", "power"] }
-  assert.deepEqual(sum(free, null, cpuStock, null), [["Active,", "w"], ["balance performance,", "a"], ["boost on", "w"]])
+  assert.deepEqual(sum(free, null, cpuStock, null), [["Active", "w"], ["·", "w"], ["balance performance", "a"], ["·", "w"], ["boost on", "w"]], "the dot never takes the accent")
   const passive = { ...k, pstate_mode: "passive", governor: "schedutil", boost: false, smt: "off", smt_active: false }
   assert.deepEqual(sum(passive, "C1", cpuStock, null),
-    [["Passive,", "a"], ["schedutil,", "a"], ["boost off,", "a"], ["SMT off,", "a"], ["≤C1", "a"]])
-  assert.equal(words2(sum(passive, "C1", null, null)), "Passive, schedutil, boost off, SMT off, ≤C1")
+    [["Passive", "a"], ["·", "w"], ["schedutil", "a"], ["·", "w"], ["boost off", "a"], ["·", "w"], ["SMT off", "a"], ["·", "w"], ["≤C1", "a"]])
+  assert.equal(words2(sum(passive, "C1", null, null)), "Passive · schedutil · boost off · SMT off · ≤C1")
   assert.deepEqual(sum({ epp: "power" }, null, null, null), [["Power", "w"]])
   assert.deepEqual(sum(null, null, null, null), [])
   // SMT turned on where the machine booted with it off: said, in accent.
@@ -145,9 +145,9 @@ test("stateChanged: a Power state knob off stock; without stock, one the profile
   assert.equal(ch(k, null, { cpu: { boost: false } }), true)
   assert.equal(ch(k, null, perfTune), true)
   assert.equal(ch(null, cpuStock, perfTune), false)
-  assert.equal(C.stateStockText(cpuStock), "Active, performance, boost on")
+  assert.equal(C.stateStockText(cpuStock), "Active · performance · boost on")
   assert.equal(C.stateStockText({ pstate_mode: "active", governor: "powersave", epp: "balance_performance", boost: true, smt: "off" }),
-    "Active, balance performance, boost on, SMT off")
+    "Active · balance performance · boost on · SMT off")
   assert.equal(C.stateStockText(null), "")
 })
 
@@ -191,9 +191,9 @@ const lw = { stock: "stock", unavailable: "unavailable", held: "held until reboo
 
 test("limitsSummary: the package power now against the PPT limit, values off stock in accent", () => {
   const atStock = views(status, status.profiles[3].tune, null)
-  assert.deepEqual(C.limitsSummary(atStock, "", lw, 15.4), [["15", "n"], ["/", "w"], ["88", "n"], ["W PPT,", "w"], ["stock", "w"]])
+  assert.deepEqual(C.limitsSummary(atStock, "", lw, 15.4), [["15", "n"], ["/", "w"], ["88", "n"], ["W PPT", "w"], ["·", "w"], ["stock", "w"]])
   // No live reading: the limit alone.
-  assert.deepEqual(C.limitsSummary(atStock, "", lw, null), [["88", "n"], ["W PPT,", "w"], ["stock", "w"]])
+  assert.deepEqual(C.limitsSummary(atStock, "", lw, null), [["88", "n"], ["W PPT", "w"], ["·", "w"], ["stock", "w"]])
   assert.equal(C.limitsChanged(atStock), false)
   assert.equal(C.limitsStockText(atStock), "")
   // Max: PPT 120/110, STAPM 110, Tctl 95: the PPT figure (fast, for the
@@ -213,7 +213,7 @@ test("limitsSummary: the package power now against the PPT limit, values off sto
   // A limit set to its own stock figure is no change.
   const same = views(status, { smu: { fast_w: 88 } }, null)
   assert.equal(C.limitsChanged(same), false)
-  assert.deepEqual(C.limitsSummary(same, "", lw, null), [["88", "n"], ["W PPT,", "w"], ["stock", "w"]])
+  assert.deepEqual(C.limitsSummary(same, "", lw, null), [["88", "n"], ["W PPT", "w"], ["·", "w"], ["stock", "w"]])
   // Held from another profile: urgent.
   const heldSt = { ...status, smu: { ...status.smu, applied: { fast_w: 120 }, needs_reboot: ["fast"] } }
   assert.deepEqual(C.limitsSummary(views(heldSt, null, null), "", lw, 15), [["held until reboot", "u"]])
@@ -231,8 +231,8 @@ test("coSummary: all cores and the offset, per-core overrides counted; offsets i
   assert.deepEqual(C.coSummary(0, [], "", cw), [["stock", "w"]])
   assert.equal(C.coChanged(0, []), false)
   const own = M.coreTiles(status, { smu: { co_all: -5, co_cores: { 0: -10, 4: -8 } } }, null, null)
-  assert.deepEqual(C.coSummary(-5, own, "", cw), [["all cores", "w"], ["−5,", "a"], ["2", "a"], ["per core", "w"]])
-  assert.deepEqual(C.coSummary(0, own, "", cw), [["all cores", "w"], ["0,", "n"], ["2", "a"], ["per core", "w"]])
+  assert.deepEqual(C.coSummary(-5, own, "", cw), [["all cores", "w"], ["−5", "a"], ["·", "w"], ["2", "a"], ["per core", "w"]])
+  assert.deepEqual(C.coSummary(0, own, "", cw), [["all cores", "w"], ["0", "n"], ["·", "w"], ["2", "a"], ["per core", "w"]])
   assert.deepEqual(C.coSummary(-5, tiles, "SMU unavailable", cw), [["unavailable", "h"]])
 })
 
@@ -245,8 +245,8 @@ test("historySummary: Vcore, else the newest samples", () => {
 
 test("the Test page's doors: per-core test and the CO search, plain rows ending in a chevron", () => {
   const strings = require("../i18n/en.json")
-  assert.equal(strings["cpu.test.title"], "Test Curve Optimizer per core")
-  assert.equal(strings["cpu.test.search"], "Search for candidate offsets")
+  assert.equal(strings["cpu.test.title"], "Per-core test", "the Test page's tab words")
+  assert.equal(strings["cpu.test.search"], "CO search")
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
   assert.match(page, /openPage\("test", \{ kind: "percore" \}\)/)
   assert.match(page, /openPage\("test", \{ kind: "optimize" \}\)/)

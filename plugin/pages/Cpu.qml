@@ -20,8 +20,8 @@ import "../components"
 //   Power limits     SMU limits with the stock tick (staged)
 //   Curve Optimizer  the core grid (staged, a reset too)
 //   Live charts      the live chart (Section "History" in the code)
-// then two lines that open the Test page: "Test Curve Optimizer per core ›"
-// (the per-core kind) and "Search for candidate offsets ›" (the CO search
+// then two lines that open the Test page: "Per-core test ›"
+// (the per-core kind) and "CO search ›" (the CO search
 // tab, with the search's state on the line while one runs). Every section
 // starts closed; what the user opens stays open for the session
 // (lib/sections.js; the charts keep root.cpuLiveOpen, and open by

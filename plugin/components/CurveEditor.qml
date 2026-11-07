@@ -230,23 +230,14 @@ Item {
       }
       if (!pts || pts.length === 0) return
 
-      // curve, extended flat to both chart edges like the daemon evaluates it
-      function trace() {
-        ctx.moveTo(root.xOf(Fans.T_MIN), root.yOf(Fans.interp(pts, Fans.T_MIN)))
-        for (var i = 0; i < pts.length; i++) {
-          if (pts[i][0] > Fans.T_MIN && pts[i][0] < Fans.T_MAX) ctx.lineTo(root.xOf(pts[i][0]), root.yOf(pts[i][1]))
-        }
-        ctx.lineTo(root.xOf(Fans.T_MAX), root.yOf(Fans.interp(pts, Fans.T_MAX)))
+      // curve, extended flat to both chart edges like the daemon evaluates
+      // it: a line only (no fill under it; the stop zone is the one shade)
+      ctx.beginPath()
+      ctx.moveTo(root.xOf(Fans.T_MIN), root.yOf(Fans.interp(pts, Fans.T_MIN)))
+      for (var i = 0; i < pts.length; i++) {
+        if (pts[i][0] > Fans.T_MIN && pts[i][0] < Fans.T_MAX) ctx.lineTo(root.xOf(pts[i][0]), root.yOf(pts[i][1]))
       }
-      ctx.beginPath()
-      trace()
-      ctx.lineTo(root.xOf(Fans.T_MAX), root.yOf(0))
-      ctx.lineTo(root.xOf(Fans.T_MIN), root.yOf(0))
-      ctx.closePath()
-      ctx.fillStyle = Qt.rgba(ac.r, ac.g, ac.b, 0.13)
-      ctx.fill()
-      ctx.beginPath()
-      trace()
+      ctx.lineTo(root.xOf(Fans.T_MAX), root.yOf(Fans.interp(pts, Fans.T_MAX)))
       ctx.lineWidth = Math.max(2, Style.space(2))
       ctx.strokeStyle = ac
       ctx.stroke()
