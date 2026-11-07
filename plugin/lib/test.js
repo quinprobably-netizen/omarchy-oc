@@ -895,21 +895,6 @@ function memVerdict(st) {
   return { state: r.passed === true ? "pass" : "fail", mts: now !== null ? now : then, record: r, changed: "" }
 }
 
-// Home's memory readout, the line under the RAM bar: the speed and the
-// memory test's verdict, "6400 MT/s · untested" and "6400 MT/s · partial"
-// (dim: no fault), "6400 MT/s · ✓ passed", "6400 MT/s · ✗ failed"
-// (urgent: the one warning). {parts (the speed and "·" as Segments parts),
-// word, state: "" | "pass" | "partial" | "fail"}; the speed is left out
-// when unknown. `words` {untested, partial, pass, fail}.
-function homeMemTest(st, words) {
-  var w = words || {}
-  var v = memVerdict(st)
-  var parts = v.mts !== null ? [[String(v.mts), "n"], ["MT/s", "w"], ["·", "w"]] : []
-  var word = v.state === "pass" ? String(w.pass || "✓ passed") : v.state === "fail" ? String(w.fail || "✗ failed")
-    : v.state === "partial" ? String(w.partial || "partial") : String(w.untested || "untested")
-  return { parts: parts, word: word, state: v.state }
-}
-
 // "5.1 of 15.2 GiB": the share of the memory a test covered, one decimal;
 // "" unless both figures are known. `tpl` "%1 of %2 GiB".
 function coverage(mib, totalMib, tpl) {
@@ -1098,7 +1083,7 @@ if (typeof module !== "undefined") {
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
     TRACE_TEMP_FLOOR_C: TRACE_TEMP_FLOOR_C, tracePower: tracePower, doneHeadline: doneHeadline, resultCell: resultCell, memTestPlan: memTestPlan,
-    resultsTable: resultsTable, safeCaption: safeCaption, kindArg: kindArg, memTestLine: memTestLine, memVerdict: memVerdict, homeMemTest: homeMemTest,
+    resultsTable: resultsTable, safeCaption: safeCaption, kindArg: kindArg, memTestLine: memTestLine, memVerdict: memVerdict,
     peaksLine: peaksLine, profileCrashes: profileCrashes, tierClocks: tierClocks, resultCoreTiles: resultCoreTiles, peaksParts: peaksParts, resultLines: resultLines, listOf: listOf
   }
 }

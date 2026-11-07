@@ -4,29 +4,31 @@ import qs.Commons
 import qs.Commons as Commons
 
 // One profile on Home's list (the owner's daily task: switch profile). A
-// click applies it. What it does, in plain words, on one line:
+// click applies it. What it does, in plain words, on one fixed-height line:
 //
 //   󰓅  Perf      full speed · Cool curve                      active
 //   󱐋  Max       PPT 120 W · Cool curve              risky · untested
-//                20 s to keep or revert · PPT stays until reboot
 //
 //   icon · name · effect (Model.profileRows' `effect`) ····· state words
 //   (`stateParts`, the row's `state`, [{text, kind}]: "active" accent and
-//   bold, "fault" urgent, the rest dim). A risky row adds a second,
-//   fainter line, `note`: what
-//   applying it does (the Keep/Revert window, a power limit that holds
-//   until reboot).
+//   bold, "fault" urgent, the rest dim). Every row is one height
+//   (`lineHeight`); only the active row may add a second, fainter line,
+//   `note` (its Keep window counting down, in accent while `noteHot`:
+//   "14 s to keep or revert · PPT stays until reboot"). What applying
+//   another risky row does is its tooltip's first line, shown on hover and
+//   while the keyboard cursor is on it, so the list never moves.
 //
 //   active     the profile in force: an accent fill and outline, the icon
 //              in accent, the effect in fg; a click on it does nothing
 //              (the page ignores it), so it offers none
 //   armed      waiting for the second click of a two-click apply: an
-//              urgent outline, and the note says what the second click
-//              does (`armedNote`, urgent)
-//   hasCursor  the page's keyboard cursor is on this row
+//              urgent outline, and in place of the effect and the state
+//              what the second click does (`armedNote`, urgent)
+//   hasCursor  the page's keyboard cursor is on this row (its tooltip
+//              shows, as under the pointer)
 //   divider    the hairline under the row (not under the active one,
 //              whose box is its own edge)
-// The full verdict and all the profile sets are the tooltip's.
+// All the profile sets and the verdict in full are the tooltip's.
 Item {
   id: row
 
@@ -36,6 +38,7 @@ Item {
   property string effect: ""
   property var stateParts: []
   property string note: ""
+  property bool noteHot: false
   property string armedNote: ""
   property bool active: false
   property bool armed: false
@@ -45,17 +48,17 @@ Item {
 
   signal clicked()
 
-  // The fourth type size, for the note under a risky row.
+  // The fourth type size, for the active row's note.
   readonly property int typeCaption: Style.font.caption
   readonly property bool hot: mouse.containsMouse && !active
-  readonly property string shownNote: armed && armedNote !== "" ? armedNote : note
+  readonly property bool showArmed: armed && armedNote !== ""
   // Columns: the icon, the name, what it does.
   readonly property real pad: Style.space(10)
   readonly property real nameX: Style.space(34)
   readonly property real effectX: Style.space(124)
-  readonly property real lineHeight: Style.space(34)
+  readonly property real lineHeight: Style.space(30)
 
-  implicitHeight: shownNote !== "" ? Style.space(50) : lineHeight
+  implicitHeight: note !== "" ? lineHeight + Style.space(14) : lineHeight
 
   // The box: the active row's accent fill and outline, the armed row's
   // urgent outline, a hover fill on the others.
@@ -104,11 +107,11 @@ Item {
     id: effectText
     x: Math.max(row.effectX, nameText.x + nameText.width + Style.space(12))
     anchors.baseline: nameText.baseline
-    width: Math.max(0, stateRow.x - x - Style.space(12))
+    width: Math.max(0, (row.showArmed ? row.width - row.pad : stateRow.x - Style.space(12)) - x)
     elide: Text.ElideRight
     textFormat: Text.PlainText
-    text: row.effect
-    color: row.active ? row.root.fg : row.root.dim
+    text: row.showArmed ? row.armedNote : row.effect
+    color: row.showArmed ? row.root.urgent : row.active ? row.root.fg : row.root.dim
     font.family: row.root.sansFamily
     font.pixelSize: row.root.typeSmall
   }
@@ -116,6 +119,7 @@ Item {
   // The state words, right-aligned: "active", "risky · ✓ 2 min short".
   Row {
     id: stateRow
+    visible: !row.showArmed
     x: row.width - row.pad - width
     // The effect's font and size: on its line, on the name's baseline.
     y: effectText.y
@@ -136,17 +140,17 @@ Item {
     }
   }
 
-  // What applying it does (risky rows), or, armed, what the second click
-  // does.
+  // The active row's second line: its Keep window, or the limits it
+  // leaves until reboot.
   Text {
-    visible: row.shownNote !== ""
+    visible: row.note !== ""
     x: effectText.x
-    y: effectText.y + effectText.height + Style.space(2)
+    y: row.lineHeight - Style.space(6)
     width: row.width - x - row.pad
     elide: Text.ElideRight
     textFormat: Text.PlainText
-    text: row.shownNote
-    color: row.armed ? row.root.urgent : row.root.dim2
+    text: row.note
+    color: row.noteHot ? row.root.accent : row.root.dim2
     font.family: row.root.sansFamily
     font.pixelSize: row.typeCaption
   }
@@ -165,9 +169,16 @@ Item {
     .filter(function(x) { return x !== "" }).join("\n")
 
   ToolTip {
-    visible: row.tipShown !== "" && mouse.containsMouse
+    id: tip
+    visible: row.tipShown !== "" && (mouse.containsMouse || row.hasCursor)
     delay: 400
+    // Under the row, from the effect's column (the caveat sits where the
+    // active row's note would), inside the row's width.
+    x: Math.max(0, Math.min(row.effectX - Style.space(8), row.width - implicitWidth))
+    y: row.height + Style.space(2)
     contentItem: Text {
+      width: Math.min(implicitWidth, row.width - tip.leftPadding - tip.rightPadding)
+      wrapMode: Text.Wrap
       textFormat: Text.PlainText
       text: row.tipShown
       color: Commons.Color.tooltip.text

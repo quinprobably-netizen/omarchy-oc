@@ -61,17 +61,14 @@ test("resultsTable: no memory column; the memory's verdict is the machine's, not
   assert.ok(T.testHistory(st).some(r => r.label === "eco · MEM 1 h"))
 })
 
-test("homeMemTest: Home's memory line, the speed and the machine's memory verdict", () => {
-  const w = { untested: strings["home.memory.untested"], pass: strings["home.memory.passed"], fail: strings["home.memory.failed"] }
+test("memVerdict: the machine's memory verdict, the speed it holds for (Home's Health well)", () => {
   const at = (test, mts, parts) => ({ time: 20000, mem: { reading: {}, test: test, mts: mts, parts: parts } })
   const pass = { passed: true, errors: 0, seconds: 1800, time: 12800, mts: 6400 }
-  assert.deepEqual(T.homeMemTest(at(null, 6400), w), { parts: [["6400", "n"], ["MT/s", "w"], ["·", "w"]], word: "untested", state: "" })
-  assert.deepEqual(T.homeMemTest(at(pass, 6400), w), { parts: [["6400", "n"], ["MT/s", "w"], ["·", "w"]], word: "✓ passed", state: "pass" })
-  assert.equal(T.homeMemTest(at({ ...pass, passed: false, errors: 2 }, 6400), w).word, "✗ failed")
-  assert.equal(T.homeMemTest(at({ ...pass, passed: false }, 6400), w).state, "fail")
-  assert.equal(T.homeMemTest(at({ ...pass, mts: 6000 }, 6400), w).state, "", "tested at another speed: untested")
-  assert.deepEqual(T.homeMemTest(at(pass, null), w).parts, [["6400", "n"], ["MT/s", "w"], ["·", "w"]], "the speed it ran at, when today's is unknown")
-  assert.deepEqual(T.homeMemTest(null, w), { parts: [], word: "untested", state: "" }, "no speed known: the word alone")
+  assert.deepEqual(T.memVerdict(at(null, 6400)), { state: "", mts: 6400, record: null, changed: "" })
+  assert.equal(T.memVerdict(at({ ...pass, passed: false, errors: 2 }, 6400)).state, "fail")
+  assert.equal(T.memVerdict(at({ ...pass, mts: 6000 }, 6400)).state, "", "tested at another speed: untested")
+  assert.equal(T.memVerdict(at(pass, null)).mts, 6400, "the speed it ran at, when today's is unknown")
+  assert.equal(T.memVerdict(null).mts, null, "no speed known")
   assert.deepEqual(T.memVerdict(at(pass, 6400)).state, "pass")
 })
 
@@ -135,10 +132,6 @@ test("the daemon's memory verdict: partial under 80 % of RAM, untested once the 
   assert.equal(T.memVerdict(at({ state: "untested", changed: "speed" })).changed, "speed")
   assert.equal(T.memVerdict(at({ state: "passed" }, null)).state, "", "no record: untested whatever the verdict says")
   assert.equal(T.memVerdict(at({ state: "bogus" })).state, "pass", "an unknown verdict: the panel's own keying")
-  // Home: the speed, then the word; partial and untested are dim (no fault), failed is urgent.
-  const hw = { untested: strings["home.memory.untested"], partial: strings["home.memory.partial"], pass: strings["home.memory.passed"], fail: strings["home.memory.failed"] }
-  assert.deepEqual(T.homeMemTest(at({ state: "partial" }), hw), { parts: [["6400", "n"], ["MT/s", "w"], ["·", "w"]], word: "partial", state: "partial" })
-  assert.equal(T.homeMemTest(at({ state: "untested", changed: "timings" }), hw).word, "untested")
-  const home = require("fs").readFileSync(require("path").join(__dirname, "../pages/Overview.qml"), "utf8")
-  assert.match(home, /color: page\.memTest\.state === "fail" \? page\.urgent : page\.memTest\.state === "pass" \? page\.fg : page\.dim/)
+  assert.equal(T.memVerdict(at({ state: "partial" })).state, "partial")
+  assert.equal(T.memVerdict(at({ state: "untested", changed: "timings" })).state, "")
 })
