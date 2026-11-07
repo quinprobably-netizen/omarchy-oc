@@ -669,12 +669,12 @@ Column {
   }
 
   // "At boot, apply [Perf ⌄]  [on]": the boot profile is the daemon's
-  // `base` — the profile last applied by hand, and the one the rules fall
-  // back to when none matches (daemon.rs: boot apply and auto_switch both
-  // read cfg.base; an apply by hand sets it). There is no request that
-  // sets it alone, so a pick here applies the profile now (the tooltip
-  // says so). The state of that profile shows under the words only when
-  // there is something to say (Auto.bootHint).
+  // `base` — the profile last applied by hand or picked here, and the one
+  // the rules fall back to when none matches (daemon.rs: boot apply and
+  // auto_switch both read cfg.base). A pick here sends the `base` request,
+  // which sets it without applying anything (the tooltip says so). The
+  // state of that profile shows under the words only when there is
+  // something to say (Auto.bootHint).
   Item {
     id: bootRow
     visible: page.alive
@@ -728,7 +728,9 @@ Column {
       fontFamily: page.sans; fontSize: page.root.typeSmall; glyphFamily: page.fontFamily
       pressScale: page.root.pressScale
       stripHeight: page.controlHeight
-      onPicked: function(v) { page.root.applyProfile(v) }
+      // Sets the boot profile only (the daemon's `base` request): the
+      // active profile and the hardware stay as they are.
+      onPicked: function(v) { page.request("base", { profile: v }) }
     }
     Toggle {
       id: bootToggle

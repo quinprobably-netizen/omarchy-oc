@@ -72,6 +72,10 @@ pub enum Origin {
 struct Pending {
     profile: String,
     previous: String,
+    /// `cfg.base` before the apply that opened the window: a revert puts
+    /// it back (the `base` request sets the boot profile apart from the
+    /// active one, so it is not always `previous`).
+    previous_base: String,
     deadline: f64,
 }
 
@@ -505,9 +509,9 @@ impl Core {
             ));
         }
         // The safe profile to go back to is the last one that was not pending.
-        let previous = match &self.pending {
-            Some(p) => p.previous.clone(),
-            None => self.active.clone(),
+        let (previous, previous_base) = match &self.pending {
+            Some(p) => (p.previous.clone(), p.previous_base.clone()),
+            None => (self.active.clone(), self.cfg.base.clone()),
         };
         if risky {
             self.set_dirty(name);
@@ -522,12 +526,15 @@ impl Core {
         self.hot_secs = 0;
         self.risky_since = risky.then(now);
         if origin == Origin::User {
+            // Deliberate: a profile applied by hand is the one the user
+            // wants, so it also becomes the boot profile and what the rules
+            // fall back to. The `base` request sets it without applying.
             self.cfg.base = name.to_string();
             self.auto_profile = None;
             self.auto_blocked = None;
         }
         self.set_pending(if risky && !confirmed && origin == Origin::User {
-            Some(Pending { profile: name.to_string(), previous, deadline: now() + self.cfg.confirm_seconds as f64 })
+            Some(Pending { profile: name.to_string(), previous, previous_base, deadline: now() + self.cfg.confirm_seconds as f64 })
         } else {
             None
         });
@@ -543,6 +550,22 @@ impl Core {
         let out = json!({"profile": name, "pending": self.pending.is_some(), "report": report_json(&r)});
         self.last_report = out.clone();
         Ok(out)
+    }
+
+    /// The `base` request: picks the boot profile (also what the rules fall
+    /// back to) without applying anything. Boot still applies it only once
+    /// it is safe or kept (`apply_profile` refuses Origin::Boot otherwise).
+    fn set_base(&mut self, name: &str) -> Result<Value, String> {
+        let t = self.cfg.profile(name).ok_or_else(|| format!("no profile named \"{name}\""))?;
+        let boot_ready = !self.risky(&t) || self.cfg.stable(name, &t).is_some_and(|s| s.confirmed);
+        self.cfg.base = name.to_string();
+        self.save_cfg();
+        self.message = if boot_ready {
+            format!("Boot profile: \"{name}\"")
+        } else {
+            format!("Boot profile: \"{name}\" (not kept yet: it won't apply at boot until you apply it and press Keep)")
+        };
+        Ok(json!({"base": name, "boot_ready": boot_ready}))
     }
 
     fn confirm(&mut self) -> Result<Value, String> {
@@ -561,7 +584,7 @@ impl Core {
     fn revert(&mut self, why: &str) -> Result<Value, String> {
         let p = self.take_pending().ok_or("nothing to revert")?;
         let r = self.apply_profile(&p.previous, Origin::Revert);
-        self.cfg.base = p.previous.clone();
+        self.cfg.base = if self.cfg.profile_exists(&p.previous_base) { p.previous_base } else { p.previous.clone() };
         self.save_cfg();
         self.message = format!("Reverted to \"{}\" ({why})", p.previous);
         r
@@ -1255,6 +1278,10 @@ impl Core {
                 self.cfg.rules.retain(|r| r.profile != p);
                 self.save_cfg();
                 Ok(json!({}))
+            }
+            "base" => {
+                let p = name_arg("profile")?;
+                self.set_base(&p)
             }
             "boot" => {
                 self.cfg.boot_apply = b("enabled").ok_or("missing \"enabled\"")?;

@@ -346,7 +346,7 @@
   "safety.revert": "Revert a risky profile after",
   "safety.revert.hint": "unless you press Keep",
   "safety.boot": "At boot, apply",
-  "safety.boot.tip": "The profile you last applied by hand; picking one here applies it now. A risky profile applies at boot only once you have kept it with Keep: a passed test doesn't count.",
+  "safety.boot.tip": "Sets the profile applied at boot; doesn't change the current one. A risky profile applies at boot only once you have kept it with Keep: a passed test doesn't count.",
   "safety.boot.notkept": "not kept — it won't be applied at boot",
   "safety.boot.kept": "kept",
   "safety.boot.untested": "untested",

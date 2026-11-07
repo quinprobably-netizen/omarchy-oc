@@ -297,7 +297,10 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
   assert.ok(!/otherwisePick/.test(page))
   assert.equal(strings["safety.boot"], "At boot, apply")
   assert.match(strings["auto.rules.info"], /no match the boot profile runs/)
-  assert.match(page, /id: bootPick[\s\S]*live: page\.base[\s\S]*onPicked: function\(v\) \{ page\.root\.applyProfile\(v\) \}/)
+  // A pick sets the boot profile (the daemon's `base` request); it never applies one.
+  assert.match(page, /id: bootPick[\s\S]*live: page\.base[\s\S]*onPicked: function\(v\) \{ page\.request\("base", \{ profile: v \}\) \}/)
+  const bootPickBody = page.slice(page.indexOf("id: bootPick"), page.indexOf("id: bootToggle"))
+  assert.ok(!/applyProfile/.test(bootPickBody), "the boot picker never applies a profile")
   for (const k of ["auto.otherwise", "auto.confirm", "auto.watchdog.errors", "auto.safety", "auto.watchdog.trips"]) {
     assert.equal(strings[k], undefined, k + " (a terse label) is gone")
   }
@@ -307,7 +310,8 @@ test("boot vocabulary: kept, never confirmed, with the info saying what kept mea
   const strings = require("../i18n/en.json")
   assert.equal(strings["safety.boot.hint"], undefined, "no '(once kept)' line: the hint states the real state")
   assert.match(strings["safety.boot.tip"], /a passed test doesn't count/, "the rest is the row's tooltip")
-  assert.match(strings["safety.boot.tip"], /applies it now/, "a pick applies the profile now: said on hover")
+  assert.match(strings["safety.boot.tip"], /^Sets the profile applied at boot; doesn't change the current one/, "what a pick does: said on hover")
+  assert.ok(!/applies it now/.test(strings["safety.boot.tip"]), "a pick no longer applies the profile")
   for (const k of Object.keys(strings)) {
     if (k.indexOf("auto.") === 0 || k.indexOf("safety.") === 0) {
       assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")
