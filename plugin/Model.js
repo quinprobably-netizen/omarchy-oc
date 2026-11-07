@@ -1988,8 +1988,11 @@ function sliderNote(stagedNow, note, resetText, value, active) {
 //                    limit that only a reboot undoes (dim)
 // `view` a limitView / cpuClockView / GPU row ({value, stock, stockSpec,
 // set, staged, held, heldOwn}); `unit` "MHz"; `words` {stock: "stock",
-// spec: "spec", was: "(%1 %2)", held, heldOwn}. {figure, unit, tail,
-// kind: "rest" | "was" | "held" | "heldOwn" | "none", changed}.
+// spec: "spec", was: "(%1 %2)", held, heldOwn, firmwareMax}. A CPU Max
+// clock at stock above AMD's rating (5273 MHz on an 8500G rated 5000) is
+// the firmware's own ceiling: "5273 MHz firmware max" (`words.firmwareMax`;
+// the page puts AMD's figure in its tooltip). {figure, unit, tail, kind:
+// "rest" | "was" | "held" | "heldOwn" | "none", changed}.
 function rowReadout(view, unit, words) {
   var w = words || {}
   var v = view ? num(view.value) : null
@@ -2015,7 +2018,8 @@ function rowReadout(view, unit, words) {
     out.tail = String(w.was || "(%1 %2)").replace("%1", word).replace("%2", fmt(stock, 0))
     out.kind = "was"
   } else {
-    out.tail = word
+    var spec = view ? num(view.spec) : null
+    out.tail = w.firmwareMax && view.which === "max" && spec !== null && Math.abs(stock - spec) >= 0.5 ? String(w.firmwareMax) : word
     out.kind = "rest"
   }
   return out
@@ -2094,13 +2098,17 @@ function stageBarView(st, staged, labels, words) {
 }
 
 // The CPU chart's three strips (components/LiveStrip.qml): {key, label,
-// values, values2, max, limitAt, now, lim, hot}, `now` and `lim` as
-// Segments parts. Clock: each core tier's clock (`tiers` {fast, dense},
-// lib/live.js's record at the history's times; a part without dense cores
-// has one line) against the max clock in force; Temp: Tctl against its
-// limit; Power: the package against PPT. Each strip's scale tops out at
-// CPU_CHART_RATIO × its limit, the limit a dashed line. `words` {clock,
-// temp, power, limit "limit", ppt "PPT"}.
+// values, values2, max, limitAt, now, lim, hot, names, dash2}, `now` and
+// `lim` as Segments parts, each readout labelled as Home's CPU card is.
+// Clock: each core tier's clock (`tiers` {fast, dense}, lib/live.js's
+// record at the history's times), Zen 4c dashed, against the max clock in
+// force, "Zen 4 3074 · Zen 4c 2565 MHz / 5273 max" (a part without dense
+// cores: one line, "3074 MHz / 5273 max"); Temp: Tctl against its limit,
+// "45 °C / 95 limit"; Power: the package against PPT, "12 W pkg / 88 PPT
+// spec" ("spec" while the PPT is AMD's published figure). Each strip's
+// scale tops out at CPU_CHART_RATIO × its limit, the limit a dashed line.
+// `words` {clock, temp, power, limit "limit", ppt "PPT", max "max", fast
+// "Zen 4", dense "Zen 4c", pkg "pkg", spec "spec"}.
 function cpuStrips(st, tune, tiers, words) {
   var w = words || {}
   var refs = cpuChartRefs(st, tune)
@@ -2117,9 +2125,13 @@ function cpuStrips(st, tune, tiers, words) {
   if (tc.fast === null) tc.fast = lastOf(tf)
   if (tc.dense === null) tc.dense = lastOf(td)
   if (tc.fast === null && r) tc.fast = num(r.mhz_avg)
+  var fastName = hasDense ? String(w.fast || "Zen 4") : "", denseName = String(w.dense || "Zen 4c")
   var clockNow = []
-  if (tc.fast !== null) clockNow.push([fmt(tc.fast, 0), "n"])
-  if (hasDense && tc.dense !== null) { if (clockNow.length) clockNow.push(["·", "w"]); clockNow.push([fmt(tc.dense, 0), "n"]) }
+  if (tc.fast !== null) { if (fastName) clockNow.push([fastName, "w"]); clockNow.push([fmt(tc.fast, 0), "n"]) }
+  if (hasDense && tc.dense !== null) {
+    if (clockNow.length) clockNow.push(["·", "w"])
+    clockNow.push([denseName, "w"], [fmt(tc.dense, 0), "n"])
+  }
   if (clockNow.length) clockNow.push(["MHz", "w"])
   var ceiling = refs.ceiling !== null ? refs.ceiling : CPU_MHZ_FALLBACK
   var lastT = lastOf(temp)
@@ -2133,15 +2145,17 @@ function cpuStrips(st, tune, tiers, words) {
   }
   return [
     { key: "clock", label: w.clock || "Clock", values: tf, values2: hasDense ? td : [], max: ceiling * CPU_CHART_RATIO,
-      limitAt: ceiling, now: clockNow, lim: [], hot: false, unit: "MHz" },
+      limitAt: ceiling, now: clockNow, lim: [["/", "w"], [fmt(ceiling, 0), "n"], [w.max || "max", "w"]], hot: false, unit: "MHz",
+      names: hasDense ? [fastName, denseName] : [], dash2: true },
     { key: "temp", label: w.temp || "Temp", values: temp, values2: [], max: (refs.tctl !== null ? refs.tctl : CPU_TEMP_MAX_C / CPU_CHART_RATIO) * CPU_CHART_RATIO,
       limitAt: refs.tctl, hot: hot, unit: "°C",
       now: lastT !== null ? [[fmt(lastT, 0), "n"], ["°C", "w"]] : [],
       lim: refs.tctl !== null ? [["/", "w"], [fmt(refs.tctl, 0), "n"], [w.limit || "limit", "w"]] : [] },
     { key: "power", label: w.power || "Power", values: watts, values2: [], max: pptTop,
       limitAt: refs.ppt, hot: false, unit: "W",
-      now: lastW !== null ? [[fmt(lastW, 0), "n"], ["W", "w"]] : [],
-      lim: refs.ppt !== null ? [["/", "w"], [fmt(refs.ppt, 0), "n"], [w.ppt || "PPT", "w"]] : [] }
+      now: lastW !== null ? [[fmt(lastW, 0), "n"], ["W", "w"], [w.pkg || "pkg", "w"]] : [], suffix: w.pkg || "pkg",
+      lim: refs.ppt === null ? [] : [["/", "w"], [fmt(refs.ppt, 0), "n"], [w.ppt || "PPT", "w"]]
+        .concat(refs.pptSpec ? [[w.spec || "spec", "w"]] : []) }
   ]
 }
 

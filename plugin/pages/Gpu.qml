@@ -14,24 +14,26 @@ import "../components"
 // GPU page (the owner's approved mockup, profmock/gpu*.png), everything
 // open on one screen:
 //
-//   GPU                                                   41 °C  42 W
-//   Arc A580 · Perf active · an edit saves a copy as Custom
-//   Clock   ~~~~ - - -                               700 MHz / 2400 max
-//   Temp    ~~~~ - - -                            41 · 50 °C / 100 trip
-//   Power   ~~~~ - - -                                  42 W / 150 PL1
-//   ─ GPU  ─ memory  - - limit · last 2 min          0.65 V · busy 39 %
-//   Limits                                  applies now · saves to Custom
+//   GPU
+//   Arc A580 · Perf active · edits save a copy as Custom
+//   Clock   ~~~~ - - -                           700 MHz / 2400 max
+//   Temp    ~~~~ - - -                 41 °C · mem 50 °C / 100 trip
+//   Power   ~~~~ - - -                              42 W / 150 PL1
+//   last 2 min                                0.65 V · awake 39 %
+//   Limits
 //   Power (PL1) / Max clock / Min clock sliders ("above 150 W needs Apply")
-//   Power profile                           applies now · saves to Custom
+//   Power profile
 //   [Default | Power saving]          Power saving: slower ramp, lower floor
 //   Using the GPU                          VRAM 0.8 / 8.0 GiB · 3 apps
-//   Hyprland      ━━━━                               343 MiB  0.8 % busy
+//   Hyprland                                       343 MiB  0.8 % busy
 //   GPU test                                    compute + VRAM · 1 min ›
-//   ┌ the bottom slot: the last event, or the Apply bar ┐
+//   the bottom slot: the page's last live edit (dim text), or the Apply bar
 //
-// While the GPU throttles the header figure goes urgent with the reason
-// under it ("throttling: PL1"); nothing is said while it does not. The
-// bottom slot is the CPU page's (StageBar inPage).
+// The temperature and power are the chart's readouts, not repeated in the
+// header; while the GPU throttles the header says so on the title's line
+// in urgent ("throttling: PL1"), nothing while it does not. The memory
+// temperature is in the Temp readout only (no second line). The bottom
+// slot is the CPU page's (StageBar inPage).
 Column {
   id: page
 
@@ -78,11 +80,30 @@ Column {
   readonly property string throttleTip: Gpu.throttleTip(st)
   readonly property var strips: Gpu.strips(st, ChartLib.holdBlips, {
     clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
-    max: strings.t("gpu.chart.max"), trip: strings.t("gpu.chart.trip"), pl1: strings.t("gpu.chart.pl1"), idle: strings.t("gpu.idle") })
+    max: strings.t("gpu.chart.max"), trip: strings.t("gpu.chart.trip"), pl1: strings.t("gpu.chart.pl1"), idle: strings.t("gpu.idle"),
+    mem: strings.t("gpu.vram") })
+  // Every strip's readout as wide as the widest one's: the plots share one
+  // width and one time axis.
+  readonly property real chartReadout: {
+    void stripRepeater.count
+    var w = 0
+    for (var i = 0; i < stripRepeater.count; i++) {
+      var s = stripRepeater.itemAt(i)
+      if (s) w = Math.max(w, s.readoutNeed)
+    }
+    return Math.max(Style.space(120), Math.ceil(w) + Style.space(12))
+  }
   property int chartCursor: -1
   readonly property int sampleCount: st && st.history && st.history.t ? st.history.t.length : 0
   readonly property real chartTick: ChartLib.historyTick(st ? st.history : null)
-  readonly property real readoutWidth: Style.space(170)
+  // The sliders' value column (components/LimitSlider.qml): figures
+  // right-aligned in the widest, the column as wide as the widest row
+  // needs, so the tracks run up to it and end together.
+  readonly property var sliderItems: [powerSlider, maxSlider, minSlider]
+  readonly property real figureColumn: Math.ceil(Math.max(powerSlider.figureNeed, maxSlider.figureNeed, minSlider.figureNeed))
+  readonly property real readoutWidth: Math.max(Style.space(90),
+    Math.ceil(figureColumn + Math.max(powerSlider.restNeed, maxSlider.restNeed, minSlider.restNeed)))
+  function wasTail(value) { return Model.num(value) !== null ? readoutWords.was.arg(readoutWords.stock).arg(Model.fmt(value, 0)) : "" }
   readonly property var noteTexts: ({
     stock: strings.t("gpu.stock"), stockValue: strings.t("gpu.stock.value"), now: strings.t("gpu.power.now"),
     floor: strings.t("gpu.clock.floor"), ceiling: strings.t("gpu.clock.ceiling"),
@@ -96,18 +117,17 @@ Column {
   readonly property bool minSet: Gpu.clockSet("min", liveChanges, gpuTune, inflight)
   readonly property var profileOptions: Gpu.profileOptions(knobs, { base: strings.t("gpu.profile.base") })
   readonly property string profileValue: knobs ? String(knobs.power_profile || "") : ""
-  // What a change does (lib/cpu.js editHint): "applies now · saves to
-  // Custom"; a PL1 above stock waits for Apply and opens the Keep window.
+  // A live section says nothing on its line (an edit just applies); a PL1
+  // above stock waits for Apply and opens the Keep window, said under it
+  // (lib/cpu.js editHint).
   readonly property var hintWords: ({
-    live: strings.t("cpu.hint.live"), liveBare: strings.t("cpu.hint.live_bare"),
     staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
   readonly property string editTarget: CpuLib.editTarget(st, root.active, Model.profileLabel)
-  readonly property string liveHint: CpuLib.editHint(false, editTarget, null, hintWords)
   readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
 
   // ---- the bottom slot ----
   property var lastEdit: Live.edit()
-  readonly property string restText: CpuLib.slotText(lastEdit, st ? st.message : "", Model.daemonMessage(st, st ? st.message : ""))
+  readonly property string restText: CpuLib.slotText(lastEdit, st ? st.message : "")
   readonly property var editLabels: ({
     "gpu.power_w": strings.t("gpu.power"), "gpu.max_mhz": strings.t("gpu.max_clock"), "gpu.min_mhz": strings.t("gpu.min_clock"),
     "gpu.power_profile": strings.t("gpu.profile") })
@@ -137,6 +157,7 @@ Column {
   function applyStaged() {
     Live.setEdit(null)
     lastEdit = null
+    applying = true
     root.applyStaged()
   }
 
@@ -173,11 +194,17 @@ Column {
 
   spacing: 0
 
-  // The daemon's message is the bottom slot's at rest: the panel's toast
-  // at the foot would only cover the slot with the same words.
+  // The panel's toast at the foot would cover the bottom slot while it
+  // speaks (the page's own edit, or the Apply bar); otherwise the daemon's
+  // message toasts as on every page, an Apply's own result included.
+  property bool applying: false
   Connections {
     target: page.root
-    function onToastTextChanged() { if (page.root.toastText !== "") Qt.callLater(page.root.dropToast) }
+    function onToastTextChanged() {
+      if (page.root.toastText !== "" && (page.restText !== "" || (Model.stagedCount(page.root.staged) > 0 && !page.applying)))
+        Qt.callLater(page.root.dropToast)
+    }
+    function onStagedChanged() { page.applying = false }
   }
 
   component SegCaption: Text {
@@ -192,8 +219,9 @@ Column {
     width: parent.width
     spacing: 0
 
-    // ---- header: title, temperature and board power; the subtitle ----
-    // The figure goes urgent while the GPU throttles, the reason under it.
+    // ---- header: the title and the subtitle; "throttling: PL1" on the
+    // title's line in urgent while the GPU throttles (the temperature and
+    // power are the chart's readouts, not repeated here) ----
     Item {
       width: parent.width
       implicitHeight: header.implicitHeight
@@ -203,11 +231,10 @@ Column {
         width: parent.width
         title: page.strings.t("page.gpu")
         caption: !page.st ? page.strings.t("overview.offline") : ""
-        valueParts: page.shown ? Gpu.figure(page.st) : []
-        valueLabelParts: page.shown ? Gpu.throttleHeader(page.throttle, page.strings.t("gpu.throttle")) : []
+        valueParts: page.shown ? Gpu.throttleHeader(page.throttle, page.strings.t("gpu.throttle")) : []
         valueUrgent: page.throttle !== ""
       }
-      // The throttle counts since the daemon started, over the figure.
+      // The throttle counts since the daemon started, over the words.
       Item {
         anchors.right: parent.right
         width: parent.width * 0.4
@@ -266,6 +293,7 @@ Column {
         id: chartColumn
         width: parent.width
         Repeater {
+          id: stripRepeater
           model: page.strips
           LiveStrip {
             required property var modelData
@@ -275,13 +303,16 @@ Column {
             label: modelData.label
             values: modelData.values
             values2: modelData.values2
+            line2: modelData.line2 !== false
+            names: modelData.names || []
+            unitEach: !!modelData.unitEach
             max: modelData.max
             limitAt: modelData.limitAt
             now: modelData.now
             lim: modelData.lim
             hot: modelData.hot
             unit: modelData.unit
-            readoutWidth: page.readoutWidth - Style.space(10)
+            readoutWidth: page.chartReadout
             cursorIndex: page.chartCursor
             ageText: page.chartCursor >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(page.chartCursor, page.sampleCount, page.chartTick), "") : ""
             onHovered: function(i) { page.chartCursor = i >= page.sampleCount - 1 ? -1 : i }
@@ -290,31 +321,21 @@ Column {
         Item {
           width: parent.width
           implicitHeight: Style.space(16)
-          Row {
+          // The window the plots cover; the core voltage and how much of
+          // the time the GPU is awake on the right.
+          SegCaption {
+            readonly property string span: Model.historySpan(page.st)
             x: Style.space(56)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(5)
-            Repeater {
-              model: [[page.strings.t("gpu.chart.gpu"), 0.82], [page.strings.t("gpu.chart.memory"), 0.5]]
-              Row {
-                required property var modelData
-                spacing: Style.space(5)
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Style.space(10); height: 2; color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, modelData[1]) }
-                SegCaption { text: modelData[0] }
-                Item { width: Style.space(4); height: 1 }
-              }
-            }
-            SegCaption {
-              readonly property string span: Model.historySpan(page.st)
-              text: span !== "" ? page.strings.t("cpu.chart.window").arg(span) : page.strings.t("cpu.chart.window_bare")
-            }
+            visible: text !== ""
+            text: span !== "" ? page.strings.t("cpu.chart.window").arg(span) : ""
           }
           Segments {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             root: page.root
             size: page.noteSize
-            parts: Gpu.stripExtra(page.st, page.strings.t("gpu.chart.busy"))
+            parts: Gpu.stripExtra(page.st, page.strings.t("gpu.chart.awake"))
             wordColor: page.root.dim2
           }
         }
@@ -326,7 +347,6 @@ Column {
       visible: page.shown
       root: page.root
       title: page.strings.t("gpu.limits")
-      hint: page.liveHint
       info: page.strings.t("gpu.limits.info")
     }
     LimitSlider {
@@ -341,6 +361,8 @@ Column {
       label: page.strings.t("gpu.power")
       labelWidth: page.root.labelWidth
       readoutWidth: page.readoutWidth
+      figureWidth: page.figureColumn
+      reserveTail: page.wasTail(page.powerRow.stock)
       value: page.powerShown
       stock: page.powerRow.stock
       from: page.powerRow.min
@@ -378,6 +400,8 @@ Column {
       label: page.strings.t("gpu.max_clock")
       labelWidth: page.root.labelWidth
       readoutWidth: page.readoutWidth
+      figureWidth: page.figureColumn
+      reserveTail: page.wasTail(page.maxRow.stock)
       value: page.shownMax
       stock: page.maxRow.stock
       from: page.maxRow.min
@@ -410,6 +434,8 @@ Column {
       label: page.strings.t("gpu.min_clock")
       labelWidth: page.root.labelWidth
       readoutWidth: page.readoutWidth
+      figureWidth: page.figureColumn
+      reserveTail: page.wasTail(page.minRow.stock)
       value: page.shownMin
       stock: page.minRow.stock
       from: page.minRow.min
@@ -435,7 +461,6 @@ Column {
       visible: page.shown
       root: page.root
       title: page.strings.t("gpu.profile")
-      hint: page.liveHint
       info: page.strings.t("gpu.profile.tip")
     }
     Item {
@@ -472,9 +497,7 @@ Column {
       hintParts: Gpu.clientsHint(page.st, page.info, page.clients.length, {
         vram: page.strings.t("gpu.clients.hint"),
         apps: function(n) { return page.strings.tn("gpu.clients.apps", n).arg(n) } })
-      info: page.strings.t("gpu.clients.info").arg(Gpu.shareOf(page.st, page.info, {
-        share: page.strings.t("gpu.clients.col.share"),
-        of: page.strings.t("gpu.clients.col.share_of"), ofUsed: page.strings.t("gpu.clients.col.share_of_used") }))
+      info: page.strings.t("gpu.clients.info")
     }
     Text {
       visible: page.shown && page.clients.length === 0
@@ -485,7 +508,7 @@ Column {
       font.family: page.sans
       font.pixelSize: page.small
     }
-    // name | VRAM share bar | "343 MiB  0.8 % busy"
+    // name | "343 MiB  0.8 % busy" (the figures only: no share bar)
     Repeater {
       model: page.shown ? page.clients.slice(0, page.clientsShown) : []
       Item {
@@ -503,20 +526,6 @@ Column {
           font.family: page.sans
           font.pixelSize: page.small
         }
-        Rectangle {
-          x: Style.space(150)
-          anchors.verticalCenter: parent.verticalCenter
-          width: Math.max(0, parent.width - x - page.readoutWidth - Style.space(8))
-          height: Math.max(2, Style.space(2))
-          radius: height / 2
-          color: page.root.lineColor
-          Rectangle {
-            height: parent.height
-            radius: parent.radius
-            width: Math.max(2, parent.width * client.modelData.share)
-            color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.5)
-          }
-        }
         Segments {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
@@ -529,7 +538,6 @@ Column {
     }
     Text {
       visible: page.shown && page.clients.length > page.clientsShown
-      x: Style.space(150)
       textFormat: Text.PlainText
       text: page.strings.t("gpu.clients.more").arg(page.clients.length - page.clientsShown)
       color: page.root.dim2

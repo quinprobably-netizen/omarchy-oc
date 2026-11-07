@@ -65,7 +65,7 @@ const note = (st, active, staged) => {
 test("subtitle: the active profile and where an edit goes, as the mockup words it", () => {
   const st = status()
   assert.equal(C.modelName(st), "Ryzen 5 8500G")
-  assert.deepEqual(note(st, "performance"), { text: "Perf active · an edit saves a copy as Custom", kinds: "name,w,w,name", verdict: "" })
+  assert.deepEqual(note(st, "performance"), { text: "Perf active · edits save a copy as Custom", kinds: "name,w,w,name", verdict: "" })
   assert.deepEqual(note(st, "performance", 1), { text: "Perf active · 1 change waiting for Apply", kinds: "name,w,a", verdict: "" })
   assert.equal(note(st, "performance", 2).text, "Perf active · 2 changes waiting for Apply")
   // Custom forked off Perf with one change: Custom in accent, "Perf + 1 change".
@@ -118,10 +118,13 @@ test("the bottom slot at rest: the page's last edit until something else happens
   L.reset()
   L.setEdit("Max Zen 4 → 4800 MHz · saved to Custom", "Applied \"performance\" at start", "Applied \"custom\"")
   const e = L.edit()
-  assert.equal(C.slotText(e, "Applied \"performance\" at start", "Applied Perf at start"), e.text, "before the daemon answers")
-  assert.equal(C.slotText(e, "Applied \"custom\"", "Applied Custom"), e.text, "the edit's own echo")
-  assert.equal(C.slotText(e, "Applied \"max\"", "Applied Max"), "Applied Max", "anything else that happened")
-  assert.equal(C.slotText(null, "Applied \"max\"", "Applied Max"), "Applied Max")
+  assert.equal(C.slotText(e, "Applied \"performance\" at start"), e.text, "before the daemon answers")
+  assert.equal(C.slotText(e, "Applied \"custom\""), e.text, "the edit's own echo")
+  // No "Applied Perf at start" box: anything else that happened is the
+  // panel's toast, and the slot is empty.
+  assert.equal(C.slotText(e, "Applied \"max\""), "", "anything else that happened")
+  assert.equal(C.slotText(null, "Applied \"max\""), "")
+  assert.equal(C.slotText(null, ""), "")
 })
 
 test("slider readouts: value, unit and where it stands", () => {
@@ -130,6 +133,13 @@ test("slider readouts: value, unit and where it stands", () => {
   const tune = st.profiles[1].tune
   const max = M.cpuClockView(st, "max", tune, null, null, null)
   assert.deepEqual(M.rowReadout(max, "MHz", w), { figure: "5273", unit: "MHz", tail: "stock", kind: "rest", changed: false })
+  // Max at stock above AMD's rating is the firmware's own ceiling.
+  const fw = { ...w, firmwareMax: strings["cpu.readout.firmware_max"] }
+  assert.equal(max.spec, 5000)
+  assert.deepEqual(M.rowReadout(max, "MHz", fw), { figure: "5273", unit: "MHz", tail: "firmware max", kind: "rest", changed: false })
+  assert.equal(M.rowReadout(M.cpuClockView(st, "max_dense", tune, null, null, null), "MHz", fw).tail, "stock", "Zen 4c sits on its rating")
+  assert.notEqual(M.rowReadout(M.cpuClockView(st, "min", tune, null, null, null), "MHz", fw).tail, "firmware max", "Min has no rating")
+  assert.equal(strings["cpu.readout.firmware_max_tip"].replace("%1", "5000"), "The firmware's own ceiling · AMD spec 5000 MHz")
   const set = M.cpuClockView(st, "max", { cpu: { max_mhz: 4800 } }, null, null, null)
   assert.deepEqual(M.rowReadout(set, "MHz", w), { figure: "4800", unit: "MHz", tail: "(stock 5273)", kind: "was", changed: true })
   // A power limit's stock is AMD's spec figure when nothing read it.
@@ -168,16 +178,32 @@ test("the live chart's strips: CPU tiers against the max clock, Tctl, PPT; GPU c
   const cpu = M.cpuStrips(st, st.profiles[1].tune, { fast: [5000, 5100, NaN], dense: [3000, 3100, NaN] }, {})
   assert.deepEqual(cpu.map((s) => s.key), ["clock", "temp", "power"])
   assert.equal(cpu[0].limitAt, 5273)
-  assert.deepEqual(cpu[0].now, [["5100", "n"], ["·", "w"], ["3100", "n"], ["MHz", "w"]], "the newest recorded tier clocks")
+  // Labelled as Home's CPU card: "Zen 4 5100 · Zen 4c 3100 MHz / 5273 max", Zen 4c dashed.
+  assert.deepEqual(cpu[0].now, [["Zen 4", "w"], ["5100", "n"], ["·", "w"], ["Zen 4c", "w"], ["3100", "n"], ["MHz", "w"]], "the newest recorded tier clocks")
+  assert.deepEqual(cpu[0].lim, [["/", "w"], ["5273", "n"], ["max", "w"]])
+  assert.deepEqual(cpu[0].names, ["Zen 4", "Zen 4c"])
+  assert.equal(cpu[0].dash2, true)
   assert.deepEqual(cpu[1].lim, [["/", "w"], ["95", "n"], ["limit", "w"]])
-  assert.deepEqual(cpu[2].lim, [["/", "w"], ["88", "n"], ["PPT", "w"]])
+  // "12 W pkg / 88 PPT spec": the PPT is AMD's figure while nothing read the firmware's.
+  assert.deepEqual(cpu[2].now.slice(-2), [["W", "w"], ["pkg", "w"]])
+  assert.deepEqual(cpu[2].lim, [["/", "w"], ["88", "n"], ["PPT", "w"], ["spec", "w"]])
+  const pptSet = M.cpuStrips(st, { smu: { fast_w: 100 } }, { fast: [], dense: [] }, {})
+  assert.deepEqual(pptSet[2].lim, [["/", "w"], ["100", "n"], ["PPT", "w"]], "a set PPT is no spec figure")
+  // A part with one core type: no tier names.
+  const mono = status(); mono.cpu.knobs.has_dense = false
+  const one = M.cpuStrips(mono, null, { fast: [4000], dense: [] }, {})
+  assert.equal(one[0].now[0][1], "n", "no 'Zen 4' without a Zen 4c to tell it from")
+  assert.deepEqual(one[0].names, [])
   const gpu = G.strips(st, null, {})
   assert.deepEqual(gpu[0].now, [["700", "n"], ["MHz", "w"]])
   assert.deepEqual(gpu[0].lim, [["/", "w"], ["2400", "n"], ["max", "w"]])
-  assert.deepEqual(gpu[1].now, [["41", "n"], ["·", "w"], ["50", "n"], ["°C", "w"]])
+  // "41 °C · mem 50 °C / 100 trip": the memory in the readout, not drawn.
+  assert.deepEqual(gpu[1].now, [["41", "n"], ["°C", "w"], ["·", "w"], ["mem", "w"], ["50", "n"], ["°C", "w"]])
+  assert.equal(gpu[1].line2, false)
+  assert.ok(gpu[1].values2.length > 0, "the memory series stays for a past sample's readout")
   assert.deepEqual(gpu[1].lim, [["/", "w"], ["100", "n"], ["trip", "w"]])
   assert.deepEqual(gpu[2].lim, [["/", "w"], ["150", "n"], ["PL1", "w"]])
-  assert.deepEqual(G.stripExtra(st, "busy"), [["0.65", "n"], ["V", "w"], ["·", "w"], ["busy", "w"], ["39", "n"], ["%", "w"]])
+  assert.deepEqual(G.stripExtra(st, strings["gpu.chart.awake"]), [["0.65", "n"], ["V", "w"], ["·", "w"], ["awake", "w"], ["39", "n"], ["%", "w"]])
   assert.deepEqual(G.clientsHint(st, null, 3, {}), [["VRAM", "w"], ["0.8", "n"], ["/", "w"], ["8.0", "n"], ["GiB", "w"], ["·", "w"], ["3", "n"], ["apps", "w"]])
 })
 

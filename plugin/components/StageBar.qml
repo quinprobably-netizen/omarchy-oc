@@ -15,9 +15,10 @@ import "../Model.js" as Model
 // away. On a page that carries the bar itself (Model.stageInPage: CPU,
 // GPU) this one stands aside.
 //
-// The CPU and GPU pages' bottom slot (`inPage: true`): at rest an
-// outlined line with the last thing that happened (`restText`, "Applied
-// Perf at start"); while changes wait, the Apply bar in its place:
+// The CPU and GPU pages' bottom slot (`inPage: true`): at rest no box,
+// only the page's own last live edit as plain dim text (`restText`, "Max
+// Zen 4 → 4800 MHz · saved to Custom"; nothing at all while it is "");
+// while changes wait, the Apply bar in its place:
 //
 //   ┌──────────────────────────────────────────────┐
 //   │ PPT fast 88 → 100 W              [Discard] [Apply] │
@@ -147,19 +148,19 @@ Item {
     visible: bar.inPage
     readonly property bool staging: bar.count > 0
     width: parent.width
-    height: staging ? Math.max(Style.space(54), slotText.implicitHeight + Style.space(16)) : Style.space(34)
+    // At rest one line's room whether or not there is text, so the page
+    // above never moves when an edit's line comes or goes.
+    height: staging ? Math.max(Style.space(54), slotText.implicitHeight + Style.space(16)) : Style.space(20)
     radius: Style.cornerRadius
     color: "transparent"
-    border.width: 1
-    border.color: staging ? bar.accent : bar.root.lineColor
+    border.width: staging ? 1 : 0
+    border.color: bar.accent
 
-    // At rest: the last thing that happened.
+    // At rest: the page's own last live edit, plain dim text, no box.
     Text {
       visible: !slot.staging
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: Style.space(12)
-      anchors.rightMargin: Style.space(12)
       anchors.verticalCenter: parent.verticalCenter
       elide: Text.ElideRight
       textFormat: Text.PlainText

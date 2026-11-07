@@ -63,19 +63,6 @@ function identity(st) {
   return [model, topo].filter(function(s) { return s !== "" }).join(" · ")
 }
 
-// The header's corner figure, temperature then package power:
-// [["52","n"],["°C","w"],["  19","n"],["W","w"]]; either alone, [] with
-// neither.
-function figure(st) {
-  var r = st && st.cpu ? st.cpu.reading : null
-  var t = r ? num(r.temp) : null
-  var w = r ? num(r.package_w) : null
-  var out = []
-  if (t !== null) out.push([fmt(t, 0), "n"], ["°C", "w"])
-  if (w !== null) out.push([(out.length ? "  " : "") + fmt(w, 0), "n"], ["W", "w"])
-  return out
-}
-
 // ---- the "Changes save to …" strip ----------------------------------------
 
 function ago(t, now) {
@@ -100,8 +87,8 @@ function profileOf(st, name) {
 // first edit; any other profile takes the edit itself). null without a
 // status or an active profile the status lists. `label` (Model.profileLabel)
 // gives a profile's display name; without it, the name itself. The page
-// header's edit note (components/EditStrip.qml) reads "Perf is active ·
-// editing saves a copy as Custom" / "co-test is active · edits save to it
+// header's edit note (components/EditStrip.qml) reads "Perf active · edits
+// save a copy as Custom" / "co-test active · edits save to it
 // · ✓ kept and tested 7 h ago", on one line.
 //   active   the active profile, by its label ("Perf")
 //   target   the profile the edit is saved to, by its label ("Co-test",
@@ -189,7 +176,8 @@ function editTarget(st, active, label) {
 // What a change in an open Section does, its hint, in one grammar on the
 // CPU, GPU and Fans pages:
 //   live     "applies now · saves to Custom" (`target` editTarget's; just
-//            "applies now" without one)
+//            "applies now" without one). The CPU and GPU pages no longer
+//            say this on a live section (only the exceptions are said).
 //   staged   "needs Apply · reverts in 20 s unless kept" (`seconds` the
 //            daemon's confirm_seconds; "needs Apply" without it)
 // `words`: {live, liveBare, staged, stagedBare} with %1.
@@ -606,12 +594,12 @@ function closestBuiltin(st, name, maxCount) {
 // words, "name" a profile in fg, "a" accent; verdict and state are
 // editStrip's, for the owner's own profile only):
 //   staged          Perf active · 1 change waiting for Apply   (accent)
-//   a built-in      Perf active · an edit saves a copy as Custom
+//   a built-in      Perf active · edits save a copy as Custom
 //   Custom          Custom active · Perf + 1 change    (Custom accent: the
 //                   panel's fork, that many settings off a built-in)
 //   the owner's     co-test active · edits save to it  (and the verdict)
 // null without the active profile in the status. `words`: {active
-// " active", fork "an edit saves a copy as %1", own "edits save to it",
+// " active", fork "edits save a copy as %1", own "edits save to it",
 // derived "%1 + %2", same "same as %1", change(n) "1 change", waiting(n)
 // "1 change waiting for Apply", verdicts (editStrip's words)}.
 function headerNote(st, active, stagedCount, words, label, untested) {
@@ -627,7 +615,7 @@ function headerNote(st, active, stagedCount, words, label, untested) {
     return out
   }
   if (strip.fork) {
-    var t = String(w.fork || "an edit saves a copy as %1"), at = t.indexOf("%1")
+    var t = String(w.fork || "edits save a copy as %1"), at = t.indexOf("%1")
     out.parts.push({ text: at < 0 ? t : t.substring(0, at), kind: "w" })
     if (at >= 0) {
       out.parts.push({ text: strip.target, kind: "name" })
@@ -693,20 +681,19 @@ function editEvent(label, value, unit, target, words) {
   return target ? s + " · " + String(w.saved || "saved to %1").replace("%1", target) : s
 }
 
-// The bottom slot at rest: the last thing that happened. The page's last
-// edit (lib/live.js) while the daemon's message is still the one it was
-// made under or the edit's own echo ('Applied "custom"'); after anything
-// else (an apply from Home, a rule) the daemon's message as the panel
-// words it (`shown`, Model.daemonMessage).
-function slotText(edit, message, shown) {
+// The bottom slot at rest: the page's own last live edit, as plain dim
+// text, while the daemon's message is still the one it was made under or
+// the edit's own echo ('Applied "custom"'); "" after anything else (an
+// apply from Home, a rule: the panel's toast says those) and with no edit.
+function slotText(edit, message) {
   var m = String(message === null || message === undefined ? "" : message)
   if (edit && edit.text && (m === edit.message || (edit.echo && m === edit.echo))) return String(edit.text)
-  return String(shown || "")
+  return ""
 }
 
 if (typeof module !== "undefined") {
   module.exports = {
-    identity: identity, figure: figure, editStrip: editStrip, ago: ago, profileName: profileName,
+    identity: identity, editStrip: editStrip, ago: ago, profileName: profileName,
     stripParts: stripParts, editTarget: editTarget, editHint: editHint, SUMMARY_CHARS: SUMMARY_CHARS, wasPart: wasPart,
     partsChars: partsChars, fitWas: fitWas,
     stateSummary: stateSummary, stateChanged: stateChanged, stateStockText: stateStockText, stateDiffers: stateDiffers,

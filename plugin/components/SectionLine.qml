@@ -4,8 +4,9 @@ import qs.Commons
 
 // A section's line on the CPU and GPU pages, over its always-open
 // controls: the name (sans, body size, DemiBold, fg) on the left, what an
-// edit in it does on the right ("applies now · saves to Custom", small,
-// faint; accent while `hintHot`: a change in it waits for Apply), and
+// edit in it does on the right, only where that is an exception ("needs
+// Apply · holds until reboot", small, faint; accent while `hintHot`: a
+// change in it waits for Apply; "" on a live section: nothing said), and
 // optional items right after the name (a disclosure, the default
 // children). `info` is the section's help, a tooltip on the name.
 // `hairline` draws the line between sections above it.

@@ -6,12 +6,22 @@ import "../Model.js" as Model
 import "../lib/tokens.js" as Tokens
 
 // One limit on one line: the label, a thin track with the stock value as a
-// tick and the knob at the value, and the readout right of it:
+// tick and the knob at the value, and the readout right of it, in a value
+// column the track runs up to:
 //
-//   Max Zen 4   ━━━━━━━━━━━━━━━━━━━●      5273 MHz stock
-//   Max Zen 4   ━━━━━━━━━━━━━━━●━━━|      4800 MHz (stock 5273)
-//   PPT fast    ━━━━━━━━━━━|━━━━●         100 W (spec 88)
+//   Max Zen 4   ━━━━━━━━━━━━━━━━━━━━━━●  5273 MHz firmware max
+//   Max Zen 4   ━━━━━━━━━━━━━━━━━━●━━━|  4800 MHz (stock 5273)
+//   PPT fast    ━━━━━━━━━━━━━━|━━━━●      100 W (spec 88)
 //               needs Apply · holds until reboot
+//
+// The column: the figure right-aligned in `figureWidth` (the page's widest
+// figure, so units line up down the page), the unit and tail after it;
+// `readoutWidth` is the whole column, the track ends `readoutGap` before
+// it. `figureNeed` and `restNeed` are this row's own widths (the figure at
+// either end of the range; the unit and the longer of the tail and
+// `reserveTail`, the tail an edit would bring, "(stock 5273)"): the page
+// sizes every row's column to the widest so tracks end together and never
+// move when a value leaves stock.
 //
 // At stock the fill and knob are neutral (a data mark); a value off stock
 // (`changed`) draws them and the figure in accent, the tail saying what
@@ -74,6 +84,9 @@ Item {
   property real noteSize: Style.font.caption
   property real labelWidth: Style.space(96)
   property real readoutWidth: Style.space(170)
+  property real figureWidth: 0
+  property real readoutGap: Style.space(14)
+  property string reserveTail: ""
   property bool hasCursor: false
   // The page scrolls under the wheel (root.scrollable): a plain notch over
   // the track scrolls it, and only Shift+wheel (or Ctrl+wheel) steps the
@@ -159,7 +172,7 @@ Item {
   Item {
     id: area
     x: slider.labelWidth
-    width: Math.max(0, slider.width - slider.labelWidth - slider.readoutWidth)
+    width: Math.max(0, slider.width - slider.labelWidth - slider.readoutWidth - slider.readoutGap)
     height: slider.lineHeight
 
     CursorRing { visible: slider.hasCursor; foreground: slider.foreground; accent: slider.accent }
@@ -268,13 +281,25 @@ Item {
   FontMetrics { id: sansMetrics; font.family: slider.sansFamily; font.pixelSize: slider.labelSize }
   readonly property string shownFigure: (dragging || keyValue !== null) && hasValue ? Model.fmt(shownValue, 0) : figure
   readonly property bool tailLive: !(dragging || keyValue !== null)
+  readonly property real figureNeed: {
+    void (monoMetrics.height)
+    return Math.max(monoMetrics.advanceWidth(figure), monoMetrics.advanceWidth(Model.fmt(from, 0)), monoMetrics.advanceWidth(Model.fmt(to, 0)))
+  }
+  readonly property real restNeed: {
+    void (sansMetrics.height)
+    var w = unitText !== "" ? readout.spacing + sansMetrics.advanceWidth(unitText) : 0
+    var t = Math.max(sansMetrics.advanceWidth(tail), sansMetrics.advanceWidth(reserveTail))
+    return w + (t > 0 ? readout.spacing + t : 0)
+  }
   Row {
     id: readout
-    anchors.right: parent.right
+    x: slider.width - slider.readoutWidth
     y: slider.centreY - monoMetrics.height / 2
     spacing: Style.space(4)
     readonly property real ascent: monoMetrics.ascent
     Text {
+      width: slider.figureWidth > 0 ? Math.max(slider.figureWidth, implicitWidth) : implicitWidth
+      horizontalAlignment: Text.AlignRight
       textFormat: Text.PlainText
       text: slider.shownFigure
       color: slider.tone

@@ -476,12 +476,14 @@ test("chartSeries: every band says how to print one of its samples (the hover re
   assert.equal(s[1].limit, "trip 100 °C")
 })
 
-// ---- the A+B page: header figure and Section summaries ----
+// ---- the A+B page: Section summaries ----
 
-test("figure: temperature then board power", () => {
-  assert.deepEqual(G.figure(status), [["38", "n"], ["°C", "w"], ["  42", "n"], ["W", "w"]])
-  assert.deepEqual(G.figure({ gpu: { reading: { power_w: 41.9 } } }), [["42", "n"], ["W", "w"]])
-  assert.deepEqual(G.figure(null), [])
+test("no header figure: the temperature and power are the chart's readouts; throttling says so there", () => {
+  assert.equal(G.figure, undefined)
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../pages/Gpu.qml"), "utf8")
+  assert.match(src, /valueParts: page\.shown \? Gpu\.throttleHeader\(/, "only the throttle words on the title's line")
+  assert.deepEqual(G.throttleHeader("PL1", "throttling: %1"), [["throttling: PL1", "u"]])
+  assert.deepEqual(G.throttleHeader("", "throttling: %1"), [])
 })
 
 test("limitsSummary: PL1 and the clock range; values off stock in accent, stock while none is", () => {
