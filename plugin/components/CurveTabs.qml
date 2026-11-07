@@ -1,11 +1,14 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
+import qs.Commons as Commons
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 
-// The fan curves (Quiet … Edited) as tabs on top of the curve card (the A+B Fans page):
+// The fan curves (Quiet … Full, then the active profile's own, named after
+// it) as tabs on top of the curve card (the A+B Fans page):
 //
-//    Quiet  Normal ┌▔▔▔▔┐ Full  Edited
+//    Quiet  Normal ┌▔▔▔▔┐ Full  Custom
 //   ┌──────────────┘Cool└──────────────────┐
 //   │ the card: the picked fan's curve │
 //
@@ -15,7 +18,8 @@ import "../lib/tokens.js" as Tokens
 // `value` ("" selects none: the BIOS runs the fans), act on
 // `changed(value)`. `hasCursor` rings the strip; Left/Right (`keyStep`)
 // pick the neighbouring set. `firstSelected` tells the card to square its
-// top-left corner under the first tab.
+// top-left corner under the first tab. `tooltipText`: what a tab does,
+// shown on a hover over the strip.
 Item {
   id: tabs
 
@@ -25,6 +29,7 @@ Item {
   property color fill: root.wellFill
   property real fontSize: root.typeSmall
   property bool hasCursor: false
+  property string tooltipText: ""
   // The rounding of the tab's top corners and the card's.
   property real radius: Style.space(8)
 
@@ -108,6 +113,27 @@ Item {
           onClicked: if (!cell.on) tabs.request(String(cell.modelData.value))
         }
       }
+    }
+  }
+
+  HoverHandler { id: stripHover }
+  Controls.ToolTip {
+    visible: stripHover.hovered && tabs.tooltipText !== ""
+    delay: 700
+    y: tabs.height + Style.space(4)
+    width: Math.min(implicitWidth, Style.space(340))
+    contentItem: Text {
+      textFormat: Text.PlainText
+      text: tabs.tooltipText
+      wrapMode: Text.WordWrap
+      color: Commons.Color.tooltip.text
+      font.family: tabs.root.sansFamily
+      font.pixelSize: tabs.root.typeSmall
+    }
+    background: Rectangle {
+      color: Commons.Color.tooltip.background
+      border.width: 1
+      border.color: Commons.Color.tooltip.border
     }
   }
 

@@ -13,10 +13,11 @@
 var ROLE_SHORT = { cpu: "CPU", case: "Case", gpu: "GPU" }
 var PROFILE_ICONS = { silent: "\uDB82\uDD04", balanced: "\uDB83\uDF85", performance: "\uDB81\uDCC5", full: "\uDB80\uDE10", custom: "\uDB81\uDC93" }
 // The daemon's profile ids keep their names on the wire; the panel shows
-// them as Quiet / Normal / Cool / Full / Edited, on the tabs, the page
-// caption ("Cool curve") and Home alike. The daemon's "custom" (the curve
-// an edit forks off a built-in one) reads "Edited", so it is not taken for
-// the "custom" overclock profile.
+// the presets as Quiet / Normal / Cool / Full, on the tabs, the page
+// caption ("Cool curve") and Home alike. omarchy-fand's "custom" slot is
+// where a profile's own curves run (Model.fanCurveState): then it is named
+// after that profile ("Custom"); only when it runs outside any profile
+// does it read "Edited".
 var PROFILE_NAMES = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Edited" }
 var PROFILE_SHORT = PROFILE_NAMES
 
@@ -276,38 +277,139 @@ function fanCount(n) {
   return (k < COUNT_WORDS.length ? COUNT_WORDS[k] : String(k)) + (k === 1 ? " fan" : " fans")
 }
 
-// Under the title: the curve in force by its tab's name and, when the
-// active omarchy-ocd profile chose it, which profile: "Cool curve · from
-// Perf" (a profile may set a curve, tune.fans.profile: Eco sets Quiet,
-// Balanced Normal, Perf and Max Cool; applying the profile puts the fans
-// back on it); "Cool curve" when no profile chose it (picked here, or the
-// active profile leaves the fans alone). "BIOS control" when the board
-// runs them (the BIOS switch is the alternative, so there is no "curve
-// mode"). Then what an edit does, in the CPU and GPU pages' grammar:
-// "edits apply now · save as Edited" on a built-in curve (the first drag
-// forks it), "edits apply now" on Edited itself. While omarchy-fand works,
-// "· calibrating" or "· re-testing" instead (no edits then; the progress
-// is the button's, not repeated here). `setBy` is curveSetBy's label (""
-// for none).
-function caption(st, alive, setBy) {
+// Under the title: the curve actually running (`cs`, Model.fanCurveState)
+// and where it comes from, the same name Home shows:
+//   "Cool curve · from Perf"         a preset the active profile sets
+//   "Cool curve"                     a preset no profile chose (the active
+//                                    one leaves the fans alone)
+//   "Custom curve · hand-edited"     the active profile's own curve
+//   "Edited curve · not in a profile" omarchy-fand's custom slot with no
+//                                    profile behind it
+//   "BIOS control"                   the board runs the fans
+// While omarchy-fand works, "· calibrating" or "· re-testing" after it
+// (the progress is the button's). Where an edit goes is the strip's.
+function caption(st, alive, cs) {
   if (!st || !alive) return "Offline"
-  if (st.mode === "auto") return "BIOS control" + (st.calibration ? " · " + calibrationWord(st) : "")
-  var head = profileShort(st) + " curve" + (setBy ? " · from " + plain(setBy) : "")
-  if (st.calibration) return head + " · " + calibrationWord(st)
-  return head + " · edits apply now" + (String(st.profile) === "custom" ? "" : " · save as " + PROFILE_NAMES.custom)
+  var c = cs || {}
+  var busy = st.calibration ? " · " + calibrationWord(st) : ""
+  if (st.mode === "auto" || c.kind === "bios") return "BIOS control" + busy
+  var name = c.name ? plain(c.name) : profileShort(st)
+  var from = c.kind === "own" ? " · hand-edited"
+    : c.kind === "edited" ? " · not in a profile"
+    : c.setBy ? " · from " + plain(c.setBy) : ""
+  return name + " curve" + from + busy
 }
 
 function calibrationWord(st) {
   return st.calibration.kind === "retest" ? "re-testing" : "calibrating"
 }
 
-// The active profile's label when it set the curve in force: its
-// tune.fans.profile (`tuneCurve`) is omarchy-fand's profile now; "" when
-// the profile sets no curve, the fans run another one, or the BIOS runs
-// them.
-function curveSetBy(st, tuneCurve, label) {
-  if (!st || st.mode === "auto" || !tuneCurve || !label) return ""
-  return String(tuneCurve) === String(st.profile) ? String(label) : ""
+// ---- curves in the profile system ------------------------------------------
+// A curve picked or edited here is a live edit of the active profile, like a
+// CPU or GPU setting: on a built-in it saves a copy as Custom, which becomes
+// active (the daemon's fork); on the owner's own profile it saves to it.
+
+// The curve tabs: the four presets, then the active profile's own curve
+// (value "own", named after the profile: `ownLabel`, "Custom") while its
+// tune holds one, then "Edited" (omarchy-fand's custom slot) only while that
+// slot runs with no profile behind it, so the tab in force always shows.
+// `cs` is Model.fanCurveState; `hasOwn` whether the active tune holds own
+// curves (Model.hasOwnFanCurves).
+function curveOptions(st, cs, hasOwn, ownLabel) {
+  if (!st || !st.profiles) return []
+  var out = st.profiles.filter(function(p) { return String(p.id) !== "custom" }).map(function(p) {
+    return { value: String(p.id), label: profileName(p.id, p.label) }
+  })
+  if (hasOwn && ownLabel) out.push({ value: "own", label: plain(ownLabel) })
+  if (cs && cs.kind === "edited") out.push({ value: "custom", label: PROFILE_NAMES.custom })
+  return out
+}
+
+// The selected tab for curveOptions: "" in BIOS mode (no curve runs),
+// "own" for the profile's own curve, "custom" for the orphan slot, else
+// the preset's id.
+function curveValue(cs) {
+  if (!cs || cs.kind === "bios" || cs.kind === "") return ""
+  return cs.kind === "own" ? "own" : String(cs.id)
+}
+
+// What picking tab `value` sends, {cmd, ...}:
+//   {edit: {"fans.profile": id}}   a live edit of the active profile (it
+//                                  forks a built-in into Custom)
+//   {fand: {cmd: "profile", ...}}  straight to omarchy-fand when the active
+//                                  profile already sets that preset (the
+//                                  fans only strayed from it: no copy)
+//   null                           nothing to do (the tab in force, or the
+//                                  orphan slot's tab)
+// `tune` is the active profile's.
+function curveChoice(value, cs, tune) {
+  var v = String(value || "")
+  if (v === "" || v === curveValue(cs) || v === "custom") return null
+  if (v === "own") return { edit: { "fans.profile": "custom" } }
+  var tuneCurve = tune && tune.fans && tune.fans.profile ? String(tune.fans.profile) : ""
+  if (tuneCurve === v) return { fand: { cmd: "profile", name: v } }
+  return { edit: { "fans.profile": v } }
+}
+
+// The live edit a curve drag sends: the whole running curve set (`curves`,
+// role → sensor → points: omarchy-fand's, or what the page last sent) with
+// the edited curve in it, run as the profile's own ("fans.profile":
+// "custom"). The first edit off a preset also carries the preset's ramp
+// rates (`tuning`, omarchy-fand's) so the own curve feels the same; later
+// edits of the own curve keep the profile's. null without a tab.
+function curveEdit(curves, tab, points, tuning, ownRunning) {
+  if (!tab) return null
+  var set = {}
+  var src = curves && typeof curves === "object" ? curves : {}
+  for (var role in src) {
+    set[role] = {}
+    for (var sid in src[role]) set[role][sid] = clonePoints(src[role][sid])
+  }
+  if (!set[tab.role]) set[tab.role] = {}
+  set[tab.role][tab.sensor] = clonePoints(points).map(function(p) { return [Math.round(p[0]), Math.round(p[1])] })
+  var out = { "fans.profile": "custom", "fans.curves": set }
+  if (!ownRunning && tuning && typeof tuning === "object") {
+    var t = {}
+    var keys = ["ramp_up", "ramp_down", "hysteresis"]
+    for (var i = 0; i < keys.length; i++) if (isFinite(Number(tuning[keys[i]])) && tuning[keys[i]] !== null) t[keys[i]] = Number(tuning[keys[i]])
+    if (Object.keys(t).length > 0) out["fans.tuning"] = t
+  }
+  return out
+}
+
+// `tune` with fan edits (`changes`, dotted "fans.*" keys) on top: what the
+// profile holds once a sent edit lands, so the tabs and caption do not
+// flash back for the second before the daemon's next status shows it.
+function overlayFans(tune, changes) {
+  if (!changes) return tune
+  var out = {}
+  for (var k in (tune || {})) out[k] = tune[k]
+  var fans = {}
+  var src = tune && tune.fans ? tune.fans : {}
+  for (var f in src) fans[f] = src[f]
+  for (var key in changes) {
+    var parts = String(key).split(".")
+    if (parts.length === 2 && parts[0] === "fans") fans[parts[1]] = changes[key]
+  }
+  out.fans = fans
+  return out
+}
+
+// Whether `tune` already shows every fan edit in `changes` (the status has
+// caught up with it): the preset by id, curves and tuning by their
+// presence.
+function fansSettled(tune, changes) {
+  if (!changes) return true
+  var fans = tune && tune.fans ? tune.fans : {}
+  for (var key in changes) {
+    var parts = String(key).split(".")
+    if (parts.length !== 2 || parts[0] !== "fans") continue
+    var want = changes[key], have = fans[parts[1]]
+    if (want === null || want === undefined) { if (have !== null && have !== undefined) return false; continue }
+    if (typeof want === "object") { if (!have || typeof have !== "object") return false; continue }
+    if (String(have) !== String(want)) return false
+  }
+  return true
 }
 
 function capitalise(s) {
@@ -649,11 +751,11 @@ function curveOwner(st, role) {
 }
 
 // The curve's live operating point for the card's corner, as Segments
-// parts: [["held","h"],["51","n"],["°C","w"],["→","h"],["46","n"],["%","w"]].
-// It is the temperature the curve is actually read at, omarchy-fand's
+// parts: [["now","h"],["51","n"],["°C","w"],["→","h"],["46","n"],["%","w"]].
+// It is the temperature the curve is actually read at now, omarchy-fand's
 // smoothed (held) one, and the speed the curve sets there: the page's one
-// temperature for the picked fan. Always "held", whatever the sensor does:
-// it is not the instantaneous reading, which liveTip gives. [] without a
+// temperature for the picked fan. The tooltip (liveTip) says it is the
+// smoothed reading, with the sensor's instantaneous one. [] without a
 // reading.
 function liveParts(st, tab, points) {
   if (!tab) return []
@@ -662,21 +764,21 @@ function liveParts(st, tab, points) {
   var held = Number(s.held !== undefined && s.held !== null ? s.held : s.temp)
   if (!isFinite(held)) return []
   var p = interp(points || tab.points, held)
-  return [["held", "h"], [String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
+  return [["now", "h"], [String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
 }
 
-// The live readout's tooltip: what "held" is (the smoothed temperature the
-// curve reads, not the sensor's instantaneous one), why, the speed it sets,
-// and what the sensor itself reads now.
+// The live readout's tooltip: what "now" reads (the smoothed temperature
+// the curve reads, not the sensor's instantaneous one), why, the speed it
+// sets, and what the sensor itself reads.
 function liveTip(st, tab) {
   if (!tab) return ""
   var s = sensor(st, tab.sensor)
   if (!s) return ""
   var name = plain(s.label || tab.sensor)
   var now = Number(s.temp)
-  var head = "Held is the smoothed " + name + " temperature the curve reads, and the speed it sets there. "
+  var head = "Where the curve is now: the smoothed " + name + " temperature it reads, and the speed it sets there. "
     + "omarchy-fand smooths the sensor so short spikes do not make the fans hunt, so it can differ from the instantaneous reading"
-  if (isFinite(now)) return head + " (" + Math.round(now) + " °C now)."
+  if (isFinite(now)) return head + " (the sensor reads " + Math.round(now) + " °C)."
   return head + "."
 }
 
@@ -690,13 +792,17 @@ function headingAxis(st, tab, switched) {
 }
 
 // The curve's help (the card's "?", and the "?" / F1 key): what a drag
-// does here first (the line that used to sit under the chart), then the
-// rest. `t` is strings.t; `stopText` / `followsText` the page's.
-function curveHelp(t, st, alive, calibrating, bios, stopText, followsText) {
+// does here first (the line that used to sit under the chart) and where it
+// is saved, then the rest. `t` is strings.t; `edit` {fork, active,
+// target} where an edit goes (lib/cpu.js editStrip's view: a built-in
+// `active` forks into `target`, "Custom"; null when unknown);
+// `stopText` / `followsText` the page's.
+function curveHelp(t, edit, calibrating, bios, stopText, followsText) {
   var first = calibrating ? t("fans.curve.hint.busy")
     : bios ? t("fans.curve.hint.bios")
-    : alive && st && st.profile !== "custom" ? String(t("fans.curve.hint.fork")).replace("%1", profileLabel(st))
-    : t("fans.curve.hint")
+    : edit && edit.fork ? String(t("fans.curve.hint.fork")).replace("%1", plain(edit.active)).split("%2").join(plain(edit.target))
+    : edit && edit.target ? String(t("fans.curve.hint")).replace("%1", plain(edit.target))
+    : String(t("fans.curve.hint.bare"))
   return [first, t("fans.curve.help"), stopText || "", followsText ? followsText + "." : ""]
     .filter(function(s) { return s !== "" }).join(" ")
 }
@@ -763,7 +869,8 @@ if (typeof module !== "undefined") {
     curveTabs: curveTabs, findTab: findTab, interp: interp, clonePoints: clonePoints, movePoint: movePoint,
     addPoint: addPoint, removePoint: removePoint, pointsArg: pointsArg, curveRequest: curveRequest,
     ignoresPwm: ignoresPwm, hasMax: hasMax, fanTag: fanTag, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
-    profileLabel: profileLabel, profileShort: profileShort, profileOptions: profileOptions, caption: caption, curveSetBy: curveSetBy, calibrationText: calibrationText,
+    profileLabel: profileLabel, profileShort: profileShort, profileOptions: profileOptions, caption: caption, calibrationText: calibrationText,
+    curveOptions: curveOptions, curveValue: curveValue, curveChoice: curveChoice, curveEdit: curveEdit, overlayFans: overlayFans, fansSettled: fansSettled,
     fanRows: fanRows, rpmText: rpmText, percentText: percentText, speedShare: speedShare, hasStall: hasStall,
     hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,
     sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, axisLabel: axisLabel,

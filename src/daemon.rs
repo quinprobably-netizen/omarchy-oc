@@ -485,11 +485,13 @@ impl Core {
             }
             None => {}
         }
-        if let Some(fp) = &t.fans.profile {
+        if t.fans.profile.is_some() {
             self.fans.sample();
             if self.fans.available() {
-                match self.fans.set_profile(fp) {
-                    Ok(()) => r.changed.push(format!("fans={fp}")),
+                // The preset, or the profile's own curves (fans::Fans::apply).
+                match self.fans.apply(&t.fans) {
+                    Ok(Some(c)) => r.changed.push(c),
+                    Ok(None) => {}
                     Err(e) => r.errors.push(e),
                 }
             } else {

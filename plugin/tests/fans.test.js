@@ -73,10 +73,12 @@ test("fans copy: no y axis title (the ticks end in %), the BIOS switch in words,
   assert.equal(strings["fans.bios"], "Hand fans to BIOS", "the bottom row's switch says what it does")
   assert.match(strings["fans.bios.info"], /motherboard's own curve/)
   assert.equal(strings["fans.bios.tip"], undefined, "folded into the curve card's help")
-  assert.equal(strings["fans.curve.hint.fork"], "Drag a point to start an Edited curve from %1. Double-click adds a point, right-click removes one.", "the curve help's first sentence")
+  assert.match(strings["fans.curve.hint.fork"], /^Drag a point to edit\. %1 is built in, so the first change saves a copy as %2/, "the curve help's first sentence says where a drag goes")
   assert.ok(!/right-click/i.test(strings["fans.curve.help"]), "said once, in the first sentence")
   for (const k of Object.keys(strings)) {
-    if (k.indexOf("fans.") === 0 && typeof strings[k] === "string") assert.ok(!/profile/i.test(strings[k]), k + " must say curve, not profile")
+    // "profile" is the overclock profile a curve belongs to; a curve itself
+    // is never a "fan profile" on screen.
+    if (k.indexOf("fans.") === 0 && typeof strings[k] === "string") assert.ok(!/fan profile|curve profile/i.test(strings[k]), k + " must say curve, not fan profile")
   }
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
   const order = page.match(/readonly property var focusables: \[(.*)\]/)[1].split(",").map(s => s.trim())
@@ -159,35 +161,117 @@ test("labels", () => {
   assert.equal(F.cpuFanRpm(status), 812)
 })
 
-test("what an edit does is said on the page, in the caption's one line (the owner: 'what a control does')", () => {
-  assert.equal(F.forkNote, undefined, "no separate fork note line")
-  assert.match(F.caption(status, true), /edits apply now · save as Edited$/)
-  assert.match(F.caption({ ...status, profile: "custom" }, true), /· edits apply now$/)
+// The Fans page in the profile system: what runs, by one name on Home and
+// the Fans page alike (Model.fanCurveState).
+const own = { cpu: { cpu: [[40, 10], [85, 100]] } }
+const cs = (fand, mode, tune, active) => M.fanCurveState(fand, mode, tune, active)
+
+test("fanCurveState: the curve actually running, read against the active profile", () => {
+  const perf = { fans: { profile: "performance" } }
+  assert.deepEqual(cs("performance", "curve", perf, "performance"), { kind: "preset", id: "performance", name: "Cool", setBy: "Perf" })
+  assert.deepEqual(cs("silent", "curve", perf, "performance"), { kind: "preset", id: "silent", name: "Quiet", setBy: "" }, "the fans strayed from Perf's: no 'from'")
+  assert.equal(cs("balanced", "curve", {}, "stock").setBy, "", "Stock leaves the fans alone")
+  const custom = { fans: { profile: "custom", curves: own } }
+  assert.deepEqual(cs("custom", "curve", custom, "custom"), { kind: "own", id: "custom", name: "Custom", setBy: "Custom" }, "the Custom profile's own curve")
+  assert.equal(cs("custom", "curve", custom, "co-test").name, "co-test", "the owner's profile as typed")
+  assert.deepEqual(cs("custom", "curve", perf, "performance"), { kind: "edited", id: "custom", name: "Edited", setBy: "" }, "omarchy-fand's slot with no profile behind it")
+  assert.deepEqual(cs("custom", "curve", { fans: { profile: "silent", curves: own } }, "custom").kind, "edited", "own curves on file but a preset picked")
+  assert.equal(cs("custom", "curve", { fans: { profile: "custom" } }, "custom").kind, "edited", "custom without curves: the old shared slot")
+  assert.deepEqual(cs("performance", "auto", perf, "performance"), { kind: "bios", id: "performance", name: "BIOS control", setBy: "" })
+  assert.equal(cs(null, "curve", perf, "performance").kind, "")
 })
 
-test("header caption: the curve in force and the profile that chose it, BIOS control, and calibration text", () => {
-  assert.equal(F.caption(status, true), "Normal curve · edits apply now · save as Edited", "no profile chose it")
-  assert.equal(F.caption({ ...status, profile: "performance" }, true, "Perf"), "Cool curve · from Perf · edits apply now · save as Edited",
-    "the set by its tab's name, no 'curve mode'")
-  assert.equal(F.caption({ ...status, profile: "silent" }, true, ""), "Quiet curve · edits apply now · save as Edited")
+test("header caption: the curve actually running and where it comes from, BIOS control, and calibration text", () => {
+  assert.equal(F.forkNote, undefined, "no separate fork note line: the strip says where edits go")
+  const perf = { fans: { profile: "performance" } }
+  assert.equal(F.caption({ ...status, profile: "performance" }, true, cs("performance", "curve", perf, "performance")), "Cool curve · from Perf")
+  assert.equal(F.caption(status, true, cs("balanced", "curve", perf, "performance")), "Normal curve", "no profile chose it")
+  assert.equal(F.caption({ ...status, profile: "custom" }, true, cs("custom", "curve", { fans: { profile: "custom", curves: own } }, "custom")), "Custom curve · hand-edited")
+  assert.equal(F.caption({ ...status, profile: "custom" }, true, cs("custom", "curve", perf, "performance")), "Edited curve · not in a profile")
+  assert.equal(F.caption({ ...status, profile: "custom" }, true, cs("custom", "curve", { fans: { profile: "custom", curves: own } }, "<b>")), "‹b› curve · hand-edited", "neutralised")
   assert.equal(F.profileShort({ ...status, profile: "performance" }), "Cool")
-  assert.equal(F.caption({ ...status, mode: "auto" }, true, "Perf"), "BIOS control", "the BIOS switch is the alternative to a curve")
-  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true), "Normal curve · calibrating", "the progress is the button's")
-  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true), "Normal curve · re-testing")
-  assert.equal(F.caption({ ...status, profile: "custom" }, true, "<b>"), "Edited curve · from ‹b› · edits apply now", "neutralised")
+  assert.equal(F.caption({ ...status, mode: "auto" }, true, cs("balanced", "auto", perf, "performance")), "BIOS control", "the BIOS switch is the alternative to a curve")
+  assert.equal(F.caption({ ...status, calibration: { kind: "calibrate", progress: 0.4 } }, true, cs("balanced", "curve", {}, "stock")), "Normal curve · calibrating", "the progress is the button's")
+  assert.equal(F.caption({ ...status, calibration: { kind: "retest", progress: 0.4 } }, true), "Normal curve · re-testing", "no state: omarchy-fand's own name")
   assert.equal(F.caption({ ...status, mode: "auto", calibration: { kind: "calibrate" } }, true), "BIOS control · calibrating")
   assert.equal(F.caption(null, true), "Offline")
   assert.equal(F.fanCount(0), "No fans")
 })
 
-test("curveSetBy: the active profile's label only while the curve in force is the one it sets", () => {
-  // Built-in profiles set a curve (daemon tune.rs: Eco silent, Balanced
-  // balanced, Perf and Max performance); Stock and the user's own may not.
-  assert.equal(F.curveSetBy({ ...status, profile: "performance" }, "performance", "Perf"), "Perf")
-  assert.equal(F.curveSetBy({ ...status, profile: "custom" }, "performance", "Perf"), "", "a curve picked or edited since")
-  assert.equal(F.curveSetBy({ ...status, profile: "balanced" }, null, "co-test"), "", "the profile leaves the fans alone")
-  assert.equal(F.curveSetBy({ ...status, profile: "performance", mode: "auto" }, "performance", "Perf"), "", "the BIOS runs them")
-  assert.equal(F.curveSetBy(null, "performance", "Perf"), "")
+test("curve tabs: the presets, the profile's own curve named after it, Edited only while the orphan slot runs", () => {
+  const st = { ...status, profiles: status.profiles.concat([{ id: "full", label: "Full" }, { id: "custom", label: "Custom" }]) }
+  const perf = { fans: { profile: "performance" } }
+  const presets = ["Quiet", "Normal", "Cool", "Full"]
+  assert.deepEqual(F.curveOptions(st, cs("performance", "curve", perf, "performance"), false, "Perf").map(o => o.label), presets, "a built-in has no own curve: no fifth tab")
+  const mine = { fans: { profile: "custom", curves: own } }
+  const opts = F.curveOptions(st, cs("custom", "curve", mine, "custom"), true, "Custom")
+  assert.deepEqual(opts[4], { value: "own", label: "Custom" }, "the tab reads Custom only while the Custom profile holds a hand-edited curve")
+  assert.equal(F.curveValue(cs("custom", "curve", mine, "custom")), "own")
+  assert.deepEqual(F.curveOptions(st, cs("custom", "curve", perf, "performance"), false, "Perf").map(o => o.label), presets.concat(["Edited"]), "the running curve always has a tab")
+  assert.equal(F.curveValue(cs("custom", "curve", perf, "performance")), "custom")
+  assert.equal(F.curveValue(cs("silent", "curve", mine, "custom")), "silent")
+  assert.equal(F.curveValue(cs("silent", "auto", mine, "custom")), "", "BIOS: no tab")
+  assert.deepEqual(F.curveOptions(null, null, false, ""), [])
+})
+
+test("curveChoice: a tab is a live edit of the active profile, or omarchy-fand's own switch back to what the profile sets", () => {
+  const perf = { fans: { profile: "performance" } }
+  const running = cs("silent", "curve", perf, "performance")
+  assert.deepEqual(F.curveChoice("full", running, perf), { edit: { "fans.profile": "full" } }, "forks Perf into Custom")
+  assert.deepEqual(F.curveChoice("performance", running, perf), { fand: { cmd: "profile", name: "performance" } }, "back to Perf's own curve: no copy")
+  assert.equal(F.curveChoice("silent", running, perf), null, "the tab in force")
+  const mine = { fans: { profile: "silent", curves: own } }
+  assert.deepEqual(F.curveChoice("own", cs("silent", "curve", mine, "custom"), mine), { edit: { "fans.profile": "custom" } }, "the own curve back")
+  assert.equal(F.curveChoice("custom", cs("custom", "curve", perf, "performance"), perf), null, "the orphan slot's tab only shows")
+  assert.equal(F.curveChoice("", running, perf), null)
+})
+
+test("curveEdit: a drag saves the whole running set with the edited curve as the profile's own", () => {
+  const tab = F.findTab(F.curveTabs(status), "case:gpu")
+  const tuning = { ramp_up: 35, ramp_down: 5, hysteresis: 2 }
+  const e = F.curveEdit(status.curves, tab, [[60.4, 10.2], [95, 100]], tuning, false)
+  assert.equal(e["fans.profile"], "custom")
+  assert.deepEqual(e["fans.curves"].case.gpu, [[60, 10], [95, 100]], "integer points")
+  assert.deepEqual(e["fans.curves"].cpu.cpu, [[40, 10], [85, 100]], "the other curves as they run")
+  assert.deepEqual(e["fans.tuning"], tuning, "the preset's ramp rates go with the first edit")
+  assert.notEqual(e["fans.curves"].cpu.cpu, status.curves.cpu.cpu, "a copy")
+  assert.equal(F.curveEdit(status.curves, tab, [[60, 10]], tuning, true)["fans.tuning"], undefined, "the own curve keeps the profile's")
+  assert.equal(F.curveEdit(status.curves, null, [[60, 10]], tuning, false), null)
+})
+
+test("overlayFans / fansSettled: a sent fan edit shows at once, until the status carries it", () => {
+  const perf = { cpu: { governor: "performance" }, fans: { profile: "performance" } }
+  const ch = { "fans.profile": "custom", "fans.curves": own }
+  const o = F.overlayFans(perf, ch)
+  assert.equal(o.fans.profile, "custom")
+  assert.equal(o.cpu.governor, "performance")
+  assert.equal(perf.fans.profile, "performance", "the status' tune is left alone")
+  assert.equal(F.overlayFans(perf, null), perf)
+  assert.equal(F.fansSettled(perf, ch), false)
+  assert.equal(F.fansSettled(o, ch), true)
+  assert.equal(F.fansSettled({ fans: { profile: "custom" } }, ch), false, "curves not there yet")
+  assert.equal(F.fansSettled(perf, null), true)
+})
+
+test("Home and the tiles say the profile's own curve as such", () => {
+  assert.equal(M.fanEffect({ profile: "performance" }), "Cool fans")
+  assert.equal(M.fanEffect({ profile: "custom", curves: own }), "edited fans")
+  assert.equal(M.fanEffect({ profile: "silent", curves: own }), "Quiet fans", "own curves on file, a preset picked")
+  assert.equal(M.fanEffect(null), "")
+  assert.deepEqual(M.profileEffect({ name: "custom", tune: { cpu: { governor: "performance" }, fans: { profile: "custom", curves: own } } }), ["full speed", "edited fans"])
+  assert.equal(M.profileSummary({ name: "custom", tune: { fans: { profile: "custom", curves: own } } }), "own fan curve")
+  const st = {
+    active: "custom",
+    profiles: [{ name: "custom", tune: { fans: { profile: "custom", curves: own } } }, { name: "performance", builtin: true, tune: { fans: { profile: "performance" } } }],
+    fans: { available: true, profile: "custom", mode: "curve", fans: [{ id: "a", role: "cpu", rpm: 800 }] },
+  }
+  assert.deepEqual(M.homeFans(st, "Edited").detail, [["  Custom curve", "w"]], "the Custom profile's own curve, whatever omarchy-fand calls its slot")
+  assert.deepEqual(M.homeFans({ ...st, active: "performance" }, "Edited").detail, [["  Edited curve", "w"]], "the slot with no profile behind it")
+  assert.deepEqual(M.homeFans({ ...st, active: "performance", fans: { ...st.fans, profile: "performance" } }, "Cool").detail, [["  Cool curve", "w"]])
+  assert.deepEqual(M.homeFans({ ...st, fans: { ...st.fans, mode: "auto" } }, "Cool").detail, [["  BIOS control", "w"]], "the board runs them")
+})
+
+test("calibration text", () => {
   assert.equal(F.calibrationText(status), "")
   assert.equal(F.calibrationText({ ...status, calibration: { kind: "calibrate", step: "CPU fan: finding start", progress: 0.3 } }), "CPU fan: finding start · 30 %")
   assert.equal(F.calibrationText({ ...status, calibration: { kind: "calibrate", progress: 0.3 } }), "Calibrating 30 %")
@@ -474,13 +558,14 @@ test("the curve card's heading: whose curve and, once, what the chart plots", ()
 test("the drag hint lives behind the curve's '?', not on a permanent line", () => {
   const strings = require("../i18n/en.json")
   const t = k => strings[k]
-  const st = { profile: "performance", profiles: [{ id: "performance" }] }
-  assert.equal(F.curveHelp(t, st, true, false, false, "", ""),
-    "Drag a point to start an Edited curve from Cool. Double-click adds a point, right-click removes one. " + strings["fans.curve.help"])
-  assert.match(F.curveHelp(t, { ...st, profile: "custom" }, true, false, false, "0 % stops the fan.", "Follows CPU"),
-    /^Drag a point to edit\..* 0 % stops the fan\. Follows CPU\.$/)
-  assert.match(F.curveHelp(t, st, true, true, false, "", ""), /^Curves can be edited again/)
-  assert.match(F.curveHelp(t, st, true, false, true, "", ""), /^The BIOS runs the fans now/)
+  const fork = { fork: true, active: "Perf", target: "Custom" }
+  assert.equal(F.curveHelp(t, fork, false, false, "", ""),
+    "Drag a point to edit. Perf is built in, so the first change saves a copy as Custom with this curve as its own, and Custom becomes active. Double-click adds a point, right-click removes one. " + strings["fans.curve.help"])
+  assert.match(F.curveHelp(t, { fork: false, active: "co-test", target: "co-test" }, false, false, "0 % stops the fan.", "Follows CPU"),
+    /^Drag a point to edit; the curve is saved in co-test as its own\..* 0 % stops the fan\. Follows CPU\.$/)
+  assert.match(F.curveHelp(t, null, false, false, "", ""), /^Drag a point to edit\. Double-click/)
+  assert.match(F.curveHelp(t, fork, true, false, "", ""), /^Curves can be edited again/)
+  assert.match(F.curveHelp(t, fork, false, true, "", ""), /^The BIOS runs the fans now/)
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
   assert.ok(!/id: curveHint/.test(page), "no hint line under the chart")
   assert.match(page, /HelpGlyph \{[^}]*curveHelp/, "the card's heading carries a visible '?' with it (? / F1 open it)")
@@ -504,16 +589,16 @@ test("the picker shows no 'follows' line: the picked fan's is the heading, every
 test("the live readout is the temperature the curve is read at, and what it commands there", () => {
   const tabs = F.curveTabs(abStatus)
   const cpu = F.findTab(tabs, "cpu:cpu"), gpu = F.findTab(tabs, "gpu:gpu")
-  assert.deepEqual(F.liveParts(abStatus, gpu), [["held", "h"], ["59", "n"], ["°C", "w"], ["→", "h"], ["20", "n"], ["%", "w"]], "held 59 °C → 20 %")
-  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 2), [["held", "h"], ["56", "n"]], "the held (smoothed) temperature, always called held")
+  assert.deepEqual(F.liveParts(abStatus, gpu), [["now", "h"], ["59", "n"], ["°C", "w"], ["→", "h"], ["20", "n"], ["%", "w"]], "now 59 °C → 20 %")
+  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 2), [["now", "h"], ["56", "n"]], "the held (smoothed) temperature, called now")
   assert.equal(F.liveParts(abStatus, cpu)[4][0], "2", "the curve at 56 °C")
   assert.equal(F.liveParts(abStatus, cpu, [[40, 50], [80, 50]])[4][0], "50", "a draft being dragged reads live")
   const lost = { ...abStatus, sensors: abStatus.sensors.map(s => s.id === "cpu" ? { ...s, ok: false } : s) }
   assert.deepEqual(F.liveParts(lost, cpu), [], "a lost sensor: no readout")
   assert.deepEqual(F.liveParts(abStatus, null), [])
-  assert.match(F.liveTip(abStatus, cpu), /^Held is the smoothed CPU temperature the curve reads, and the speed it sets there\. omarchy-fand smooths/)
-  assert.match(F.liveTip(abStatus, cpu), /differ from the instantaneous reading \(52 °C now\)\.$/)
-  assert.match(F.liveTip(abStatus, gpu), /instantaneous reading \(59 °C now\)\.$/)
+  assert.match(F.liveTip(abStatus, cpu), /^Where the curve is now: the smoothed CPU temperature it reads, and the speed it sets there\. omarchy-fand smooths/)
+  assert.match(F.liveTip(abStatus, cpu), /differ from the instantaneous reading \(the sensor reads 52 °C\)\.$/)
+  assert.match(F.liveTip(abStatus, gpu), /\(the sensor reads 59 °C\)\.$/)
 })
 
 test("Sensors section: every sensor, the board's after fand's; the summary names the hottest or one in trouble", () => {

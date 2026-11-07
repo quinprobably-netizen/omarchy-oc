@@ -14,12 +14,12 @@ import "../lib/tokens.js" as Tokens
 //   keyboard          ←/→ select a point; Enter: move it ←/→ 1 °C, Enter
 //                     again: 5 %, Enter again: back to selecting
 //
-// Edits are reported through `edited(points)`; the Fans page sends them to
-// omarchy-fand through the daemon's `fans` proxy, and omarchy-fand forks the
-// active profile into "custom" (shown as "Edited") on the first edit.
+// Edits are reported through `edited(points)`; the Fans page saves them as
+// the active profile's own curve (a live edit: a built-in forks into
+// Custom on the first edit), which the daemon runs through omarchy-fand.
 //
 // The live operating point is a dot on the curve (over the handles) with a
-// dashed line; its figures ("held 41 °C → 38 %") are the page's, in the
+// dashed line; its figures ("now 41 °C → 38 %") are the page's, in the
 // card's heading. The
 // ticks ("100%", "40°") and the readout follow the type rule: figures in
 // the mono (`fontFamily`), units and words in the sans (`sansFamily`).

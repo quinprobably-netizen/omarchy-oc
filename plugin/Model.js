@@ -508,7 +508,7 @@ function profileEffect(p) {
   else if (cpu.governor === "performance" || cpu.epp === "performance") out.push("full speed")
   else if (cpu.boost === true) out.push("boost on")
   if (num(cpu.max_mhz) !== null) out.push("≤ " + num(cpu.max_mhz) + " MHz")
-  if (fans.profile) out.push(fanProfileName(fans.profile) + " fans")
+  if (fanEffect(fans) !== "") out.push(fanEffect(fans))
   if (num(gpu.power_w) !== null) out.push("GPU " + num(gpu.power_w) + " W")
   if (out.length === 0) return [p.name === "stock" ? "baseline" : "no changes"]
   return out
@@ -863,7 +863,7 @@ function profileSummaryParts(p) {
   if (num(gpu.max_mhz) !== null) parts.push("GPU ≤ " + num(gpu.max_mhz) + " MHz")
   if (num(gpu.min_mhz) !== null) parts.push("GPU ≥ " + num(gpu.min_mhz) + " MHz")
   if (gpu.power_profile === "power_saving") parts.push("GPU power saving")
-  if (fans.profile) parts.push("fans " + fanProfileName(fans.profile))
+  if (fans.profile) parts.push(runsOwnFanCurves(t) ? "own fan curve" : "fans " + fanProfileName(fans.profile))
   if (plat.aspm) parts.push("ASPM " + plain(plat.aspm))
   return parts
 }
@@ -1200,10 +1200,11 @@ function fanList(fans) {
   }).join(" · ")
 }
 
-// Fans: the CPU fan's speed ("off" at rest) and the curve in force
-// ("Cool curve"); `tip` lists the other fans ("Case 1 1112 · GPU 1875").
-// `curveLabel` is the curve's display name as the Fans page prints it
-// (lib/fans.js profileOptions), else the token's (fanProfileName).
+// Fans: the CPU fan's speed ("off" at rest) and the curve actually running
+// (fanCurveState: "Cool curve", "Custom curve" for the Custom profile's own
+// curve, "BIOS control"); `tip` lists the other fans ("Case 1 1112 · GPU
+// 1875"). `curveLabel` is a preset's display name as the Fans page prints
+// it (lib/fans.js profileOptions), else the token's (fanProfileName).
 function homeFans(st, curveLabel) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
@@ -1214,7 +1215,13 @@ function homeFans(st, curveLabel) {
     if (x.role === "cpu" && cpu === null) cpu = x
     else rest.push(x)
   }
-  var curve = f && f.available && f.profile ? fanProfileName(f.profile, curveLabel) + " curve" : ""
+  var curve = ""
+  if (f && f.available && f.profile) {
+    var active = profileEntry(st, st.active)
+    var cs = fanCurveState(f.profile, f.mode, active ? active.tune : null, st.active)
+    curve = cs.kind === "bios" ? cs.name
+      : (cs.kind === "preset" ? fanProfileName(f.profile, curveLabel) : cs.name) + " curve"
+  }
   var out = readout(cpu ? cpu.rpm : null, "rpm", [curve])
   if (cpu && num(cpu.rpm) === 0) { out.figure = "off"; out.unit = "" }
   out.tip = fanList(rest)
@@ -1222,7 +1229,57 @@ function homeFans(st, curveLabel) {
 }
 
 // lib/fans.js PROFILE_NAMES: the daemon's ids, shown under these names.
+// omarchy-fand's "custom" slot reads "Edited" only when it runs outside any
+// profile; a profile's own curve is named after the profile (fanCurveState).
 var FAN_PROFILE_SHORT = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Edited" }
+
+// Whether a tune holds its own fan curves (tune.fans.curves, the curve
+// hand-edited on the Fans page and saved in the profile).
+function hasOwnFanCurves(tune) {
+  var c = tune && tune.fans ? tune.fans.curves : null
+  return !!c && typeof c === "object" && Object.keys(c).length > 0
+}
+
+// Whether a tune runs its own curves when applied: fans.profile "custom"
+// with curves (the daemon's FanTune::runs_own_curves).
+function runsOwnFanCurves(tune) {
+  return hasOwnFanCurves(tune) && String(tune.fans.profile) === "custom"
+}
+
+// The fan curve actually running, one answer for Home and the Fans page:
+// omarchy-fand's profile and mode, read against the active profile's tune
+// (`activeName` its name).
+//   kind   "bios"    the board runs the fans: name "BIOS control"
+//          "own"     omarchy-fand's custom slot holding the active
+//                    profile's own curves: named after the profile
+//                    ("Custom", "co-test")
+//          "edited"  the custom slot with no profile behind it (edited
+//                    outside the panel, or before fans joined profiles):
+//                    "Edited"
+//          "preset"  a preset by its name ("Cool")
+//          ""        nothing known
+//   setBy  the active profile's label when it chose what runs ("Perf" for
+//          Cool under Perf, "Custom" for its own curve); "" otherwise
+function fanCurveState(fandProfile, mode, tune, activeName) {
+  var id = fandProfile === null || fandProfile === undefined ? "" : String(fandProfile)
+  if (mode === "auto") return { kind: "bios", id: id, name: "BIOS control", setBy: "" }
+  if (id === "") return { kind: "", id: "", name: "", setBy: "" }
+  var label = activeName ? homeLabel(activeName) : ""
+  if (id === "custom") {
+    if (runsOwnFanCurves(tune) && label !== "") return { kind: "own", id: id, name: label, setBy: label }
+    return { kind: "edited", id: id, name: FAN_PROFILE_SHORT.custom, setBy: "" }
+  }
+  var chose = tune && tune.fans && String(tune.fans.profile) === id && label !== ""
+  return { kind: "preset", id: id, name: fanProfileName(id), setBy: chose ? label : "" }
+}
+
+// A tune's fan part in a few words, for its tile and summary: "Cool fans",
+// "edited fans" (its own hand-edited curve; the tile's width), "" when it leaves the fans alone.
+function fanEffect(fans) {
+  if (!fans || !fans.profile) return ""
+  if (runsOwnFanCurves({ fans: fans })) return "edited fans"
+  return fanProfileName(fans.profile) + " fans"
+}
 
 function fanProfileName(token, label) {
   var l = plain(label || "")
@@ -2335,7 +2392,7 @@ if (typeof module !== "undefined") {
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, profileTiles: profileTiles,
     homeLabel: homeLabel, homeTestSummary: homeTestSummary, figureParts: figureParts, homeState: homeState, profileEffect: profileEffect, tileCorner: tileCorner, tileLines: tileLines,
     homeSafety: homeSafety, TRIP_RECENT_SECONDS: TRIP_RECENT_SECONDS, daemonMessage: daemonMessage, series: series, homeCpu: homeCpu, homeGpu: homeGpu, homeMemory: homeMemory,
-    homeFans: homeFans, fanList: fanList, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
+    homeFans: homeFans, fanList: fanList, fanCurveState: fanCurveState, fanEffect: fanEffect, hasOwnFanCurves: hasOwnFanCurves, runsOwnFanCurves: runsOwnFanCurves, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
     profileTileTip: profileTileTip, tileAction: tileAction, ago: ago, healthParts: healthParts, healthCounts: healthCounts, healthTip: healthTip, tilePeaks: tilePeaks,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,

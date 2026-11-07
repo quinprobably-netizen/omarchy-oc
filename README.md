@@ -86,9 +86,9 @@ Live usage from `/proc/meminfo`; SMBIOS type 17 (slots, part numbers, configured
 
 `aspm`: PCIe ASPM policy (`default`, `performance`, `powersave`, `powersupersave`), safe to edit live. Readings: every hwmon temperature and voltage the kernel exposes outside the CPU and GPU (motherboard, NVMe, chipset, USB, Ethernet, Wi-Fi), board and BIOS identity, kernel lockdown state.
 
-### Fans (`fans.profile`)
+### Fans (`fans.profile`, `fans.curves`, `fans.tuning`)
 
-Through omarchy-fand: a profile picks a fan profile (`silent`, `balanced`, `performance`, `full`, `custom`). The Fans page proxies omarchy-fand's own commands (status, profile, curve, tuning, fan, calibrate, retest, mode, rescan); a 2-minute calibration runs on a worker thread and never blocks the panel. If omarchy-fand is not running the fan part of a profile is skipped with a note.
+Through omarchy-fand: a profile picks a fan curve preset (`silent`, `balanced`, `performance`, `full`), or runs its own curves: `fans.profile` `custom` with `fans.curves` (role → sensor → `[[°C, %], …]`) and optionally `fans.tuning` (`ramp_up`, `ramp_down`, `hysteresis`). Applying such a profile pushes its curves into omarchy-fand's custom slot, so each profile owns its curve; a preset picked later keeps the curves on file for the next time. `custom` without curves selects omarchy-fand's slot as it is. The Fans page edits these keys like any live edit (a built-in forks into `custom`); calibrate, re-test, the BIOS hand-over and status go straight through the daemon's proxy to omarchy-fand (status, profile, curve, tuning, fan, calibrate, retest, mode, rescan); a 2-minute calibration runs on a worker thread and never blocks the panel. If omarchy-fand is not running the fan part of a profile is skipped with a note.
 
 ## Safety model
 
