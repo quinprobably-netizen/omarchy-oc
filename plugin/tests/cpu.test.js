@@ -73,7 +73,7 @@ test("editStrip: the active profile, where an edit goes, and its verdict; built-
   assert.equal(C.editStrip(perf, "performance", words, M.profileLabel).target, "Perf")
   assert.equal(C.editStrip(status, "co-test", words, M.profileLabel).target, "co-test")
   assert.equal(C.editStrip({ ...status, profiles: [{ name: "<b>" }] }, "<b>", words, M.profileLabel).target, "‹b›")
-  assert.deepEqual(C.editStrip(status, "untested", words), { active: "untested", target: "untested", fork: false, verdict: "not tested", state: "" })
+  assert.deepEqual(C.editStrip(status, "untested", words), { active: "untested", target: "untested", fork: false, verdict: "", state: "" }, "a safe profile carries no test words")
   assert.deepEqual(C.editStrip(status, "bad", words), { active: "bad", target: "bad", fork: false, verdict: "test failed 2 min ago", state: "fail" })
   assert.deepEqual(C.editStrip(status, "fresh", words), { active: "fresh", target: "fresh", fork: false, verdict: "not kept yet", state: "" })
   // Passed but not risky: no Keep window, so not "kept".

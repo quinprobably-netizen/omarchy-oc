@@ -162,10 +162,11 @@ function editStrip(st, active, words, label, untested) {
     out.verdict = [len !== "" ? say("allCore", len) : "", say("perCoreUntested")].filter(function(s) { return s !== "" }).join(" · ")
   }
   else if (newest && p.risky && p.confirmed) { out.verdict = say("keptTested", when); out.state = "pass" }
-  else if (newest) { out.verdict = say("tested", when); out.state = "pass" }
+  else if (newest && p.risky) { out.verdict = say("tested", when); out.state = "pass" }
   else if (p.risky && p.confirmed) out.verdict = say("kept")
   else if (p.risky) out.verdict = say("unkept")
-  else out.verdict = say("untested")
+  // A safe profile carries no test words (round 27: only risky profiles do);
+  // a failure above is a fault and still shows.
   return out
 }
 
