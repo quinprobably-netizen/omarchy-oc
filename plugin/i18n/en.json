@@ -366,7 +366,7 @@
   "safety.rule.when": "When",
   "safety.rule.runs": "runs, use",
   "test.about.cpu": "Every core at once runs AVX-512 (else AVX2) FMA, integer and memory blocks, each result checked bit for bit against a known answer.",
-  "test.about.cpu-per-core": "After a 2-minute all-core warm-up, each core alone runs the same checked AVX-512/AVX2 FMA, integer and memory blocks at its own Curve Optimizer offset; an error fails the core and suggests a safer offset.",
+  "test.about.cpu-per-core": "After a 2-minute all-core warm-up, each core alone runs checked light SSE FFT and integer bursts with idle gaps at its own Curve Optimizer offset; an error fails the core and suggests a safer offset.",
   "test.about.gpu": "A Vulkan compute kernel of FMA and integer-hash chains, run twice and compared bit for bit.",
   "test.about.mem": "Fills free memory with own-address, walking-bit, random and moving-inversion patterns and reads every word back.",
   "test.runfor": "Run for",

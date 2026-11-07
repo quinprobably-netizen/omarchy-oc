@@ -51,7 +51,7 @@ test("memTestPlan: the daemon's sizing (70 % of available, a 2 GiB or 1/8 margin
 test("each test's one sentence names its workload", () => {
   assert.match(strings["test.about.cpu"], /AVX-512.*AVX2.*FMA.*integer.*memory blocks/)
   assert.match(strings["test.about.cpu"], /checked/)
-  assert.match(strings["test.about.cpu-per-core"], /AVX-512\/AVX2 FMA, integer and memory blocks/)
+  assert.match(strings["test.about.cpu-per-core"], /light SSE FFT and integer bursts with idle gaps/)
   assert.match(strings["test.about.gpu"], /compute kernel/)
   assert.match(strings["test.about.mem"], /own-address, walking-bit, random and moving-inversion patterns/)
   for (const k of T.KINDS) assert.equal((strings["test.about." + k].match(/\. [A-Z]/g) || []).length, 0, k + ": one sentence")

@@ -50,6 +50,8 @@ pub struct Cpu {
     /// Share of time in each idle state (C-state), refreshed every
     /// [`IDLE_EVERY`] seconds.
     pub idle: IdleResidency,
+    /// The samples behind [`CpuReading::tier_mhz`].
+    tier_window: TierWindow,
 }
 
 /// Seconds between two reads of the cpuidle counters.
@@ -146,45 +148,103 @@ pub struct CpuReading {
     pub mhz_avg: f64,
     pub mhz_max: f64,
     /// Hybrid CPU only: each core tier's ("fast" / "dense") average
-    /// effective clock over the last sample window (~1 s), in MHz: the
-    /// panel's one source for "Zen 4 … · Zen 4c … MHz" (Home and the CPU
-    /// page header). The mean of the tier's threads' effective clocks
-    /// (`threads[].mhz`: cpuinfo_avg_freq, the kernel's APERF/MPERF clock
-    /// while not halted; else scaling_cur_freq), each weighted by the
-    /// thread's busy share of the window (`threads[].util`, /proc/stat
-    /// deltas), so an idle thread's stale reading does not count; the
-    /// plain mean when the whole tier was idle (or on the first sample).
-    /// Never an instantaneous maximum. Empty on a uniform CPU, where
-    /// `mhz_avg` / `mhz_max` say it.
+    /// effective clock over the last [`TIER_WINDOW`] seconds (the last five
+    /// 1 Hz samples), in MHz: the panel's one source for "Zen 4 … · Zen 4c
+    /// … MHz" (Home and the CPU page header, which therefore agree). The
+    /// mean of the tier's threads' effective clocks (`threads[].mhz`:
+    /// cpuinfo_avg_freq, the kernel's APERF/MPERF clock while not halted;
+    /// else scaling_cur_freq) over every sample in the window, each
+    /// thread-sample weighted by that thread's busy share of its second
+    /// (`threads[].util`, /proc/stat deltas), so an idle thread's stale
+    /// reading does not count and a figure does not jump from one second to
+    /// the next with a light, bursty load; the plain mean when the whole
+    /// tier was idle for the window (or on the first sample). Never an
+    /// instantaneous maximum. Empty on a uniform CPU, where `mhz_avg` /
+    /// `mhz_max` say it.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub tier_mhz: BTreeMap<String, f64>,
     pub threads: Vec<ThreadReading>,
 }
 
-/// [`CpuReading::tier_mhz`]: each tier's busy-weighted mean effective
-/// clock, rounded to the MHz. Threads without a positive reading are left
-/// out, and so is a tier with none; empty with fewer than two tiers among
-/// `threads`.
-fn tier_mhz(threads: &[Thread], readings: &[ThreadReading]) -> BTreeMap<String, f64> {
+/// Seconds of samples [`CpuReading::tier_mhz`] is averaged over.
+pub const TIER_WINDOW: f64 = 5.0;
+
+/// One sample's sums for a tier: Σ util·mhz, Σ util, Σ mhz, n.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct TierSums {
+    wm: f64,
+    w: f64,
+    m: f64,
+    n: u32,
+}
+
+impl TierSums {
+    fn add(&mut self, o: &TierSums) {
+        self.wm += o.wm;
+        self.w += o.w;
+        self.m += o.m;
+        self.n += o.n;
+    }
+
+    /// The busy-weighted mean, or the plain mean when nothing was busy,
+    /// rounded to the MHz.
+    fn mhz(&self) -> f64 {
+        if self.w > 0.0 { self.wm / self.w } else { self.m / self.n.max(1) as f64 }.round()
+    }
+}
+
+/// Each tier's [`TierSums`] in one sample. Threads without a positive
+/// reading are left out, and so is a tier with none; empty with fewer than
+/// two tiers among `threads`.
+fn tier_sums(threads: &[Thread], readings: &[ThreadReading]) -> BTreeMap<String, TierSums> {
     let tiers: std::collections::BTreeSet<&str> = threads.iter().map(|t| t.tier.as_str()).collect();
     if tiers.len() < 2 {
         return BTreeMap::new();
     }
-    // Per tier: (Σ util·mhz, Σ util, Σ mhz, n).
-    let mut acc: BTreeMap<&str, (f64, f64, f64, u32)> = BTreeMap::new();
+    let mut acc: BTreeMap<String, TierSums> = BTreeMap::new();
     for (t, r) in threads.iter().zip(readings) {
         if let Some(m) = r.mhz.filter(|m| m.is_finite() && *m > 0.0) {
             let w = if r.util.is_finite() { r.util.clamp(0.0, 100.0) } else { 0.0 };
-            let e = acc.entry(t.tier.as_str()).or_default();
-            e.0 += w * m;
-            e.1 += w;
-            e.2 += m;
-            e.3 += 1;
+            acc.entry(t.tier.clone()).or_default().add(&TierSums { wm: w * m, w, m, n: 1 });
         }
     }
-    acc.into_iter()
-        .map(|(tier, (wm, w, m, n))| (tier.to_string(), if w > 0.0 { wm / w } else { m / n as f64 }.round()))
-        .collect()
+    acc
+}
+
+/// One sample's busy-weighted tier clocks, unsmoothed.
+#[cfg(test)]
+fn tier_mhz(threads: &[Thread], readings: &[ThreadReading]) -> BTreeMap<String, f64> {
+    tier_sums(threads, readings).into_iter().map(|(k, s)| (k, s.mhz())).collect()
+}
+
+/// The last [`TIER_WINDOW`] seconds of [`tier_sums`], for
+/// [`CpuReading::tier_mhz`].
+#[derive(Debug, Default)]
+struct TierWindow {
+    samples: std::collections::VecDeque<(f64, BTreeMap<String, TierSums>)>,
+}
+
+impl TierWindow {
+    /// Add the sample taken at `t` and return each tier's clock over the
+    /// window: the sums of every sample less than `TIER_WINDOW - 0.5` s
+    /// older than `t` (so a 1 Hz tick with some jitter always keeps five).
+    /// A clock that went backwards starts the window over.
+    fn push(&mut self, t: f64, sums: BTreeMap<String, TierSums>) -> BTreeMap<String, f64> {
+        if self.samples.back().is_some_and(|(t0, _)| *t0 > t) {
+            self.samples.clear();
+        }
+        self.samples.push_back((t, sums));
+        while self.samples.front().is_some_and(|(t0, _)| t - t0 >= TIER_WINDOW - 0.5) {
+            self.samples.pop_front();
+        }
+        let mut acc: BTreeMap<&str, TierSums> = BTreeMap::new();
+        for (_, s) in &self.samples {
+            for (tier, v) in s {
+                acc.entry(tier.as_str()).or_default().add(v);
+            }
+        }
+        acc.into_iter().map(|(k, s)| (k.to_string(), s.mhz())).collect()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -219,6 +279,7 @@ impl Cpu {
             last_energy: None,
             reading: CpuReading::default(),
             idle: IdleResidency::default(),
+            tier_window: TierWindow::default(),
         }
     }
 
@@ -276,7 +337,7 @@ impl Cpu {
         r.util = crate::util::round1(utils.values().sum::<f64>() / utils.len().max(1) as f64);
         r.mhz_avg = if n > 0 { (sum / n as f64).round() } else { 0.0 };
         r.mhz_max = max.round();
-        r.tier_mhz = tier_mhz(&self.threads, &r.threads);
+        r.tier_mhz = self.tier_window.push(t, tier_sums(&self.threads, &r.threads));
         self.reading = r;
         if self.idle.due(t) {
             let cpus: Vec<u32> = self.threads.iter().map(|t| t.cpu).collect();
@@ -579,6 +640,50 @@ mod tests {
         // Not serialized when empty.
         let r = CpuReading::default();
         assert!(serde_json::to_value(&r).unwrap().get("tier_mhz").is_none());
+    }
+
+    #[test]
+    fn tier_clock_is_smoothed_over_five_seconds() {
+        let th = |cpu: u32, tier: &str| Thread { cpu, core: cpu, tier: tier.into(), ranking: 0, online: true };
+        let threads = [th(0, "fast"), th(1, "dense")];
+        // One sample: the Zen 4 thread at `fast` MHz `util` % busy, the
+        // Zen 4c one steady at 3600 MHz, 50 % busy.
+        let sample = |fast: f64, util: f64| {
+            tier_sums(&threads, &[ThreadReading { cpu: 0, mhz: Some(fast), util }, ThreadReading { cpu: 1, mhz: Some(3600.0), util: 50.0 }])
+        };
+        let mut w = TierWindow::default();
+        // A bursty light load: busy seconds at 5000 MHz, nearly idle ones
+        // whose stale 3000 MHz readings barely count.
+        assert_eq!(w.push(100.0, sample(5000.0, 90.0))["fast"], 5000.0);
+        // (5000·90 + 3000·10) / 100 = 4800, not a drop to 3000.
+        assert_eq!(w.push(101.0, sample(3000.0, 10.0))["fast"], 4800.0);
+        // (5000·180 + 3000·10) / 190 = 4895.
+        assert_eq!(w.push(102.0, sample(5000.0, 90.0))["fast"], 4895.0);
+        assert_eq!(w.push(103.0, sample(3000.0, 10.0))["dense"], 3600.0);
+        // Five samples in the window, jitter or not: at 104.02 the one
+        // from 100 is still in; at 105.01 it is out.
+        let m = w.push(104.02, sample(5000.0, 90.0))["fast"];
+        assert_eq!(m, ((5000.0 * 270.0 + 3000.0 * 20.0) / 290.0_f64).round());
+        assert_eq!(w.samples.len(), 5);
+        w.push(105.01, sample(5000.0, 90.0));
+        assert_eq!(w.samples.len(), 5);
+        assert_eq!(w.samples.front().unwrap().0, 101.0);
+        // A whole tier idle for the window: the plain mean of its readings.
+        let mut idle = TierWindow::default();
+        idle.push(10.0, sample(3000.0, 0.0));
+        assert_eq!(idle.push(11.0, sample(4000.0, 0.0))["fast"], 3500.0);
+        // A long gap (suspend, a stalled tick) leaves only the new sample;
+        // a clock that went backwards starts over.
+        assert_eq!(w.push(200.0, sample(4200.0, 50.0))["fast"], 4200.0);
+        assert_eq!(w.samples.len(), 1);
+        w.push(201.0, sample(4400.0, 50.0));
+        assert_eq!(w.push(150.0, sample(4100.0, 50.0))["fast"], 4100.0);
+        assert_eq!(w.samples.len(), 1);
+        // A uniform CPU: nothing, sample after sample.
+        let one = [th(0, "fast"), th(1, "fast")];
+        let s = tier_sums(&one, &[ThreadReading { cpu: 0, mhz: Some(5000.0), util: 9.0 }, ThreadReading { cpu: 1, mhz: Some(5000.0), util: 9.0 }]);
+        let mut u = TierWindow::default();
+        assert!(u.push(1.0, s.clone()).is_empty() && u.push(2.0, s).is_empty());
     }
 
     #[test]

@@ -465,7 +465,7 @@ fn test_gpu_and_per_core_commands() {
     assert_eq!(r["result"]["core_seconds"], json!(15), "{r}");
     let done = d.events_until(&mut c, "test-done", Duration::from_secs(10)).pop().unwrap();
     assert_eq!(done["kind"], json!("cpu-per-core"), "{done}");
-    assert_eq!(std::fs::read_to_string(d.fake.dir.join("args")).unwrap().trim(), "stress cpu --json --seconds 30 --per-core --core-seconds 15");
+    assert_eq!(std::fs::read_to_string(d.fake.dir.join("args")).unwrap().trim(), "stress cpu --json --seconds 30 --per-core --core-seconds 15 --load light");
     let p = d.profile("stock");
     assert_eq!(p["cpu_test"]["passed"], json!(true), "{p}");
 
@@ -479,7 +479,7 @@ fn test_gpu_and_per_core_commands() {
         assert_eq!((st["seconds"].clone(), st["core_seconds"].clone()), (json!(120), json!(600)), "{st}");
     }
     d.events_until(&mut c, "test-done", Duration::from_secs(10));
-    assert_eq!(std::fs::read_to_string(d.fake.dir.join("args")).unwrap().trim(), "stress cpu --json --seconds 120 --per-core --core-seconds 600");
+    assert_eq!(std::fs::read_to_string(d.fake.dir.join("args")).unwrap().trim(), "stress cpu --json --seconds 120 --per-core --core-seconds 600 --load light");
     // `core_seconds` means nothing to an all-core run.
     c.send(json!({"id": 6, "cmd": "test-start", "kind": "cpu", "seconds": 30, "core_seconds": 600}));
     let r = c.recv_ok();

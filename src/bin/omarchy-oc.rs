@@ -45,7 +45,10 @@ automation
   omarchy-oc metrics [--http on|off] [--listen 127.0.0.1:9877] | metrics print
 
 stability
-  omarchy-oc stress cpu [--seconds N] [--per-core] [--core-seconds N] [--json]
+  omarchy-oc stress cpu [--seconds N] [--per-core] [--core-seconds N] [--load light|heavy] [--json]
+                                      --load: each core alone runs light bursty
+                                      scalar/SSE work with idle gaps (default)
+                                      or the all-core AVX-512/AVX2 FMA blocks
   omarchy-oc stress gpu [--seconds N] [--mode compute|vram|mixed] [--json]
   omarchy-oc stress mem [--seconds N] [--mib M] [--json]
                                       M defaults to 70 % of free memory
@@ -352,12 +355,16 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
             die("--cores: none of those cores is online");
         }
     }
+    // `--load heavy|light`: the single-core phases' workload (light by
+    // default: bursty scalar/SSE at top boost; the all-core phase is heavy).
+    let core_load: stress::LoadMode = flag(args, "--load").map(|s| s.parse().unwrap_or_else(|e: String| die(&e))).unwrap_or_default();
     let plan = stress::Plan {
         cores: cores.into_iter().collect(),
         seconds,
         per_core,
         per_core_seconds: core_seconds,
         inject_fault: args.iter().any(|a| a == "--inject-fault"),
+        core_load,
     };
     let tracked = begin_tracking("cpu", json_out);
     let stop = Arc::new(AtomicBool::new(false));
@@ -377,12 +384,13 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
             println!("{v}");
         } else if p.done {
             println!(
-                "\ncpu: {} — {} blocks, {} errors in {:.0} s ({:?}){}",
+                "\ncpu: {} — {} blocks, {} errors in {:.0} s ({:?}{}){}",
                 if p.passed == Some(true) { "PASSED" } else { "FAILED" },
                 p.blocks,
                 p.errors,
                 p.t,
                 p.isa,
+                if per_core { format!(", {:?} load per core", core_load).to_lowercase() } else { String::new() },
                 p.message.as_ref().map(|m| format!("\n  {m}")).unwrap_or_default()
             );
             for c in &p.cores {

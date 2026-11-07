@@ -26,6 +26,11 @@ pub const PER_CORE_ALL_SECONDS: u32 = 120;
 /// How long after the child's exit to wait for the end of its output
 /// before giving up on it (something else may hold the pipe open).
 const EOF_GRACE: Duration = Duration::from_secs(2);
+/// The single-core phases' workload in every per-core run the daemon starts
+/// (`--load`, see `stress::LoadMode`): light, bursty single-thread work at
+/// the top of the boost curve, where Curve Optimizer faults show on Zen 4.
+/// Said explicitly although it is the tester's default.
+pub const CORE_LOAD: &str = "light";
 
 pub struct TestRun {
     /// `cpu`, `cpu-per-core`, `gpu` or `mem`, as requested.
@@ -49,7 +54,7 @@ pub fn command(kind: &str, seconds: u32, cores: usize, bin_dir: &Path) -> io::Re
             let mut c = Command::new(bin_dir.join("omarchy-oc"));
             c.args(["stress", "cpu", "--json", "--seconds"]).arg(seconds.to_string());
             if kind == "cpu-per-core" {
-                c.arg("--per-core").arg("--core-seconds").arg(core_seconds_for(seconds, cores).to_string());
+                c.arg("--per-core").arg("--core-seconds").arg(core_seconds_for(seconds, cores).to_string()).args(["--load", CORE_LOAD]);
             }
             c
         }
@@ -86,7 +91,8 @@ pub fn per_core_command(core_seconds: u32, bin_dir: &Path) -> Command {
     c.args(["stress", "cpu", "--json", "--seconds"])
         .arg(PER_CORE_ALL_SECONDS.to_string())
         .args(["--per-core", "--core-seconds"])
-        .arg(core_seconds.clamp(MIN_CORE_SECONDS, MAX_CORE_SECONDS).to_string());
+        .arg(core_seconds.clamp(MIN_CORE_SECONDS, MAX_CORE_SECONDS).to_string())
+        .args(["--load", CORE_LOAD]);
     child_env(c)
 }
 
@@ -102,7 +108,8 @@ pub fn core_command(core: u32, seconds: u32, bin_dir: &Path) -> Command {
     c.args(["stress", "cpu", "--json", "--seconds", "0", "--per-core", "--core-seconds"])
         .arg(seconds.max(MIN_CORE_SECONDS).to_string())
         .arg("--cores")
-        .arg(core.to_string());
+        .arg(core.to_string())
+        .args(["--load", CORE_LOAD]);
     child_env(c)
 }
 
@@ -297,7 +304,7 @@ mod tests {
         assert_eq!(argv(&command("cpu", 120, 8, bin).unwrap()), ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "120"]);
         assert_eq!(
             argv(&command("cpu-per-core", 240, 8, bin).unwrap()),
-            ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "240", "--per-core", "--core-seconds", "30"]
+            ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "240", "--per-core", "--core-seconds", "30", "--load", "light"]
         );
         // Never under MIN_CORE_SECONDS per core.
         assert_eq!(argv(&command("cpu-per-core", 30, 8, bin).unwrap())[8], "10");
@@ -308,13 +315,13 @@ mod tests {
         assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));
         // The optimizer's step: one core, no all-core phase.
         let c = core_command(3, 120, bin);
-        assert_eq!(argv(&c), ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "0", "--per-core", "--core-seconds", "120", "--cores", "3"]);
+        assert_eq!(argv(&c), ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "0", "--per-core", "--core-seconds", "120", "--cores", "3", "--load", "light"]);
         assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));
         assert_eq!(argv(&core_command(0, 1, bin))[8], "10");
         // A per-core run asked for by its per-core length: the short
         // all-core warm-up, then each core alone for that long.
         let c = per_core_command(600, bin);
-        assert_eq!(argv(&c), ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "120", "--per-core", "--core-seconds", "600"]);
+        assert_eq!(argv(&c), ["/opt/bin/omarchy-oc", "stress", "cpu", "--json", "--seconds", "120", "--per-core", "--core-seconds", "600", "--load", "light"]);
         assert!(c.get_envs().any(|(k, v)| k == "OMARCHY_OC_CHILD" && v.is_some_and(|v| v == "1")));
         assert_eq!(argv(&per_core_command(1, bin))[8], "10", "never under MIN_CORE_SECONDS");
         assert_eq!(argv(&per_core_command(99_999, bin))[8], "7200");

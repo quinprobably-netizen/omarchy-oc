@@ -121,9 +121,9 @@ fn search_finds_candidate_offsets_one_step_back_and_leaves_them_per_core_unteste
     // Each step loaded one core alone; the last one both, at the result.
     let calls = calls(&f);
     assert_eq!(calls.len(), 9, "{calls:?}");
-    assert_eq!(calls[0], "stress cpu --json --seconds 0 --per-core --core-seconds 10 --cores 0");
-    assert_eq!(calls[3], "stress cpu --json --seconds 0 --per-core --core-seconds 12 --cores 0", "the longer confirmation");
-    assert_eq!(calls[4], "stress cpu --json --seconds 0 --per-core --core-seconds 10 --cores 1");
+    assert_eq!(calls[0], "stress cpu --json --seconds 0 --per-core --core-seconds 10 --cores 0 --load light");
+    assert_eq!(calls[3], "stress cpu --json --seconds 0 --per-core --core-seconds 12 --cores 0 --load light", "the longer confirmation");
+    assert_eq!(calls[4], "stress cpu --json --seconds 0 --per-core --core-seconds 10 --cores 1 --load light");
     assert_eq!(calls[8], "stress cpu --json --seconds 30");
     // The result profile: a per-core value for every core, its all-core
     // check recorded as passed by the search; never the base, never kept
