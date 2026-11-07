@@ -187,7 +187,8 @@ Panel {
   // Data marks (sparklines, bars, slider fills) are a tinted accent so the
   // full accent stays for state: a toggle that is on, the active chip, the
   // primary button. Temperature is neutral and only urgent when hot.
-  readonly property color dataColor: Qt.tint(fg, Qt.rgba(accent.r, accent.g, accent.b, 0.55))
+  // Data marks (bars, chart lines) are neutral: the accent is for state only (DECISION LOG).
+  readonly property color dataColor: Qt.rgba(fg.r, fg.g, fg.b, 0.55)
   readonly property color clockColor: dataColor                      // clocks, the main series
   readonly property color tempColor: Qt.rgba(fg.r, fg.g, fg.b, 0.8)  // temperatures
   readonly property color powerColor: Qt.rgba(fg.r, fg.g, fg.b, 0.68) // live draw / use
