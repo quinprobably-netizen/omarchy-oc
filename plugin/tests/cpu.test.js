@@ -76,9 +76,9 @@ test("editStrip: the active profile, where an edit goes, and its verdict; built-
   assert.deepEqual(C.editStrip(status, "untested", words), { active: "untested", target: "untested", fork: false, verdict: "", state: "" }, "a safe profile carries no test words")
   assert.deepEqual(C.editStrip(status, "bad", words), { active: "bad", target: "bad", fork: false, verdict: "test failed 2 min ago", state: "fail" })
   assert.deepEqual(C.editStrip(status, "fresh", words), { active: "fresh", target: "fresh", fork: false, verdict: "not kept yet", state: "" })
-  // Passed but not risky: no Keep window, so not "kept".
+  // Passed but not risky: a safe profile carries no test words.
   const tested = { ...status, profiles: [{ name: "t", builtin: false, risky: false, cpu_test: { passed: true, time: now - 30 } }] }
-  assert.equal(C.editStrip(tested, "t", words).verdict, "tested 30 s ago")
+  assert.equal(C.editStrip(tested, "t", words).verdict, "")
   const kept = { ...status, profiles: [{ name: "k", builtin: false, risky: true, confirmed: true }] }
   assert.equal(C.editStrip(kept, "k", words).verdict, "kept, not tested")
   assert.equal(C.editStrip(status, "nope", words), null)
