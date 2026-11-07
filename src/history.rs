@@ -4,10 +4,16 @@
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
-pub const SERIES: [&str; 15] = [
+pub const SERIES: [&str; 17] = [
     "cpu_mhz", "cpu_mhz_max", "cpu_util", "cpu_temp", "cpu_w", "ppt_w", "gpu_mhz", "gpu_temp", "gpu_vram_temp", "gpu_w", "gpu_busy",
-    "gpu_fan", "mem_used_pct", "fan_cpu", "vram_used_pct",
+    "gpu_fan", "mem_used_pct", "fan_cpu", "vram_used_pct", "cpu_mhz_fast", "cpu_mhz_dense",
 ];
+
+/// Series [`History::tail`] leaves out when the window holds no value, so
+/// the panel can tell "this daemon has no such series here" (the per-tier
+/// clocks on a CPU with a single core type) from a gap. The CSV keeps
+/// every column.
+pub const SPARSE: [&str; 2] = ["cpu_mhz_fast", "cpu_mhz_dense"];
 
 /// Max, min and mean of one series over a window.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,13 +86,17 @@ impl History {
         self.rows.iter().filter(|(t, _)| *t >= from).find(|(_, v)| v[i].is_some_and(|x| pred(x as f64))).map(|(t, _)| *t)
     }
 
-    /// The last `n` samples as {"t": [...], "series": {name: [...]}}.
+    /// The last `n` samples as {"t": [...], "series": {name: [...]}}; a
+    /// [`SPARSE`] series without a value in them is left out.
     pub fn tail(&self, n: usize) -> Value {
         let start = self.rows.len().saturating_sub(n);
         let rows: Vec<_> = self.rows.iter().skip(start).collect();
         let t: Vec<f64> = rows.iter().map(|r| (r.0 * 10.0).round() / 10.0).collect();
         let mut series = serde_json::Map::new();
         for (i, name) in SERIES.iter().enumerate() {
+            if SPARSE.contains(name) && rows.iter().all(|r| r.1[i].is_none()) {
+                continue;
+            }
             let v: Vec<Value> = rows.iter().map(|r| r.1[i].map(|x| json!((x * 10.0).round() / 10.0)).unwrap_or(Value::Null)).collect();
             series.insert(name.to_string(), Value::Array(v));
         }
@@ -185,6 +195,35 @@ mod tests {
         let csv = h.csv(None);
         assert!(csv.starts_with("time,cpu_mhz,"));
         assert_eq!(csv.lines().count(), 4);
+    }
+
+    #[test]
+    fn tier_clock_series() {
+        let col = |n: &str| SERIES.iter().position(|s| *s == n).unwrap();
+        let mut h = History::new(10);
+        // A CPU with one core type: no tier clocks, so no tier series (the
+        // panel falls back to its own recording); the CSV keeps the columns.
+        for i in 0..3 {
+            let mut v = [None; SERIES.len()];
+            v[col("cpu_mhz")] = Some(3000.0);
+            h.push(i as f64, v);
+        }
+        let t = h.tail(3);
+        assert!(t["series"].get("cpu_mhz_fast").is_none() && t["series"].get("cpu_mhz_dense").is_none(), "{t}");
+        assert_eq!(t["series"]["gpu_temp"], json!([null, null, null]), "only the sparse series are left out");
+        assert!(h.csv(None).lines().next().unwrap().ends_with(",cpu_mhz_fast,cpu_mhz_dense"));
+        // A hybrid CPU: both series, a gap where a tick had no clock.
+        for (i, f) in [(3, Some(5087.0)), (4, None), (5, Some(5101.0))] {
+            let mut v = [None; SERIES.len()];
+            v[col("cpu_mhz_fast")] = f;
+            v[col("cpu_mhz_dense")] = f.map(|x| x - 1400.0);
+            h.push(i as f64, v);
+        }
+        let t = h.tail(4);
+        assert_eq!(t["series"]["cpu_mhz_fast"], json!([null, 5087.0, null, 5101.0]));
+        assert_eq!(t["series"]["cpu_mhz_dense"], json!([null, 3687.0, null, 3701.0]));
+        assert!(h.tail(3).to_string().contains("cpu_mhz_fast") && h.tail(1).to_string().contains("cpu_mhz_fast"));
+        assert!(!h.tail(0).to_string().contains("cpu_mhz_fast"));
     }
 
     #[test]

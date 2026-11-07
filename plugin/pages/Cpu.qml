@@ -107,7 +107,8 @@ Column {
   })
   readonly property var bestCores: Model.bestCores(st)
 
-  // ---- the chart's tier clocks, recorded per status (lib/live.js) ----
+  // ---- the chart's tier clocks: the daemon's cpu_mhz_fast / cpu_mhz_dense
+  // history, else (an older daemon) recorded per status (lib/live.js) ----
   readonly property var historyTimes: st && st.history && st.history.t ? st.history.t : []
   function recordTiers() {
     if (!st) return

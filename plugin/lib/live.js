@@ -5,10 +5,11 @@
 // loads this file under node with the pragma line stripped.)
 //
 //   tiers   each core tier's clock, one sample per status (st.time), for
-//           the CPU chart's Clock strip: the daemon's history has the
-//           all-core average and the fastest core, not a line per tier.
-//           The page records while it is open; the strip reads the last
-//           `n` seconds, a gap (NaN) where nothing was recorded.
+//           the CPU chart's Clock strip when the daemon's history has no
+//           cpu_mhz_fast / cpu_mhz_dense series (a daemon older than
+//           those series; also a CPU with one core type, where it omits
+//           them). The page records while it is open; the strip reads the
+//           last `n` seconds, a gap (NaN) where nothing was recorded.
 //   edit    the last edit made on a tuning page ("Max Zen 4 → 4800 MHz ·
 //           saved to Custom") with the daemon message it was made under,
 //           for the page's bottom slot (lib/cpu.js slotText).

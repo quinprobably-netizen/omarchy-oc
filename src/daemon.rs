@@ -734,6 +734,10 @@ impl Core {
             mem_pct,
             fan_cpu,
             vram_pct,
+            // Hybrid CPU only (empty map otherwise): the same smoothed tier
+            // clocks as the status's cpu.reading.tier_mhz.
+            c.tier_mhz.get("fast").copied(),
+            c.tier_mhz.get("dense").copied(),
         ];
         self.peaks.update(t, &vals);
         self.history.push(t, vals);

@@ -754,6 +754,41 @@ fn status_carries_throttle_latch_session_peaks_and_vram() {
     assert_eq!(st["health"]["recent_events"], json!([]));
 }
 
+#[test]
+fn history_carries_tier_clocks_on_a_hybrid_cpu() {
+    let cpu = "/sys/devices/system/cpu";
+    // The fake's two threads share one core type: no tier series.
+    let f = Fake::new("hist-uniform");
+    let mut c = f.core();
+    c.tick();
+    c.tick();
+    let st = c.status(5);
+    assert!(st["history"]["series"]["cpu_mhz"].is_array());
+    assert!(st["history"]["series"].get("cpu_mhz_fast").is_none(), "{}", st["history"]);
+    assert!(st["history"]["series"].get("cpu_mhz_dense").is_none());
+
+    // cpu1 a compact core (prefcore ranking well below cpu0's).
+    let f = Fake::new("hist-hybrid");
+    w(&f.root, &format!("{cpu}/cpu0/cpufreq/amd_pstate_prefcore_ranking"), "231");
+    w(&f.root, &format!("{cpu}/cpu1/cpufreq/amd_pstate_prefcore_ranking"), "150");
+    w(&f.root, &format!("{cpu}/cpu0/cpufreq/scaling_cur_freq"), "5000000");
+    w(&f.root, &format!("{cpu}/cpu1/cpufreq/scaling_cur_freq"), "3600000");
+    let mut c = f.core();
+    c.tick();
+    c.tick();
+    let st = c.status(5);
+    let n = st["history"]["t"].as_array().unwrap().len();
+    let fast = st["history"]["series"]["cpu_mhz_fast"].as_array().unwrap();
+    let dense = st["history"]["series"]["cpu_mhz_dense"].as_array().unwrap();
+    assert_eq!((fast.len(), dense.len()), (n, n), "one value per tick, like the other series");
+    // The newest sample is the status's own tier clock.
+    let tier = &st["cpu"]["reading"]["tier_mhz"];
+    assert_eq!(fast[n - 1], tier["fast"], "{}", st["history"]);
+    assert_eq!(dense[n - 1], tier["dense"]);
+    assert_eq!(fast[n - 1], json!(5000.0));
+    assert_eq!(dense[n - 1], json!(3600.0));
+}
+
 // ---- fans join the profile system ------------------------------------------
 
 /// A stand-in for omarchy-fand's control socket under the fake root: the
