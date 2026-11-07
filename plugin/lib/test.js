@@ -555,10 +555,9 @@ function profileCrashes(st, name) {
 // One recorded result as the page lists it. `coHint`: an all-core CPU
 // pass on a profile with Curve Optimizer set and no per-core pass
 // (perCoreUntested) says little about the per-core margins, so the page
-// points at the per-core test; the Results cell then reads its length
-// with no ✓ (`coUntested`, resultCell). On a CO profile `cell` names the
-// CPU run's kind ("all-core 2 min", "per-core 30 min"); else it is
-// `length`. `peaks`: peaksLine ("" for a result recorded without them).
+// points at the per-core test; the Results cell then says "all-core
+// only" after its ✓ and length (`coUntested`, resultCell). `cell` is the
+// length. `peaks`: peaksLine ("" for a result recorded without them).
 function resultRow(p, kind, r, now, labelFn) {
   var short = isShort(r.seconds)
   var passed = r.passed === true
@@ -583,8 +582,8 @@ function resultRow(p, kind, r, now, labelFn) {
     // (not when the per-core run kept apart failed: "untested" would be wrong)
     coHint: untested && !(p.cpu_per_core_test && p.cpu_per_core_test.passed === false),
     coUntested: untested,
-    // The cell is the length alone: its column is narrow, and the missing
-    // ✓ (resultCell) plus the "per-core untested" hint say an all-core run.
+    // The cell's figure, the length ("short" / "all-core only" follow it
+    // as words: resultCell).
     cell: fmtLength(r.seconds),
     peaks: peaksLine(pk, kind),
     peakPart: peaksParts(pk, kind).peak,
@@ -710,59 +709,73 @@ function resultsTable(st, active, labelFn) {
 }
 
 // The headline of a run that just ended, in the Results' verdict form:
-// "✓ 30 min", "✗ 2 min · 3 errors", "Stopped at 1:10", plus "· not
-// recorded" when the daemon kept no result. `done` is testView's done;
-// `seconds` the planned length (a pass ran all of it), `elapsed` how far
-// the run got (testView's elapsed; null unknown). `words`: {errors: n =>
-// "%1 errors" form, unrecorded: "not recorded", stopped: "Stopped at %1"}.
-// {state: "pass" | "fail" | "stopped" | "", glyph: "✓" | "✗" | "", text,
-// errors ("3 errors" or ""), note ("not recorded" or "")}: the page draws
-// the glyph in okColor / urgent, the text in fg, the errors urgent.
+// "✓ 30 min", "✓ 2 min short", "✗ 2 min · 3 errors", "Stopped at 1:10",
+// plus "· not recorded" when the daemon kept no result. `done` is
+// testView's done; `seconds` the planned length (a pass ran all of it),
+// `elapsed` how far the run got (testView's elapsed; null unknown).
+// `words`: {errors: n => "%1 errors" form, unrecorded: "not recorded",
+// stopped: "Stopped at %1", short: "short"}. {state: "pass" | "fail" |
+// "stopped" | "", glyph: "✓" | "✗" | "", text, short (the dim word after
+// a pass under SHORT_SECONDS, else ""), errors ("3 errors" or ""), note
+// ("not recorded" or "")}: the page draws the glyph in okColor / urgent,
+// the text in fg, `short` dim, the errors urgent.
 //
-// As in Results (resultCell), the ✓ is for a pass of SHORT_SECONDS or
-// more: a shorter pass reads its length and `words.clean` ("2 min · no
-// errors"), no glyph.
+// As in Results (resultCell), every pass reads its ✓ and its length; a
+// shorter one adds the visible dim word.
 function doneHeadline(done, seconds, elapsed, words) {
   var w = words || {}
-  if (!done) return { state: "", glyph: "", text: "", errors: "", note: "" }
+  if (!done) return { state: "", glyph: "", text: "", short: "", errors: "", note: "" }
   var errs = num(done.errors) || 0
   var t = num(elapsed), planned = num(seconds)
   var ran = done.passed && planned !== null ? planned : t !== null ? t : planned
-  var verified = !!done.passed && ran !== null && !isShort(ran)
+  var passed = !done.interrupted && !!done.passed
   var out = {
     state: done.interrupted ? "stopped" : done.passed ? "pass" : "fail",
-    glyph: done.interrupted ? "" : done.passed ? (verified ? "✓" : "") : "✗",
+    glyph: done.interrupted ? "" : done.passed ? "✓" : "✗",
     text: "",
+    short: passed && (ran === null || isShort(ran)) ? String(w.short || "short") : "",
     errors: errs > 0 && typeof w.errors === "function" ? String(w.errors(errs)).replace("%1", String(errs)) : "",
     note: done.recorded ? "" : String(w.unrecorded || "")
   }
   if (done.interrupted) out.text = String(w.stopped || "Stopped at %1").replace("%1", t !== null ? fmtClock(t) : "").replace(/\s+$/, "").replace(/ at$/, "")
-  else out.text = fmtLength(ran) + (done.passed && !verified && w.clean ? " · " + w.clean : "")
+  else out.text = fmtLength(ran)
   return out
 }
 
-// One Results cell (a resultRow, or null): {glyph, text, tone, tip}.
-//   "✓ 30 min"  tone "ok": a pass of SHORT_SECONDS or more, bright
-//   "✓ 2 min"   tone "short": a shorter pass, dimmed, `tip` words.short
-//               ("short (< 30 min)")
-//   "2 min"     tone "short": an all-core pass on a Curve Optimizer profile
-//               no per-core run passed on (`coUntested`): no ✓, `tip`
-//               words.percore ("all-core only · per-core untested")
-//   "✗ 3 errors" / "✗ 2 min" (the watchdog stepped in)   tone "urgent"
-//   "—"         tone "short": no result for that part
-// `words` {errors(n): the "%1 errors" form, short, percore}.
+// One Results cell (a resultRow, or null): {glyph, text, note, tone, tip}.
+// Every pass reads the same way, its ✓ and its length; what limits it
+// follows as dim words (`note`), visible, never tooltip-only:
+//   "✓ 30 min"                       a pass of SHORT_SECONDS or more
+//   "✓ 2 min short"                  a shorter one (words.short)
+//   "✓ 40 min all-core only"         an all-core pass on a Curve Optimizer
+//                                    profile no per-core run passed on
+//                                    (`coUntested`, words.allcore)
+//   "✓ 2 min short · all-core only"  both
+//   "✗ 3 errors" / "✗ 2 min"         a failure (the watchdog stepped in)
+//   "—"                              no result for that part
+// `tone`: "ok" a pass, "urgent" a failure, "none" no result. `tip` says
+// what the words mean (words.shortTip, words.percore; one a line).
+// `words` {errors(n): the "%1 errors" form, short, shortTip, allcore,
+// percore}.
 function resultCell(r, words) {
   var w = words || {}
-  if (!r) return { glyph: "", text: "\u2014", tone: "short", tip: "" }
+  if (!r) return { glyph: "", text: "—", note: "", tone: "none", tip: "" }
   var len = r.cell || r.length || ""
   if (!r.passed) {
     var n = num(r.errors) || 0
     var errs = n > 0 && typeof w.errors === "function" ? String(w.errors(n)).replace("%1", String(n)) : ""
-    return { glyph: "✗", text: errs || len, tone: "urgent", tip: "" }
+    return { glyph: "✗", text: errs || len, note: "", tone: "urgent", tip: "" }
   }
-  if (r.coUntested) return { glyph: "", text: len || "\u2014", tone: "short", tip: String(w.percore || "") }
-  var long = num(r.seconds) !== null && !isShort(r.seconds)
-  return { glyph: "✓", text: len, tone: long ? "ok" : "short", tip: long ? "" : String(w.short || "") }
+  var notes = [], tips = []
+  if (!(num(r.seconds) !== null && !isShort(r.seconds))) {
+    notes.push(String(w.short || "short"))
+    if (w.shortTip) tips.push(String(w.shortTip))
+  }
+  if (r.coUntested) {
+    notes.push(String(w.allcore || "all-core only"))
+    if (w.percore) tips.push(String(w.percore))
+  }
+  return { glyph: "✓", text: len, note: notes.join(" · "), tone: "ok", tip: tips.join("\n") }
 }
 
 // What the memory test will cover if started now, as the daemon sizes it

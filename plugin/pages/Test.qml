@@ -31,14 +31,17 @@ import "../components"
 //              "optimize"): the daemon's Curve Optimizer search in the
 //              card's place (components/OptimizeCard.qml); it takes the
 //              tab over while it runs or waits.
-//   read       Results: one line per risky profile with its CPU and GPU
-//              verdict ("✓ 40 min" bright for a pass of 30 min or more,
-//              "✓ 2 min" dimmed for a shorter one, "short (< 30 min)" its
-//              tooltip, "✗ 3 errors" urgent, "—" for none; a profile with
-//              no run reads only "untested"), the active profile first (in
-//              the semibold; the header names it) with what its last run
-//              measured. Only risky profiles carry test words, so a safe
-//              one is not listed (unless a run on it failed); the memory
+//   read       Results · risky profiles: Profile | CPU | GPU | last run, one
+//              line per risky profile; every pass its ✓ and length ("✓ 40
+//              min"), then dim words for what limits it ("✓ 2 min short",
+//              "✓ 2 min short · all-core only" for a Curve Optimizer
+//              profile's all-core pass), "✗ 3 errors" urgent, "—" for none;
+//              a profile with no run reads only "untested". The active
+//              profile first (in the semibold; the header names it) with
+//              what its last run measured. Only risky profiles carry test
+//              words, so a safe one is not listed (unless a run on it
+//              failed) and the header says "Perf is safe — no test
+//              needed" in place of "On Perf"; the memory
 //              verdict is the machine's, on the Memory page and Home. Each
 //              profile keeps one result per part, so this is the whole
 //              record (no separate history).
@@ -143,6 +146,8 @@ Column {
   readonly property string shownProfileLabel: Model.plain(Model.profileLabel(shownProfile))
   // Results: a line per risky profile, the active one first.
   readonly property var results: T.resultsTable(st, root.active, Model.profileLabel)
+  // The active profile has a Results line (risky, or a run on it failed).
+  readonly property bool activeListed: results.some(function(r) { return r.active })
   // The active profile sets Curve Optimizer: the per-core test is the one
   // that checks it, so it is picked until the user picks another.
   readonly property bool hasCo: T.hasCo(tune)
@@ -234,7 +239,7 @@ Column {
     errors: function(n) { return strings.tn("test.errors", n) },
     unrecorded: strings.t("test.unrecorded"),
     stopped: strings.t("test.done.stopped"),
-    clean: strings.t("test.clean")
+    short: strings.t("test.results.short")
   })
   // What a memory run started now covers (the daemon's sizing), null when
   // the daemon would refuse it.
@@ -275,6 +280,8 @@ Column {
     var out = []
     if (view.done !== null) {
       out = Tokens.parts(d.text, "n", "f")
+      // "✓ 2 min short": the word dim, as in Results.
+      if (d.short !== "") out = out.concat([[d.short, "w"]])
       if (d.errors !== "") out = out.concat(sep, Tokens.parts(d.errors, "u", "u"))
       if (d.note !== "") out = out.concat(sep, [[d.note, "w"]])
       return out
@@ -334,53 +341,77 @@ Column {
     font.pixelSize: page.root.typeSmall
   }
 
-  // One Results cell (T.resultCell): "✓ 30 min" bright (the glyph in
-  // okColor) for a pass of 30 min or more; "✓ 2 min" dimmed for a shorter
-  // one, its tooltip "short (< 30 min)"; an all-core pass on a Curve
-  // Optimizer profile still per-core untested its length alone, dimmed,
-  // the tooltip saying so; "✗ 3 errors" / "✗ 2 min" in urgent for a
-  // failure; a dim "—" for none.
-  component ResultCell: Row {
+  // One Results cell (T.resultCell): every pass its ✓ (okColor) and its
+  // length in fg, then what limits it as visible dim words: "✓ 2 min
+  // short", "✓ 2 min short · all-core only" (a Curve Optimizer profile's
+  // all-core pass, per-core untested); the tooltip says what they mean.
+  // "✗ 3 errors" / "✗ 2 min" in urgent for a failure; a dim "—" for none.
+  // The words elide at the cell's width, never the figure.
+  component ResultCell: Item {
     id: cell
     property var result: null
     readonly property var shown: T.resultCell(result, {
       errors: function(n) { return page.strings.tn("test.errors", n) },
       short: page.strings.t("test.results.short"),
+      shortTip: page.strings.t("test.results.short.tip"),
+      allcore: page.strings.t("test.results.allcore"),
       percore: page.strings.t("test.results.percore")
     })
     readonly property bool failed: shown.tone === "urgent"
-    readonly property bool dimmed: shown.tone === "short"
-    spacing: Style.space(5)
+    readonly property bool none: shown.tone === "none"
+    implicitWidth: cellRow.implicitWidth
+    implicitHeight: cellRow.implicitHeight
     HoverHandler { id: cellHover }
     Controls.ToolTip.visible: cellHover.hovered && cell.shown.tip !== ""
     Controls.ToolTip.delay: 400
     Controls.ToolTip.text: cell.shown.tip
-    Text {
-      visible: cell.shown.glyph !== ""
-      anchors.baseline: lengthText.baseline
-      textFormat: Text.PlainText
-      text: cell.shown.glyph
-      color: cell.failed ? page.urgent : cell.dimmed ? page.dim : page.okColor
-      font.family: page.sans
-      font.pixelSize: page.root.typeBody
-    }
-    Segments {
-      id: lengthText
-      root: page.root
-      parts: Tokens.parts(cell.shown.text, cell.failed ? "u" : "n", cell.failed ? "u" : "f")
-      wordColor: cell.failed ? page.urgent : cell.dimmed ? page.dim : page.fg
-      numberColor: cell.dimmed ? page.dim : page.fg
+    Row {
+      id: cellRow
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(5)
+      Text {
+        id: glyphText
+        visible: cell.shown.glyph !== ""
+        anchors.baseline: lengthText.baseline
+        textFormat: Text.PlainText
+        text: cell.shown.glyph
+        color: cell.failed ? page.urgent : page.okColor
+        font.family: page.sans
+        font.pixelSize: page.root.typeBody
+      }
+      Segments {
+        id: lengthText
+        root: page.root
+        parts: Tokens.parts(cell.shown.text, cell.failed ? "u" : "n", cell.failed ? "u" : "f")
+        wordColor: cell.failed ? page.urgent : cell.none ? page.dim : page.fg
+        numberColor: page.fg
+      }
+      Text {
+        visible: cell.shown.note !== ""
+        width: Math.max(0, Math.min(implicitWidth, cell.width - lengthText.width - (glyphText.visible ? glyphText.width + cellRow.spacing : 0) - cellRow.spacing))
+        anchors.baseline: lengthText.baseline
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: cell.shown.note
+        color: page.dim
+        font.family: page.sans
+        font.pixelSize: page.root.typeSmall
+      }
     }
   }
 
   // ---- header ----
-  // The caption names the profile ("On co-test"); while a test runs the
-  // corner figure is the elapsed clock.
+  // The caption names the profile a test runs on ("On co-test") when it is
+  // one Results lists (risky, or a run on it failed) or a test runs; a safe
+  // active profile says so instead ("Perf is safe — no test needed"). While
+  // a test runs the corner figure is the elapsed clock.
   PageHeader {
     root: page.root
     width: parent.width
     title: page.strings.t("test.title")
-    caption: page.st ? page.strings.t("test.profile").arg(page.shownProfileLabel) : page.strings.t("overview.offline")
+    caption: !page.st ? page.strings.t("overview.offline")
+      : page.running || page.activeListed ? page.strings.t("test.profile").arg(page.shownProfileLabel)
+      : page.strings.t("test.safe").arg(page.shownProfileLabel)
     value: page.st && page.running ? T.fmtClock(page.elapsed) : ""
     valueLabel: page.running ? page.strings.t("test.elapsed") : ""
   }
@@ -731,46 +762,43 @@ Column {
   // ---- results: a verdict per profile ----
   Item { visible: page.alive && !page.running; width: 1; height: Style.space(18) }
 
-  Item {
-    id: resultsHead
+  // "Results · risky profiles" as Home labels its sections ("CPU",
+  // "Memory"): the small sans a shade under fg, so it heads the table
+  // instead of reading as one more profile row.
+  Text {
     visible: page.alive && !page.running
     width: parent.width
-    implicitHeight: Style.space(30)
-    readonly property real cpuX: Math.round(width * 0.36)
-    readonly property real gpuX: Math.round(width * 0.62)
+    bottomPadding: Style.space(6)
+    textFormat: Text.PlainText
+    text: page.strings.t("test.results")
+    color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.8)
+    font.family: page.sans
+    font.pixelSize: page.root.typeSmall
+  }
+
+  // The column names, dim: Profile · CPU · GPU · last run (right-aligned
+  // over the ages). The CPU column is the wide one: its cell may carry
+  // "short · all-core only" after the figure.
+  Item {
+    id: resultsHead
+    visible: page.alive && !page.running && page.results.length > 0
+    width: parent.width
+    implicitHeight: Style.space(24)
+    readonly property real cpuX: Math.round(width * 0.22)
+    readonly property real gpuX: Math.round(width * 0.67)
     // A result cell's width: to the next column, less a gap.
-    readonly property real colWidth: gpuX - cpuX - Style.space(6)
-    // "Results" as Home labels its sections ("CPU", "Memory"): the small
-    // sans a shade under fg, so it heads the table instead of reading as
-    // one more profile row; the column names dim beside it.
-    Text {
+    readonly property real colWidth: gpuX - cpuX - Style.space(8)
+    component ColumnName: Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: page.strings.t("test.results")
-      color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.8)
-      font.family: page.sans
-      font.pixelSize: page.root.typeSmall
-    }
-    Text {
-      visible: page.results.length > 0
-      x: resultsHead.cpuX
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: page.strings.t("test.results.cpu")
       color: page.dim
       font.family: page.sans
       font.pixelSize: page.root.typeSmall
     }
-    Text {
-      visible: page.results.length > 0
-      x: resultsHead.gpuX
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: page.strings.t("test.results.gpu")
-      color: page.dim
-      font.family: page.sans
-      font.pixelSize: page.root.typeSmall
-    }
+    ColumnName { text: page.strings.t("test.results.profile") }
+    ColumnName { x: resultsHead.cpuX; text: page.strings.t("test.results.cpu") }
+    ColumnName { x: resultsHead.gpuX; text: page.strings.t("test.results.gpu") }
+    ColumnName { anchors.right: parent.right; text: page.strings.t("test.results.last") }
   }
 
   Note {
@@ -868,8 +896,8 @@ Column {
                 var lines = T.resultLines(lastRun.modelData.detail, lastRun.modelData.peakPart, lastRun.modelData.clockPart,
                   function(s) { return captionMetrics.advanceWidth(s) }, width - Style.space(40))
                 if (!lines.length) return ""
+                // ("short" is the Results cell's word, above it.)
                 return page.strings.t("test.last." + lastRun.modelData.kind) + " · " + lines.join(" · ")
-                  + (lastRun.modelData.short ? " · " + page.strings.t("test.short.word") : "")
               }
             }
             Note {

@@ -1806,34 +1806,79 @@ test("Home's state sentence: '<profile> active', kept or reverting, its test, th
   assert.deepEqual(M.homeState({ ...status, active: "gone" }, t), { parts: [] })
 })
 
-test("Home's Stability test line: the active profile's test state in a few words", () => {
-  const text = st => M.homeTestSummary(st).parts.map(p => p[0]).join(" ")
-  assert.deepEqual(M.homeTestSummary(status), { parts: [], tip: "", state: "none" }, "a safe profile: no test words")
+test("activeTestSummary: the active profile's test state in a few words (homeState's sentence)", () => {
+  const text = st => M.activeTestSummary(st).parts.map(p => p[0]).join(" ")
+  assert.deepEqual(M.activeTestSummary(status), { parts: [], tip: "", state: "none" }, "a safe profile: no test words")
   assert.equal(text({ ...status, active: "max" }), "Max untested")
-  assert.equal(M.homeTestSummary({ ...status, active: "max" }).state, "untested")
+  assert.equal(M.activeTestSummary({ ...status, active: "max" }).state, "untested")
   const co = { name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } },
     cpu_test: { passed: true, errors: 0, seconds: 120, time: 1000 - 7200 }, gpu_test: { passed: true, errors: 0, seconds: 60, time: 1000 - 7200 } }
   const st = { ...status, active: "co-test", profiles: [...status.profiles, co] }
   assert.equal(text(st), "co-test per-core untested")
-  assert.equal(M.homeTestSummary(st).tip, "co-test passed CPU 2 min and GPU 1 min · 2 h ago\nPer-core untested")
+  assert.equal(M.activeTestSummary(st).tip, "co-test passed CPU 2 min and GPU 1 min · 2 h ago\nPer-core untested")
   const maxT = { ...status.profiles.find(p => p.name === "max"), crashes: 0, cpu_test: { passed: true, errors: 0, seconds: 1800, time: 1000 - 7200 } }
   const tested = { ...status, active: "max", profiles: status.profiles.map(p => p.name === "max" ? maxT : p) }
   assert.equal(text(tested), "Max ✓ 30 min · 2 h ago")
-  assert.deepEqual(M.homeTestSummary(tested).parts.slice(2, 4), [["30", "n"], ["min", "w"]], "figures mono, words sans")
+  assert.deepEqual(M.activeTestSummary(tested).parts.slice(2, 4), [["30", "n"], ["min", "w"]], "figures mono, words sans")
   const perfT = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? { ...p, cpu_test: maxT.cpu_test } : p) }
-  assert.deepEqual(M.homeTestSummary(perfT).parts, [], "a safe profile's pass: no test words")
+  assert.deepEqual(M.activeTestSummary(perfT).parts, [], "a safe profile's pass: no test words")
   const perfF = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? { ...p, cpu_test: { ...maxT.cpu_test, passed: false, errors: 1 } } : p) }
   assert.equal(text(perfF), "Perf ✗ CPU failed · 2 h ago", "a failure is a fault, on any profile")
   const failed = { ...st, profiles: [{ ...co, cpu_test: { ...co.cpu_test, passed: false, errors: 3 } }] }
   assert.equal(text(failed), "co-test ✗ CPU failed · 2 h ago")
-  assert.equal(M.homeTestSummary(failed).parts[1][1], "u", "a failure in urgent")
-  assert.equal(M.homeTestSummary(failed).state, "fail")
+  assert.equal(M.activeTestSummary(failed).parts[1][1], "u", "a failure in urgent")
+  assert.equal(M.activeTestSummary(failed).state, "fail")
   const custom = { ...status, active: "custom", profiles: [{ name: "custom", builtin: false, risky: true, tune: { smu: { fast_w: 95 } } }] }
   assert.equal(text(custom), "Custom untested", "the panel's own fork profile reads Custom")
-  assert.deepEqual(M.homeTestSummary({ ...custom, profiles: [{ name: "custom", builtin: false, risky: false, tune: {} }] }).parts, [], "Custom with no risky values: nothing")
-  assert.deepEqual(M.homeTestSummary(null), { parts: [], tip: "", state: "none" })
+  assert.deepEqual(M.activeTestSummary({ ...custom, profiles: [{ name: "custom", builtin: false, risky: false, tune: {} }] }).parts, [], "Custom with no risky values: nothing")
+  assert.deepEqual(M.activeTestSummary(null), { parts: [], tip: "", state: "none" })
   assert.deepEqual(M.figureParts("2 h ago", "w"), [["2", "n"], ["h ago", "w"]])
   assert.deepEqual(M.figureParts("just now", "w"), [["just now", "w"]])
+})
+
+test("Home's Stability test line: the last result, on whichever profile, in a few words", () => {
+  const text = st => M.homeTestSummary(st).parts.map(p => p[0]).join(" ")
+  const now = status.time
+  assert.deepEqual(M.homeTestSummary(status), { parts: [], tip: "", state: "none" }, "nothing on record, a safe profile active: no line")
+  // The live record: Perf active (safe), co-test (CO all −5) passed an all-core 2 min and a GPU 1 min run 21 h ago.
+  const co = { name: "co-test", builtin: false, risky: true, confirmed: true, tune: { smu: { co_all: -5 } },
+    cpu_test: { passed: true, errors: 0, seconds: 120.3, time: now - 21 * 3600 - 80 }, gpu_test: { passed: true, errors: 0, seconds: 60.06, time: now - 21 * 3600 } }
+  const live = { ...status, profiles: [...status.profiles, co] }
+  assert.equal(live.active, "performance")
+  assert.equal(text(live), "co-test ✓ GPU 1 min short · 21 h ago", "the newest run, though another profile is active")
+  assert.deepEqual(M.homeTestSummary(live).parts.slice(0, 5), [["co-test", "w"], ["✓", "f"], ["GPU", "w"], ["1", "n"], ["min", "w"]], "figures mono, words sans")
+  assert.equal(M.homeTestSummary(live).state, "pass")
+  assert.equal(M.homeTestSummary(live).tip, "co-test passed CPU 2 min and GPU 1 min · 21 h ago\nPer-core untested", "the tooltip is the full record")
+  // The CPU run newest: a CO profile's says which run it was.
+  const cpuLast = { ...live, profiles: [...status.profiles, { ...co, gpu_test: { ...co.gpu_test, time: now - 30 * 3600 } }] }
+  assert.equal(text(cpuLast), "co-test ✓ all-core 2 min short · 21 h ago")
+  const pc = { ...co, cpu_test: { ...co.cpu_test, kind: "cpu-per-core", seconds: 3600, time: now - 7200 } }
+  assert.equal(text({ ...live, profiles: [...status.profiles, pc] }), "co-test ✓ per-core 1 h · 2 h ago", "30 min or more: no 'short'")
+  // The active profile, when it carries test words, over a newer run elsewhere.
+  assert.equal(text({ ...live, active: "max" }), "Max untested")
+  assert.equal(M.homeTestSummary({ ...live, active: "max" }).state, "untested")
+  const maxT = { ...status.profiles.find(p => p.name === "max"), cpu_test: { passed: true, errors: 0, seconds: 2400, time: now - 3 * 86400 } }
+  const withMax = { ...live, active: "max", profiles: [...status.profiles.map(p => p.name === "max" ? maxT : p), co] }
+  assert.equal(text(withMax), "Max ✓ CPU 40 min · 3 d ago")
+  assert.equal(text({ ...withMax, active: "performance" }), "co-test ✓ GPU 1 min short · 21 h ago", "else the newest run of any")
+  // A failure wins over the profile's passes, in urgent.
+  const failed = { ...live, profiles: [...status.profiles, { ...co, cpu_test: { ...co.cpu_test, passed: false, errors: 3 } }] }
+  assert.equal(text(failed), "co-test ✗ all-core failed · 21 h ago")
+  assert.equal(M.homeTestSummary(failed).parts[1][1], "u", "a failure in urgent")
+  assert.equal(M.homeTestSummary(failed).state, "fail")
+  const gpuFail = { ...withMax, profiles: withMax.profiles.map(p => p.name === "max" ? { ...p, gpu_test: { passed: false, errors: 2, seconds: 600, time: now - 2 * 86400 } } : p) }
+  assert.equal(text(gpuFail), "Max ✗ GPU failed · 2 d ago")
+  // Only profiles with test words: a safe profile's pass never shows; its failure does.
+  const perfPass = { ...status, profiles: status.profiles.map(p => p.name === "performance" ? { ...p, cpu_test: maxT.cpu_test } : p) }
+  assert.deepEqual(M.homeTestSummary(perfPass).parts, [], "a safe profile's pass: no test words")
+  const balFail = { ...status, profiles: status.profiles.map(p => p.name === "balanced" ? { ...p, cpu_test: { ...maxT.cpu_test, passed: false, errors: 1 } } : p) }
+  assert.equal(text(balFail), "Balanced ✗ CPU failed · 3 d ago", "a failure is a fault, on any profile")
+  // Unknown length or age: "short", no age.
+  const odd = { ...live, profiles: [...status.profiles, { ...co, cpu_test: null, gpu_test: { passed: true, errors: 0, seconds: null, time: null } }] }
+  assert.equal(text(odd), "co-test ✓ GPU short")
+  assert.equal(text({ ...status, active: "custom", profiles: [{ name: "custom", builtin: false, risky: true, tune: { smu: { fast_w: 95 } } }] }), "Custom untested",
+    "the panel's own fork profile reads Custom")
+  assert.deepEqual(M.homeTestSummary(null), { parts: [], tip: "", state: "none" })
 })
 
 test("profile tiles say what a profile does, in the owner's terms, from its tune", () => {

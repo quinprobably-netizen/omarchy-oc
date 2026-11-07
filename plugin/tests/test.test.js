@@ -358,7 +358,7 @@ test("profileResults: the profile's CPU then GPU result, tagged short, with the 
   assert.equal(noCo[0].short, true)
 })
 
-test("Results on a CO profile: the CPU run's kind, an all-core pass without ✓ until a per-core run passed", () => {
+test("Results on a CO profile: an all-core pass says 'all-core only' until a per-core run passed", () => {
   const [cpu, gpu] = T.profileResults(resultsStatus, "co-test")
   assert.deepEqual([cpu.cell, cpu.coUntested, cpu.coHint], ["2 min", true, true])
   assert.deepEqual([gpu.cell, gpu.coUntested, gpu.coHint], ["1 min", false, false], "a GPU run is just its length")
@@ -383,14 +383,15 @@ test("Results on a CO profile: the CPU run's kind, an all-core pass without ✓ 
   // No CO: the plain length, never dim.
   const noCo = T.profileResults({ time: 1, profiles: [{ name: "p", tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")[0]
   assert.deepEqual([noCo.cell, noCo.coUntested], ["2 min", false])
-  // The page wires it through resultCell: a short pass dimmed, with its tooltip.
+  // The page wires it through resultCell: every pass its ✓, the limits as visible words.
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
   assert.match(page, /T\.resultCell\(result,/)
   assert.match(page, /t\("test\.results\.short"\)/)
-  assert.deepEqual(T.resultCell(cpu, { percore: "all-core only" }), { glyph: "", text: "2 min", tone: "short", tip: "all-core only" },
-    "an all-core pass on a CO profile: no ✓, dimmed, the tooltip says why")
-  assert.deepEqual(T.resultCell(r), { glyph: "✓", text: "30 min", tone: "ok", tip: "" })
-  assert.deepEqual(T.resultCell(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0]).glyph, "",
+  assert.deepEqual(T.resultCell(cpu, { allcore: "all-core only", percore: "per-core untested" }),
+    { glyph: "✓", text: "2 min", note: "short · all-core only", tone: "ok", tip: "per-core untested" },
+    "an all-core pass on a CO profile: ✓ as any pass, the words say why it is not enough")
+  assert.deepEqual(T.resultCell(r), { glyph: "✓", text: "30 min", note: "", tone: "ok", tip: "" })
+  assert.equal(T.resultCell(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0]).note, "all-core only",
     "a long all-core pass is still per-core untested")
 })
 
@@ -551,11 +552,11 @@ test("doneHeadline: an ended run in the Results' verdict form", () => {
     unrecorded: strings["test.unrecorded"], stopped: strings["test.done.stopped"]
   }
   assert.deepEqual(T.doneHeadline({ passed: true, errors: 0, interrupted: false, recorded: true }, 1800, 1801, words),
-    { state: "pass", glyph: "✓", text: "30 min", errors: "", note: "" })
+    { state: "pass", glyph: "✓", text: "30 min", short: "", errors: "", note: "" })
   assert.deepEqual(T.doneHeadline({ passed: false, errors: 3, interrupted: false, recorded: true }, 1800, 130, words),
-    { state: "fail", glyph: "✗", text: "2 min", errors: "3 errors", note: "" })
+    { state: "fail", glyph: "✗", text: "2 min", short: "", errors: "3 errors", note: "" })
   assert.deepEqual(T.doneHeadline({ passed: false, errors: 0, interrupted: true, recorded: false }, 1800, 70, words),
-    { state: "stopped", glyph: "", text: "Stopped at 1:10", errors: "", note: "not recorded" })
+    { state: "stopped", glyph: "", text: "Stopped at 1:10", short: "", errors: "", note: "not recorded" })
   assert.equal(T.doneHeadline({ passed: false, errors: 0, interrupted: true, recorded: true }, 1800, null, words).text, "Stopped")
   assert.equal(T.doneHeadline({ passed: true, errors: 0, interrupted: false, recorded: true }, null, 95, words).text, "2 min", "a CLI run: how long it ran")
   assert.equal(T.doneHeadline(null, 1800, 0, words).state, "")
@@ -567,7 +568,7 @@ test("testHistory carries the short flag (the Last-result card tags it; history 
   assert.deepEqual(h.map(r => [r.profile, r.kind, r.short]), [["co-test", "gpu", true], ["co-test", "cpu", true], ["max", "cpu", false]])
   assert.equal(h[1].label, "co-test · CPU 2 min")
   const strings = require("../i18n/en.json")
-  assert.equal(strings["test.short.word"], "short (<30 min)")
+  assert.equal(strings["test.short.word"], undefined, "the Results cell says 'short'; the last-run line no longer repeats it")
   assert.equal(T.fmtLength(T.SHORT_SECONDS), "30 min")
 })
 
