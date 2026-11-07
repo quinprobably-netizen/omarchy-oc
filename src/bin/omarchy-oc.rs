@@ -34,6 +34,8 @@ profiles
 
 automation
   omarchy-oc boot on|off              apply the chosen profile at boot (tested profiles only)
+  omarchy-oc base <profile>           choose the boot profile without applying it
+                                      (an apply by hand also chooses it)
   omarchy-oc auto on|off              switch profiles by running programs
   omarchy-oc rule add <matcher> <profile>   matcher: process:<glob> | steam-game | gamemode
   omarchy-oc rule del <n> | rules
@@ -754,6 +756,14 @@ fn main() {
         }
         "boot" => {
             call(json!({"cmd": "boot", "enabled": on_off(rest.first())}));
+        }
+        "base" => {
+            let p = rest.first().unwrap_or_else(|| die("base <profile>"));
+            let r = call(json!({"cmd": "base", "profile": p}));
+            println!("Boot profile: \"{p}\" (nothing applied now).");
+            if r["boot_ready"] == json!(false) {
+                println!("Not kept yet: it applies at boot only after `omarchy-oc apply {p}` and confirm.");
+            }
         }
         "auto" => {
             call(json!({"cmd": "auto", "enabled": on_off(rest.first())}));

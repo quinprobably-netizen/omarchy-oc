@@ -133,9 +133,10 @@ omarchy-oc rule add steam-game performance
 omarchy-oc rule add gamemode performance
 omarchy-oc rules | rule del <n>
 omarchy-oc boot on|off
+omarchy-oc base performance
 ```
 
-Matchers: `process:<glob>` (process name or executable basename, case-insensitive, `*` and `?`), `steam-game` (any running Steam game), `gamemode` (any process run under gamemoderun / libgamemode). Rules are checked every 2 s; the first match wins; when nothing matches the daemon goes back to the profile you chose. Rules never fire while settings are pending or a test runs. A rule pointing at an unkept overclock is blocked until you keep it by hand, and after the watchdog steps in the rule's profile stays blocked until the match changes. Apply at boot (on by default) applies your chosen profile when the daemon starts, subject to the crash guard above.
+Matchers: `process:<glob>` (process name or executable basename, case-insensitive, `*` and `?`), `steam-game` (any running Steam game), `gamemode` (any process run under gamemoderun / libgamemode). Rules are checked every 2 s; the first match wins; when nothing matches the daemon goes back to the profile you chose. Rules never fire while settings are pending or a test runs. A rule pointing at an unkept overclock is blocked until you keep it by hand, and after the watchdog steps in the rule's profile stays blocked until the match changes. Apply at boot (on by default) applies your chosen profile when the daemon starts, subject to the crash guard above. The chosen profile is the one you last applied by hand, or the one `omarchy-oc base <profile>` (the panel's "At boot, apply" picker) sets without applying anything.
 
 ## Monitoring and metrics
 
