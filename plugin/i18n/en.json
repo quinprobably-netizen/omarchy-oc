@@ -276,6 +276,8 @@
   "memory.loading": "Reading hardware details…",
   "memory.dimms.hint": "from SMBIOS",
   "memory.timings": "Timings and memory clock are set in BIOS (EXPO/XMP); they aren't read here.",
+  "memory.timings.source": "Read from the memory controller; set in BIOS (EXPO/XMP)",
+  "memory.timings.unknown": "UCLK and FCLK need the SMU power table, which this firmware doesn't let the daemon read",
   "memory.single": "Single channel: one DIMM runs at half the bandwidth of two",
   "memory.test.pass": "passed",
   "memory.test.fail": "failed",

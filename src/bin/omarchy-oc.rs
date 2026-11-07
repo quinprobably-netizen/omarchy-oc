@@ -15,6 +15,7 @@ const HELP: &str = "omarchy-oc: overclocking and tuning (CPU, SMU, GPU, memory, 
   omarchy-oc                          one-line summary
   omarchy-oc status [--json]          live readings and current settings
   omarchy-oc info [--json]            hardware details (CPU, GPU, DIMMs, board, firmware)
+  omarchy-oc timings [--json]         memory clock and primary timings (memory controller)
   omarchy-oc watch                    live monitor (Ctrl-C to quit)
 
 profiles
@@ -101,6 +102,15 @@ fn read_status() -> Value {
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_else(|| call(json!({"cmd": "status"})))
+}
+
+/// status `mem.timings` as the CLI prints it (umc.rs); nothing from a
+/// daemon too old to send it.
+fn timing_lines(t: &Value) -> Vec<String> {
+    if t.is_null() {
+        return Vec::new();
+    }
+    serde_json::from_value::<omarchy_oc::umc::Timings>(t.clone()).map(|v| omarchy_oc::umc::lines(&v)).unwrap_or_default()
 }
 
 fn f(v: &Value, d: usize) -> String {
@@ -221,6 +231,9 @@ fn show_status(st: &Value) {
     }
     let m = &st["mem"]["reading"];
     println!("\nmemory  {} %", f(&m["used_pct"], 0));
+    for l in timing_lines(&st["mem"]["timings"]) {
+        println!("  {l}");
+    }
     if let Some(ds) = m["dimm_temps"].as_array() {
         for d in ds {
             println!("  {} {} °C", s(&d["dimm"]), f(&d["temp"], 1));
@@ -674,6 +687,10 @@ fn main() {
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .unwrap_or_else(|| call(json!({"cmd": "info"})));
             println!("{}", serde_json::to_string_pretty(&info).unwrap_or_default());
+        }
+        "timings" => {
+            let t = read_status()["mem"]["timings"].clone();
+            if json_out { println!("{}", serde_json::to_string_pretty(&t).unwrap_or_default()) } else { timing_lines(&t).iter().for_each(|l| println!("{l}")) }
         }
         "watch" => watch(),
         "profiles" => profiles(&read_status()),
