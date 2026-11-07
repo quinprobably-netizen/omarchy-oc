@@ -46,8 +46,13 @@ Item {
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color stockColor: foreground
-  // The filled part of the track: a data colour, not the state accent.
-  property color fillColor: Qt.tint(foreground, Qt.rgba(accent.r, accent.g, accent.b, 0.55))
+  // The filled part of the track is a data mark: neutral (`markColor`, the
+  // foreground half strength), never a tint of the accent, which stays for
+  // state (a staged value) and the knob ring follows it. `fillColor` is
+  // kept for callers that still set it (pages pass root.dataColor) and is
+  // not drawn.
+  property color fillColor: markColor
+  readonly property color markColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.5)
   // A small "reset" link on the readout's second line while a value is
   // set; reset() asks the caller to hand the limit back to stock.
   property string resetText: ""
@@ -219,7 +224,7 @@ Item {
         width: parent.width * slider.frac(slider.hasValue ? slider.shownValue : slider.ghostValue)
         color: slider.stagedNow ? slider.accent
           : Model.num(slider.warnFrom) !== null && slider.hasValue && Number(slider.shownValue) > Number(slider.warnFrom) ? slider.warnColor
-          : slider.fillColor
+          : slider.markColor
         Behavior on width {
           enabled: !slider.dragging
           NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }

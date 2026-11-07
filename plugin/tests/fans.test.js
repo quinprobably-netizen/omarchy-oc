@@ -83,7 +83,8 @@ test("fans copy: no y axis title (the ticks end in %), the BIOS switch in words,
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
   const order = page.match(/readonly property var focusables: \[(.*)\]/)[1].split(",").map(s => s.trim())
   assert.deepEqual(order, ["fandCard", "presetTabs", "fanPicker", "retestStop", "curveSwitch", "curveEditor"], "Tab walks the page top to bottom: the curve sets, the fan picker (over the chart) and its re-test, the card's curve switch and points")
-  assert.match(page, /\.concat\(sensorsSection\.keys\(\[\]\)\)\s*\.concat\(\[calibrateButton, biosToggle\]\)/, "then Sensors, Calibrate and the BIOS switch")
+  assert.match(page, /\.concat\(smoothSection\.keys\(\[upStepper, downStepper, holdStepper\]\)\)\s*\.concat\(sensorsSection\.keys\(\[\]\)\)\s*\.concat\(\[calibrateButton, biosToggle\]\)/,
+    "then Smoothing and its steppers, Sensors, Calibrate and the BIOS switch")
 })
 
 test("profile options are short enough for one segmented row", () => {
@@ -589,10 +590,10 @@ test("the picker shows no 'follows' line: the picked fan's is the heading, every
 test("the live readout is the temperature the curve is read at, and what it commands there", () => {
   const tabs = F.curveTabs(abStatus)
   const cpu = F.findTab(tabs, "cpu:cpu"), gpu = F.findTab(tabs, "gpu:gpu")
-  assert.deepEqual(F.liveParts(abStatus, gpu), [["now", "h"], ["59", "n"], ["°C", "w"], ["→", "h"], ["20", "n"], ["%", "w"]], "now 59 °C → 20 %")
-  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 2), [["now", "h"], ["56", "n"]], "the held (smoothed) temperature, called now")
-  assert.equal(F.liveParts(abStatus, cpu)[4][0], "2", "the curve at 56 °C")
-  assert.equal(F.liveParts(abStatus, cpu, [[40, 50], [80, 50]])[4][0], "50", "a draft being dragged reads live")
+  assert.deepEqual(F.liveParts(abStatus, gpu), [["59", "n"], ["°C", "w"], ["→", "h"], ["20", "n"], ["%", "w"]], "59 °C → 20 %, at the dot: no 'now'")
+  assert.deepEqual(F.liveParts(abStatus, cpu).slice(0, 1), [["56", "n"]], "the held (smoothed) temperature")
+  assert.equal(F.liveParts(abStatus, cpu)[3][0], "2", "the curve at 56 °C")
+  assert.equal(F.liveParts(abStatus, cpu, [[40, 50], [80, 50]])[3][0], "50", "a draft being dragged reads live")
   const lost = { ...abStatus, sensors: abStatus.sensors.map(s => s.id === "cpu" ? { ...s, ok: false } : s) }
   assert.deepEqual(F.liveParts(lost, cpu), [], "a lost sensor: no readout")
   assert.deepEqual(F.liveParts(abStatus, null), [])
@@ -616,4 +617,136 @@ test("Sensors section: every sensor, the board's after fand's; the summary names
   assert.deepEqual(F.sensorSummary(hot), [["VRAM", "f"], ["106", "u"], ["°C", "u"]], "one at its critical temperature")
   assert.deepEqual(F.sensorSummary([]), [])
   assert.deepEqual(F.sensorList(null, null), [])
+})
+
+// ---- round 29: edit notice in the caption, picker duty, live label, smoothing, neutral marks ----
+
+test("caption: the edit notice joins the subtitle, as on the CPU and GPU pages", () => {
+  const strings = require("../i18n/en.json")
+  const words = { fork: strings["fans.caption.fork"], own: strings["fans.caption.own"], it: strings["fans.caption.it"], active: strings["fans.caption.active"] }
+  const perf = { fans: { profile: "performance" } }
+  const fork = { fork: true, active: "Perf", target: "Custom" }
+  assert.equal(F.caption({ ...status, profile: "performance" }, true, cs("performance", "curve", perf, "performance"), fork, words),
+    "Cool curve · from Perf · edits save as Custom", "the owner's example, one line")
+  assert.equal(F.caption(status, true, cs("balanced", "curve", perf, "performance"), fork, words),
+    "Normal curve · Perf active · edits save as Custom", "a preset the profile does not set names the active profile")
+  const mine = { fork: false, active: "co-test", target: "co-test" }
+  assert.equal(F.caption({ ...status, profile: "performance" }, true, cs("performance", "curve", perf, "co-test"), mine, words),
+    "Cool curve · from co-test · edits save to it", "the line already names it")
+  assert.equal(F.caption({ ...status, profile: "custom" }, true, cs("custom", "curve", { fans: { profile: "custom", curves: own } }, "custom"),
+    { fork: false, active: "Custom", target: "Custom" }, words), "Custom curve · hand-edited · edits save to it")
+  assert.equal(F.caption({ ...status, profile: "custom" }, true, cs("custom", "curve", perf, "performance"), fork, words),
+    "Edited curve · not in a profile · edits save as Custom")
+  assert.equal(F.caption({ ...status, profile: "custom" }, true, cs("custom", "curve", perf, "co-test"), mine, words),
+    "Edited curve · not in a profile · edits save to co-test")
+  assert.equal(F.caption({ ...status, mode: "auto" }, true, cs("balanced", "auto", perf, "performance"), fork, words), "BIOS control", "no curve runs: no notice")
+  assert.equal(F.caption({ ...status, profile: "performance", calibration: { kind: "calibrate" } }, true, cs("performance", "curve", perf, "performance"), fork, words),
+    "Cool curve · from Perf · edits save as Custom · calibrating", "the busy word last")
+  assert.equal(F.caption({ ...status, profile: "performance" }, true, cs("performance", "curve", perf, "performance"), fork), "Cool curve · from Perf · edits save as Custom", "English without words")
+  assert.equal(F.caption({ ...status, profile: "performance" }, true, cs("performance", "curve", perf, "performance"), { fork: true, active: "Perf", target: "<x>" }),
+    "Cool curve · from Perf · edits save as ‹x›", "neutralised")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  assert.ok(!/EditStrip \{/.test(page), "no boxed strip: the notice is the caption's")
+  assert.match(page, /caption: Fans\.caption\(page\.fst, page\.fansAlive, page\.curveState, page\.editView, page\.captionWords\)/)
+})
+
+test("fan picker: the picked fan reads rpm and commanded duty, marked like the selected tab; no 'shares' tint", () => {
+  const f = { rpm: 928.4, percent: 43.2, stalled: false }
+  assert.deepEqual(F.pickerParts(f, true), [["928", "n"], ["rpm", "w"], ["·", "h"], ["43", "n"], ["%", "w"]], "928 rpm · 43 %")
+  assert.deepEqual(F.pickerParts(f, false), [["928", "n"], ["rpm", "w"]], "the others: rpm only")
+  assert.deepEqual(F.pickerParts({ rpm: 900, percent: null }, true), [["900", "n"], ["rpm", "w"]], "BIOS mode: no duty commanded")
+  assert.deepEqual(F.pickerParts({ rpm: 0, percent: 0 }, true), [["off", "w"], ["·", "h"], ["0", "n"], ["%", "w"]])
+  assert.deepEqual(F.pickerParts({ rpm: 0, percent: 40, stalled: true }, true), [["stalled", "u"]], "a stalled fan says only that")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  assert.ok(!/shares/.test(page), "the unused 'shares this curve' tint is gone")
+  assert.match(page, /visible: fanCol\.isPicked[\s\S]{0,300}height: presetTabs\.markHeight[\s\S]{0,200}color: page\.accent/, "the tabs' selected marker under the picked fan")
+})
+
+test("live label: next to the dot, below-right where a rising curve leaves room, else above-left", () => {
+  const plot = { left: 40, top: 8, right: 440, bottom: 206 }
+  assert.deepEqual(F.liveLabelPos(200, 100, 80, 14, plot, 8), { x: 208, y: 108, side: "below-right" })
+  assert.equal(F.liveLabelPos(200, 200, 80, 14, plot, 8).side, "above-left", "at 0 % there is no room below")
+  assert.deepEqual(F.liveLabelPos(200, 200, 80, 14, plot, 8), { x: 112, y: 178, side: "above-left" })
+  assert.equal(F.liveLabelPos(400, 100, 80, 14, plot, 8).side, "above-left", "near the right edge")
+  const corner = F.liveLabelPos(42, 10, 80, 14, plot, 8)
+  assert.ok(corner.x >= plot.left && corner.y >= plot.top, "clamped inside the plot as a last resort")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  assert.ok(!/id: liveReadout/.test(page), "'now …' left the card heading")
+  assert.match(page, /liveParts: page\.biosMode \? \[\] : Fans\.liveParts\(page\.fst, page\.tab, curveEditor\.shown\)/)
+  const editor = require("fs").readFileSync(require("path").join(__dirname, "../components/CurveEditor.qml"), "utf8")
+  assert.match(editor, /id: liveDot[\s\S]{0,400}width: Style\.space\(6\) \+ 2 \* border\.width/, "a 6 px dot, smaller than a handle")
+  assert.match(editor, /id: liveLabel[\s\S]{0,700}Fans\.liveLabelPos\(liveDot\.cx, liveDot\.cy/)
+})
+
+test("smoothing: sweep times for omarchy-fand's ramp rates, within its ranges", () => {
+  assert.deepEqual(F.TUNING_BOUNDS, { ramp_up: [1, 100], ramp_down: [0.5, 100], hysteresis: [0, 10] }, "omarchy-fand's clamps (daemon.rs tuning) and FanTune::validate")
+  assert.equal(F.smoothSeconds(35), 100 / 35)
+  assert.ok(isNaN(F.smoothSeconds(null)) && isNaN(F.smoothSeconds(0)))
+  assert.equal(F.secondsText(F.smoothSeconds(35)), "3 s")
+  assert.equal(F.secondsText(F.smoothSeconds(3)), "33 s", "Normal's ramp down")
+  assert.equal(F.secondsText(F.smoothSeconds(100)), "1 s", "Full")
+  assert.equal(F.smoothRate(3, "ramp_up"), 33.333)
+  assert.equal(F.smoothRate(0.5, "ramp_up"), 100, "never past the range")
+  assert.equal(F.smoothRate(200, "ramp_down"), 0.5)
+  assert.equal(F.smoothRate(500, "ramp_down"), 0.5)
+  assert.equal(F.smoothSteps("ramp_up").slice(-1)[0], 100, "1 %/s at the slowest")
+  assert.equal(F.smoothSteps("ramp_down").slice(-1)[0], 200, "0.5 %/s at the slowest")
+  assert.equal(F.smoothStep(100 / 3, 1, "ramp_down"), 40, "a preset's 33 s steps to its neighbours")
+  assert.equal(F.smoothStep(100 / 3, -1, "ramp_down"), 30)
+  assert.equal(F.smoothStep(3, 1, "ramp_up"), 4)
+  assert.equal(F.smoothStep(1, -1, "ramp_up"), null, "the end of the range")
+  assert.equal(F.smoothStep(100, 1, "ramp_up"), null)
+  assert.equal(F.smoothIndex(100 / 3, "ramp_down"), F.smoothSteps("ramp_down").indexOf(30))
+  for (const key of ["ramp_up", "ramp_down"]) {
+    for (const s of F.smoothSteps(key)) {
+      const r = F.smoothRate(s, key)
+      assert.ok(r >= F.TUNING_BOUNDS[key][0] && r <= F.TUNING_BOUNDS[key][1], key + " " + s + " s is in range")
+      assert.equal(F.secondsText(F.smoothSeconds(r)), s + " s", "round trip " + s + " s")
+    }
+  }
+})
+
+test("smoothing summary and edits: one row, saved like a curve edit", () => {
+  const perf = { ramp_up: 35, ramp_down: 5, hysteresis: 2 }
+  assert.deepEqual(F.smoothingParts(perf), [["up", "w"], ["3", "n"], ["s", "w"], ["·", "h"], ["down", "w"], ["20", "n"], ["s", "w"], ["·", "h"],
+    ["hold", "w"], ["2", "n"], ["°C", "w"]], "up 3 s · down 20 s · hold 2 °C")
+  assert.deepEqual(F.smoothingParts(null), [])
+  assert.deepEqual(F.smoothingParts({ ramp_up: 35 }), [], "incomplete: nothing to show")
+  assert.deepEqual(F.withTuning(perf, "ramp_down", 30), { ramp_up: 35, ramp_down: 3.333, hysteresis: 2 })
+  assert.deepEqual(F.withTuning(perf, "hysteresis", 12), { ramp_up: 35, ramp_down: 5, hysteresis: 10 }, "clamped to omarchy-fand's 0-10 °C")
+  assert.equal(F.withTuning(perf, "hysteresis", -1).hysteresis, 0)
+  assert.equal(F.withTuning(perf, "fan_speed", 3), null)
+  assert.equal(F.withTuning(null, "ramp_up", 3), null)
+  // Off a preset: the running set becomes the profile's own with the new
+  // smoothing (on a built-in the daemon forks it into Custom, as for a drag).
+  const t = F.withTuning(perf, "ramp_up", 5)
+  const e = F.tuningEdit(status.curves, t, false)
+  assert.equal(e["fans.profile"], "custom")
+  assert.deepEqual(e["fans.curves"], status.curves, "the curves stay what they were")
+  assert.notEqual(e["fans.curves"].cpu.cpu, status.curves.cpu.cpu, "a copy")
+  assert.deepEqual(e["fans.tuning"], { ramp_up: 20, ramp_down: 5, hysteresis: 2 })
+  assert.deepEqual(F.tuningEdit(status.curves, t, true), { "fans.tuning": { ramp_up: 20, ramp_down: 5, hysteresis: 2 } }, "own curves running: the tuning alone")
+  assert.equal(F.tuningEdit({}, t, false), null, "no curves to keep")
+  assert.equal(F.tuningEdit(status.curves, null, false), null)
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  assert.match(page, /Section \{\s*id: smoothSection/, "one collapsed Section line")
+  assert.match(page, /sendEdit\(function\(\) \{[\s\S]{0,120}Fans\.tuningEdit\(/, "through the live-edit queue a curve drag uses")
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["fans.smooth"], "Smoothing")
+  for (const k of ["fans.smooth", "fans.smooth.up", "fans.smooth.down", "fans.smooth.hold"]) assert.ok(!/ramp|hysteresis/i.test(strings[k]), k + ": plain words on screen")
+  assert.match(strings["fans.smooth.info"], /ramp up and ramp down/, "the technical words only in the help")
+  assert.match(strings["fans.smooth.info"], /hysteresis/)
+})
+
+test("data marks are neutral: chart lines, slider fills, the curve line; the handles (controls) are accent", () => {
+  const read = f => require("fs").readFileSync(require("path").join(__dirname, "../components/" + f), "utf8")
+  const chart = read("Chart.qml"), slider = read("LimitSlider.qml"), editor = read("CurveEditor.qml")
+  assert.match(chart, /var c = chart\.markColor\(s,/, "a series line goes through markColor")
+  assert.match(chart, /function markColor\(s, c\) \{\s*if \(s && s\.hot\) return c\s*return Qt\.rgba\(foreground\.r, foreground\.g, foreground\.b/, "fg, except a hot series")
+  assert.match(slider, /readonly property color markColor: Qt\.rgba\(foreground\.r, foreground\.g, foreground\.b, 0\.5\)/)
+  assert.match(slider, /: slider\.markColor\n/, "the fill draws the neutral mark")
+  assert.match(editor, /property color dataColor: Qt\.rgba\(foreground\.r, foreground\.g, foreground\.b/, "the curve line is neutral")
+  assert.match(editor, /border\.color: root\.accent\n/, "the handles are ringed in the accent")
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
+  assert.ok(!/dataColor: page\.root\.dataColor/.test(page), "the page leaves the curve's colour to the editor")
 })

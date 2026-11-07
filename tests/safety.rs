@@ -869,3 +869,47 @@ fn fan_edits_fork_into_custom_and_own_curves_run_from_the_profile() {
     assert!(c.cfg.profiles["custom"].fans.curves.is_some());
     assert_eq!(c.active, "custom");
 }
+
+#[test]
+fn fan_smoothing_edit_forks_into_custom_and_runs_with_the_curves() {
+    let f = Fake::new("fan-smooth");
+    let fand = fake_fand(&f.root);
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "apply", "profile": "performance"})).unwrap();
+
+    // The panel's Smoothing step on Perf's Cool curve (Fans.tuningEdit):
+    // the running set as the profile's own, with the new smoothing. Perf is
+    // built in, so it forks into Custom, which becomes active and runs them.
+    let cool = json!({"cpu": {"cpu": [[35, 30], [80, 100]]}, "case": {"cpu": [[40, 30], [85, 100]], "gpu": [[50, 30], [90, 100]]}, "gpu": {"gpu": [[45, 15], [88, 100]]}});
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "performance", "changes": {
+        "fans.profile": "custom", "fans.curves": cool, "fans.tuning": {"ramp_up": 35.0, "ramp_down": 2.5, "hysteresis": 2.0}}})).unwrap();
+    assert_eq!(res["profile"], json!("custom"), "{res}");
+    assert_eq!(res["report"]["errors"], json!([]), "{res}");
+    assert_eq!(c.active, "custom");
+    assert!(c.cfg.profiles["custom"].fans.runs_own_curves());
+    assert_eq!(c.cfg.profiles["custom"].cpu.governor.as_deref(), Some("performance"), "the rest is Perf's");
+    {
+        let fd = fand.lock().unwrap();
+        assert_eq!(fd.profile, "custom");
+        assert_eq!(fd.custom["cpu"]["cpu"], json!([[35.0, 30.0], [80.0, 100.0]]), "the curves stay what they were");
+        assert_eq!(fd.tuning, json!({"cmd": "tuning", "ramp_up": 35.0, "ramp_down": 2.5, "hysteresis": 2.0}));
+    }
+    assert_eq!(c.cfg.profile("performance").unwrap().fans.tuning, None, "the built-in itself is untouched");
+
+    // A later step on Custom's own curves: the tuning alone; omarchy-fand
+    // gets it, the curves on file stay.
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "custom", "changes": {"fans.tuning": {"ramp_up": 35.0, "ramp_down": 2.0, "hysteresis": 3.0}}})).unwrap();
+    assert_eq!(res["profile"], json!("custom"), "{res}");
+    assert_eq!(fand.lock().unwrap().tuning["hysteresis"], json!(3.0));
+    assert_eq!(fand.lock().unwrap().tuning["ramp_down"], json!(2.0));
+    assert!(c.cfg.profiles["custom"].fans.runs_own_curves());
+
+    // Outside omarchy-fand's ranges: refused whole, nothing saved or sent.
+    let sent = fand.lock().unwrap().log.len();
+    for bad in [json!({"ramp_up": 0.5}), json!({"ramp_down": 0.25}), json!({"hysteresis": 12.0})] {
+        let before = c.cfg.profiles["custom"].clone();
+        assert!(call(&mut c, json!({"cmd": "edit", "profile": "custom", "changes": {"fans.tuning": bad}})).is_err(), "{bad} must be refused");
+        assert_eq!(c.cfg.profiles["custom"], before);
+    }
+    assert_eq!(fand.lock().unwrap().log.len(), sent, "omarchy-fand never saw them");
+}

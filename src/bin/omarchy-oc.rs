@@ -306,6 +306,7 @@ gpu.power_profile   base | power_saving
 platform.aspm       default | performance | powersave | powersupersave
 fans.profile        fan curve: silent | balanced | performance | full | custom (custom runs fans.curves)
 fans.curves         own curves, role -> sensor -> [[°C, %], ...] as JSON
+fans.tuning         own curves' smoothing as JSON: ramp_up (1-100 %/s), ramp_down (0.5-100 %/s), hysteresis (0-10 °C)
 (value \"stock\" clears a key)"
     );
 }
