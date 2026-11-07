@@ -71,21 +71,19 @@ Column {
   readonly property var fans: Model.homeFans(st, fanCurve)
   readonly property var mem: Model.homeMemory(st)
   // The machine's memory test under the RAM bar (a BIOS setting, not a
-  // profile's): "6400 MT/s · untested", the word in the warning colour
-  // while untested, "✓ passed", "✗ failed" in urgent (T.homeMemTest).
+  // profile's): "6400 MT/s · untested" and "· partial" dim (no fault),
+  // "✓ passed", "✗ failed" in urgent (T.homeMemTest).
   readonly property var memTest: T.homeMemTest(st, {
-    untested: strings.t("home.memory.untested"), pass: strings.t("home.memory.passed"), fail: strings.t("home.memory.failed")
+    untested: strings.t("home.memory.untested"), partial: strings.t("home.memory.partial"),
+    pass: strings.t("home.memory.passed"), fail: strings.t("home.memory.failed")
   })
   // The memory test's line in full, the Memory page's words, for the
   // readout's tooltip.
   readonly property string memTip: T.memTestLine(st, {
-    pass: strings.t("memory.test.pass"), fail: strings.t("memory.test.fail"), speed: strings.t("memory.test.speed"),
+    pass: strings.t("memory.test.pass"), partial: strings.t("memory.test.partial"), fail: strings.t("memory.test.fail"),
     coverage: strings.t("memory.test.coverage"), retest: strings.t("memory.test.retest"), when: strings.t("memory.test.when"),
     none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare")
   }).text
-  // Attention short of a fault (no theme token for it): the foreground
-  // pulled towards urgent.
-  readonly property color warn: Qt.tint(fg, Qt.rgba(urgent.r, urgent.g, urgent.b, 0.45))
   readonly property string held: Model.heldUntilReboot(st)
   readonly property var safety: Model.homeSafety(st, strings.t, strings.tn)
   // The Safety line's tooltip: the watchdog's last trip in full ("Last
@@ -619,7 +617,8 @@ Column {
                 width: parent.width * (memLine.modelData.frac || 0)
                 height: parent.height
                 radius: parent.radius
-                color: page.root.dataColor
+                // A data mark: neutral, as on the Memory page (DECISION LOG).
+                color: page.dim
               }
             }
             Segments {
@@ -634,8 +633,9 @@ Column {
             }
           }
         }
-        // "6400 MT/s · untested": the speed mono, the verdict word in the
-        // warning colour while untested, fg once passed, urgent on a fail.
+        // "6400 MT/s · untested": the speed mono, the verdict word dim
+        // while untested or partial, fg once passed, urgent on a fail (the
+        // only warning: DECISION LOG).
         Row {
           id: memTestLine
           spacing: memSpeed.spacing
@@ -650,7 +650,7 @@ Column {
             anchors.baseline: memSpeed.visible ? memSpeed.baseline : undefined
             textFormat: Text.PlainText
             text: page.memTest.word
-            color: page.memTest.state === "fail" ? page.urgent : page.memTest.state === "pass" ? page.fg : page.warn
+            color: page.memTest.state === "fail" ? page.urgent : page.memTest.state === "pass" ? page.fg : page.dim
             font.family: page.root.sansFamily
             font.pixelSize: page.root.typeSmall
           }

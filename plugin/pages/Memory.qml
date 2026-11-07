@@ -12,14 +12,18 @@ import "../components"
 // running out?": RAM, swap and VRAM as one bar each, all three on one
 // geometry (the same track x and width; the figures end on the page's
 // right edge, where the table's Part column and the section lines end);
-// the percent is each row's tooltip, never on a bar. Then the fitted
-// modules (SMBIOS, root only) and SPD profiles when the daemon can read
-// them (Slot and Part only: size, type and speed are the header's
-// caption), the memory's last stability verdict at the speed it runs now
-// (its Test opens the Test page's Memory tab), and one dim sentence on
-// what this page cannot read; why the verdict follows the speed and the
-// modules is the Modules "?". Nothing here is tunable; the page reads
-// `info` once and the status stream after that.
+// the percent is each row's tooltip, never on a bar. The bars are data
+// marks: neutral, never the accent (DECISION LOG). Then the timings as one
+// closed Section ("Timings   CL 40 · 6400 MT/s · 1T"; open: the clocks,
+// the primaries, tRFC in ns, 1T/2T and GDM, with why UCLK/FCLK are "—"
+// as its info), the fitted modules (SMBIOS, root only) and SPD profiles
+// when the daemon can read them (Slot and Part only: size, type and speed
+// are the header's caption), the memory's last stability verdict (the
+// daemon's: keyed on the speed, the modules and the timings, "partial"
+// under 80 % of RAM; its Test opens the Test page's Memory tab), and one
+// dim sentence on what this page cannot read; what the verdict is keyed on
+// is the Modules "?". Nothing here is tunable; the page reads `info` once
+// and the status stream after that.
 // A full bar is not a fault (a full VRAM is llama-server working as
 // intended), so nothing on this page is urgent.
 Column {
@@ -51,21 +55,30 @@ Column {
   // Each populated module's sensor reading ("43 °C"), "" without one.
   readonly property var dimmTemps: Mem.dimmTemps(st, populated.length)
 
-  // The memory test's verdict (status.mem.test at the speed and on the
-  // modules of now), with what it covered and what voids it: "passed ·
-  // 6400 MT/s · 5.1 of 15.2 GiB · re-test after BIOS changes", "untested
-  // at 6400 MT/s · re-test after BIOS changes"; `tip` "30 min · 2 h ago".
+  // The memory test's verdict (status.mem.verdict), with what it covered
+  // and what voids it: "passed · 13.1 of 15.2 GiB · re-test after BIOS
+  // changes", "partial · 5.1 of 15.2 GiB · …", "untested at 6400 MT/s ·
+  // …"; `tip` why ("a pass covers 80 % of RAM", "the timings changed since
+  // the last run") and the run's length and age ("30 min · 2 h ago").
   readonly property var memTest: T.memTestLine(st, {
-    pass: strings.t("memory.test.pass"), fail: strings.t("memory.test.fail"),
-    speed: strings.t("memory.test.speed"), coverage: strings.t("memory.test.coverage"),
+    pass: strings.t("memory.test.pass"), partial: strings.t("memory.test.partial"), fail: strings.t("memory.test.fail"),
+    coverage: strings.t("memory.test.coverage"),
     retest: strings.t("memory.test.retest"), when: strings.t("memory.test.when"),
-    none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare")
+    none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare"),
+    partialTip: strings.t("memory.test.partial.tip"),
+    changed: { speed: strings.t("memory.test.changed.speed"), modules: strings.t("memory.test.changed.modules"),
+      timings: strings.t("memory.test.changed.timings") }
   })
 
-  // Keyboard (lib/focus.js, routed by Panel.qml): the memory test's Test
-  // is the one control; Esc goes back.
+  // status.mem.timings as the Timings section's closed line and its three
+  // open lines (Mem.timingSummary / timingRows; null rows: nothing read).
+  readonly property var timingSummary: Mem.timingSummary(st)
+  readonly property var timingRows: Mem.timingRows(st, { gdmOn: strings.t("memory.timings.gdm.on"), gdmOff: strings.t("memory.timings.gdm.off") })
+
+  // Keyboard (lib/focus.js, routed by Panel.qml): the Timings header, then
+  // the memory test's Test; Esc goes back.
   property int cursor: -1
-  readonly property var focusables: [memTestButton]
+  readonly property var focusables: timingSection.keys([]).concat([memTestButton])
   readonly property var focused: Focus.current(focusables, cursor)
   function tabRequested(direction) {
     cursor = Focus.next(focusables, cursor, direction)
@@ -167,7 +180,8 @@ Column {
     lineHeight: 1.1
   }
 
-  // A usage bar: used over total, in the data colour (a mark, not state).
+  // A usage bar: used over total, a neutral data mark (dim, never the
+  // accent: the bar is how full, not a state).
   component Meter: Rectangle {
     property real frac: 0
     height: Style.space(6)
@@ -178,7 +192,7 @@ Column {
       height: parent.height
       radius: parent.radius
       width: parent.width * Math.max(0, Math.min(1, parent.frac))
-      color: page.root.dataColor
+      color: page.dim
       Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
     }
   }
@@ -189,41 +203,6 @@ Column {
     width: parent.width
     title: page.strings.t("page.memory")
     caption: page.st ? page.caption : page.strings.t("overview.offline")
-  }
-
-  // ---- clocks and timings ----
-  // status.mem.timings: the memory controller's registers, read once at
-  // boot by the daemon (umc.rs; a value it could not decode is null, never
-  // a guess). Two lines under the caption at the caption's size, words dim
-  // and figures in the bar's mono (Segments): "MCLK 3200 · UCLK — · FCLK —"
-  // and "CL 32 · tRCD 39 · tRP 39 · tRAS 102 · tRC 141 · tRFC 944". The
-  // tooltip says where they come from and why a clock is "—". Hidden when
-  // nothing was read; the dim note at the end then says so.
-  Column {
-    id: timingBlock
-    readonly property var lines: Mem.timingLines(page.st)
-    readonly property string tip: [page.strings.t("memory.timings.source"),
-      lines && lines.unknown ? page.strings.t("memory.timings.unknown") : ""]
-      .filter(function(s) { return s !== "" }).join(" · ")
-    visible: page.alive && lines !== null
-    width: parent.width
-    topPadding: Style.space(6)
-    spacing: Style.space(2)
-    HoverHandler { id: timingHover }
-    Controls.ToolTip.visible: timingHover.hovered
-    Controls.ToolTip.delay: 400
-    Controls.ToolTip.text: timingBlock.tip
-    Segments {
-      root: page.root
-      size: page.root.typeSmall
-      parts: Tokens.parts(timingBlock.lines ? timingBlock.lines.clocks : "")
-    }
-    Segments {
-      visible: timingBlock.lines !== null && timingBlock.lines.timings !== ""
-      root: page.root
-      size: page.root.typeSmall
-      parts: Tokens.parts(timingBlock.lines ? timingBlock.lines.timings : "")
-    }
   }
 
   Item { width: 1; height: Style.space(18) }
@@ -296,7 +275,42 @@ Column {
     }
   }
 
-  Item { width: 1; height: Style.space(16) }
+  Item { width: 1; height: Style.space(8) }
+
+  // ---- clocks and timings ----
+  // status.mem.timings: the memory controller's registers, read once at
+  // boot by the daemon (umc.rs; a value it could not decode is null, never
+  // a guess). Closed: "CL 40 · 6400 MT/s · 1T". Open: three lines, words
+  // dim and figures in the bar's mono — "MCLK 3200 · UCLK — · FCLK —",
+  // "CL 40 · tRCD 52 · tRP 52 · tRAS 103 · tRC 154", "tRFC 512 (160 ns) ·
+  // 1T · GDM on" — under the info paragraph (where they come from, what
+  // 1T/2T and GDM are, and why a clock is "—"). Hidden when nothing was
+  // read; the dim note at the end then says so.
+  Section {
+    id: timingSection
+    visible: page.alive && page.timingRows !== null
+    root: page.root
+    width: parent.width
+    hasCursor: page.focused === timingSection.header
+    name: page.strings.t("memory.timings.section")
+    summaryParts: page.timingSummary
+    info: page.strings.t("memory.timings.info")
+      + (page.timingRows && page.timingRows.unknown ? " " + page.strings.t("memory.timings.unknown") + "." : "")
+    contentSpacing: Style.space(6)
+
+    Repeater {
+      model: page.timingRows ? ["clocks", "primary", "more"] : []
+      Segments {
+        required property var modelData
+        visible: parts.length > 0
+        root: page.root
+        size: page.root.typeBody
+        // From the page's object, not a model role: a Repeater hands
+        // nested arrays over as sequences, which Segments does not read.
+        parts: page.timingRows ? page.timingRows[modelData] : []
+      }
+    }
+  }
 
   // ---- modules ----
   // A heading line (no fold: the table is the reason to come here), the
@@ -315,8 +329,8 @@ Column {
       font.family: page.sans
       font.pixelSize: page.root.typeBody
     }
-    // Why the verdict below follows the speed and the modules, not the
-    // timings.
+    // What the verdict below is keyed on (the speed, the modules, the
+    // timings) and what a pass needs (80 % of RAM).
     InfoTip {
       root: page.root
       text: page.strings.t("memory.test.timings")
@@ -420,9 +434,10 @@ Column {
     }
 
     // The memory's last stability verdict, one line beside the modules it
-    // is about: ✓ / ✗ in okColor / urgent, the words in fg (dim while
-    // untested), and Test, which opens the Test page's Memory tab. The
-    // run's length and age are the line's tooltip.
+    // is about: ✓ / ✗ in okColor / urgent, the words in fg; untested and
+    // partial dim with no glyph (no fault: DECISION LOG); and Test, which
+    // opens the Test page's Memory tab. Why (partial, a changed BIOS) and
+    // the run's length and age are the line's tooltip.
     Item {
       width: parent.width
       HoverHandler { id: memTestHover }
@@ -441,7 +456,7 @@ Column {
         spacing: Math.max(2, Math.round(page.root.typeSmall * 0.33))
         readonly property var facts: String(page.memTest.text).split(" · ")
         Text {
-          visible: page.memTest.state !== ""
+          visible: page.memTest.state === "pass" || page.memTest.state === "fail"
           textFormat: Text.PlainText
           text: page.memTest.state === "pass" ? "✓" : "✗"
           color: page.memTest.state === "pass" ? page.root.okColor : page.root.urgent
@@ -457,7 +472,7 @@ Column {
             root: page.root
             size: page.root.typeSmall
             parts: Tokens.parts(String(modelData) + (index < memTestText.facts.length - 1 ? " ·" : ""))
-            wordColor: page.memTest.state === "" ? page.dim : page.fg
+            wordColor: page.memTest.state === "pass" || page.memTest.state === "fail" ? page.fg : page.dim
           }
         }
       }
@@ -478,7 +493,7 @@ Column {
     // is hidden), and what a single channel costs.
     Note {
       visible: text !== ""
-      text: [timingBlock.visible ? "" : page.strings.t("memory.timings"),
+      text: [timingSection.visible ? "" : page.strings.t("memory.timings"),
         page.singleChannel ? page.strings.t("memory.single") + "." : ""]
         .filter(function(s) { return s !== "" }).join(" ")
     }

@@ -882,8 +882,10 @@ impl Core {
             // `test`: the last memory test (any profile) with the speed and
             // modules it ran on; `mts` / `parts`: the speed and modules now.
             // Both equal: the verdict holds.
+            // `verdict`: that record held against the memory now
+            // (memtest::verdict: untested / passed / partial / failed).
             "mem": {"reading": self.mem.reading(), "test": self.cfg.mem_test, "mts": self.mem.configured_mts(), "parts": self.mem.part_numbers(),
-                    "timings": self.mem.timings()},
+                    "timings": self.mem.timings(), "verdict": crate::memtest::verdict(self.cfg.mem_test.as_ref(), &self.mem_now())},
             "platform": {"reading": self.platform.reading, "knobs": self.platform.knobs()},
             "fans": self.fans.summary(),
             "profiles": profiles,
@@ -972,6 +974,15 @@ impl Core {
     /// checks; GPU hangs for a GPU test) count as failures too. A run cut
     /// short without errors says nothing and is not recorded. Returns
     /// `{profile, result, recorded}`.
+    /// What a memory verdict is keyed on, as the memory is now.
+    fn mem_now(&self) -> crate::memtest::MemNow {
+        crate::memtest::MemNow {
+            mts: self.mem.configured_mts(),
+            parts: self.mem.part_numbers(),
+            timings: crate::memtest::TimingKey::of(self.mem.timings()),
+        }
+    }
+
     pub fn record_test(&mut self, kind: &str, r: &Value) -> Result<Value, String> {
         let st = self.stress.take().ok_or("no stress test running")?;
         let (m, g) = self.health.counts();
@@ -1009,15 +1020,18 @@ impl Core {
             }
         }
         if recorded && kind == "mem" {
-            // Keyed on the speed and the modules; with what it covered.
+            // Keyed on the speed, the modules and the timings; with what
+            // it covered (memtest::verdict).
             let total = self.mem.reading()["total_mib"].as_u64().filter(|t| *t > 0);
+            let now = self.mem_now();
             self.cfg.mem_test = Some(MemTestRecord {
                 result: res.clone(),
                 profile: st.profile.clone(),
-                mts: self.mem.configured_mts(),
-                parts: self.mem.part_numbers(),
+                mts: now.mts,
+                parts: now.parts,
                 mib: r.get("mib").and_then(Value::as_u64).filter(|m| *m > 0),
                 total_mib: total,
+                timings: now.timings,
             });
         }
         self.clear_dirty();

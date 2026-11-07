@@ -176,11 +176,11 @@ pub struct Stability {
     pub crashes: u32,
 }
 
-/// The last memory test on any profile, with the speed the DIMMs ran at
-/// and the modules it ran on: the memory's own verdict (BIOS-set speed and
-/// timings, not a profile's), valid while the speed and the modules are
-/// unchanged (the panel compares them with `status.mem`). Timings are not
-/// tracked: a timing change alone keeps the verdict.
+/// The last memory test on any profile, with the speed the DIMMs ran at,
+/// the modules and the timings it ran on: the memory's own verdict
+/// (BIOS-set speed and timings, not a profile's), valid while all three
+/// are unchanged, and a pass only when it covered most of the memory
+/// ([`crate::memtest::verdict`], status `mem.verdict`).
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct MemTestRecord {
@@ -199,6 +199,10 @@ pub struct MemTestRecord {
     /// The memory the OS saw then (MemTotal), MiB, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_mib: Option<u64>,
+    /// The decoded timings then ([`crate::memtest::TimingKey`]); None when
+    /// unread (and in records made before they were kept).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timings: Option<crate::memtest::TimingKey>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -462,6 +466,7 @@ mod tests {
             parts: vec!["KF560C36-32".into(), "KF560C36-32".into()],
             mib: Some(5131),
             total_mib: Some(15591),
+            timings: Some(crate::memtest::TimingKey { cl: Some(40), cmd_rate: Some("1T".into()), ..Default::default() }),
         });
         c.stability_mut("custom", &Tune::default()).mem = Some(r);
         let v = serde_json::to_value(&c).unwrap();
@@ -471,6 +476,8 @@ mod tests {
         assert_eq!(v["mem_test"]["parts"][1], "KF560C36-32");
         assert_eq!(v["mem_test"]["mib"], 5131);
         assert_eq!(v["mem_test"]["total_mib"], 15591);
+        assert_eq!(v["mem_test"]["timings"]["cl"], 40);
+        assert_eq!(v["mem_test"]["timings"]["cmd_rate"], "1T");
         let d: Config = serde_json::from_value(v).unwrap();
         let m = d.mem_test.unwrap();
         assert_eq!(m.result.seconds, 1800.0);
@@ -480,6 +487,7 @@ mod tests {
         let old: MemTestRecord = serde_json::from_value(serde_json::json!({"passed": true, "seconds": 60.0, "time": 1.0, "errors": 0, "detail": "", "profile": "x", "mts": 6000})).unwrap();
         assert!(old.parts.is_empty());
         assert_eq!((old.mib, old.total_mib), (None, None));
+        assert_eq!(old.timings, None);
     }
 
     #[test]

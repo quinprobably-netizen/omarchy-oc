@@ -794,70 +794,81 @@ function kindArg(args) {
   return ""
 }
 
-// The Memory page's one line on the memory's own last verdict
-// (status.mem.test, any profile, with the DIMM speed and the modules' part
-// numbers it ran on; now: status.mem.mts and status.mem.parts): {state:
-// "pass" | "fail" | "", text}. The verdict is keyed on both: a result at
-// another speed, or on other modules, says nothing about these: untested.
-// When either side of a key is unknown (no SMBIOS, a record made before
-// it was kept) that key does not count. Timings are not tracked (the page
-// says so). The line under the Modules table, "·" between facts, ends on
-// what voids it: "passed · 6400 MT/s · 5.1 of 15.2 GiB · re-test after
-// BIOS changes" (the speed it ran at, how much it covered when the daemon
-// kept that), "untested at 6400 MT/s · re-test after BIOS changes"; `tip`
-// the run's length and age ("30 min · 2 h ago"), "" while untested.
-// `words`: {pass: "passed", fail: "failed", speed: "%1 MT/s", coverage:
+// The Memory page's one line on the memory's own last verdict (memVerdict:
+// the daemon's status.mem.verdict, keyed on the speed, the modules and the
+// timings, "partial" for a clean run over less than 80 % of the memory):
+// {state: "pass" | "partial" | "fail" | "", text, tip}. "·" between facts,
+// ending on what voids it: "passed · 13.1 of 15.2 GiB · re-test after BIOS
+// changes", "partial · 5.1 of 15.2 GiB · re-test after BIOS changes"
+// (what it covered, when the daemon kept that; the speed is the page's
+// caption and Timings line), "untested at 6400 MT/s · re-test after BIOS
+// changes"; a record that no longer counts says why in place of the
+// advice: "untested at 6400 MT/s · the timings changed since the last
+// run". `tip`: why a partial run is not a pass ("a pass covers 80 % of
+// RAM") and the run's length and age ("30 min · 2 h ago").
+// `words`: {pass: "passed", partial: "partial", fail: "failed", coverage:
 // "%1 of %2 GiB", retest: "re-test after BIOS changes", when: "%1 · %2"
 // (the length, how long ago), none: "untested at %1 MT/s", noneBare:
-// "untested"}.
+// "untested", partialTip, changed: {speed, modules, timings}}.
 function memTestLine(st, words) {
   var w = words || {}
   var v = memVerdict(st)
   var now = v.mts
   var retest = String(w.retest === undefined ? "re-test after BIOS changes" : w.retest)
   var line = function(facts) { return facts.concat([retest]).filter(function(s) { return s !== "" }).join(" · ") }
-  var untested = { state: "", tip: "",
-    text: line([now !== null ? String(w.none || "untested at %1 MT/s").replace("%1", String(now)) : String(w.noneBare || "untested")]) }
-  if (v.state === "") return untested
+  if (v.state === "") {
+    // A record that no longer counts: why, in place of the re-test advice.
+    var why = v.changed && w.changed && w.changed[v.changed] ? String(w.changed[v.changed]) : ""
+    var none = now !== null ? String(w.none || "untested at %1 MT/s").replace("%1", String(now)) : String(w.noneBare || "untested")
+    return { state: "", tip: "", text: why !== "" ? none + " · " + why : line([none]) }
+  }
   var r = v.record
-  var then = num(r.mts)
-  var passed = r.passed === true
-  var out = [String(passed ? w.pass || "passed" : w.fail || "failed")]
-  var mts = then !== null ? then : now
-  if (mts !== null) out.push(String(w.speed || "%1 MT/s").replace("%1", String(mts)))
-  out.push(coverage(r.mib, r.total_mib, w.coverage))
+  var word = v.state === "pass" ? w.pass || "passed" : v.state === "partial" ? w.partial || "partial" : w.fail || "failed"
+  var out = [String(word), coverage(r.mib, r.total_mib, w.coverage)]
   var when = String(w.when || "%1 · %2").replace("%1", fmtLength(r.seconds)).replace("%2", fmtAgo(st.time, r.time))
     .replace(/^\s*·\s*|\s*·\s*$/g, "").trim()
-  return { state: passed ? "pass" : "fail", text: line(out), tip: when }
+  var tip = [v.state === "partial" ? String(w.partialTip || "") : "", when].filter(function(x) { return x !== "" }).join(" · ")
+  return { state: v.state, text: line(out), tip: tip }
 }
 
-// The memory's own test verdict, keyed on the DIMM speed and the modules'
-// part numbers (memTestLine says how): {state: "pass" | "fail" | "", mts
-// (the speed now, else null), record (status.mem.test when it counts,
-// else null)}; "" untested.
+// The memory's own test verdict: {state: "pass" | "partial" | "fail" | "",
+// mts (the speed now, else null), record (status.mem.test when it counts,
+// else null), changed ("speed" | "modules" | "timings" when a record no
+// longer counts, else "")}; "" untested. The daemon decides
+// (status.mem.verdict, memtest.rs verdict); from an older daemon without
+// one the record counts while the speed and the modules match (unknown on
+// either side does not count) and a clean run reads as passed.
+var MEM_STATES = { passed: "pass", partial: "partial", failed: "fail", untested: "" }
 function memVerdict(st) {
   var m = st && st.mem && typeof st.mem === "object" ? st.mem : null
   var r = m && m.test && typeof m.test === "object" ? m.test : null
   var now = num(m ? m.mts : null)
   var then = r ? num(r.mts) : null
-  var untested = { state: "", mts: now, record: null }
+  var d = m && m.verdict && typeof m.verdict === "object" && MEM_STATES.hasOwnProperty(m.verdict.state) ? m.verdict : null
+  if (d) {
+    var state = MEM_STATES[d.state]
+    if (state === "" || r === null) return { state: "", mts: now !== null ? now : null, record: null, changed: d.changed ? String(d.changed) : "" }
+    return { state: state, mts: now !== null ? now : then, record: r, changed: "" }
+  }
+  var untested = { state: "", mts: now, record: null, changed: "" }
   if (r === null || (now !== null && then !== null && now !== then)) return untested
   var partsNow = listOf(m.parts).map(String), partsThen = listOf(r.parts).map(String)
   if (partsNow.length > 0 && partsThen.length > 0 && partsNow.join("\n") !== partsThen.join("\n")) return untested
-  return { state: r.passed === true ? "pass" : "fail", mts: now !== null ? now : then, record: r }
+  return { state: r.passed === true ? "pass" : "fail", mts: now !== null ? now : then, record: r, changed: "" }
 }
 
 // Home's memory readout, the line under the RAM bar: the speed and the
-// memory test's verdict, "6400 MT/s · untested" (the verdict word in the
-// warning colour while untested), "6400 MT/s · ✓ passed", "6400 MT/s ·
-// ✗ failed" (urgent). {parts (the speed and "·" as Segments parts),
-// word, state: "" | "pass" | "fail"}; the speed is left out when unknown.
-// `words` {untested, pass, fail}.
+// memory test's verdict, "6400 MT/s · untested" and "6400 MT/s · partial"
+// (dim: no fault), "6400 MT/s · ✓ passed", "6400 MT/s · ✗ failed"
+// (urgent: the one warning). {parts (the speed and "·" as Segments parts),
+// word, state: "" | "pass" | "partial" | "fail"}; the speed is left out
+// when unknown. `words` {untested, partial, pass, fail}.
 function homeMemTest(st, words) {
   var w = words || {}
   var v = memVerdict(st)
   var parts = v.mts !== null ? [[String(v.mts), "n"], ["MT/s", "w"], ["·", "w"]] : []
-  var word = v.state === "pass" ? String(w.pass || "✓ passed") : v.state === "fail" ? String(w.fail || "✗ failed") : String(w.untested || "untested")
+  var word = v.state === "pass" ? String(w.pass || "✓ passed") : v.state === "fail" ? String(w.fail || "✗ failed")
+    : v.state === "partial" ? String(w.partial || "partial") : String(w.untested || "untested")
   return { parts: parts, word: word, state: v.state }
 }
 

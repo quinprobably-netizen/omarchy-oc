@@ -232,10 +232,11 @@ const lw = { stock: "stock", unavailable: "unavailable", held: "held until reboo
 
 test("limitsSummary: the package power now against the PPT limit, values off stock in accent", () => {
   const atStock = views(status, status.profiles[3].tune, null)
-  // No limit read back (no PM table): the figure is AMD's spec value and says so, "88 W spec".
-  assert.deepEqual(C.limitsSummary(atStock, "", lw, 15.4), [["15", "n"], ["/", "w"], ["88", "n"], ["W spec", "w"], ["·", "w"], ["stock", "w"]])
+  // No limit read back (no PM table): the figure is AMD's spec value and
+  // says so, "88 W (AMD spec)"; the spec is the stock figure, so no "stock".
+  assert.deepEqual(C.limitsSummary(atStock, "", lw, 15.4), [["15", "n"], ["/", "w"], ["88", "n"], ["W (AMD spec)", "w"]])
   // No live reading: the limit alone.
-  assert.deepEqual(C.limitsSummary(atStock, "", lw, null), [["88", "n"], ["W spec", "w"], ["·", "w"], ["stock", "w"]])
+  assert.deepEqual(C.limitsSummary(atStock, "", lw, null), [["88", "n"], ["W (AMD spec)", "w"]])
   assert.equal(C.limitsChanged(atStock), false)
   assert.equal(C.limitsStockText(atStock), "")
   // Max: PPT 120/110, STAPM 110, Tctl 95: the PPT figure (fast, for the
@@ -248,7 +249,7 @@ test("limitsSummary: the package power now against the PPT limit, values off sto
   assert.equal(C.limitsStockText(set), "PPT 88 W · PPT slow 88 W · STAPM —")
   // Slow alone counts as one more.
   const slow = views(status, { smu: { slow_w: 70 } }, null)
-  assert.deepEqual(C.limitsSummary(slow, "", lw, 15), [["15", "n"], ["/", "w"], ["88", "n"], ["W spec", "w"], ["+1 more", "a"]])
+  assert.deepEqual(C.limitsSummary(slow, "", lw, 15), [["15", "n"], ["/", "w"], ["88", "n"], ["W (AMD spec)", "w"], ["+1 more", "a"]])
   // A staged value counts as a change.
   const staged = views(status, status.profiles[3].tune, { "smu.fast_w": 60 })
   assert.deepEqual(C.limitsSummary(staged, "", lw, 15), [["15", "n"], ["/", "w"], ["60", "a"], ["W PPT", "w"], ["(stock 88)", "h"]])
