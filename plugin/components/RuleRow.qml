@@ -13,8 +13,8 @@ import "../lib/tokens.js" as Tokens
 // apply yet (risky and never kept): a dim ring after the name (a mark, not
 // a fault) and, on hover, `warnTooltip`. The pill is the neutral outlined
 // button; `urgent` is kept for callers but draws nothing. `whenText` / `useText` are the sentence's words ("When", "runs,
-// use"); `pillX` is where the pill starts, so the pills of every rule (and
-// the "Otherwise use" pick under them) form one column.
+// use"); `pillX` is where the pill starts, so the pills of every rule form
+// one column.
 Column {
   id: rule
 

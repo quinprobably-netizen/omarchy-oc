@@ -68,11 +68,11 @@ test("confirm window: 10, 20 and 60 s; anything else selects nothing", () => {
 })
 
 test("watchdogLine describes the trip conditions", () => {
-  assert.equal(A.watchdogLine(status.watchdog, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s, or hardware errors")
+  assert.equal(A.watchdogLine(status.watchdog, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s or hardware errors")
   assert.equal(A.watchdogLine({ ...status.watchdog, on_errors: false }, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s")
-  assert.equal(A.watchdogLine({ ...status.watchdog, cpu_max_c: 97.5 }, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s, or hardware errors")
+  assert.equal(A.watchdogLine({ ...status.watchdog, cpu_max_c: 97.5 }, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s or hardware errors")
   assert.equal(A.watchdogLine(null, "Stock"), "")
-  assert.equal(A.watchdogLine({ ...status.watchdog, fallback: "<b>x</b>" }, M.plain("<b>x</b>")), "→ ‹b›x‹/b› if CPU ≥ 98° / GPU ≥ 100° for 5 s, or hardware errors")
+  assert.equal(A.watchdogLine({ ...status.watchdog, fallback: "<b>x</b>" }, M.plain("<b>x</b>")), "→ ‹b›x‹/b› if CPU ≥ 98° / GPU ≥ 100° for 5 s or hardware errors")
 })
 
 test("the VRAM trip: shown only from a daemon that has it, in the line and the stepper", () => {
@@ -81,15 +81,18 @@ test("the VRAM trip: shown only from a daemon that has it, in the line and the s
   assert.equal(A.hasVramTrip({ ...status.watchdog, vram_max_c: null }), false)
   const wd = { ...status.watchdog, vram_max_c: 95 }
   assert.equal(A.hasVramTrip(wd), true)
-  assert.equal(A.watchdogLine(wd, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° / VRAM ≥ 95° for 5 s, or hardware errors")
+  assert.equal(A.watchdogLine(wd, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° / GPU memory ≥ 95° for 5 s or hardware errors")
   assert.equal(A.watchdogShown({}, wd, "vram_max_c"), 95)
   assert.equal(A.watchdogShown({ vram_max_c: 90 }, wd, "vram_max_c"), 90)
   assert.deepEqual(A.watchdogSettled({ vram_max_c: 95 }, wd), {}, "the daemon caught up")
-  assert.equal(A.tripCause({ reason: "vram_temp", value: 96.4 }), "VRAM 96 °C")
-  assert.equal(A.tripCause({ reason: "vram_temp" }), "VRAM heat")
+  // "VRAM" means its usage; its temperature is "GPU memory" on this page.
+  assert.equal(A.tripCause({ reason: "vram_temp", value: 96.4 }), "GPU memory 96 °C")
+  assert.equal(A.tripCause({ reason: "vram_temp" }), "GPU memory heat")
   const now = 1762430000
   assert.equal(A.lastTrip({ last_trip: { time: now - 120, reason: "vram_temp", value: 97, from: "max", to: "stock" } }, now, M.profileLabel).text,
-    "2 min ago · VRAM 97 °C → Stock")
+    "2 min ago · GPU memory 97 °C → Stock")
+  const strings = require("../i18n/en.json")
+  assert.equal(strings["safety.watchdog.vram"], "or the GPU memory stays above")
 })
 
 test("watchdog edits overlay the status until it catches up", () => {
@@ -154,7 +157,7 @@ test("the watchdog's strings: why the CPU trip sits above the limit, and what an
   // daemon.rs watchdog: on_errors counts machine checks and GPU hangs, and only on a risky profile.
   // Said once, as the errors line's tooltip.
   assert.match(strings["safety.watchdog.errors.tip"], /machine check or a GPU reset while an overclock is on/)
-  assert.equal(strings["safety.caption"], "Watchdog, boot and automation")
+  assert.equal(strings["safety.caption"], "Watchdog · boot · automation", "'·' between facts, no commas")
   assert.equal(strings["auto.watchdog.errors.hint"], undefined, "no on-screen hint")
   assert.equal(strings["auto.watchdog.errors.hint.short"], undefined)
   assert.equal(strings["auto.watchdog.cpuhint"], undefined, "the old footnote is gone")
@@ -218,10 +221,27 @@ test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's 
   assert.equal(A.automationSummary(t, tn, { rules: [{}, {}], auto_switch: false }, ""), "2 rules · Auto off")
   assert.equal(A.automationSummary(t, tn, { rules: [{}], auto_switch: true, auto_profile: "max" }, "Max"), "1 rule · Auto → Max")
   assert.equal(A.automationSummary(t, tn, null, ""), "No rules")
-  assert.equal(A.bootHint(t, null, ""), "")
-  assert.equal(A.bootHint(t, { base: "stock" }, "Stock"), strings["safety.boot.stock"])
-  assert.equal(A.bootHint(t, { base: "performance" }, "Perf"), "Perf (once kept)")
-  assert.equal(A.bootHint(t, { base: "co-test" }, "co-test"), "co-test (once kept)", "a user profile's name as typed")
+  // The boot hint: the boot profile's real state, only when there is something to say.
+  const none = { kind: "", text: "" }
+  const prof = (name, extra) => ({ name, builtin: false, risky: true, confirmed: true, cpu_test: null, gpu_test: null, crashes: 0, ...extra })
+  const boot = (base, p, extra) => ({ base, boot_apply: true, profiles: [{ name: "stock", risky: false }, { name: "performance", risky: false }, p], ...extra })
+  assert.deepEqual(A.bootHint(t, null, M.tileVerdict), none)
+  assert.deepEqual(A.bootHint(t, { base: "stock", boot_apply: true, profiles: [] }, M.tileVerdict), none, "Stock: nothing to apply, nothing to say")
+  assert.deepEqual(A.bootHint(t, boot("performance", prof("x")), M.tileVerdict), none, "no overclock settings: it always applies")
+  assert.deepEqual(A.bootHint(t, boot("max", prof("max", { confirmed: false })), M.tileVerdict),
+    { kind: "notkept", text: "not kept — it won't be applied at boot" })
+  assert.deepEqual(A.bootHint(t, boot("max", prof("max", { confirmed: false }), { boot_apply: false }), M.tileVerdict), none,
+    "boot apply off: the switch says it")
+  assert.deepEqual(A.bootHint(t, boot("co-test", prof("co-test")), M.tileVerdict), { kind: "untested", text: "kept · untested" })
+  const passed = { passed: true, errors: 0, seconds: 600, time: 1 }
+  assert.deepEqual(A.bootHint(t, boot("co-test", prof("co-test", { gpu_test: passed })), M.tileVerdict), none, "kept and tested: nothing to say")
+  const failed = prof("co-test", { gpu_test: { ...passed, passed: false, errors: 3 } })
+  const h = A.bootHint(t, boot("co-test", failed), M.tileVerdict)
+  assert.deepEqual(h, { kind: "failed", text: "kept · ✗ failed test" })
+  assert.equal(A.bootHintStyled(h, t, "#f00"), "kept · <font color=\"#f00\">✗ failed test</font>", "the ✗ in urgent")
+  assert.equal(A.bootHintStyled({ kind: "untested", text: "kept · untested" }, t, "#f00"), "kept · untested")
+  const co = prof("co", { tune: { smu: { co_all: -10 } }, cpu_test: { ...passed, kind: "cpu" } })
+  assert.deepEqual(A.bootHint(t, boot("co", co), M.tileVerdict), { kind: "partial", text: "kept · per-core untested" })
   // The fallback hint is the sentence's, only where limits stick.
   assert.match(strings["auto.watchdog.fallback.hint"], /power limits stay until reboot/)
   assert.equal(A.safetyInfo, undefined, "the one '?' paragraph is gone")
@@ -240,7 +260,7 @@ test("hints are one short fact each (≤ 20 characters); explanations moved behi
   assert.match(strings["auto.rules.info"], /first match wins/)
   assert.match(strings["auto.rules.info"], /running/)
   // The rest is said by the sentences themselves (and their hints).
-  assert.match(strings["safety.boot.hint"], /once kept/)
+  assert.match(strings["safety.boot.notkept"], /not kept/)
   assert.match(strings["safety.revert"], /risky profile/)
   assert.equal(strings["safety.watchdog.fallback"], "fall back to")
   assert.equal(strings["auto.rules.none"], "No rules yet")
@@ -264,7 +284,7 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
   const header = page.slice(page.indexOf("PageHeader {"), page.indexOf("// ---- the watchdog card"))
   assert.ok(!/Toggle/.test(header), "nothing in the header's right slot")
   const order = ["id: watchdogToggle", "id: cpuTripStepper", "id: gpuTripStepper", "id: secondsStepper", "id: errorsToggle",
-    "id: fallbackPick", "id: confirmSeg", "id: bootToggle", "id: autoSection", "id: autoToggle", "id: ruleRepeater", "id: otherwisePick", "id: addButton"]
+    "id: fallbackPick", "id: confirmSeg", "id: bootPick", "id: bootToggle", "id: autoSection", "id: autoToggle", "id: ruleRepeater", "id: addButton"]
   const at = order.map(k => page.indexOf(k))
   assert.ok(at.every(i => i > 0), "every control is still on the page")
   assert.deepEqual(at.slice().sort((a, b) => a - b), at, "reading order: safety net first, rules second")
@@ -272,7 +292,12 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
   assert.equal(strings["safety.watchdog.cpu"], "If the CPU stays above")
   assert.equal(strings["safety.revert"], "Revert a risky profile after")
   assert.equal(strings["safety.revert.hint"], "unless you press Keep", "the sentence goes on under it")
-  assert.equal(strings["safety.otherwise"], "Otherwise use")
+  // One boot profile picker: on the boot row; the rules fall back to it (the Section's info).
+  assert.equal(strings["safety.otherwise"], undefined, "no second 'Otherwise use' picker of the same setting")
+  assert.ok(!/otherwisePick/.test(page))
+  assert.equal(strings["safety.boot"], "At boot, apply")
+  assert.match(strings["auto.rules.info"], /no match the boot profile runs/)
+  assert.match(page, /id: bootPick[\s\S]*live: page\.base[\s\S]*onPicked: function\(v\) \{ page\.root\.applyProfile\(v\) \}/)
   for (const k of ["auto.otherwise", "auto.confirm", "auto.watchdog.errors", "auto.safety", "auto.watchdog.trips"]) {
     assert.equal(strings[k], undefined, k + " (a terse label) is gone")
   }
@@ -280,8 +305,9 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
 
 test("boot vocabulary: kept, never confirmed, with the info saying what kept means", () => {
   const strings = require("../i18n/en.json")
-  assert.equal(strings["safety.boot.hint"], "%1 (once kept)")
-  assert.match(strings["safety.boot.tip"], /a passed test doesn't count/, "the rest is the sentence's tooltip")
+  assert.equal(strings["safety.boot.hint"], undefined, "no '(once kept)' line: the hint states the real state")
+  assert.match(strings["safety.boot.tip"], /a passed test doesn't count/, "the rest is the row's tooltip")
+  assert.match(strings["safety.boot.tip"], /applies it now/, "a pick applies the profile now: said on hover")
   for (const k of Object.keys(strings)) {
     if (k.indexOf("auto.") === 0 || k.indexOf("safety.") === 0) {
       assert.ok(!/confirmed/i.test(strings[k]), k + " must not say confirmed")

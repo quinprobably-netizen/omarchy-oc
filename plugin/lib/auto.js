@@ -101,19 +101,20 @@ function degrees(v) {
   return isFinite(n) ? Math.round(n) + "°" : "—"
 }
 
-// "→ Stock if CPU ≥ 98° / GPU ≥ 100° / VRAM ≥ 95° for 5 s, or hardware
-// errors" (the VRAM trip only from a daemon that reports one). The
-// fallback label comes in already neutralised by the caller.
+// "→ Stock if CPU ≥ 98° / GPU ≥ 100° / GPU memory ≥ 95° for 5 s or
+// hardware errors" (the GPU memory trip only from a daemon that reports
+// one; "VRAM" means its usage, never its temperature). The fallback label
+// comes in already neutralised by the caller.
 function watchdogLine(wd, fallbackLabel) {
   if (!wd) return ""
   var s = "→ " + String(fallbackLabel || "") + " if CPU ≥ " + degrees(wd.cpu_max_c) + " / GPU ≥ " + degrees(wd.gpu_max_c) +
-    (hasVramTrip(wd) ? " / VRAM ≥ " + degrees(wd.vram_max_c) : "") +
+    (hasVramTrip(wd) ? " / GPU memory ≥ " + degrees(wd.vram_max_c) : "") +
     " for " + (Number(wd.seconds) || 0) + " s"
-  if (wd.on_errors) s += ", or hardware errors"
+  if (wd.on_errors) s += " or hardware errors"
   return s
 }
 
-// Whether the daemon has the VRAM trip (watchdog.vram_max_c, a newer
+// Whether the daemon has the GPU memory trip (watchdog.vram_max_c, a newer
 // daemon): the Safety page shows its stepper only then.
 function hasVramTrip(wd) {
   return !!wd && typeof wd === "object" && wd.vram_max_c !== undefined && wd.vram_max_c !== null && isFinite(Number(wd.vram_max_c))
@@ -252,17 +253,56 @@ function automationSummary(t, tn, st, autoLabel) {
   return count + " · " + state
 }
 
-// The boot sentence's hint: which profile boot applies (the default
-// profile, `base`) and that it must have been kept, "Perf (once kept)".
-// "" without a status.
-function bootHint(t, st, baseLabel) {
-  if (!st) return ""
-  if (String(st.base || "stock") === "stock") return String(t("safety.boot.stock"))
-  return String(t("safety.boot.hint")).replace("%1", displayName(baseLabel))
+// The boot row's hint: the real state of the boot profile (`base`, which
+// the row's picker shows), only when there is something to say. The daemon
+// applies a risky profile at boot only once it was kept (daemon.rs
+// apply_profile, Origin::Boot); a profile without overclock settings
+// always applies, so it has nothing to say, nor has Stock (nothing to
+// apply) or a switched-off boot apply. {kind, text}:
+//   ""         nothing                       (text "")
+//   "notkept"  "not kept — it won't be applied at boot"
+//   "untested" "kept · untested"             (no stability test)
+//   "partial"  "kept · per-core untested"    (CO without a per-core pass)
+//   "failed"   "kept · ✗ failed test"        (the ✗ part a real fault)
+// `verdict` is Model.tileVerdict (this file cannot import Model.js);
+// `t` is strings.t.
+function bootHint(t, st, verdict) {
+  var none = { kind: "", text: "" }
+  if (!st || !st.boot_apply) return none
+  var base = String(st.base || "stock")
+  if (base === "stock") return none
+  var p = profileNamed(st, base)
+  if (!p || p.risky !== true) return none
+  if (p.confirmed !== true) return { kind: "notkept", text: String(t("safety.boot.notkept")) }
+  var v = verdict ? verdict(p) : null
+  var kind = v && v.kind ? String(v.kind) : ""
+  var kept = String(t("safety.boot.kept"))
+  if (kind === "failed" || kind === "crashed") return { kind: "failed", text: kept + " · " + String(t("safety.boot.failed")) }
+  if (kind === "partial") return { kind: "partial", text: kept + " · " + String(t("safety.boot.percore")) }
+  if (kind === "") return { kind: "untested", text: kept + " · " + String(t("safety.boot.untested")) }
+  return none
 }
 
-// A profile's shown name with a capital first letter, as the built-ins'
-// ("co-test" → "Co-test"), so a user profile reads like the rest.
+// bootHint as StyledText: the ✗ and what failed in `urgent` (the panel's
+// colour for real faults), the rest in the Text's own colour.
+function bootHintStyled(hint, t, urgent) {
+  var h = hint || { kind: "", text: "" }
+  var esc = function(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+  if (h.kind !== "failed") return esc(h.text)
+  var fault = String(t("safety.boot.failed"))
+  var at = h.text.lastIndexOf(fault)
+  if (at < 0) return esc(h.text)
+  return esc(h.text.substring(0, at)) + "<font color=\"" + String(urgent).replace(/["&<>]/g, "") + "\">" + esc(fault) + "</font>"
+}
+
+// The daemon's profile entry by name; null when it has none.
+function profileNamed(st, name) {
+  var list = st && st.profiles && st.profiles.length !== undefined ? st.profiles : []
+  for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].name) === String(name)) return list[i]
+  return null
+}
+
+// A profile's shown name (after Model.profileLabel).
 function displayName(label) {
   // The owner's own profile names stay as typed ("co-test"); only the
   // panel's own fork profile reads as a name: "custom" -> "Custom".
@@ -387,7 +427,7 @@ function fmtAgo(now, then) {
   return Math.floor(d / 86400) + " d ago"
 }
 
-// What tripped: "CPU 96 °C", "GPU 101 °C", "VRAM 96 °C", "2 MCE", "GPU reset" / "3 GPU
+// What tripped: "CPU 96 °C", "GPU 101 °C", "GPU memory 96 °C", "2 MCE", "GPU reset" / "3 GPU
 // resets" (watchdog.last_trip: `value` is °C for a heat trip, the error
 // count for an error trip).
 function tripCause(trip) {
@@ -396,7 +436,7 @@ function tripCause(trip) {
   var n = isFinite(v) ? Math.round(v) : null
   if (reason === "cpu_temp") return n !== null ? "CPU " + n + " °C" : "CPU heat"
   if (reason === "gpu_temp") return n !== null ? "GPU " + n + " °C" : "GPU heat"
-  if (reason === "vram_temp") return n !== null ? "VRAM " + n + " °C" : "VRAM heat"
+  if (reason === "vram_temp") return n !== null ? "GPU memory " + n + " °C" : "GPU memory heat"
   if (reason === "mce") return (n !== null && n > 0 ? n : 1) + " MCE"
   if (reason === "gpu_hang") return n !== null && n > 1 ? n + " GPU resets" : "GPU reset"
   return reason.replace(/</g, "‹").replace(/>/g, "›")
@@ -441,7 +481,7 @@ if (typeof module !== "undefined") {
     watchdogLine: watchdogLine, hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown,
-    watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, displayName: displayName,
+    watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, bootHintStyled: bootHintStyled, profileNamed: profileNamed, displayName: displayName,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,
