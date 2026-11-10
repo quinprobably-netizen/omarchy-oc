@@ -453,6 +453,27 @@ fn smu_failed_restore_stays_applied_and_needs_reboot() {
 }
 
 #[test]
+fn smu_limit_without_a_stock_value_stays_applied_and_needs_reboot() {
+    // No PM table: the stock value is unknown, so nothing can be sent. The
+    // limit is still in the firmware, and the daemon must go on saying so.
+    let fake = FakeSmu::default();
+    let prev = SmuTune { fast_w: Some(120), tctl_c: Some(95), ..Default::default() };
+    let rep = smu::apply(&fake, &SmuTune::default(), &prev, None);
+    assert_eq!(rep.applied.fast_w, Some(120), "still in force: the panel shows the real figure");
+    assert_eq!(rep.applied.tctl_c, Some(95));
+    assert!(rep.needs_reboot.contains(&"fast".to_string()), "{:?}", rep.needs_reboot);
+    assert_eq!(fake.count(cmd::FAST_LIMIT), 0, "nothing was sent");
+    // The same again later: still held, still nothing to send.
+    let rep = smu::apply(&fake, &SmuTune::default(), &rep.applied, None);
+    assert_eq!(rep.applied.fast_w, Some(120));
+    assert!(rep.needs_reboot.contains(&"fast".to_string()), "{:?}", rep.needs_reboot);
+    // A profile that sets it takes over.
+    let rep = smu::apply(&fake, &SmuTune { fast_w: Some(100), ..Default::default() }, &rep.applied, None);
+    assert_eq!(rep.applied.fast_w, Some(100));
+    assert!(!rep.needs_reboot.contains(&"fast".to_string()), "{:?}", rep.needs_reboot);
+}
+
+#[test]
 fn daemon_keeps_failed_smu_restore_and_alerts() {
     let f = Fake::new("smu-restore-fail");
     let mut c = f.core();

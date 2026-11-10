@@ -245,8 +245,10 @@ pub fn apply(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimi
             (None, Some(_)) => match stockv {
                 Some(s) if s > 0.0 => (s * scale).round() as u32,
                 _ => {
+                    // No stock value to send: the limit stays in the
+                    // firmware, so it stays on record (the panel shows it).
                     rep.needs_reboot.push(name.to_string());
-                    return None;
+                    return was;
                 }
             },
             (None, None) => return None,
