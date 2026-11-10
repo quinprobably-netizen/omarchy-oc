@@ -123,6 +123,9 @@ Panel {
   readonly property color fg: bar ? bar.barForeground : Commons.Color.foreground
   readonly property color accent: Commons.Color.accent
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  // Something to do, not a fault (a test to run, a limit left until
+  // reboot): amber, apart from urgent in lightness as well as hue.
+  readonly property color attention: Tokens.ATTENTION
   readonly property color dim: Qt.darker(fg, 1.4)
   // A second, fainter dim for the smallest print under a control (range
   // ends, "via Apply"): a colour, never an extra opacity on top of dim.
@@ -141,6 +144,8 @@ Panel {
   readonly property int typeTitle: Style.font.heading
   readonly property int typeBody: Style.font.subtitle
   readonly property int typeSmall: Style.font.bodySmall
+  // The one larger size: the running profile's name on Home's status block.
+  readonly property int typeHero: Math.round(Style.font.baseSize * Tokens.HERO_SCALE)
 
   // Interaction tokens (lib/tokens.js; the components read the same
   // values): a clickable surface rests at restFill, takes hoverFill under
@@ -331,6 +336,13 @@ Panel {
   function applyProfile(name) {
     if (!name) return
     oc.request("apply", { profile: String(name) }, wholeDone)
+  }
+
+  // One of the owner's profiles, gone for good (the daemon refuses the
+  // active one). The next status drops its row.
+  function deleteProfile(name) {
+    if (!name) return
+    oc.request("delete", { profile: String(name) }, function(ok, r) { root.error = Model.requestError(ok, r) })
   }
 
   // Every page change goes through here: `how` is Model.navigate's

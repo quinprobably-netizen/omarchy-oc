@@ -45,8 +45,21 @@ Item {
   property bool hasCursor: false
   property bool divider: true
   property string tooltipText: ""
+  // The icon in accent whatever the row's state (the overclock mark).
+  property bool iconAccent: false
+  // A trash button at the row's end (one of the panel's own copies). The
+  // first click arms it (`deleteArmed`: the state words give way to
+  // `deleteNote`, urgent), the second sends deleteClicked again and the
+  // page deletes.
+  property bool canDelete: false
+  property bool deleteArmed: false
+  property string deleteNote: ""
+  property string deleteTip: ""
+  property bool deleteCursor: false
+  readonly property alias deleteItem: trash
 
   signal clicked()
+  signal deleteClicked()
 
   // The fourth type size, for the active row's note.
   readonly property int typeCaption: Style.font.caption
@@ -82,7 +95,7 @@ Item {
     visible: row.icon !== ""
     textFormat: Text.PlainText
     text: row.icon
-    color: row.active ? row.root.accent : row.root.dim
+    color: row.active || row.iconAccent ? row.root.accent : row.root.dim
     font.family: row.root.fontFamily
     font.pixelSize: row.root.typeBody
   }
@@ -120,18 +133,20 @@ Item {
   Row {
     id: stateRow
     visible: !row.showArmed
-    x: row.width - row.pad - width
+    x: row.width - row.pad - width - (row.canDelete ? trash.width + Style.space(6) : 0)
     // The effect's font and size: on its line, on the name's baseline.
     y: effectText.y
     spacing: Style.space(5)
     Repeater {
-      model: row.stateParts ? row.stateParts.length : 0
+      model: row.deleteArmed ? 1 : row.stateParts ? row.stateParts.length : 0
       Text {
         required property int index
-        readonly property var part: row.stateParts[index] || { text: "", kind: "" }
+        readonly property var part: row.deleteArmed ? { text: row.deleteNote, kind: "fault" }
+          : row.stateParts[index] || { text: "", kind: "" }
         textFormat: Text.PlainText
         text: String(part.text)
         color: part.kind === "active" ? row.root.accent : part.kind === "fault" ? row.root.urgent
+          : part.kind === "todo" ? row.root.attention
           : part.text === "·" ? row.root.dim2 : row.root.dim
         font.family: row.root.sansFamily
         font.pixelSize: row.root.typeSmall
@@ -198,5 +213,41 @@ Item {
     hoverEnabled: true
     cursorShape: row.active ? Qt.ArrowCursor : Qt.PointingHandCursor
     onClicked: row.clicked()
+  }
+
+  // The trash button, over the row's own click area.
+  Item {
+    id: trash
+    visible: row.canDelete
+    function keyActivate() { row.deleteClicked() }
+    anchors.right: parent.right
+    anchors.rightMargin: Style.space(4)
+    y: Math.round((row.lineHeight - height) / 2)
+    width: Style.space(24)
+    height: Style.space(24)
+    Rectangle {
+      anchors.fill: parent
+      radius: Style.cornerRadius * 0.6
+      color: trashMouse.containsMouse ? row.root.hoverFill : "transparent"
+    }
+    CursorRing { visible: row.deleteCursor; baseRadius: Style.cornerRadius * 0.6; foreground: row.root.fg; accent: row.root.accent }
+    Text {
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: String.fromCodePoint(0xF0A7A)
+      color: row.deleteArmed ? row.root.urgent : trashMouse.containsMouse ? row.root.fg : row.root.dim
+      font.family: row.root.fontFamily
+      font.pixelSize: row.root.typeBody
+    }
+    MouseArea {
+      id: trashMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: row.deleteClicked()
+      ToolTip.visible: row.deleteTip !== "" && containsMouse
+      ToolTip.delay: 400
+      ToolTip.text: row.deleteTip
+    }
   }
 }

@@ -51,6 +51,10 @@ var TITLE_SCALE = 1.333    // Style.font.heading's
 var BODY_SCALE = 1.083     // Style.font.subtitle's
 var SMALL_SCALE = 0.917    // Style.font.bodySmall's
 var CAPTION_SCALE = 0.833  // Style.font.caption's
+// Home's status block: the running profile's name (20 at base 12).
+var HERO_SCALE = 1.667
+// The attention tone: a to-do, not a fault.
+var ATTENTION = "#E3B25F"
 
 var BUTTON_HEIGHT = 28
 var BUTTON_PAD = 12
@@ -174,7 +178,7 @@ if (typeof module !== "undefined") {
     REST_FILL: REST_FILL, HOVER_FILL: HOVER_FILL, PRESS_SCALE: PRESS_SCALE,
     DISABLED_OPACITY: DISABLED_OPACITY, WELL_FILL: WELL_FILL, LINE_ALPHA: LINE_ALPHA,
     SANS_FAMILY: SANS_FAMILY, TITLE_SCALE: TITLE_SCALE, BODY_SCALE: BODY_SCALE,
-    SMALL_SCALE: SMALL_SCALE, CAPTION_SCALE: CAPTION_SCALE,
+    SMALL_SCALE: SMALL_SCALE, CAPTION_SCALE: CAPTION_SCALE, HERO_SCALE: HERO_SCALE, ATTENTION: ATTENTION,
     BUTTON_HEIGHT: BUTTON_HEIGHT, BUTTON_PAD: BUTTON_PAD, BUTTON_GAP: BUTTON_GAP, KINDS: KINDS,
     fillAlpha: fillAlpha, titleSize: titleSize, typeSizes: typeSizes, isNumber: isNumber, part: part, partMono: partMono,
     normalize: normalize, parts: parts, summaryParts: summaryParts

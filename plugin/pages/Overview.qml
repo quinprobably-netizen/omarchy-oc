@@ -5,60 +5,40 @@ import "../Model.js" as Model
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
 import "../lib/test.js" as T
-import "../lib/auto.js" as Auto
 import "../components"
 
-// Home ("glance + health well"): the owner's daily task is switching
-// profile, so the profile list leads; under it what the machine is doing
-// and whether anything needs attention.
+// Home, status first. It answers three questions in this order, and only
+// then offers the profile list:
 //
-//   Profiles                              the title, as every page's
-//   Stock active · Automation off         one dim line on where things
-//                                         stand (Model.homeSubtitle: "Max
-//                                         active · reverting in 14 s · …")
-//   the list                              one fixed-height row a profile
-//                                         (components/ProfileRow.qml,
-//                                         Model.profileRows), the built-ins
-//                                         then the owner's own under
-//                                         "Yours": icon, name, what it does,
-//                                         on the right "active" or "risky ·
-//                                         untested"; the active row filled
-//                                         and outlined in accent, the only
-//                                         one with a second line (its Keep
-//                                         window); another risky row's
-//                                         caveat is its tooltip (hover and
-//                                         keyboard focus). A click applies.
-//   CPU 󰅂  GPU 󰅂  CPU fan 󰅂  Memory 󰅂     four unboxed readout columns
-//                                         (components/HomeReadout.qml,
-//                                         Model.homeReadouts): a big figure,
-//                                         a detail line, a neutral mini
-//                                         trace over the daemon's history
-//                                         (Memory: a neutral bar); each
-//                                         opens its page (Memory as a
-//                                         sub-page)
-//   Health                                one well (components/
-//                                         HealthRow.qml, Model.homeHealth):
-//                                         the watchdog (a door to Safety),
-//                                         then what needs a test: the
-//                                         active profile's own, else the
-//                                         memory's, each with a Test button
-//                                         (the Test page on that test); a
-//                                         failure or a trip in urgent; all
-//                                         fine, the one watchdog line says
-//                                         so ("never tripped · memory ✓
-//                                         passed")
+//   what is running, and does anything need me
+//       components/StatusBlock.qml over Model.homeStatus: the active
+//       profile in plain words, then one line per thing to do (a test to
+//       run, limits an earlier profile left until reboot, a failure), each
+//       with its own action, then what is fine. Always the first thing on
+//       the page, so it is never scrolled away by a long list.
+//   what the machine is doing
+//       four meters (components/Meter.qml, Model.homeMeters), two a row:
+//       a figure against its own limit, every number named; each opens its
+//       page (Memory as a sub-page).
+//   switch profile
+//       the built-ins as one strip (components/ProfileCell.qml), then the
+//       owner's named profiles as rows (components/ProfileRow.qml), each
+//       described by how it differs from a built-in ("Max + CO −25 on 6
+//       cores"). The panel's own forks ("custom", "custom-N") fold into
+//       one line, "6 copies", that opens to rows with a trash button each
+//       and one button that deletes the exact duplicates of a built-in.
+//       The overclock mark (󱐋) is on every profile that changes voltage
+//       or power limits; the legend by the heading says so once.
 //
-// A profile that sets SMU power limits is a two-click apply while the
-// stock table is unreadable (Model.armBeforeApply): those limits stay
-// until reboot and Keep/Revert cannot undo them. The first click arms the
-// row (an urgent outline; in place of its effect what the second click
-// does) for 6 s or until another row is clicked; the second applies.
-// Enter needs two presses too.
+// A click applies a profile. One that sets SMU power limits is a
+// two-click apply while the stock table is unreadable (Model.armBeforeApply):
+// those limits stay until reboot and Keep/Revert cannot undo them. The
+// first click arms it for 6 s, the second applies. Deleting is two clicks
+// the same way.
 //
-// Keyboard: the list is one Tab stop; it starts on the active row, ↑/↓
-// (and ←/→) walk the rows, Enter applies the focused one. Then each
-// readout column, each Health line and its Test button are stops of their
-// own.
+// Keyboard: each status action, each meter, the strip (←/→ walk its
+// cells), the list (↑/↓ walk its rows) and the copies' buttons are Tab
+// stops; Enter activates the one under the cursor.
 Column {
   id: page
 
@@ -68,16 +48,10 @@ Column {
   readonly property var st: root.status
   readonly property bool alive: root.alive
   readonly property var strings: root.strings
-  readonly property color fg: root.fg
-  readonly property color dim: root.dim
-  readonly property color accent: root.accent
-  readonly property color urgent: root.urgent
-  // The fourth type size: the "Yours" group label.
   readonly property int typeCaption: Style.font.caption
 
   // omarchy-fand's profiles ({id, label}), asked once per panel open and
-  // again now and then: the CPU fan column names the curve in force as the
-  // Fans page does.
+  // again now and then: the fan meter names the curve as the Fans page does.
   property var fanProfiles: null
   readonly property string fanCurve: {
     if (!st || !st.fans || !fanProfiles) return ""
@@ -86,37 +60,22 @@ Column {
     return ""
   }
 
-  readonly property var rows: Model.profileRows(st, strings.t)
-  readonly property var allRows: rows.builtins.concat(rows.mine)
+  readonly property var status: Model.homeStatus(st, strings.t, strings.tn, T.memVerdict(st))
+  readonly property var meters: Model.homeMeters(st, strings.t, fanCurve)
+  readonly property var profiles: Model.homeProfiles(st, strings.t)
   readonly property var activeEntry: st ? Model.profileEntry(st, st.active) : null
   // The test the active profile calls for: per core when it sets Curve
   // Optimizer (the Test page picks the same by default).
   readonly property string testKind: T.defaultKind(activeEntry ? activeEntry.tune : null)
 
-  readonly property var subtitle: Model.homeSubtitle(st, strings.t, strings.tn)
-  readonly property var readouts: Model.homeReadouts(st, strings.t, fanCurve)
-  // The machine's memory test (a BIOS setting, not a profile's).
-  readonly property var memVerdict: T.memVerdict(st)
-  readonly property var health: Model.homeHealth(st, strings.t, strings.tn, memVerdict)
-  // The memory test's line in full, the Memory page's words, for the
-  // memory column's and the memory line's tooltips.
-  readonly property string memTip: T.memTestLine(st, {
-    pass: strings.t("memory.test.pass"), partial: strings.t("memory.test.partial"), fail: strings.t("memory.test.fail"),
-    coverage: strings.t("memory.test.coverage"), retest: strings.t("memory.test.retest"), when: strings.t("memory.test.when"),
-    none: strings.t("memory.test.none"), noneBare: strings.t("memory.test.none.bare")
-  }).text
-  readonly property string held: Model.heldUntilReboot(st)
-  // The watchdog line's tooltip: its last trip in full ("Last tripped
-  // 2 h ago · CPU 99 °C → Stock"), the kernel's error reports, and what
-  // the Safety page holds.
-  readonly property string safetyTip: {
-    var trip = Auto.lastTrip(st ? st.watchdog : null, st ? st.time : null, Model.profileLabel)
-    return [trip.state === "trip" ? strings.t("safety.watchdog.tripped").arg(trip.text) : "", Model.healthTip(st), strings.t("home.safety.tip")]
-      .filter(function(s) { return s !== "" }).join("\n")
-  }
+  // The folded copies, opened by their line.
+  property bool copiesOpen: false
+  readonly property var listRows: profiles.mine.concat(copiesOpen ? profiles.copies : [])
 
-  // The profile waiting for its second click ("" for none).
+  // The profile waiting for its second click ("" for none), and the copy
+  // (or "*" for the duplicates) waiting for its second delete click.
   property string armed: ""
+  property string deleting: ""
 
   spacing: 0
 
@@ -124,6 +83,7 @@ Column {
   // for a risky profile it would reopen Keep/Revert.
   function applyRow(name) {
     var action = Model.rowAction(st, name, armed)
+    deleting = ""
     if (action === "arm") {
       armed = name
       armTimer.restart()
@@ -134,40 +94,60 @@ Column {
     if (action === "apply") root.applyProfile(name)
   }
 
-  Timer { id: armTimer; interval: 6000; onTriggered: page.armed = "" }
-
-  // Esc disarms an armed row before it closes the panel (Panel.qml).
-  function cancel() {
-    if (armed === "") return false
+  function deleteRow(name) {
     armed = ""
+    if (deleting !== name) {
+      deleting = name
+      armTimer.restart()
+      return
+    }
+    deleting = ""
+    armTimer.stop()
+    if (name === "*") {
+      var list = profiles.duplicates
+      for (var i = 0; i < list.length; i++) root.deleteProfile(list[i])
+    } else root.deleteProfile(name)
+  }
+
+  Timer { id: armTimer; interval: 6000; onTriggered: { page.armed = ""; page.deleting = "" } }
+
+  // Esc disarms before it closes the panel (Panel.qml).
+  function cancel() {
+    if (armed === "" && deleting === "") return false
+    armed = ""
+    deleting = ""
     armTimer.stop()
     return true
   }
 
-  // A door's page: the rail pages directly, Memory and Test as sub-pages
-  // (their header offers "‹ Home"); Test on the active profile's own test
-  // or on the memory tab.
+  // A status item's action: the Test page on the test it names, else the
+  // page it points at. A meter's door: the rail pages directly, Memory as
+  // a sub-page (its header offers "‹ Home").
+  function actOn(item) {
+    var a = item && item.action ? item.action : null
+    if (!a) return
+    if (a.kind === "test") root.openPage("test", { kind: page.testKind })
+    else if (a.kind === "memtest") root.openPage("test", { kind: "mem" })
+    else openDoor(a.door)
+  }
   function openDoor(door) {
-    if (door === "test") openTest(page.testKind)
-    else if (door === "memory") root.openPage(door)
+    if (door === "memory") root.openPage(door)
     else root.showPage(door)
   }
-  function openTest(kind) { root.openPage("test", { kind: kind }) }
 
-  onAliveChanged: if (!alive) { fanProfiles = null; armed = "" }
+  onAliveChanged: if (!alive) { fanProfiles = null; armed = ""; deleting = "" }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, the arrows and Enter here) ----
-  // The list is one stop (↑/↓ and ←/→ walk the rows, starting on the
-  // active one); every column, Health line and Test button is a stop of
-  // its own. Hidden ones (a Health line that is not there) are skipped.
   property int cursor: -1
   readonly property var focusables: {
-    var out = [heldLine, list]
-    for (var i = 0; i < columnRepeater.count; i++) out.push(columnRepeater.itemAt(i))
-    for (var j = 0; j < healthRepeater.count; j++) {
-      var r = healthRepeater.itemAt(j)
-      if (r) out.push(r, r.testItem)
-    }
+    var out = statusBlock.stops.slice()
+    for (var i = 0; i < meterRepeater.count; i++) out.push(meterRepeater.itemAt(i))
+    out.push(strip, list, copiesToggle, cleanUp)
+    if (copiesOpen)
+      for (var j = 0; j < copyRepeater.count; j++) {
+        var r = copyRepeater.itemAt(j)
+        if (r) out.push(r.deleteItem)
+      }
     return out
   }
   readonly property var focused: Focus.current(focusables, cursor)
@@ -200,240 +180,315 @@ Column {
     })
   }
 
-  // One row of the list; `offset` is where its group starts in the
-  // list's keyboard order.
+  // One row of the list; `at` is its place in the list's keyboard order.
   component ListRow: ProfileRow {
     required property var modelData
     required property int index
-    property int offset: 0
+    property int at: index
     width: list.width
     root: page.root
-    icon: modelData.icon
+    icon: modelData.risky ? String.fromCodePoint(0xF140B) : ""
+    iconAccent: true
     label: modelData.label
     effect: modelData.effect
     stateParts: modelData.state
-    note: modelData.note
-    noteHot: modelData.noteHot
     armedNote: page.strings.t("home.row.armed")
     active: modelData.on
     armed: page.armed !== "" && page.armed === modelData.name
-    hasCursor: page.focused === list && list.keyAt === offset + index
-    tooltipText: Model.profileRowTip(modelData, list.tipWords)
+    hasCursor: page.focused === list && list.keyAt === at
+    tooltipText: modelData.tip
     onClicked: page.applyRow(modelData.name)
   }
 
-  // ---- header: the title, and where things stand under it ----
+  // ---- offline: the title alone (Panel.qml's card says why) ----
   PageHeader {
-    id: header
+    visible: !page.st
     root: page.root
     width: parent.width
-    title: page.strings.t("home.title")
-    caption: page.st ? "" : page.strings.t("overview.offline")
-  }
-  Item {
-    visible: page.alive && page.subtitle.length > 0
-    width: parent.width
-    height: subtitleLine.height + Style.space(2)
-    Segments {
-      id: subtitleLine
-      y: Style.space(2)
-      root: page.root
-      size: page.root.typeSmall
-      maxWidth: parent.width
-      parts: page.subtitle
-    }
+    title: page.strings.t("rail.home")
+    caption: page.strings.t("overview.offline")
   }
 
-  Item { width: 1; height: Style.space(10) }
+  // ---- what is running, and what needs the owner ----
+  StatusBlock {
+    id: statusBlock
+    visible: page.alive && page.status !== null
+    x: -page.root.wellBleed
+    width: parent.width + 2 * page.root.wellBleed
+    root: page.root
+    view: page.status
+    cursorItem: page.focused
+    onAct: function(item) { page.actOn(item) }
+  }
 
-  // ---- limits held until reboot (a door to the CPU page) ----
-  // The SMU keeps an earlier profile's limits when their stock values
-  // could not be read back (no PM table): the list's "Stock" would lie.
-  Item {
-    id: heldLine
-    visible: page.alive && page.held !== ""
+  Item { visible: page.alive; width: 1; height: Style.space(14) }
+
+  // ---- what the machine is doing ----
+  Grid {
+    id: meterGrid
+    visible: page.alive
     width: parent.width
-    implicitHeight: heldText.implicitHeight + Style.space(12)
-    function keyActivate() { page.root.showPage("cpu") }
+    columns: 2
+    columnSpacing: Style.space(22)
+    rowSpacing: Style.space(12)
+    readonly property real cell: (width - columnSpacing) / 2
+    Repeater {
+      id: meterRepeater
+      model: page.meters
+      Meter {
+        id: meterItem
+        required property var modelData
+        required property int index
+        // Its fields from the page's array, not modelData, so a new status
+        // updates the figures in place.
+        readonly property var m: page.meters[index] || modelData
+        width: meterGrid.cell
+        root: page.root
+        label: m.label
+        figure: m.figure
+        unit: m.unit
+        frac: m.frac
+        cap: m.cap
+        detail: m.detail
+        hot: m.hot
+        tip: m.tip
+        hasCursor: page.focused === meterItem
+        onOpened: page.openDoor(m.door)
+      }
+    }
+  }
 
-    Rectangle {
-      x: -page.root.wellBleed
-      y: -Style.space(4)
-      width: parent.width + 2 * page.root.wellBleed
-      height: parent.height - Style.space(4)
-      radius: Style.cornerRadius
-      color: heldMouse.containsMouse ? page.root.restFill : "transparent"
-    }
-    Item {
-      x: -Style.space(4); y: -Style.space(4)
-      width: parent.width + Style.space(8); height: parent.height - Style.space(4)
-      CursorRing { visible: page.focused === heldLine; foreground: page.fg; accent: page.accent }
-    }
+  Item { visible: page.alive; width: 1; height: Style.space(16) }
+
+  // ---- switch profile ----
+  Item {
+    visible: page.alive
+    width: parent.width
+    implicitHeight: heading.implicitHeight
     Text {
-      id: heldText
-      anchors.left: parent.left
-      anchors.right: heldChevron.left
-      anchors.rightMargin: Style.space(6)
-      wrapMode: Text.Wrap
+      id: heading
       textFormat: Text.PlainText
-      text: Model.HELD_MARK + " " + page.strings.t("overview.reboot").arg(page.held)
-      color: page.urgent
+      text: page.strings.t("home.switch", "Switch profile")
+      color: page.root.fg
       font.family: page.root.sansFamily
-      font.pixelSize: page.root.typeSmall
+      font.pixelSize: page.root.typeBody
+      font.weight: Font.DemiBold
     }
-    Text {
-      id: heldChevron
+    Row {
       anchors.right: parent.right
-      anchors.top: heldText.top
-      textFormat: Text.PlainText
-      text: String.fromCodePoint(0xF0142)
-      color: heldMouse.containsMouse ? page.fg : page.dim
-      font.family: page.root.fontFamily
-      font.pixelSize: page.root.typeSmall
-    }
-    MouseArea {
-      id: heldMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: page.root.showPage("cpu")
-      Controls.ToolTip.visible: containsMouse
-      Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: page.strings.t("overview.reboot.tip")
+      anchors.bottom: heading.bottom
+      anchors.bottomMargin: Style.space(1)
+      spacing: Style.space(5)
+      Text {
+        textFormat: Text.PlainText
+        text: String.fromCodePoint(0xF140B)
+        color: page.root.accent
+        font.family: page.root.fontFamily
+        font.pixelSize: page.typeCaption
+      }
+      Text {
+        textFormat: Text.PlainText
+        text: page.strings.t("home.legend", "changes voltage or power limits")
+        color: page.root.dim
+        font.family: page.root.sansFamily
+        font.pixelSize: page.typeCaption
+      }
     }
   }
 
-  // ---- the profile list ----
-  // One row a profile: the built-ins, then the owner's own under "Yours".
+  Item { visible: page.alive; width: 1; height: Style.space(8) }
+
+  // The built-ins: one strip, one Tab stop (←/→ walk the cells).
+  Row {
+    id: strip
+    visible: page.alive
+    width: parent.width
+    spacing: Style.space(6)
+    readonly property int count: page.profiles.builtins.length
+    readonly property real cell: count > 0 ? (width - (count - 1) * spacing) / count : 0
+
+    property int keyIndex: 0
+    readonly property bool keyEnabled: count > 0
+    readonly property int keyAt: Focus.clamp(keyIndex, count)
+    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, count, dx) }
+    function keyActivate() { if (keyAt >= 0) page.applyRow(page.profiles.builtins[keyAt].name) }
+    function keyEnter() {
+      for (var i = 0; i < count; i++) if (page.profiles.builtins[i].on) keyIndex = i
+    }
+
+    Repeater {
+      model: page.profiles.builtins
+      ProfileCell {
+        required property var modelData
+        required property int index
+        width: strip.cell
+        root: page.root
+        label: modelData.label
+        sub: modelData.sub
+        risky: modelData.risky
+        active: modelData.on
+        armed: page.armed !== "" && page.armed === modelData.name
+        armedNote: page.strings.t("home.cell.armed", "click again")
+        hasCursor: page.focused === strip && strip.keyAt === index
+        tooltipText: modelData.tip
+        onClicked: page.applyRow(modelData.name)
+      }
+    }
+  }
+
+  // "Yours": the owner's own profiles, names as typed.
+  Item {
+    visible: page.alive && (page.profiles.mine.length > 0 || page.profiles.copies.length > 0)
+    width: parent.width
+    height: Style.space(20)
+    Text {
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: Style.space(3)
+      textFormat: Text.PlainText
+      text: page.strings.t("home.yours")
+      color: page.root.dim
+      font.family: page.root.sansFamily
+      font.pixelSize: page.typeCaption
+    }
+  }
+
   Column {
     id: list
     visible: page.alive
     width: parent.width
 
-    // One keyboard stop: it starts on the active profile, ↑/↓ (and ←/→)
-    // walk the rows (built-ins, then the owner's), Enter applies the
-    // focused one.
+    // One keyboard stop: it starts on the active profile, ↑/↓ walk the
+    // rows (the owner's, then the opened copies), Enter applies.
     property int keyIndex: 0
-    readonly property int keyCount: page.allRows.length
+    readonly property int keyCount: page.listRows.length
     readonly property bool keyEnabled: keyCount > 0
     readonly property int keyAt: Focus.clamp(keyIndex, keyCount)
     function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, keyCount, dx) }
-    function keyActivate() { if (keyAt >= 0) page.applyRow(page.allRows[keyAt].name) }
+    function keyActivate() { if (keyAt >= 0) page.applyRow(page.listRows[keyAt].name) }
     function keyEnter() {
-      for (var i = 0; i < page.allRows.length; i++) if (page.allRows[i].on) keyIndex = i
+      for (var i = 0; i < page.listRows.length; i++) if (page.listRows[i].on) keyIndex = i
     }
 
-    readonly property var tipWords: ({
-      active: page.strings.t("profiles.active"),
-      crashed: page.strings.t("profiles.crashed"),
-      neverkept: page.strings.t("profiles.neverkept").arg(page.st && page.st.confirm_seconds ? page.st.confirm_seconds : 20),
-      armed: page.strings.t("profiles.armed.tip")
-    })
-
     Repeater {
-      model: page.rows.builtins
+      model: page.profiles.mine
       ListRow {}
     }
-    // "Yours": the owner's own profiles, names as typed.
+
+    // The folded copies: one line that opens, and the way to clear the
+    // exact duplicates in one go.
     Item {
-      visible: page.rows.mine.length > 0
+      id: copiesLine
+      visible: page.profiles.copies.length > 0
       width: parent.width
-      height: Style.space(22)
-      Text {
-        x: Style.space(34)
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Style.space(1)
-        textFormat: Text.PlainText
-        text: page.strings.t("home.yours")
-        color: page.root.dim2
-        font.family: page.root.sansFamily
-        font.pixelSize: page.typeCaption
+      implicitHeight: Style.space(34)
+
+      Item {
+        id: copiesToggle
+        readonly property bool keyEnabled: copiesLine.visible
+        function keyActivate() { page.copiesOpen = !page.copiesOpen }
+        anchors.left: parent.left
+        anchors.right: cleanUp.visible ? cleanUp.left : parent.right
+        anchors.rightMargin: Style.space(8)
+        height: parent.height
+
+        Rectangle {
+          anchors.fill: parent
+          radius: Style.cornerRadius * 0.7
+          color: toggleMouse.containsMouse ? page.root.restFill : "transparent"
+        }
+        CursorRing { visible: page.focused === copiesToggle; baseRadius: Style.cornerRadius * 0.7; foreground: page.root.fg; accent: page.root.accent }
+        Text {
+          id: chevron
+          x: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: String.fromCodePoint(page.copiesOpen ? 0xF0140 : 0xF0142)
+          color: page.root.dim
+          font.family: page.root.fontFamily
+          font.pixelSize: page.root.typeBody
+        }
+        Text {
+          id: copiesName
+          x: Style.space(34)
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: page.strings.tn("home.copies.count", page.profiles.copies.length, "%1 copies").replace("%1", page.profiles.copies.length)
+          color: page.root.fg
+          font.family: page.root.sansFamily
+          font.pixelSize: page.root.typeBody
+          font.weight: Font.DemiBold
+        }
+        Text {
+          x: Math.max(Style.space(124), copiesName.x + copiesName.width + Style.space(12))
+          width: parent.width - x - Style.space(4)
+          anchors.baseline: copiesName.baseline
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: page.profiles.copiesNote
+          color: page.root.dim
+          font.family: page.root.sansFamily
+          font.pixelSize: page.root.typeSmall
+        }
+        MouseArea {
+          id: toggleMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: page.copiesOpen = !page.copiesOpen
+          Controls.ToolTip.visible: containsMouse
+          Controls.ToolTip.delay: 400
+          Controls.ToolTip.text: page.strings.t("home.copies.tip", "Copies the panel made when you edited a built-in profile")
+        }
+      }
+
+      ActionButton {
+        id: cleanUp
+        readonly property int n: page.profiles.duplicates.length
+        readonly property bool keyEnabled: visible
+        visible: copiesLine.visible && n > 0
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        primary: false
+        foreground: page.deleting === "*" ? page.root.urgent : page.root.fg
+        accent: page.root.accent
+        hasCursor: page.focused === cleanUp
+        text: page.deleting === "*" ? page.strings.tn("home.copies.clean.confirm", n, "Delete %1?").replace("%1", n)
+          : page.strings.t("home.copies.clean", "Clean up")
+        tooltipText: page.strings.tn("home.copies.clean.tip", n, "Deletes the %1 copies that set exactly what a built-in does").replace("%1", n)
+        onClicked: page.deleteRow("*")
       }
     }
-    Repeater {
-      model: page.rows.mine
-      ListRow { offset: page.rows.builtins.length }
-    }
-  }
-
-  Item { visible: page.alive; width: 1; height: Style.space(22) }
-
-  // ---- the readout columns ----
-  Row {
-    id: columns
-    visible: page.alive
-    width: parent.width
-    spacing: Style.space(12)
-    readonly property real cell: (width - 3 * spacing) / 4
-    Repeater {
-      id: columnRepeater
-      model: page.readouts
-      HomeReadout {
-        id: readoutColumn
-        required property var modelData
-        required property int index
-        // Its parts from the page's array, not modelData: a Repeater
-        // hands nested arrays over as sequences.
-        readonly property var view: page.readouts[index] || modelData
-        width: columns.cell
-        root: page.root
-        label: modelData.label
-        figure: view.figure
-        detail: view.detail
-        values: view.trace ? view.trace.values : []
-        max: modelData.trace ? modelData.trace.max : 100
-        limit: modelData.trace ? modelData.trace.limit : null
-        bar: modelData.bar
-        tip: modelData.key === "memory" ? [modelData.tip, page.memTip].filter(function(s) { return s !== "" }).join("\n") : modelData.tip
-        hasCursor: page.focused === readoutColumn
-        onOpened: page.openDoor(modelData.door)
-      }
-    }
-  }
-
-  Item { visible: page.alive; width: 1; height: Style.space(22) }
-
-  // ---- Health: the watchdog, then what needs a test ----
-  Rectangle {
-    visible: page.alive
-    width: parent.width
-    height: healthColumn.implicitHeight + 2 * Style.space(6)
-    radius: Style.cornerRadius
-    color: page.root.wellFill
 
     Column {
-      id: healthColumn
-      y: Style.space(6)
+      visible: page.copiesOpen && page.profiles.copies.length > 0
       width: parent.width
       Repeater {
-        id: healthRepeater
-        model: page.health.rows
-        HealthRow {
-          id: healthRow
-          required property var modelData
-          required property int index
-          readonly property var view: page.health.rows[index] || modelData
-          width: healthColumn.width
-          root: page.root
-          mark: modelData.mark
-          glyph: modelData.key === "watchdog" ? String.fromCodePoint(0xF0565)
-            : modelData.mark === "fail" ? "✗" : String.fromCodePoint(0xF0766)
-          title: view.title
-          detail: view.detail
-          stateParts: view.state
-          divider: index > 0
-          testText: modelData.test !== "" ? page.strings.t("home.health.test") : ""
-          testTip: page.strings.t(modelData.test === "mem" ? "home.health.test.mem.tip" : "home.health.test.profile.tip")
-          tip: modelData.key === "watchdog" ? page.safetyTip
-            : [modelData.key === "memory" ? page.memTip : modelData.tip,
-               page.strings.t(modelData.key === "memory" ? "home.health.mem.tip" : "home.health.profile.tip")]
-              .filter(function(s) { return s !== "" }).join("\n")
-          hasCursor: page.focused === healthRow
-          testCursor: page.focused === healthRow.testItem
-          onOpened: page.openDoor(modelData.door)
-          onTest: page.openTest(modelData.test === "mem" ? "mem" : page.testKind)
+        id: copyRepeater
+        model: page.copiesOpen ? page.profiles.copies : []
+        ListRow {
+          at: page.profiles.mine.length + index
+          canDelete: true
+          deleteArmed: page.deleting === modelData.name
+          deleteNote: page.strings.t("home.copies.confirm", "Click again to delete")
+          deleteTip: page.strings.t("home.copies.delete.tip", "Delete this copy")
+          deleteCursor: page.focused === deleteItem
+          onDeleteClicked: page.deleteRow(modelData.name)
         }
       }
     }
+  }
+
+  Item { visible: page.alive; width: 1; height: Style.space(10) }
+
+  Text {
+    visible: page.alive
+    width: parent.width
+    wrapMode: Text.Wrap
+    textFormat: Text.PlainText
+    text: page.strings.t("home.hint", "Click a profile to switch · an overclock asks you to keep it within %1 s")
+      .replace("%1", page.st && page.st.confirm_seconds ? page.st.confirm_seconds : 20)
+    color: page.root.dim2
+    font.family: page.root.sansFamily
+    font.pixelSize: page.typeCaption
   }
 }

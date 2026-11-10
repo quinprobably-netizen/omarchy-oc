@@ -33,12 +33,13 @@ test("type scale: exactly four sizes, 16/13/11/10 at the default base, scaled wi
   assert.equal(T.BUTTON_HEIGHT, 28)
 })
 
-test("pages owned by Home use only the four type sizes (no derived ones)", () => {
+test("pages owned by Home use only the four type sizes, and the hero for the running profile's name (no derived ones)", () => {
   const fs = require("fs"), path = require("path")
-  for (const f of ["pages/Overview.qml", "pages/Memory.qml", "components/ProfileRow.qml", "components/ActionButton.qml"]) {
+  for (const f of ["pages/Overview.qml", "pages/Memory.qml", "components/ProfileRow.qml", "components/ActionButton.qml",
+    "components/StatusBlock.qml", "components/Meter.qml", "components/ProfileCell.qml"]) {
     const src = fs.readFileSync(path.join(__dirname, "..", f), "utf8")
     for (const m of src.matchAll(/pixelSize:\s*([^\n;}]+)/g)) {
-      assert.match(m[1].trim(), /^(\w+\.)*(typeTitle|typeBody|typeSmall|typeCaption|labelSize)$/, f + ": " + m[1])
+      assert.match(m[1].trim(), /^(\w+\.)*(typeTitle|typeBody|typeSmall|typeCaption|typeHero|labelSize)$/, f + ": " + m[1])
     }
   }
 })
