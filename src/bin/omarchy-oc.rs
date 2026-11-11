@@ -612,7 +612,7 @@ fn span(secs: f64) -> String {
 
 /// `omarchy-oc optimize ...`: the daemon runs the search (status.optimize).
 fn optimize(rest: &[String], json_out: bool) {
-    let sub = rest.get(1).map(String::as_str).filter(|s| !s.starts_with("--")).unwrap_or("status");
+    let sub = rest.first().map(String::as_str).filter(|s| !s.starts_with("--")).unwrap_or("status");
     let o = match sub {
         "start" => {
             let mut req = json!({"cmd": "optimize-start"});
