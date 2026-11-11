@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -356,9 +357,12 @@ Item {
       parts: root.liveParts
     }
     HoverHandler { id: liveHover }
-    Controls.ToolTip.visible: liveHover.hovered && root.liveTip !== ""
-    Controls.ToolTip.delay: 400
-    Controls.ToolTip.text: root.liveTip
+    Ui.PanelToolTip {
+      visible: liveHover.hovered && root.liveTip !== ""
+      delay: 400
+      text: root.liveTip
+      width: Math.min(implicitWidth, Style.space(320))
+    }
   }
 
   // Value readout: the point under the pointer, being dragged or held by

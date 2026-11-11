@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -245,9 +246,12 @@ Item {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: row.deleteClicked()
-      ToolTip.visible: row.deleteTip !== "" && containsMouse
-      ToolTip.delay: 400
-      ToolTip.text: row.deleteTip
+      Ui.PanelToolTip {
+        visible: row.deleteTip !== "" && trashMouse.containsMouse
+        delay: 400
+        text: row.deleteTip
+        width: Math.min(implicitWidth, Style.space(320))
+      }
     }
   }
 }

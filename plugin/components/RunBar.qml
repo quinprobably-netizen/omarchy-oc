@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -96,14 +97,18 @@ Column {
         color: bar.urgent
 
         MouseArea {
+          id: tickMouse
           anchors.centerIn: parent
           width: Style.space(10)
           height: parent.height + Style.space(4)
           hoverEnabled: true
           acceptedButtons: Qt.NoButton
-          Controls.ToolTip.visible: containsMouse && errorTick.tip !== ""
-          Controls.ToolTip.delay: 200
-          Controls.ToolTip.text: errorTick.tip
+          Ui.PanelToolTip {
+            visible: tickMouse.containsMouse && errorTick.tip !== ""
+            delay: 200
+            text: errorTick.tip
+            width: Math.min(implicitWidth, Style.space(320))
+          }
         }
       }
     }

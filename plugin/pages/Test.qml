@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import Quickshell.Io
 import qs.Commons
@@ -376,9 +377,12 @@ Column {
     implicitHeight: cellColumn.implicitHeight
     TextMetrics { id: noteMetrics; font.family: page.sans; font.pixelSize: page.root.typeSmall; text: cell.shown.note }
     HoverHandler { id: cellHover }
-    Controls.ToolTip.visible: cellHover.hovered && cell.shown.tip !== ""
-    Controls.ToolTip.delay: 400
-    Controls.ToolTip.text: cell.shown.tip
+    Ui.PanelToolTip {
+      visible: cellHover.hovered && cell.shown.tip !== ""
+      delay: 400
+      text: cell.shown.tip
+      width: Math.min(implicitWidth, Style.space(320))
+    }
     Column {
       id: cellColumn
       anchors.verticalCenter: parent.verticalCenter
@@ -668,9 +672,12 @@ Column {
           font.family: page.sans
           font.pixelSize: page.root.typeSmall
           HoverHandler { id: aboutHover }
-          Controls.ToolTip.visible: aboutHover.hovered
-          Controls.ToolTip.delay: 400
-          Controls.ToolTip.text: page.strings.t("test.about." + page.kind + ".tip")
+          Ui.PanelToolTip {
+            visible: aboutHover.hovered
+            delay: 400
+            text: page.strings.t("test.about." + page.kind + ".tip")
+            width: Math.min(implicitWidth, Style.space(320))
+          }
         }
 
         // "Run for [2 min | 10 min | 30 min | 1 h]" (the per-core test:

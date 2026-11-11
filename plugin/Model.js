@@ -2387,15 +2387,16 @@ function builtinSub(p, t) {
 }
 
 // Home's profile list: {builtins, mine, copies, copiesNote, duplicates}.
-//   builtins    the strip's cells, the daemon's order: {name, label, sub
-//               (builtinSub), on, risky, arms, tip}
+//   builtins    the strip's cells, the daemon's order: {name, label, on,
+//               risky, arms, tip}; what it does in a word or two
+//               (builtinSub) heads its tooltip
 //   mine        the owner's named profiles as rows, and any fork that is
 //               active (the running profile is never folded away)
 //   copies      the panel's forks ("custom", "custom-N") when there are
 //               COPIES_GROUP_MIN or more of them not running: one folded
 //               line on Home; fewer stay in `mine`
-//   copiesNote  the folded line's words: "2 same as a built-in · 1 crashed"
-//               (else "made when you edited a built-in")
+//   copiesNote  the folded line's words when there is something to say:
+//               "2 same as a built-in · 1 crashed" (else "")
 //   duplicates  the names of copies that set exactly what a built-in does
 //               and are not running: safe to delete in one go
 // A row: {name, label, on, risky, effect (profileDescription), same, state
@@ -2417,13 +2418,14 @@ function homeProfiles(st, t) {
     var caveat = !p.risky || on ? ""
       : w("home.row.keep", "%1 s to keep or revert").replace("%1", secs)
         + (held && raisesSmuLimits(p) ? " · " + w("home.row.held", "PPT stays until reboot") : "")
-    var tipLines = function() {
-      return [caveat, profileSummary(p), arms ? w("profiles.armed.tip", "") : ""]
+    var tipLines = function(lead) {
+      return [lead || "", caveat, profileSummary(p), arms ? w("profiles.armed.tip", "") : ""]
         .filter(function(s) { return s !== "" }).join("\n")
     }
     if (p.builtin) {
-      out.builtins.push({ name: p.name, label: homeLabel(p.name), sub: builtinSub(p, tt), on: on, risky: !!p.risky,
-        arms: arms, tip: tipLines() })
+      var sub = builtinSub(p, tt)
+      out.builtins.push({ name: p.name, label: homeLabel(p.name), on: on, risky: !!p.risky,
+        arms: arms, tip: tipLines(sub.charAt(0).toUpperCase() + sub.slice(1)) })
       return
     }
     var desc = profileDescription(st, p, words)
@@ -2441,13 +2443,13 @@ function homeProfiles(st, t) {
     var note = []
     if (dup.length) note.push(w("home.copies.same", "%1 same as a built-in").replace("%1", dup.length))
     if (crashed.length) note.push(w("home.copies.crashed", "%1 crashed").replace("%1", crashed.length))
-    out.copiesNote = note.length ? note.join(" · ") : w("home.copies.note", "made when you edited a built-in")
+    out.copiesNote = note.join(" · ")
   } else out.mine = out.mine.concat(folded)
   return out
 }
 
 // Home's status block: what is running and what needs the owner.
-//   eyebrow   "Running now", or "Trying out" during a Keep/Revert window
+//   eyebrow   "Trying out" during a Keep/Revert window, else ""
 //   name      the active profile's label; `risky` puts the overclock mark
 //             by it
 //   sub       what it does (profileDescription), "· applies at boot" when
@@ -2466,11 +2468,9 @@ function homeProfiles(st, t) {
 //                         reboot (with the value when the daemon knows it)
 //               memory    the memory test failed, is partial or missing
 //               watchdog  the watchdog is off
-//   badge     {kind: "fail" | "todo" | "clear", text}: "1 failure",
-//             "2 things to do", "all clear"
 //   ok        what is fine, one dim line: "Watchdog on, never tripped · no
 //             hardware errors · memory passed" (and the automation while it
-//             is on)
+//             is on). The block shows it only when `items` is empty.
 // `mem` is lib/test.js memVerdict(st). null without a status.
 function homeStatus(st, t, tn, mem) {
   if (!st) return null
@@ -2482,8 +2482,7 @@ function homeStatus(st, t, tn, mem) {
   }
   var p = profileEntry(st, st.active)
   var label = p ? homeLabel(p.name) : plain(st.active || "")
-  var out = { eyebrow: w("home.status.running", "Running now"), name: label, risky: !!(p && p.risky), sub: "",
-    pending: null, items: [], badge: { kind: "clear", text: "" }, ok: "" }
+  var out = { eyebrow: "", name: label, risky: !!(p && p.risky), sub: "", pending: null, items: [], ok: "" }
 
   var rem = pendingRemaining(st)
   var trying = rem >= 0 && String(st.pending.profile || "") === String(st.active)
@@ -2592,9 +2591,6 @@ function homeStatus(st, t, tn, mem) {
   var fails = out.items.filter(function(i) { return i.tone === "fail" })
   var todos = out.items.filter(function(i) { return i.tone !== "fail" })
   out.items = fails.concat(todos)
-  if (fails.length) out.badge = { kind: "fail", text: count("home.status.badge.fail", fails.length, "%1 failure", "%1 failures") }
-  else if (todos.length) out.badge = { kind: "todo", text: count("home.status.badge.todo", todos.length, "%1 thing to do", "%1 things to do") }
-  else out.badge = { kind: "clear", text: w("home.status.badge.clear", "all clear") }
 
   // What is fine.
   var ok = []
@@ -2611,8 +2607,9 @@ function homeStatus(st, t, tn, mem) {
 // Home's four meters, each a reading against its own limit:
 // [{key, label, door, figure, unit, frac (0..1 of the limit; null without
 // one), cap (what the bar's end is: "limit 95", "trip 90", "43 % of
-// full", "39 % used"), detail (the dim line under it), hot (at 90 % of
-// the limit or past it), tip}].
+// full", "39 % of 15.2 GiB used"), detail (the rest of the reading), hot
+// (at 90 % of the limit or past it), tip}]. The page draws the label, the
+// figure and the bar; cap, detail and tip are the meter's hover text.
 //   cpu     temperature against the Tctl limit in force; under it the
 //           package power and each core type's clock, named
 //   gpu     temperature against the watchdog's trip; the board power, the
@@ -2681,9 +2678,8 @@ function homeMeters(st, t, fanCurve) {
   var mfrac = share(used, total)
   var mts = st && st.mem && typeof st.mem === "object" ? num(st.mem.mts) : null
   out.push({ key: "memory", label: w("home.memory", "Memory"), door: "memory",
-    figure: used === null ? "—" : gib(used),
-    unit: used === null ? "" : total !== null ? w("home.meter.of", "of %1 GiB").replace("%1", gib(total)) : "GiB",
-    frac: mfrac, cap: mfrac !== null ? w("home.meter.used", "%1 % used").replace("%1", Math.round(mfrac * 100)) : "",
+    figure: used === null ? "—" : gib(used), unit: used === null ? "" : "GiB",
+    frac: mfrac, cap: mfrac !== null ? w("home.meter.used", "%1 % of %2 GiB used").replace("%1", Math.round(mfrac * 100)).replace("%2", gib(total)) : "",
     detail: mts !== null ? mts + " MT/s" : "", hot: false, tip: "" })
   return out
 }

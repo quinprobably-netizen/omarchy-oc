@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import Quickshell.Io
 import qs.Commons
@@ -332,9 +333,12 @@ Column {
     property string tooltipText: ""
     width: parent ? parent.width : 0
     HoverHandler { id: sentenceHover; enabled: sentence.tooltipText !== "" }
-    Controls.ToolTip.visible: sentenceHover.hovered && tooltipText !== ""
-    Controls.ToolTip.delay: 400
-    Controls.ToolTip.text: tooltipText
+    Ui.PanelToolTip {
+      visible: sentenceHover.hovered && sentence.tooltipText !== ""
+      delay: 400
+      text: sentence.tooltipText
+      width: Math.min(implicitWidth, Style.space(320))
+    }
     implicitHeight: Math.max(page.rowPitch, Math.max(words.implicitHeight, slot.childrenRect.height) + 2 * padding)
     Column {
       id: words
@@ -727,9 +731,12 @@ Column {
     Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
 
     HoverHandler { id: bootHover }
-    Controls.ToolTip.visible: bootHover.hovered && !bootPick.picking
-    Controls.ToolTip.delay: 400
-    Controls.ToolTip.text: page.strings.t("safety.boot.tip")
+    Ui.PanelToolTip {
+      visible: bootHover.hovered && !bootPick.picking
+      delay: 400
+      text: page.strings.t("safety.boot.tip")
+      width: Math.min(implicitWidth, Style.space(320))
+    }
 
     // The words, and under them "kept · untested" / "not kept — it won't
     // be applied at boot" (nothing when there is nothing to say).

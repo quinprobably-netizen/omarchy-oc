@@ -1,21 +1,23 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
 
-// One of Home's four readings (Model.homeMeters): a figure against its own
-// limit, every number named.
+// One of Home's four readings (Model.homeMeters), four to a row: its name,
+// the figure, and a bar of the figure against its own limit.
 //
-//   CPU ›                              54 °C
-//   ━━━━━━━━━━━━━━───────────────  limit 95
-//   39 W · Zen 4 4601 · Zen 4c 3680 MHz
+//   CPU
+//   54 °C
+//   ━━━━━━━─────
 //
-//   label    the reading's name, a door to its page (the whole meter is)
-//   figure   the big number ("54", "off"), `unit` small after it
-//   frac     0..1 of the limit (null: no bar); `cap` says what the bar's
-//            end is ("limit 95", "trip 90", "43 % of full")
-//   detail   the dim line under the bar
-//   hot      near the limit: the bar's fill turns to the attention tone
+//   label    the reading's name; the whole meter is a door to its page
+//   figure   the number ("54", "off"), `unit` small after it
+//   frac     0..1 of the limit (null: an empty track)
+//   hot      near the limit: the figure and the bar's fill turn to the
+//            attention tone
+//   tip      the rest, on hover and under the keyboard cursor: what the
+//            bar's end is ("limit 95"), the other readings, the peaks
 Item {
   id: meter
 
@@ -24,15 +26,12 @@ Item {
   property string figure: ""
   property string unit: ""
   property var frac: null
-  property string cap: ""
-  property string detail: ""
   property bool hot: false
   property string tip: ""
   property bool hasCursor: false
 
   signal opened()
 
-  readonly property int typeCaption: Style.font.caption
   function keyActivate() { meter.opened() }
 
   implicitHeight: column.implicitHeight
@@ -52,22 +51,30 @@ Item {
   Column {
     id: column
     width: parent.width
-    spacing: Style.space(5)
+    spacing: Style.space(3)
 
-    Item {
+    Text {
       width: parent.width
-      implicitHeight: figureText.implicitHeight
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: meter.label
+      color: mouse.containsMouse ? meter.root.fg : meter.root.dim
+      font.family: meter.root.sansFamily
+      font.pixelSize: meter.root.typeSmall
+    }
+
+    Row {
+      spacing: Style.space(5)
       Text {
-        anchors.baseline: figureText.baseline
+        id: figureText
         textFormat: Text.PlainText
-        text: meter.label + " ›"
-        color: mouse.containsMouse ? meter.root.fg : meter.root.dim
-        font.family: meter.root.sansFamily
-        font.pixelSize: meter.root.typeSmall
+        text: meter.figure
+        color: meter.hot ? meter.root.attention : meter.root.fg
+        font.family: meter.root.fontFamily
+        font.pixelSize: meter.root.typeTitle
+        font.weight: Font.DemiBold
       }
       Text {
-        id: unitText
-        anchors.right: parent.right
         anchors.baseline: figureText.baseline
         textFormat: Text.PlainText
         text: meter.unit
@@ -75,59 +82,20 @@ Item {
         font.family: meter.root.sansFamily
         font.pixelSize: meter.root.typeSmall
       }
-      Text {
-        id: figureText
-        anchors.right: unitText.left
-        anchors.rightMargin: meter.unit !== "" ? Style.space(5) : 0
-        textFormat: Text.PlainText
-        text: meter.figure
-        color: meter.root.fg
-        font.family: meter.root.fontFamily
-        font.pixelSize: meter.root.typeTitle
-        font.weight: Font.DemiBold
-      }
     }
 
-    Item {
+    Item { width: 1; height: Style.space(2) }
+
+    Rectangle {
       width: parent.width
-      implicitHeight: Math.max(capText.implicitHeight, Style.space(4))
+      height: Style.space(3)
+      color: Qt.rgba(meter.root.fg.r, meter.root.fg.g, meter.root.fg.b, 0.14)
       Rectangle {
-        id: track
-        visible: meter.frac !== null
-        anchors.left: parent.left
-        anchors.right: capText.visible ? capText.left : parent.right
-        anchors.rightMargin: capText.visible ? Style.space(8) : 0
-        anchors.verticalCenter: parent.verticalCenter
-        height: Style.space(4)
-        color: Qt.rgba(meter.root.fg.r, meter.root.fg.g, meter.root.fg.b, 0.14)
-        Rectangle {
-          height: parent.height
-          width: parent.width * (meter.frac !== null ? Math.max(0, Math.min(1, meter.frac)) : 0)
-          color: meter.hot ? meter.root.attention : meter.root.fg
-          Behavior on width { NumberAnimation { duration: Style.duration(400); easing.type: Easing.OutCubic } }
-        }
+        height: parent.height
+        width: parent.width * (meter.frac !== null ? Math.max(0, Math.min(1, meter.frac)) : 0)
+        color: meter.hot ? meter.root.attention : meter.root.fg
+        Behavior on width { NumberAnimation { duration: Style.duration(400); easing.type: Easing.OutCubic } }
       }
-      Text {
-        id: capText
-        visible: text !== ""
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: meter.cap
-        color: meter.root.dim
-        font.family: meter.root.sansFamily
-        font.pixelSize: meter.typeCaption
-      }
-    }
-
-    Text {
-      width: parent.width
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      text: meter.detail
-      color: meter.root.dim
-      font.family: meter.root.sansFamily
-      font.pixelSize: meter.typeCaption
     }
   }
 
@@ -137,8 +105,11 @@ Item {
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onClicked: meter.opened()
-    ToolTip.visible: meter.tip !== "" && (containsMouse || meter.hasCursor)
-    ToolTip.delay: 400
-    ToolTip.text: meter.tip
+    Ui.PanelToolTip {
+      visible: meter.tip !== "" && (mouse.containsMouse || meter.hasCursor)
+      delay: 400
+      text: meter.tip
+      width: Math.min(implicitWidth, Style.space(320))
+    }
   }
 }

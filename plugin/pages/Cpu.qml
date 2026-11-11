@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -370,9 +371,12 @@ Column {
       cursorShape: Qt.PointingHandCursor
       onClicked: dis.toggled()
     }
-    Controls.ToolTip.visible: disMouse.containsMouse && dis.tip !== ""
-    Controls.ToolTip.delay: 500
-    Controls.ToolTip.text: dis.tip
+    Ui.PanelToolTip {
+      visible: disMouse.containsMouse && dis.tip !== ""
+      delay: 500
+      text: dis.tip
+      width: Math.min(implicitWidth, Style.space(320))
+    }
   }
 
   // A small caption over a segmented control.
@@ -454,9 +458,12 @@ Column {
       cursorShape: Qt.PointingHandCursor
       onClicked: page.coPick = cell.picked ? "" : cell.key
     }
-    Controls.ToolTip.visible: cellMouse.containsMouse && cell.tip !== ""
-    Controls.ToolTip.delay: 500
-    Controls.ToolTip.text: cell.tip
+    Ui.PanelToolTip {
+      visible: cellMouse.containsMouse && cell.tip !== ""
+      delay: 500
+      text: cell.tip
+      width: Math.min(implicitWidth, Style.space(320))
+    }
   }
 
   // ======== the page ========
@@ -549,9 +556,12 @@ Column {
             parts: Tokens.parts(Model.cpuLiveHeading(page.st).vcore)
             wordColor: page.root.dim2
             HoverHandler { id: vcoreHover }
-            Controls.ToolTip.visible: vcoreHover.hovered && Model.cpuLiveHeading(page.st).vcoreTip !== ""
-            Controls.ToolTip.delay: 400
-            Controls.ToolTip.text: Model.cpuLiveHeading(page.st).vcoreTip
+            Ui.PanelToolTip {
+              visible: vcoreHover.hovered && Model.cpuLiveHeading(page.st).vcoreTip !== ""
+              delay: 400
+              text: Model.cpuLiveHeading(page.st).vcoreTip
+              width: Math.min(implicitWidth, Style.space(320))
+            }
           }
         }
       }
@@ -684,9 +694,12 @@ Column {
           SegCaption {
             text: page.idleView.text
             HoverHandler { id: idleHover }
-            Controls.ToolTip.visible: idleHover.hovered && page.idleView.tip !== ""
-            Controls.ToolTip.delay: 400
-            Controls.ToolTip.text: page.idleView.tip
+            Ui.PanelToolTip {
+              visible: idleHover.hovered && page.idleView.tip !== ""
+              delay: 400
+              text: page.idleView.tip
+              width: Math.min(implicitWidth, Style.space(320))
+            }
           }
         }
         Segmented {

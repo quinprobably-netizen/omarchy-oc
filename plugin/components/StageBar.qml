@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -189,9 +190,12 @@ Item {
         font.family: bar.fontFamily
         font.pixelSize: bar.root.typeBody
         HoverHandler { id: whatHover }
-        Controls.ToolTip.visible: whatHover.hovered && whatText.truncated
-        Controls.ToolTip.delay: 400
-        Controls.ToolTip.text: bar.view ? bar.view.items.join("\n") : ""
+        Ui.PanelToolTip {
+          visible: whatHover.hovered && whatText.truncated
+          delay: 400
+          text: bar.view ? bar.view.items.join("\n") : ""
+          width: Math.min(implicitWidth, Style.space(320))
+        }
       }
       Text {
         width: parent.width

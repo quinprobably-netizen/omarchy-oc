@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import "../Model.js" as Model
@@ -17,18 +18,22 @@ import "../components"
 //       with its own action, then what is fine. Always the first thing on
 //       the page, so it is never scrolled away by a long list.
 //   what the machine is doing
-//       four meters (components/Meter.qml, Model.homeMeters), two a row:
-//       a figure against its own limit, every number named; each opens its
-//       page (Memory as a sub-page).
+//       four meters in one row (components/Meter.qml, Model.homeMeters):
+//       a name, a figure and a bar against its own limit. The limit, the
+//       other readings and the peaks are the meter's tooltip; each opens
+//       its page (Memory as a sub-page).
 //   switch profile
-//       the built-ins as one strip (components/ProfileCell.qml), then the
-//       owner's named profiles as rows (components/ProfileRow.qml), each
-//       described by how it differs from a built-in ("Max + CO −25 on 6
-//       cores"). The panel's own forks ("custom", "custom-N") fold into
+//       the built-ins as one strip of names (components/ProfileCell.qml),
+//       then the owner's named profiles as rows (components/ProfileRow.qml),
+//       each described by how it differs from a built-in ("Max + CO −25 on
+//       6 cores"). The panel's own forks ("custom", "custom-N") fold into
 //       one line, "6 copies", that opens to rows with a trash button each
 //       and one button that deletes the exact duplicates of a built-in.
 //       The overclock mark (󱐋) is on every profile that changes voltage
-//       or power limits; the legend by the heading says so once.
+//       or power limits; its tooltip says what applying it asks of you.
+//
+// The page says each thing once: what a built-in does is under the running
+// profile's name and in the cells' tooltips, not under every cell.
 //
 // A click applies a profile. One that sets SMU power limits is a
 // two-click apply while the stock table is unreadable (Model.armBeforeApply):
@@ -48,7 +53,6 @@ Column {
   readonly property var st: root.status
   readonly property bool alive: root.alive
   readonly property var strings: root.strings
-  readonly property int typeCaption: Style.font.caption
 
   // omarchy-fand's profiles ({id, label}), asked once per panel open and
   // again now and then: the fan meter names the curve as the Fans page does.
@@ -221,17 +225,16 @@ Column {
     onAct: function(item) { page.actOn(item) }
   }
 
-  Item { visible: page.alive; width: 1; height: Style.space(14) }
+  Item { visible: page.alive; width: 1; height: Style.space(16) }
 
   // ---- what the machine is doing ----
-  Grid {
-    id: meterGrid
+  Row {
+    id: meterRow
     visible: page.alive
     width: parent.width
-    columns: 2
-    columnSpacing: Style.space(22)
-    rowSpacing: Style.space(12)
-    readonly property real cell: (width - columnSpacing) / 2
+    spacing: Style.space(18)
+    readonly property int count: page.meters.length
+    readonly property real cell: count > 0 ? (width - (count - 1) * spacing) / count : 0
     Repeater {
       id: meterRepeater
       model: page.meters
@@ -242,58 +245,31 @@ Column {
         // Its fields from the page's array, not modelData, so a new status
         // updates the figures in place.
         readonly property var m: page.meters[index] || modelData
-        width: meterGrid.cell
+        width: meterRow.cell
         root: page.root
         label: m.label
         figure: m.figure
         unit: m.unit
         frac: m.frac
-        cap: m.cap
-        detail: m.detail
         hot: m.hot
-        tip: m.tip
+        tip: [m.cap, m.detail, m.tip].filter(function(s) { return s !== "" }).join("\n")
         hasCursor: page.focused === meterItem
         onOpened: page.openDoor(m.door)
       }
     }
   }
 
-  Item { visible: page.alive; width: 1; height: Style.space(16) }
+  Item { visible: page.alive; width: 1; height: Style.space(22) }
 
   // ---- switch profile ----
-  Item {
+  Text {
     visible: page.alive
-    width: parent.width
-    implicitHeight: heading.implicitHeight
-    Text {
-      id: heading
-      textFormat: Text.PlainText
-      text: page.strings.t("home.switch", "Switch profile")
-      color: page.root.fg
-      font.family: page.root.sansFamily
-      font.pixelSize: page.root.typeBody
-      font.weight: Font.DemiBold
-    }
-    Row {
-      anchors.right: parent.right
-      anchors.bottom: heading.bottom
-      anchors.bottomMargin: Style.space(1)
-      spacing: Style.space(5)
-      Text {
-        textFormat: Text.PlainText
-        text: String.fromCodePoint(0xF140B)
-        color: page.root.accent
-        font.family: page.root.fontFamily
-        font.pixelSize: page.typeCaption
-      }
-      Text {
-        textFormat: Text.PlainText
-        text: page.strings.t("home.legend", "changes voltage or power limits")
-        color: page.root.dim
-        font.family: page.root.sansFamily
-        font.pixelSize: page.typeCaption
-      }
-    }
+    textFormat: Text.PlainText
+    text: page.strings.t("home.switch", "Switch profile")
+    color: page.root.fg
+    font.family: page.root.sansFamily
+    font.pixelSize: page.root.typeBody
+    font.weight: Font.DemiBold
   }
 
   Item { visible: page.alive; width: 1; height: Style.space(8) }
@@ -324,7 +300,6 @@ Column {
         width: strip.cell
         root: page.root
         label: modelData.label
-        sub: modelData.sub
         risky: modelData.risky
         active: modelData.on
         armed: page.armed !== "" && page.armed === modelData.name
@@ -336,22 +311,9 @@ Column {
     }
   }
 
-  // "Yours": the owner's own profiles, names as typed.
-  Item {
-    visible: page.alive && (page.profiles.mine.length > 0 || page.profiles.copies.length > 0)
-    width: parent.width
-    height: Style.space(20)
-    Text {
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: Style.space(3)
-      textFormat: Text.PlainText
-      text: page.strings.t("home.yours")
-      color: page.root.dim
-      font.family: page.root.sansFamily
-      font.pixelSize: page.typeCaption
-    }
-  }
+  Item { visible: page.alive && page.listRows.length + page.profiles.copies.length > 0; width: 1; height: Style.space(8) }
 
+  // The owner's own profiles, names as typed.
   Column {
     id: list
     visible: page.alive
@@ -435,9 +397,12 @@ Column {
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           onClicked: page.copiesOpen = !page.copiesOpen
-          Controls.ToolTip.visible: containsMouse
-          Controls.ToolTip.delay: 400
-          Controls.ToolTip.text: page.strings.t("home.copies.tip", "Copies the panel made when you edited a built-in profile")
+          Ui.PanelToolTip {
+            visible: toggleMouse.containsMouse
+            delay: 400
+            text: page.strings.t("home.copies.tip", "Copies the panel made when you edited a built-in profile")
+            width: Math.min(implicitWidth, Style.space(320))
+          }
         }
       }
 
@@ -476,19 +441,5 @@ Column {
         }
       }
     }
-  }
-
-  Item { visible: page.alive; width: 1; height: Style.space(10) }
-
-  Text {
-    visible: page.alive
-    width: parent.width
-    wrapMode: Text.Wrap
-    textFormat: Text.PlainText
-    text: page.strings.t("home.hint", "Click a profile to switch · an overclock asks you to keep it within %1 s")
-      .replace("%1", page.st && page.st.confirm_seconds ? page.st.confirm_seconds : 20)
-    color: page.root.dim2
-    font.family: page.root.sansFamily
-    font.pixelSize: page.typeCaption
   }
 }

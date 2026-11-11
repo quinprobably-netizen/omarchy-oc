@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -268,9 +269,12 @@ Item {
               }
               // The tier in words ("Zen 4c core"), whatever the grid's mode.
               HoverHandler { id: tierHover }
-              Controls.ToolTip.visible: tierHover.hovered && tile.tier.tip !== ""
-              Controls.ToolTip.delay: 600
-              Controls.ToolTip.text: tile.tier.tip
+              Ui.PanelToolTip {
+                visible: tierHover.hovered && tile.tier.tip !== ""
+                delay: 600
+                text: tile.tier.tip
+                width: Math.min(implicitWidth, Style.space(320))
+              }
             }
           }
         }

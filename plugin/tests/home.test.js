@@ -106,7 +106,7 @@ test("Home's list: the built-ins as cells, named profiles as rows, three or more
 
 test("Home's status: what is running, then what needs the owner, failures first", () => {
   let s = M.homeStatus(status(), null, null, pass)
-  assert.equal(s.eyebrow, "Running now")
+  assert.equal(s.eyebrow, "", "the name alone says what is running")
   assert.equal(s.name, "co-test")
   assert.equal(s.risky, true)
   assert.equal(s.sub, "Stock + CO all −5 · applies at boot")
@@ -114,13 +114,11 @@ test("Home's status: what is running, then what needs the owner, failures first"
   assert.equal(s.items[0].title, "Per-core test not run")
   assert.equal(s.items[0].detail, "The 30 s all-core pass does not prove the offset")
   assert.deepEqual(s.items[0].action, { label: "Run test", kind: "test", door: "test" })
-  assert.deepEqual(s.badge, { kind: "todo", text: "1 thing to do" })
   assert.equal(s.ok, "Watchdog on, never tripped · no hardware errors · memory passed")
 
   // Nothing to do on a safe profile with the memory tested.
   s = M.homeStatus(status({ active: "balanced", base: "balanced" }), null, null, pass)
   assert.deepEqual(s.items, [])
-  assert.deepEqual(s.badge, { kind: "clear", text: "all clear" })
   assert.equal(s.sub, "everyday · Normal curve · applies at boot", "a built-in in the strip's words")
   assert.equal(s.risky, false)
   assert.equal(M.homeStatus(null), null)
@@ -145,7 +143,6 @@ test("Home's status: the memory's test, the watchdog and the kernel's errors", (
   assert.equal(s.items[0].title + " · " + s.items[0].detail, "Memory only partly tested · 7.5 of 15.2 GiB covered")
   s = M.homeStatus(status(safe), null, null, { state: "fail", mts: 6400, record: { time: 880 } })
   assert.deepEqual([s.items[0].tone, s.items[0].title, s.items[0].detail], ["fail", "Memory test failed", "at 6400 MT/s · 2 min ago"])
-  assert.deepEqual(s.badge, { kind: "fail", text: "1 failure" })
 
   s = M.homeStatus(status(Object.assign({ watchdog: { enabled: false, last_trip: null } }, safe)), null, null, pass)
   assert.deepEqual(s.items.map(i => i.key), ["watchdog"])
@@ -159,7 +156,6 @@ test("Home's status: the memory's test, the watchdog and the kernel's errors", (
   assert.equal(s.items[0].title, "1 machine check · 2 GPU resets")
   assert.equal(s.items[1].title, "Watchdog stepped in 4 min ago")
   assert.equal(s.items[1].detail, "Switched from auto-co to Stock")
-  assert.deepEqual(s.badge, { kind: "fail", text: "2 failures" })
   assert.equal(s.ok, "Watchdog on, last tripped 4 min ago")
   // An older trip is history: the ok line still says when.
   s = M.homeStatus(status(Object.assign({ watchdog: { enabled: true, last_trip: Object.assign({}, trip, { time: 1000 - 3 * 86400 }) } }, safe)), null, null, pass)
@@ -190,7 +186,7 @@ test("Home's meters: a figure against its own limit, every number named", () => 
   assert.ok(Math.abs(m[0].frac - 54.2 / 95) < 1e-9)
   assert.equal(line(m[1]), "42 | °C | trip 90 | 42 W · VRAM 52 °C · clock idle")
   assert.equal(line(m[2]), "1030 | rpm | 58 % of full | Cool curve · 1 other fan", "a resting fan is not counted")
-  assert.equal(line(m[3]), "5.9 | of 15.2 GiB | 39 % used | 6400 MT/s")
+  assert.equal(line(m[3]), "5.9 | GiB | 39 % of 15.2 GiB used | 6400 MT/s")
   assert.deepEqual(m.map(x => x.door), ["cpu", "gpu", "fans", "memory"])
   assert.equal(m[0].hot, false)
   const hot = M.homeMeters(status({ cpu: { model: "AMD Ryzen 5 8500G", reading: { temp: 90, package_w: 80, mhz_max: 5000 } } }), null, "")

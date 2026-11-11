@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -221,9 +222,12 @@ Column {
       implicitHeight: Style.space(36)
 
       HoverHandler { id: usageHover }
-      Controls.ToolTip.visible: usageHover.hovered && page.usageTip(modelData) !== ""
-      Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: page.usageTip(modelData)
+      Ui.PanelToolTip {
+        visible: usageHover.hovered && page.usageTip(modelData) !== ""
+        delay: 400
+        text: page.usageTip(modelData)
+        width: Math.min(implicitWidth, Style.space(320))
+      }
 
       Text {
         id: usageLabel
@@ -445,9 +449,12 @@ Column {
     Item {
       width: parent.width
       HoverHandler { id: memTestHover }
-      Controls.ToolTip.visible: memTestHover.hovered && page.memTest.tip !== ""
-      Controls.ToolTip.delay: 400
-      Controls.ToolTip.text: page.memTest.tip || ""
+      Ui.PanelToolTip {
+        visible: memTestHover.hovered && page.memTest.tip !== ""
+        delay: 400
+        text: page.memTest.tip || ""
+        width: Math.min(implicitWidth, Style.space(320))
+      }
       implicitHeight: Math.max(memTestText.implicitHeight, memTestButton.implicitHeight) + Style.space(8)
       // The facts flow: when the line is too long for the room beside Test
       // it breaks between facts ("· re-test after BIOS changes" goes under),

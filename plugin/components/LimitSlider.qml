@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -336,9 +337,12 @@ Item {
         cursorShape: tailText.resets ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: if (tailText.resets) slider.reset()
       }
-      ToolTip.visible: tailMouse.containsMouse && (tailText.resets ? slider.resetText !== "" : slider.tailTip !== "")
-      ToolTip.delay: 400
-      ToolTip.text: tailText.resets ? slider.resetText : slider.tailTip
+      Ui.PanelToolTip {
+        visible: tailMouse.containsMouse && (tailText.resets ? slider.resetText !== "" : slider.tailTip !== "")
+        delay: 400
+        text: tailText.resets ? slider.resetText : slider.tailTip
+        width: Math.min(implicitWidth, Style.space(320))
+      }
     }
   }
   // Under the track: the staged word in accent, else the dim note.

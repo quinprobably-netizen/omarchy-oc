@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -240,9 +241,12 @@ Column {
         width: parent.width * 0.4
         height: header.topHeight
         HoverHandler { id: figureHover }
-        Controls.ToolTip.visible: figureHover.hovered && page.throttleTip !== ""
-        Controls.ToolTip.delay: 400
-        Controls.ToolTip.text: page.throttleTip
+        Ui.PanelToolTip {
+          visible: figureHover.hovered && page.throttleTip !== ""
+          delay: 400
+          text: page.throttleTip
+          width: Math.min(implicitWidth, Style.space(320))
+        }
       }
     }
     Item { visible: noteStrip.visible; width: 1; height: Style.space(4) }
@@ -255,9 +259,12 @@ Column {
       width: parent.width
       lead: page.st && page.st.gpu && page.st.gpu.name ? Model.plain(page.st.gpu.name) : ""
       HoverHandler { id: nameHover }
-      Controls.ToolTip.visible: nameHover.hovered && page.shown
-      Controls.ToolTip.delay: 500
-      Controls.ToolTip.text: [page.head.caption, page.head.captionTip, page.strings.t("cpu.strip.tip")].filter(function(s) { return s !== "" }).join("\n")
+      Ui.PanelToolTip {
+        visible: nameHover.hovered && page.shown
+        delay: 500
+        text: [page.head.caption, page.head.captionTip, page.strings.t("cpu.strip.tip")].filter(function(s) { return s !== "" }).join("\n")
+        width: Math.min(implicitWidth, Style.space(320))
+      }
     }
 
     Item { visible: page.alive; width: 1; height: Style.space(8) }

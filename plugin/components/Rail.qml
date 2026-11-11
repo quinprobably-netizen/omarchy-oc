@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -111,9 +112,12 @@ Item {
       onClicked: rail.selected(btn.page.key)
     }
 
-    ToolTip.visible: mouse.containsMouse && !!rail.tips && !!rail.tips[btn.page.key]
-    ToolTip.delay: 600
-    ToolTip.text: rail.tips && rail.tips[btn.page.key] ? String(rail.tips[btn.page.key]) : ""
+    Ui.PanelToolTip {
+      visible: mouse.containsMouse && !!rail.tips && !!rail.tips[btn.page.key]
+      delay: 600
+      text: rail.tips && rail.tips[btn.page.key] ? String(rail.tips[btn.page.key]) : ""
+      width: Math.min(implicitWidth, Style.space(320))
+    }
   }
 
   Column {

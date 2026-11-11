@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import "../Model.js" as Model
@@ -72,9 +73,12 @@ Item {
   }
 
   HoverHandler { id: hover }
-  Controls.ToolTip.visible: hover.hovered && strip.visible
-  Controls.ToolTip.delay: 600
-  Controls.ToolTip.text: strings.t("cpu.strip.tip")
+  Ui.PanelToolTip {
+    visible: hover.hovered && strip.visible
+    delay: 600
+    text: strings.t("cpu.strip.tip")
+    width: Math.min(implicitWidth, Style.space(320))
+  }
 
   Row {
     id: sentenceRow

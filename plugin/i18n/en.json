@@ -6,7 +6,6 @@
   "overview.reboot": "CPU limits held until reboot: %1",
   "overview.reboot.tip": "The stock values could not be read back, so these limits from an earlier profile stay in force. Click for the CPU page.",
   "home.title": "Profiles",
-  "home.yours": "Yours",
   "home.row.active": "active",
   "home.row.risky": "risky",
   "home.row.untested": "untested",
@@ -555,8 +554,6 @@
   "rail.test": "Test",
   "rail.test.tip": "Stability tests for the CPU, the GPU and the memory, and the Curve Optimizer search",
   "home.switch": "Switch profile",
-  "home.legend": "changes voltage or power limits",
-  "home.hint": "Click a profile to switch · an overclock asks you to keep it within %1 s",
   "home.cell.stock": "untouched",
   "home.cell.balanced": "everyday",
   "home.cell.ppt": "up to %1 W",
@@ -579,7 +576,6 @@
   },
   "home.copies.same": "%1 same as a built-in",
   "home.copies.crashed": "%1 crashed",
-  "home.copies.note": "made when you edited a built-in",
   "home.copies.tip": "Copies the panel made when you edited a built-in profile",
   "home.copies.clean": "Clean up",
   "home.copies.clean.tip": {
@@ -588,7 +584,6 @@
   },
   "home.copies.confirm": "click again to delete",
   "home.copies.delete.tip": "Delete this copy",
-  "home.status.running": "Running now",
   "home.status.trying": "Trying out",
   "home.status.reverts": "Reverts in %1 s unless you keep it",
   "home.status.boot": "applies at boot",
@@ -626,15 +621,6 @@
   "home.status.mem.none": "Memory not tested",
   "home.status.wd.off": "Watchdog is off",
   "home.status.wd.off.detail": "Nothing steps in if a profile runs too hot",
-  "home.status.badge.fail": {
-    "one": "%1 failure",
-    "other": "%1 failures"
-  },
-  "home.status.badge.todo": {
-    "one": "%1 thing to do",
-    "other": "%1 things to do"
-  },
-  "home.status.badge.clear": "all clear",
   "home.status.ok.wd": "Watchdog on, never tripped",
   "home.status.ok.wd.tripped": "Watchdog on, last tripped %1",
   "home.status.ok.errors": "no hardware errors",
@@ -646,8 +632,7 @@
   "home.meter.full": "%1 % of full",
   "home.meter.fans.one": "1 other fan",
   "home.meter.fans.many": "%1 other fans",
-  "home.meter.of": "of %1 GiB",
-  "home.meter.used": "%1 % used",
+  "home.meter.used": "%1 % of %2 GiB used",
   "home.copies.clean.confirm": {
     "one": "Delete %1?",
     "other": "Delete %1?"

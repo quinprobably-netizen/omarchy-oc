@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
@@ -73,9 +74,12 @@ Item {
   readonly property var valueParts: Tokens.parts(valueText)
 
   HoverHandler { id: tipHover }
-  Controls.ToolTip.visible: tipHover.hovered && tooltipText !== ""
-  Controls.ToolTip.delay: 400
-  Controls.ToolTip.text: tooltipText
+  Ui.PanelToolTip {
+    visible: tipHover.hovered && stepper.tooltipText !== ""
+    delay: 400
+    text: stepper.tooltipText
+    width: Math.min(implicitWidth, Style.space(320))
+  }
 
   implicitWidth: row.implicitWidth
   implicitHeight: row.implicitHeight

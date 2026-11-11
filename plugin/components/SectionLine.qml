@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls as Controls
 import qs.Commons
 
@@ -49,9 +50,12 @@ Item {
       font.pixelSize: sec.root.typeBody
       font.weight: Font.DemiBold
       HoverHandler { id: secHover; enabled: sec.info !== "" }
-      Controls.ToolTip.visible: secHover.hovered && sec.info !== ""
-      Controls.ToolTip.delay: 500
-      Controls.ToolTip.text: sec.info
+      Ui.PanelToolTip {
+        visible: secHover.hovered && sec.info !== ""
+        delay: 500
+        text: sec.info
+        width: Math.min(implicitWidth, Style.space(320))
+      }
     }
     Row {
       id: extraRow

@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Ui as Ui
 import QtQuick.Controls
 import qs.Commons
 import "../lib/chart.js" as ChartLib
@@ -117,9 +118,12 @@ Item {
     font.family: strip.root.sansFamily
     font.pixelSize: strip.root.typeSmall
     HoverHandler { id: labelHover; enabled: strip.tip !== "" }
-    ToolTip.visible: labelHover.hovered && strip.tip !== ""
-    ToolTip.delay: 400
-    ToolTip.text: strip.tip
+    Ui.PanelToolTip {
+      visible: labelHover.hovered && strip.tip !== ""
+      delay: 400
+      text: strip.tip
+      width: Math.min(implicitWidth, Style.space(320))
+    }
   }
 
   Item {
