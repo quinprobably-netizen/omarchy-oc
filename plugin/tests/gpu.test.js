@@ -567,3 +567,16 @@ test("profileSummary: the profile alone; a throttle is the header's, only while 
   assert.deepEqual(G.throttleHeader("PL1 · thermal", "throttling: %1"), [["throttling: PL1 · thermal", "u"]])
   assert.deepEqual(G.throttleHeader("PL1"), [["throttling: PL1", "u"]])
 })
+
+test("powerCap: names the other power limits that held a card with a raised PL1", () => {
+  const raised = { ...status.gpu, knobs: { ...status.gpu.knobs, power_w: 190 } }
+  assert.equal(G.powerCap({ gpu: raised }), "", "raised, never throttled")
+  assert.equal(G.powerCap({ gpu: { ...raised, throttle_counts: { pl1: 3 }, throttle_seconds: { pl1: 40 } } }), "", "PL1 itself is not another cap")
+  assert.equal(G.powerCap({ gpu: { ...raised, throttle_counts: { pl4: 159 }, throttle_seconds: { pl4: 195 } } }), "PL4")
+  assert.equal(G.powerCap({ gpu: { ...raised, throttle_counts: { reason_pl4: 2, reason_pl2: 9, reason_thermal: 1 },
+    throttle_seconds: { reason_pl4: 5, reason_pl2: 60, reason_thermal: 300 } } }), "PL2 · PL4", "longest first, power limits only")
+  assert.equal(G.powerCap({ gpu: { ...raised, throttle_counts: { pl2: 1 } } }), "PL2", "counted, no seconds yet")
+  assert.equal(G.powerCap({ gpu: { ...status.gpu, throttle_counts: { pl4: 159 }, throttle_seconds: { pl4: 195 } } }), "", "PL1 at stock")
+  assert.equal(G.powerCap({ gpu: { ...raised, stock_power_w: null, throttle_counts: { pl4: 1 } } }), "", "no stock figure")
+  assert.equal(G.powerCap(null), "")
+})

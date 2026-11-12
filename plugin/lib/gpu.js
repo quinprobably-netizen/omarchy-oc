@@ -558,6 +558,26 @@ function ago(t, now) {
   return Math.floor(s / 86400) + " d ago"
 }
 
+// The PL1 slider's note when another power limit is what holds the card:
+// with the PL1 in force above stock, the other power limits the card was
+// throttled by since the daemon started, longest first ("PL2 · PL4"); ""
+// otherwise. A higher PL1 buys nothing while one of these is the cap.
+var POWER_CAPS = ["pl2", "pl4"]
+function powerCap(st) {
+  var g = gpu(st), row = powerRow(st)
+  if (row.value === null || row.stock === null || row.value <= row.stock) return ""
+  var counts = g && g.throttle_counts && typeof g.throttle_counts === "object" ? g.throttle_counts : {}
+  var secs = g && g.throttle_seconds && typeof g.throttle_seconds === "object" ? g.throttle_seconds : {}
+  var held = {}
+  Object.keys(counts).concat(Object.keys(secs)).forEach(function(k) {
+    var r = String(k).replace(/^reason_/, "")
+    if (POWER_CAPS.indexOf(r) < 0) return
+    var t = Math.max(num(secs[k]) || 0, (num(counts[k]) || 0) > 0 ? 1 : 0)
+    if (t > 0) held[r] = Math.max(held[r] || 0, t)
+  })
+  return Object.keys(held).sort(function(a, b) { return held[b] - held[a] || (a < b ? -1 : 1) }).map(reasonLabel).join(" · ")
+}
+
 // The last throttle the daemon latched (gpu.throttle_last), for the
 // "Throttle: none" line: "PL1 · 4 min ago"; "" when none or unknown.
 function throttleLast(st) {
@@ -879,6 +899,6 @@ if (typeof module !== "undefined") {
     windowSeconds: windowSeconds, windowText: windowText,
     offStock: offStock, powerNote: powerNote, heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText,
     cpuGpuLanes: cpuGpuLanes, pcieNote: pcieNote, reasonLabel: reasonLabel, ago: ago, throttleLast: throttleLast, throttleLastWhen: throttleLastWhen,
-    fmtSeconds: fmtSeconds, throttleTip: throttleTip, fmtVolts: fmtVolts
+    fmtSeconds: fmtSeconds, throttleTip: throttleTip, fmtVolts: fmtVolts, powerCap: powerCap
   }
 }

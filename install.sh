@@ -27,6 +27,12 @@ install_plugin() {
     cp "$f" "$plugin_dir/$(dirname "$rel")/.$(basename "$rel").new"
     mv -f "$plugin_dir/$(dirname "$rel")/.$(basename "$rel").new" "$plugin_dir/$rel"
   done < <(find "$src/plugin" -type f ! -path "*/tests/*" -print0)
+  # Drop what an earlier version installed and this one no longer ships.
+  while IFS= read -r -d '' f; do
+    rel="${f#"$plugin_dir/"}"
+    [[ $rel == tests/* || ! -f "$src/plugin/$rel" ]] && rm -f "$f"
+  done < <(find "$plugin_dir" -type f \( -name '*.qml' -o -name '*.js' -o -name '*.json' \) -print0)
+  find "$plugin_dir" -mindepth 1 -type d -empty -delete
   omarchy plugin validate "$plugin_dir"
   # A first install is a new directory the running shell has not scanned yet.
   omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true

@@ -22,7 +22,8 @@ import "../components"
 //   Power   ~~~~ - - -                              42 W / 150 PL1
 //   last 2 min                                0.65 V · awake 39 %
 //   Limits
-//   Power (PL1) / Max clock / Min clock sliders ("above 150 W needs Apply")
+//   Power (PL1) / Max clock / Min clock sliders ("above 150 W needs Apply";
+//   "capped by PL4 · a higher PL1 adds nothing" once another limit throttled it)
 //   Power profile
 //   [Default | Power saving]          Power saving: slower ramp, lower floor
 //   Using the GPU                          VRAM 0.8 / 8.0 GiB · 3 apps
@@ -65,6 +66,7 @@ Column {
   readonly property var head: Gpu.gpuHeadline(st, info)
   readonly property var powerRow: Gpu.powerRow(st)
   // The PL1 the profile sets against the one the driver kept.
+  readonly property string powerCap: Gpu.powerCap(st)
   readonly property string powerHeld: Gpu.heldNote(gpuTune ? gpuTune.power_w : null, powerRow.value, strings.t("gpu.power.held"))
   readonly property var maxRow: Gpu.clockRow(st, "max")
   readonly property var minRow: Gpu.clockRow(st, "min")
@@ -388,7 +390,10 @@ Column {
       stagedFrom: page.powerRow.stock
       staged: page.powerStaged
       stagedText: page.stagedHint
-      note: Model.num(page.powerRow.stock) !== null ? page.strings.t("gpu.power.note").arg(Model.fmt(page.powerRow.stock, 0)) : ""
+      // Another power limit holds the card (PL2, PL4): say that a higher
+      // PL1 adds nothing, in place of the Apply note.
+      note: page.powerCap !== "" ? page.strings.t("gpu.power.capped").arg(page.powerCap)
+        : Model.num(page.powerRow.stock) !== null ? page.strings.t("gpu.power.note").arg(Model.fmt(page.powerRow.stock, 0)) : ""
       foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
       sansFamily: page.sans; labelSize: page.small; valueSize: page.root.typeBody; noteSize: page.noteSize
       lineColor: page.root.lineColor; stockColor: page.dim

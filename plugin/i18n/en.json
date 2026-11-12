@@ -353,6 +353,7 @@
   "gpu.profile.tip": "xe SLPC: Power saving lowers the clock ramp and floor",
   "gpu.profile.line": "Power saving: slower ramp, lower floor",
   "gpu.power.note": "above %1 W needs Apply",
+  "gpu.power.capped": "capped by %1 · a higher PL1 adds nothing",
   "gpu.chart.busy": "busy",
   "gpu.chart.awake": "awake",
   "gpu.chart.pl1": "PL1",
