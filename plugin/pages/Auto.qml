@@ -176,7 +176,7 @@ Column {
   // Scripting hook (and how the live check drives the pickers):
   //   omarchy-shell qqq.oc.auto pick 0      open rule 0's profile picker
   //   omarchy-shell qqq.oc.auto add         open the add-rule picker
-  IpcHandler {
+  ShellIpc {
     target: "qqq.oc.auto"
     function pick(index: int): void { page.openSection("automation"); page.pickingIndex = index }
     function add(): void { page.openAdd() }

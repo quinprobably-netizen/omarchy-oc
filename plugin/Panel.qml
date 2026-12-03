@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -374,14 +375,35 @@ Panel {
   // ↑/↓: the next rail page in rail order, wrapping.
   function moveRail(delta) { navigateTo(Model.railStep(page, pageFrom, delta), "jump") }
 
-  IpcHandler {
+  // The output this copy's bar is on. Every bar builds its own copy of the
+  // widget, one per monitor.
+  readonly property string screenName: QsWindow.window && QsWindow.window.screen
+    ? String(QsWindow.window.screen.name || "") : ""
+
+  // The copy IPC should act on: the open one, else the one on the monitor
+  // Hyprland has focused, else this one. Only one copy answers IPC (the
+  // first live ShellIpc), so without this a hotkey opens the panel on
+  // whichever monitor's bar was built first.
+  function ipcCopy() {
+    var copies = bar && typeof bar.moduleWidgets === "function" ? bar.moduleWidgets(moduleName) : []
+    for (var i = 0; i < copies.length; i++) {
+      if (copies[i] && copies[i].opened === true) return copies[i]
+    }
+    var focused = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
+    for (var j = 0; j < copies.length; j++) {
+      if (copies[j] && focused !== "" && copies[j].screenName === focused) return copies[j]
+    }
+    return root
+  }
+
+  ShellIpc {
     target: "qqq.oc"
-    function open(): void { root.open() }
-    function close(): void { root.close() }
-    function toggle(): void { root.toggle() }
+    function open(): void { root.ipcCopy().open() }
+    function close(): void { root.ipcCopy().close() }
+    function toggle(): void { root.ipcCopy().toggle() }
     // omarchy-shell qqq.oc page <name>: home|overview, cpu, gpu, fans,
     // safety|auto, memory, test.
-    function page(name: string): void { root.showPage(name); root.open() }
+    function page(name: string): void { var c = root.ipcCopy(); c.showPage(name); c.open() }
     function keep(): void { root.keep() }
     function revert(): void { root.revert() }
     // A safe live edit from a script: omarchy-shell qqq.oc live cpu.epp power

@@ -304,7 +304,7 @@ Column {
     return parts.join(" · ")
   }
 
-  IpcHandler {
+  ShellIpc {
     target: "qqq.oc.test"
     // `minutes`: the whole run, or for cpu-per-core each core's phase.
     function start(kind: string, minutes: string): void {
