@@ -8,17 +8,14 @@
 //
 // Nerd Font glyphs are surrogate-pair escapes (see Model.js).
 
+var Shared = typeof require === "function" ? require("./shared.js") : (Qt.include("shared.js"), OC_SHARED)
+
 // A role's fans by the name their rows carry (fanName): the CPU fan, the
 // case fans (omarchy-fand's "System fan N" headers), the GPU fan.
 var ROLE_SHORT = { cpu: "CPU", case: "Case", gpu: "GPU" }
 var PROFILE_ICONS = { silent: "\uDB82\uDD04", balanced: "\uDB83\uDF85", performance: "\uDB81\uDCC5", full: "\uDB80\uDE10", custom: "\uDB81\uDC93" }
-// The daemon's profile ids keep their names on the wire; the panel shows
-// the presets as Quiet / Normal / Cool / Full, on the tabs, the page
-// caption ("Cool curve") and Home alike. omarchy-fand's "custom" slot is
-// where a profile's own curves run (Model.fanCurveState): then it is named
-// after that profile ("Custom"); only when it runs outside any profile
-// does it read "Edited".
-var PROFILE_NAMES = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Edited" }
+// Shared with Model.FAN_PROFILE_SHORT via lib/shared.js.
+var PROFILE_NAMES = Shared.FAN_PROFILE_SHORT
 var PROFILE_SHORT = PROFILE_NAMES
 
 function profileName(id, label) {
@@ -31,12 +28,8 @@ function profileName(id, label) {
 var T_MIN = 20
 var T_MAX = 100
 
-// Same as Model.plain: angle brackets to single-angle quotation marks, for
-// text that may reach a sink whose format the page cannot set.
-function plain(s) {
-  if (s === null || s === undefined) return ""
-  return String(s).replace(/</g, "‹").replace(/>/g, "›")
-}
+// Shared with Model.plain via lib/shared.js.
+function plain(s) { return Shared.plain(s) }
 
 function sensor(st, id) {
   if (!st || !st.sensors) return null
@@ -70,15 +63,8 @@ function sensorRows(st, skipId) {
   })
 }
 
-// A fan's short name, the same as Model.fanName on the Overview: the
-// daemon's label without the word "fan". omarchy-fand calls the board's
-// chassis headers "System fan N" and drives them with the "case" curves,
-// so the rows say what the curve tabs say: "Case 1".
-function fanName(f) {
-  var s = plain(f && (f.label || f.id) || "")
-  s = s.replace(/^System fan\s*/i, "Case ").replace(/\s*\bfan\b/i, "").trim()
-  return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
-}
+// Shared with Model.fanName via lib/shared.js.
+function fanName(f) { return Shared.fanName(f) }
 
 // The largest calibrated maximum among the connected fans (the Overview
 // sparkline's ceiling, shared with the Fans page bars), or null when none

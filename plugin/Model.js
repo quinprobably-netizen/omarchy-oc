@@ -5,6 +5,8 @@
 // characters do not survive every editor and QML's JS engine reads \uXXXX
 // pairs everywhere.
 
+var Shared = typeof require === "function" ? require("./lib/shared.js") : (Qt.include("lib/shared.js"), OC_SHARED)
+
 var RISKY_PREFIXES = ["smu."]
 var RETRY_MS = 2000
 
@@ -154,16 +156,7 @@ function clears(value) {
   return false
 }
 
-function num(value) {
-  if (typeof value === "number") return isFinite(value) ? value : null
-  if (typeof value === "string") {
-    var s = value.trim()
-    if (s === "") return null
-    var n = Number(s)
-    return isFinite(n) ? n : null
-  }
-  return null
-}
+function num(value) { return Shared.num(value) }
 
 // smu.* is risky except Curve Optimizer at 0 (that is stock); gpu.power_w
 // is risky above stock (or when stock is unknown); clearing is never risky.
@@ -289,10 +282,7 @@ function splitEdit(changes, stockGpuW) {
 // For a sink whose text format the plugin cannot set (bar tooltips): the
 // angle brackets that make Qt treat a string as rich text become their
 // single-angle quotation marks.
-function plain(s) {
-  if (s === null || s === undefined) return ""
-  return String(s).replace(/</g, "‹").replace(/>/g, "›")
-}
+function plain(s) { return Shared.plain(s) }
 
 function fmt(v, digits, unit) {
   var n = num(v)
@@ -391,49 +381,11 @@ function profileTests(p) {
   return out
 }
 
-// Whether a profile's tune sets any Curve Optimizer value (lib/test.js
-// hasCo, which this file cannot import).
-function setsCo(p) {
-  var smu = p && p.tune && p.tune.smu ? p.tune.smu : null
-  if (!smu) return false
-  if ((num(smu.co_all) || 0) !== 0) return true
-  var cores = smu.co_cores && typeof smu.co_cores === "object" ? smu.co_cores : {}
-  for (var k in cores) if ((num(cores[k]) || 0) !== 0) return true
-  return false
-}
-
-// ---- Curve Optimizer needs the per-core test ---------------------------------
-// An all-core pass says little about Curve Optimizer: under all-core load
-// every core sits at a low clock, where an undervolt has margin to spare;
-// the faults show on one core boosting alone. So a profile that sets CO is
-// "tested" only once a per-core CPU run passed on its settings.
-// (lib/test.js and lib/cpu.js carry the same rule; QML's `.import` would
-// not load under node.)
-
-// Whether a recorded CPU result was a per-core run: its `kind` (a newer
-// daemon), else, from before results carried one, the per-core run's
-// marks in its peaks (each core's clock, the busiest-core series).
-function isPerCoreRun(r) {
-  if (!r || typeof r !== "object") return false
-  if (r.kind) return r.kind === "cpu-per-core"
-  var pk = r.peaks && typeof r.peaks === "object" ? r.peaks : null
-  return !!pk && ((Array.isArray(pk.cores) && pk.cores.length > 0) || pk.cpu_mhz_series === "cpu_mhz_max")
-}
-
-// The profile's per-core record: its cpu_per_core_test (kept when an
-// all-core run follows), else a cpu_test that was a per-core run; null.
-function perCoreResult(p) {
-  if (!p) return null
-  if (p.cpu_per_core_test && typeof p.cpu_per_core_test === "object") return p.cpu_per_core_test
-  return isPerCoreRun(p.cpu_test) ? p.cpu_test : null
-}
-
-// Sets Curve Optimizer and no per-core run passed on these settings.
-function perCoreUntested(p) {
-  if (!setsCo(p)) return false
-  var r = perCoreResult(p)
-  return !(r && r.passed === true)
-}
+// Shared Curve Optimizer & per-core test rules (lib/shared.js).
+function setsCo(p) { return Shared.setsCo(p) }
+function isPerCoreRun(r) { return Shared.isPerCoreRun(r) }
+function perCoreResult(p) { return Shared.perCoreResult(p) }
+function perCoreUntested(p) { return Shared.perCoreUntested(p) }
 
 // A profile's test-and-keep verdict ({kind, text, tip}; {kind: "", text:
 // "", tip: ""} for none): `tip` is the line the row's tooltip carries,
@@ -542,8 +494,8 @@ function homeLabel(name) {
 }
 
 // A passed run shorter than this says little about a profile's margins
-// (lib/test.js SHORT_SECONDS); the words for a recorded test's kind.
-var SHORT_TEST_SECONDS = 1800  // lib/test.js SHORT_SECONDS
+// (shared with lib/test.js SHORT_SECONDS via lib/shared.js).
+var SHORT_TEST_SECONDS = Shared.SHORT_TEST_SECONDS
 var TEST_KIND_WORDS = { cpu: "CPU", gpu: "GPU" }
 // The automation in a few words: "Automation off", "Automation on · 2
 // rules", "Automation on · no rules", "Automation on · 2 rules → Max" (a
@@ -570,28 +522,10 @@ function rowAction(st, name, armed) {
   return "apply"
 }
 
-// The SMU power and current limits a profile may set (its tune.smu): the
-// ones that live in the PM table and, without one, cannot be read back,
-// so once applied they stay until reboot. Curve Optimizer is not one of
-// them (the daemon puts it back to 0 on Revert).
-var SMU_LIMIT_KEYS = ["fast_w", "slow_w", "stapm_w", "tctl_c", "tdc_a", "edc_a", "soc_tdc_a", "soc_edc_a"]
-
-// Whether applying profile `p` sets any SMU limit (reads its tune.smu).
-function raisesSmuLimits(p) {
-  var smu = p && p.tune && p.tune.smu ? p.tune.smu : null
-  if (!smu) return false
-  for (var i = 0; i < SMU_LIMIT_KEYS.length; i++) if (num(smu[SMU_LIMIT_KEYS[i]]) !== null) return true
-  return false
-}
-
-// Whether the SMU's stock limits are unknown to the daemon: the PM table
-// is unreadable (caps.pm_table false) or no stock set was ever read
-// (smu.stock null). Then Keep/Revert cannot undo a limit, only a reboot.
-function stockUnreadable(st) {
-  if (!st || !st.caps || !st.caps.smu) return false
-  if (st.caps.pm_table === false) return true
-  return !(st.smu && st.smu.stock)
-}
+// Shared SMU power/current limit safety rules (lib/shared.js).
+var SMU_LIMIT_KEYS = Shared.SMU_LIMIT_KEYS
+function raisesSmuLimits(p) { return Shared.raisesSmuLimits(p) }
+function stockUnreadable(st) { return Shared.stockUnreadable(st) }
 
 // Whether applying `name` from the Overview needs a second click: the
 // profile sets SMU limits that would stay until reboot (the stock values
@@ -870,11 +804,8 @@ function cpuChartSeries(st, tune, colors, labels) {
 // the word "fan" ("CPU fan" → "CPU", "System fan 1" → "Case 1": omarchy-fand
 // drives the board's "System fan" headers with its case curves, and the
 // Fans page's curve tabs say "Case").
-function fanName(f) {
-  var s = plain(f && (f.label || f.id) || "")
-  s = s.replace(/^System fan\s*/i, "Case ").replace(/\s*\bfan\b/i, "").trim()
-  return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
-}
+// Shared fan name formatter (lib/shared.js).
+function fanName(f) { return Shared.fanName(f) }
 
 // The other fans on one line, "Sys1 903 · Sys2 289 · GPU fan off": no
 // unit (the headline above carries "rpm"), so three fans fit a tile
@@ -915,10 +846,8 @@ function homeFans(st, curveLabel) {
   return out
 }
 
-// lib/fans.js PROFILE_NAMES: the daemon's ids, shown under these names.
-// omarchy-fand's "custom" slot reads "Edited" only when it runs outside any
-// profile; a profile's own curve is named after the profile (fanCurveState).
-var FAN_PROFILE_SHORT = { silent: "Quiet", balanced: "Normal", performance: "Cool", full: "Full", custom: "Edited" }
+// Shared with lib/fans.js PROFILE_NAMES via lib/shared.js.
+var FAN_PROFILE_SHORT = Shared.FAN_PROFILE_SHORT
 
 // Whether a tune holds its own fan curves (tune.fans.curves, the curve
 // hand-edited on the Fans page and saved in the profile).
@@ -2184,9 +2113,13 @@ function settleInflight(inflight, st) {
 // ---- connection -----------------------------------------------------------
 
 // What a callback gets as its error when the connection drops under an
-// in-flight request. The offline hint already says it, so it is not an error
-// to show.
-var DISCONNECTED = "disconnected"
+// in-flight request or a request is attempted while disconnected. The
+// offline hint already says it, so it is not an error to show in the footer.
+var DISCONNECTED = Shared.DISCONNECTED
+function isMutationRequest(cmd, args) { return Shared.isMutationRequest(cmd, args) }
+function createRequestRouter(hooks) { return Shared.createRequestRouter(hooks) }
+function pickIpcCopy(copies, focused) { return Shared.pickIpcCopy(copies, focused) }
+function pickIpcPageCopy(copies, focused, pageKey) { return Shared.pickIpcPageCopy(copies, focused, pageKey) }
 
 // A request can succeed while some writes in it fail: the apply report
 // lists them under `errors` ("fast_limit: SMU refused"). Those are shown
@@ -2718,6 +2651,9 @@ if (typeof module !== "undefined") {
     profileTests: profileTests, tileVerdict: tileVerdict, profileTestState: profileTestState, 
     flatTune: flatTune, profileBase: profileBase, profileDescription: profileDescription, isCopy: isCopy, homeRowState: homeRowState,
     builtinSub: builtinSub, homeProfiles: homeProfiles, homeStatus: homeStatus, homeMeters: homeMeters, COPIES_GROUP_MIN: COPIES_GROUP_MIN,
-    readout: readout, cpuTierClocks: cpuTierClocks, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreResult: perCoreResult, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts, lastSample: lastSample
+    readout: readout, cpuTierClocks: cpuTierClocks, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreResult: perCoreResult, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts, lastSample: lastSample,
+    SHORT_TEST_SECONDS: SHORT_TEST_SECONDS, FAN_PROFILE_SHORT: FAN_PROFILE_SHORT,
+    isMutationRequest: isMutationRequest, createRequestRouter: createRequestRouter,
+    pickIpcCopy: pickIpcCopy, pickIpcPageCopy: pickIpcPageCopy
   }
 }

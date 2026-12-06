@@ -185,9 +185,13 @@ Column {
     fst = null
     polled = false
     polling = false
+    refreshAgain = false
+    queue = []
+    busy = false
   }
 
   function refresh() {
+    if (!alive) { polling = false; refreshAgain = false; return }
     if (polling) { refreshAgain = true; return }
     polling = true
     var seq = editSeq
@@ -204,7 +208,8 @@ Column {
         page.fst = null
         page.statusError = Model.requestError(ok, r)
       }
-      if (page.refreshAgain) { page.refreshAgain = false; page.refresh() }
+      if (page.refreshAgain && page.alive) { page.refreshAgain = false; page.refresh() }
+      else page.refreshAgain = false
     })
   }
 
@@ -225,11 +230,13 @@ Column {
   property int editSeq: 0
 
   function send(req) {
+    if (!alive) return
     queue = queue.concat([{ fand: req }])
     pump()
   }
 
   function sendEdit(build) {
+    if (!alive) return
     queue = queue.concat([{ edit: build }])
     pump()
   }

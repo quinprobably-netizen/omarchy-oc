@@ -1,7 +1,8 @@
 // Pure helpers for the Auto page (rules, boot apply, watchdog, the
-// Revert-after window). No QML types and no Model.js import: QML's `.import` directive
-// would not parse under node, so what needs a profile label takes it as an
-// argument. tests/auto.test.js loads this file under node.
+// Revert-after window). Shared safety rules come from lib/shared.js so both
+// QML and node:test execute the single source of truth.
+
+var Shared = typeof require === "function" ? require("./shared.js") : (Qt.include("shared.js"), OC_SHARED)
 
 // Longest process name the picker shows (a comm is 15 bytes; argv0 can be
 // anything, so cap what reaches the layout).
@@ -172,25 +173,11 @@ function fmtTempC(v) {
   return isFinite(n) ? Math.round(n) + " °C" : "—"
 }
 
-// Whether a fallback leaves the CPU power limits in force: the SMU can set
-// them but their stock values were never read (no PM table), so the daemon
-// has nothing to put back and only a reboot restores them (smu.rs
-// needs_reboot). The Curve Optimizer goes back to 0 and the GPU's sysfs
-// values to their originals either way.
-function limitsStickOnFallback(st) {
-  if (!st || !st.caps || !st.caps.smu) return false
-  return !(st.smu && st.smu.stock)
-}
-
-// The CPU SMU power limits a tune can set (PPT, STAPM, Tctl, TDC, EDC): not
-// the Curve Optimizer, which a fallback takes back.
-var SMU_LIMIT_KEYS = ["fast_w", "slow_w", "stapm_w", "tctl_c", "tdc_a", "edc_a"]
-function setsSmuLimits(p) {
-  var smu = p && p.tune && p.tune.smu ? p.tune.smu : null
-  if (!smu) return false
-  for (var j = 0; j < SMU_LIMIT_KEYS.length; j++) if (smu[SMU_LIMIT_KEYS[j]] !== null && smu[SMU_LIMIT_KEYS[j]] !== undefined) return true
-  return false
-}
+// Shared SMU stock/limit safety rules (lib/shared.js): honors
+// caps.pm_table === false and includes soc_tdc_a / soc_edc_a.
+var SMU_LIMIT_KEYS = Shared.SMU_LIMIT_KEYS
+function limitsStickOnFallback(st) { return Shared.stockUnreadable(st) }
+function setsSmuLimits(p) { return Shared.raisesSmuLimits(p) }
 
 // Whether the active profile sets any CPU SMU power limit (not just the
 // Curve Optimizer): the only thing a fallback cannot take back.

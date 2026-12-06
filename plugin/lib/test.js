@@ -12,6 +12,8 @@
 // first_errors?, interrupted, message, summary?}. The daemon adds `kind`
 // and `event`.
 
+var Shared = typeof require === "function" ? require("./shared.js") : (Qt.include("shared.js"), OC_SHARED)
+
 var KINDS = ["cpu", "cpu-per-core", "gpu", "mem"]
 
 // Segmented values are strings; the request takes the integer.
@@ -36,23 +38,15 @@ var CORE_LENGTHS = [
 var DEFAULT_CORE_SECONDS = 600
 var PER_CORE_ALL_SECONDS = 120
 
-// A run under this is tagged "short": it catches a gross fault, not the
-// rare error a long run would.
-var SHORT_SECONDS = 1800
+// A run under this is tagged "short": shared with Model.SHORT_TEST_SECONDS
+// via lib/shared.js.
+var SHORT_SECONDS = Shared.SHORT_TEST_SECONDS
 
 // The length picked by default: the shortest run that is not "short".
 var DEFAULT_SECONDS = SHORT_SECONDS
 
-function num(v) {
-  if (typeof v === "number") return isFinite(v) ? v : null
-  if (typeof v === "string" && v.trim() !== "") { var n = Number(v); return isFinite(n) ? n : null }
-  return null
-}
-
-function plain(s) {
-  if (s === null || s === undefined) return ""
-  return String(s).replace(/</g, "‹").replace(/>/g, "›")
-}
+function num(v) { return Shared.num(v) }
+function plain(s) { return Shared.plain(s) }
 
 function fmtCo(v) {
   var n = num(v)
@@ -386,35 +380,10 @@ function isShort(seconds) {
   return s !== null && s < SHORT_SECONDS
 }
 
-// Whether a profile's tune sets any Curve Optimizer value.
-function hasCo(tune) {
-  var smu = tune && tune.smu ? tune.smu : null
-  if (!smu) return false
-  var all = num(smu.co_all)
-  if (all !== null && all !== 0) return true
-  var cores = smu.co_cores && typeof smu.co_cores === "object" ? smu.co_cores : {}
-  for (var k in cores) { var v = num(cores[k]); if (v !== null && v !== 0) return true }
-  return false
-}
-
-// Model.js isPerCoreRun / perCoreUntested (this file cannot import it):
-// a profile that sets Curve Optimizer is "tested" only once a per-core
-// run passed on it. A recorded CPU result was a per-core run by its
-// `kind`, else (recorded before results carried one) by its per-core
-// peaks.
-function isPerCoreRun(r) {
-  if (!r || typeof r !== "object") return false
-  if (r.kind) return r.kind === "cpu-per-core"
-  var pk = r.peaks && typeof r.peaks === "object" ? r.peaks : null
-  return !!pk && ((Array.isArray(pk.cores) && pk.cores.length > 0) || pk.cpu_mhz_series === "cpu_mhz_max")
-}
-
-function perCoreUntested(p) {
-  if (!p || !hasCo(p.tune)) return false
-  var r = p.cpu_per_core_test && typeof p.cpu_per_core_test === "object" ? p.cpu_per_core_test
-    : isPerCoreRun(p.cpu_test) ? p.cpu_test : null
-  return !(r && r.passed === true)
-}
+// Shared Curve Optimizer & per-core test rules (lib/shared.js).
+function hasCo(tune) { return Shared.hasCo(tune) }
+function isPerCoreRun(r) { return Shared.isPerCoreRun(r) }
+function perCoreUntested(p) { return Shared.perCoreUntested(p) }
 
 // The test picked by default for a profile: the per-core one when the
 // profile sets any Curve Optimizer value (that is the test that checks

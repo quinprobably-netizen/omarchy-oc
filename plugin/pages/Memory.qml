@@ -143,7 +143,7 @@ Column {
   function fetchInfo() {
     root.client.request("info", null, function(ok, r) {
       if (!page) return
-      if (ok && r && typeof r === "object") page.info = r
+      if (ok && r && typeof r === "object") { page.info = r; page.infoFailed = false }
       else page.infoFailed = true
     })
   }

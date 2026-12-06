@@ -176,10 +176,22 @@ Column {
   // Scripting hook (and how the live check drives the pickers):
   //   omarchy-shell qqq.oc.auto pick 0      open rule 0's profile picker
   //   omarchy-shell qqq.oc.auto add         open the add-rule picker
+  function ipcTargetPage() {
+    return page.root && typeof page.root.ipcPage === "function" ? page.root.ipcPage("safety", page) : page
+  }
+
   ShellIpc {
     target: "qqq.oc.auto"
-    function pick(index: int): void { page.openSection("automation"); page.pickingIndex = index }
-    function add(): void { page.openAdd() }
+    function pick(index: int): void {
+      var p = page.ipcTargetPage()
+      if (!p) return
+      p.openSection("automation")
+      p.pickingIndex = index
+    }
+    function add(): void {
+      var p = page.ipcTargetPage()
+      if (p) p.openAdd()
+    }
   }
 
   function request(cmd, args, cb) {

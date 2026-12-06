@@ -206,29 +206,63 @@ Column {
   readonly property var phases: T.phaseMarks(run ? run.kind : "", run ? run.seconds : null, coreList.map(function(c) { return c.core }),
     view.elapsed, view.running ? view.phase : "", run ? run.coreSeconds : null)
 
+  // Require a fresh request after reconnect: clear any stale offline error
+  // once the daemon is back.
+  onAliveChanged: if (alive) { startError = ""; optError = "" }
+
+  function requestFailure(ok, r) {
+    if (ok) return ""
+    if (r === Model.DISCONNECTED) return page.strings.t("offline.reason").arg(page.root.socketPath)
+    return Model.requestError(ok, r)
+  }
+
   // The per-core test goes by its length per core (`core_seconds`); the
-  // others by their whole length.
+  // others by their whole length. Returns a non-empty error string if the
+  // request failed synchronously (e.g. daemon disconnected).
   function start(kind) {
     startError = ""
     page.pickedKind = String(kind)
     var req = String(kind) === "cpu-per-core"
       ? { kind: "cpu-per-core", core_seconds: Math.round(Number(coreSeconds)) || T.DEFAULT_CORE_SECONDS }
       : { kind: String(kind), seconds: Math.round(Number(seconds)) || T.DEFAULT_SECONDS }
+    var syncError = ""
     root.client.request("test-start", req, function(ok, r) {
-      if (!ok) { page.startError = Model.requestError(ok, r); return }
+      if (!ok) {
+        var err = page.requestFailure(ok, r)
+        page.startError = err
+        syncError = err
+        return
+      }
       page.events = []
     })
+    return syncError
   }
 
   function stop() {
-    root.client.request("test-stop", null, function(ok, r) { if (!ok) page.startError = Model.requestError(ok, r) })
+    var syncError = ""
+    root.client.request("test-stop", null, function(ok, r) {
+      if (!ok) {
+        var err = page.requestFailure(ok, r)
+        page.startError = err
+        syncError = err
+      }
+    })
+    return syncError
   }
 
   // The search's requests (optimize-start / -stop / -resume, the daemon's
   // defaults); "Use auto-co" is the normal apply, so Keep/Revert follows.
   function optimize(action) {
     optError = ""
-    root.client.request("optimize-" + action, null, function(ok, r) { if (!ok) page.optError = Model.requestError(ok, r) })
+    var syncError = ""
+    root.client.request("optimize-" + action, null, function(ok, r) {
+      if (!ok) {
+        var err = page.requestFailure(ok, r)
+        page.optError = err
+        syncError = err
+      }
+    })
+    return syncError
   }
 
   // "Set −15": a Curve Optimizer value is risky, so root.edit stages it.
@@ -304,16 +338,31 @@ Column {
     return parts.join(" · ")
   }
 
+  function ipcTargetPage() {
+    return page.root && typeof page.root.ipcPage === "function" ? page.root.ipcPage("test", page) : page
+  }
+
   ShellIpc {
     target: "qqq.oc.test"
     // `minutes`: the whole run, or for cpu-per-core each core's phase.
-    function start(kind: string, minutes: string): void {
-      if (kind === "cpu-per-core") page.coreSeconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_CORE_SECONDS)
-      else page.seconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_SECONDS)
-      page.start(kind)
+    function start(kind: string, minutes: string): string {
+      var p = page.ipcTargetPage()
+      if (!p) return "error: test page not open"
+      if (kind === "cpu-per-core") p.coreSeconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_CORE_SECONDS)
+      else p.seconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_SECONDS)
+      var err = p.start(kind)
+      return err !== "" ? "error: " + err : "ok"
     }
-    function stop(): void { page.stop() }
-    function set(): void { page.applySuggestion() }
+    function stop(): string {
+      var p = page.ipcTargetPage()
+      if (!p) return "error: test page not open"
+      var err = p.stop()
+      return err !== "" ? "error: " + err : "ok"
+    }
+    function set(): void {
+      var p = page.ipcTargetPage()
+      if (p) p.applySuggestion()
+    }
   }
 
   spacing: 0

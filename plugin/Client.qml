@@ -1,18 +1,23 @@
+pragma Singleton
 import QtQuick
 import Quickshell.Io
 import "Model.js" as Model
 
-// One persistent connection to omarchy-ocd's control socket.
+// The plugin's single persistent connection to omarchy-ocd's control socket
+// and shared edit/staging state, shared across every monitor's Panel.qml.
 //
 // Newline-delimited JSON both ways. Every request carries an id and gets
 // its reply through the callback given to request(); the daemon pushes
 // {"event": ...} lines once we have subscribed, which it does again after
-// every reconnect. A connection that drops (daemon restart, or the daemon
-// dropping us as a stalled subscriber) is retried every 2 s.
+// every reconnect. Disconnected requests (including mutations such as
+// test-start, edit, apply, confirm, revert) fail immediately through their
+// callback rather than queueing across reconnects, and disconnect clears
+// any unsent queued or debounced mutations so nothing can flush unexpectedly
+// after a page closes or the daemon restarts.
 QtObject {
   id: client
 
-  property string path: ""
+  property string path: "/run/omarchy-oc/control.sock"
   readonly property bool connected: socket.connected
   // Latest {"event":"status",...} line of the current connection; null
   // while disconnected, so a non-null status is always fresh.
@@ -21,67 +26,75 @@ QtObject {
   property string lastError: ""
   property int attempts: 0
 
+  readonly property bool alive: connected && status !== null
+  readonly property string active: Model.activeProfile(status)
+  readonly property var stockGpuW: status && status.gpu ? status.gpu.stock_power_w : null
+
+  // ---- shared edit plumbing (safe keys live, risky keys staged) ------------
+  property var staged: Model.emptyStaged()
+  property var liveChanges: ({})
+  // Live batches sent but not yet reflected in a status (Model.addInflight):
+  // a page that must not contradict a value the daemon is about to hold
+  // (the GPU clock pair) reads these between liveChanges and the tune.
+  property var inflightChanges: ({})
+  property string error: ""
+  property var lastReport: null
+  // Per-row failures ("not applied" on a CPU row), keyed like edit keys
+  // (Model.rowErrors / Model.mergeKeyErrors).
+  property var keyErrors: ({})
+
   signal event(var ev)
 
-  property int nextId: 1
-  property var callbacks: ({})
-  property var queue: []
+  readonly property var router: Model.createRequestRouter({
+    isConnected: function() { return client.socket.connected },
+    sendLine: function(line) { client.send(line) },
+    onEvent: function(msg) {
+      client.lastEvent = msg
+      if (msg.event === "status") {
+        client.status = msg
+        client.inflightChanges = Model.settleInflight(client.inflightChanges, msg)
+      }
+      client.event(msg)
+    },
+    onError: function(err) { client.lastError = String(err) }
+  })
 
-  // cb(ok, resultOrError). While disconnected the line waits in `queue`
-  // and goes out right after the subscribe on the next connection.
+  function setPath(next) {
+    var p = String(next || "")
+    if (p === "" || p === path) return
+    path = p
+  }
+
+  // cb(ok, resultOrError). When disconnected, fails immediately through cb
+  // with Model.DISCONNECTED instead of queueing across reconnects.
   function request(cmd, args, cb) {
-    var msg = { id: nextId, cmd: cmd }
-    nextId += 1
-    if (args) for (var k in args) if (k !== "id" && k !== "cmd") msg[k] = args[k]
-    if (typeof cb === "function") callbacks[msg.id] = cb
-    var line = JSON.stringify(msg) + "\n"
-    if (socket.connected) send(line)
-    else queue.push(line)
-    return msg.id
+    return router.request(cmd, args, cb)
   }
 
   function send(line) {
+    if (!socket.connected) return
     socket.write(line)
     socket.flush()
   }
 
   function handleLine(data) {
-    var text = String(data).trim()
-    if (text === "") return
-    var msg
-    try { msg = JSON.parse(text) } catch (e) { lastError = "bad line from daemon"; return }
-    if (!msg || typeof msg !== "object") return
-    if (msg.event !== undefined) {
-      lastEvent = msg
-      if (msg.event === "status") status = msg
-      event(msg)
-      return
-    }
-    if (msg.id !== undefined) {
-      var cb = callbacks[msg.id]
-      if (cb) {
-        delete callbacks[msg.id]
-        cb(msg.ok === true, msg.ok === true ? msg.result : String(msg.error || "request failed"))
-      }
-    }
+    router.handleLine(data)
   }
 
   function onConnected() {
     lastError = ""
     attempts = 0
-    request("subscribe", null, function(ok, r) { if (!ok) client.lastError = "subscribe: " + r })
-    var waiting = queue
-    queue = []
-    for (var i = 0; i < waiting.length; i++) send(waiting[i])
+    router.onConnected()
   }
 
-  // In-flight requests will never be answered: fail them now. Lines that
-  // never left the queue stay for the next connection.
+  // Drop live state, cancel any unsent debounced live edits, and fail every
+  // in-flight callback immediately so no mutation can flush after reconnect.
   function onDisconnected() {
+    liveTimer.stop()
+    liveChanges = {}
+    inflightChanges = {}
     status = null
-    var cbs = callbacks
-    callbacks = {}
-    for (var id in cbs) cbs[id](false, Model.DISCONNECTED)
+    router.onDisconnected()
   }
 
   function connect() {
@@ -92,6 +105,127 @@ QtObject {
 
   function disconnect() {
     socket.connected = false
+  }
+
+  // ---- edit / profile / safety actions ------------------------------------
+
+  // A dropped connection fails in-flight requests with Model.DISCONNECTED;
+  // the offline card covers that, so it never becomes a footer error line.
+  // `sent`: the keys the request carried (null: a whole profile).
+  function requestDone(ok, r, sent) {
+    error = Model.requestError(ok, r)
+    if (ok && r && typeof r === "object" && r.report !== undefined) {
+      lastReport = r.report
+      keyErrors = Model.mergeKeyErrors(keyErrors, r.report, sent === undefined ? null : sent)
+    }
+  }
+
+  // Whole-profile requests: their report replaces the per-row failures.
+  function wholeDone(ok, r) { requestDone(ok, r, null) }
+
+  // Safe keys: coalesce everything changed within 250 ms into one edit.
+  // Refused immediately when disconnected so live mutations never queue across
+  // a daemon outage.
+  function liveEdit(key, value) {
+    if (!socket.connected) return false
+    var c = {}
+    for (let k in liveChanges) c[k] = liveChanges[k]
+    c[key] = value
+    liveChanges = c
+    liveTimer.restart()
+    return true
+  }
+
+  property Timer liveTimer: Timer {
+    interval: 250
+    onTriggered: client.flushLive()
+  }
+
+  function flushLive() {
+    if (!socket.connected) {
+      liveChanges = {}
+      return
+    }
+    var t = Model.takeLive(liveChanges, Model.activeProfile(status))
+    liveChanges = t.keep
+    if (t.send === null) return
+    var sent = t.send
+    inflightChanges = Model.addInflight(inflightChanges, sent)
+    request("edit", { profile: t.profile, changes: sent }, function(ok, r) {
+      // A refused batch never reaches the tune: forget it now.
+      if (!ok) client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
+      client.requestDone(ok, r, Object.keys(sent))
+    })
+  }
+
+  onAliveChanged: {
+    if (!alive) {
+      liveTimer.stop()
+      liveChanges = {}
+      inflightChanges = {}
+      return
+    }
+    error = ""
+    flushLive()
+  }
+
+  // The staged set follows the active profile (R22): a live edit that forks
+  // a built-in into custom keeps it, aimed at the fork. Offline ("") keeps
+  // the old target.
+  onActiveChanged: staged = Model.retarget(staged, active)
+
+  // Risky keys wait in `staged` until applyStaged() sends them with apply:true.
+  function stageEdit(key, value) {
+    staged = Model.stage(staged, active, key, value)
+  }
+
+  // A key that goes live instead (Curve Optimizer back to 0, a clear) must
+  // not also be applied from the stage.
+  function unstageEdit(key) {
+    if (Model.stagedHas(staged.changes, key)) staged = Model.unstage(staged, key)
+  }
+
+  // What a page control calls: safe values go live, risky ones to the
+  // stage. The risk is decided per value (Model.isRisky), so the same key
+  // can take either route.
+  function edit(key, value) {
+    if (Model.isRisky(key, value, stockGpuW)) {
+      stageEdit(key, value)
+      return true
+    }
+    unstageEdit(key)
+    return liveEdit(key, value)
+  }
+
+  // A refused Apply keeps the whole staged set (retry or Discard); one
+  // whose report names failed writes keeps just those keys, and the
+  // error line under the Apply bar says why.
+  function applyStaged() {
+    if (Model.stagedCount(staged) === 0) return
+    var keys = Object.keys(staged.changes)
+    // To the active profile, which holds the edits after a fork.
+    request("edit", Model.applyRequest(staged, active), function(ok, r) {
+      client.requestDone(ok, r, keys)
+      if (ok) client.staged = Model.keepFailedStaged(client.staged, Model.rowErrors(r ? r.report : null))
+    })
+  }
+
+  function discardStaged() { staged = Model.emptyStaged() }
+
+  function keep() { request("confirm", null, wholeDone) }
+  function revert() { request("revert", null, wholeDone) }
+  function clearAlert() { request("clear-alert", null, wholeDone) }
+
+  function applyProfile(name) {
+    if (!name) return
+    request("apply", { profile: String(name) }, wholeDone)
+  }
+
+  // One of the owner's profiles, gone for good (the daemon refuses the
+  // active one). The next status drops its row.
+  function deleteProfile(name) {
+    if (!name) return
+    request("delete", { profile: String(name) }, function(ok, r) { client.error = Model.requestError(ok, r) })
   }
 
   property Socket socket: Socket {

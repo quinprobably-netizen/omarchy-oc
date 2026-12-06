@@ -52,19 +52,20 @@ Panel {
   Commons.Translations { id: catalog; directory: Qt.resolvedUrl("i18n") }
   readonly property var strings: catalog
 
-  Client { id: oc; path: root.socketPath }
-  property alias client: oc
+  readonly property var client: Client
+  Component.onCompleted: Client.setPath(root.socketPath)
+  onSocketPathChanged: Client.setPath(root.socketPath)
 
-  // A non-null status is always from the live connection (the client drops
-  // it on disconnect). Derived values guard on `status` itself, never on
+  // A non-null status is always from the live connection (the singleton client
+  // drops it on disconnect). Derived values guard on `status` itself, never on
   // `alive`: two bindings on the same change are not updated in a fixed
   // order, so `alive` can still read true while `status` is already null.
-  readonly property var status: oc.status
-  readonly property bool alive: oc.connected && oc.status !== null
+  readonly property var status: Client.status
+  readonly property bool alive: Client.alive
   readonly property var pending: status && status.pending ? status.pending : null
   readonly property string alert: status && status.alert ? String(status.alert) : ""
-  readonly property string active: Model.activeProfile(status)
-  readonly property var stockGpuW: status && status.gpu ? status.gpu.stock_power_w : null
+  readonly property string active: Client.active
+  readonly property var stockGpuW: Client.stockGpuW
 
   // ---- pages (Model.js: PAGES, RAIL, navigate) -------------------------------
   //
@@ -96,16 +97,13 @@ Panel {
   property int railCursor: 0
   property bool cursorActive: false
 
-  // ---- edit plumbing (safe keys live, risky keys staged) --------------------
+  // ---- edit plumbing (singleton Client: shared across all monitors) ---------
 
-  property var staged: Model.emptyStaged()
-  property var liveChanges: ({})
-  // Live batches sent but not yet reflected in a status (Model.addInflight):
-  // a page that must not contradict a value the daemon is about to hold
-  // (the GPU clock pair) reads these between liveChanges and the tune.
-  property var inflightChanges: ({})
-  property string error: ""
-  property var lastReport: null
+  readonly property var staged: Client.staged
+  readonly property var liveChanges: Client.liveChanges
+  readonly property var inflightChanges: Client.inflightChanges
+  readonly property string error: Client.error
+  readonly property var lastReport: Client.lastReport
 
   // A page's text field has the keyboard (the Auto page's Find field):
   // the key catcher stands aside so every key reaches the field (the
@@ -221,56 +219,15 @@ Panel {
     messageToast.hide()
   }
 
-  // Per-row failures ("not applied" on a CPU row), keyed like the edit
-  // keys (Model.rowErrors). Each report merges in (Model.mergeKeyErrors):
-  // a key clears when it is next sent and not refused, so an unrelated
-  // live edit never wipes another row's failure.
-  property var keyErrors: ({})
+  // Per-row failures ("not applied" on a CPU row), shared via singleton Client.
+  readonly property var keyErrors: Client.keyErrors
 
-  // A dropped connection fails in-flight requests with Model.DISCONNECTED;
-  // the offline card covers that, so it never becomes an error line.
-  // `sent`: the keys the request carried (null: a whole profile).
-  function requestDone(ok, r, sent) {
-    root.error = Model.requestError(ok, r)
-    if (ok && r && typeof r === "object" && r.report !== undefined) {
-      root.lastReport = r.report
-      root.keyErrors = Model.mergeKeyErrors(root.keyErrors, r.report, sent === undefined ? null : sent)
-    }
-  }
+  function requestDone(ok, r, sent) { Client.requestDone(ok, r, sent) }
+  function liveEdit(key, value) { return Client.liveEdit(key, value) }
+  function flushLive() { Client.flushLive() }
 
-  // Safe keys: coalesce everything changed within 250 ms into one edit.
-  function liveEdit(key, value) {
-    var c = liveChanges
-    c[key] = value
-    liveChanges = c
-    liveTimer.restart()
-  }
-
-  Timer { id: liveTimer; interval: 250; onTriggered: root.flushLive() }
-
-  // Sends the batch against the profile in the client's current status, or
-  // holds it while the daemon is away; onAliveChanged releases it once the
-  // first status of the new connection is in. The profile is read from
-  // oc.status directly: the derived `active` binding may not have been
-  // re-evaluated yet when onAliveChanged runs.
-  function flushLive() {
-    var t = Model.takeLive(liveChanges, Model.activeProfile(oc.status))
-    liveChanges = t.keep
-    if (t.send === null) return
-    var sent = t.send
-    inflightChanges = Model.addInflight(inflightChanges, sent)
-    oc.request("edit", { profile: t.profile, changes: sent }, function(ok, r) {
-      // A refused batch never reaches the tune: forget it now.
-      if (!ok) root.inflightChanges = Model.clearInflight(root.inflightChanges, Object.keys(sent))
-      root.requestDone(ok, r, Object.keys(sent))
-    })
-  }
-
-  // Each status settles the in-flight keys the active profile's tune now
-  // carries; a drop forgets them all (nothing sent can be trusted after it).
   onStatusChanged: {
     if (!status) return
-    inflightChanges = Model.settleInflight(inflightChanges, status)
     var m = String(status.message || "")
     if (m !== _lastMessage) {
       _lastMessage = m
@@ -279,72 +236,17 @@ Panel {
     }
   }
 
-  onAliveChanged: {
-    if (!alive) { inflightChanges = {}; return }
-    root.error = ""
-    flushLive()
-  }
-
-  // The staged set follows the active profile (R22): a live edit that forks
-  // a built-in into custom keeps it, aimed at the fork. Offline ("") keeps
-  // the old target.
-  onActiveChanged: staged = Model.retarget(staged, active)
-
-  // Risky keys wait in `staged` until applyStaged() sends them with apply:true.
-  function stageEdit(key, value) {
-    staged = Model.stage(staged, active, key, value)
-  }
-
-  // A key that goes live instead (Curve Optimizer back to 0, a clear) must
-  // not also be applied from the stage.
-  function unstageEdit(key) {
-    if (Model.stagedHas(staged.changes, key)) staged = Model.unstage(staged, key)
-  }
-
-  // What a page control calls: safe values go live, risky ones to the
-  // stage. The risk is decided per value (Model.isRisky), so the same key
-  // can take either route.
-  function edit(key, value) {
-    if (Model.isRisky(key, value, stockGpuW)) {
-      stageEdit(key, value)
-    } else {
-      unstageEdit(key)
-      liveEdit(key, value)
-    }
-  }
-
-  // A refused Apply keeps the whole staged set (retry or Discard); one
-  // whose report names failed writes keeps just those keys, and the
-  // error line under the Apply bar says why.
-  function applyStaged() {
-    if (Model.stagedCount(staged) === 0) return
-    var keys = Object.keys(staged.changes)
-    // To the active profile, which holds the edits after a fork.
-    oc.request("edit", Model.applyRequest(staged, root.active), function(ok, r) {
-      root.requestDone(ok, r, keys)
-      if (ok) root.staged = Model.keepFailedStaged(root.staged, Model.rowErrors(r ? r.report : null))
-    })
-  }
-
-  function discardStaged() { staged = Model.emptyStaged() }
-
-  // Whole-profile requests: their report replaces the per-row failures.
-  function wholeDone(ok, r) { requestDone(ok, r, null) }
-  function keep() { oc.request("confirm", null, wholeDone) }
-  function revert() { oc.request("revert", null, wholeDone) }
-  function clearAlert() { oc.request("clear-alert", null, wholeDone) }
-
-  function applyProfile(name) {
-    if (!name) return
-    oc.request("apply", { profile: String(name) }, wholeDone)
-  }
-
-  // One of the owner's profiles, gone for good (the daemon refuses the
-  // active one). The next status drops its row.
-  function deleteProfile(name) {
-    if (!name) return
-    oc.request("delete", { profile: String(name) }, function(ok, r) { root.error = Model.requestError(ok, r) })
-  }
+  function stageEdit(key, value) { Client.stageEdit(key, value) }
+  function unstageEdit(key) { Client.unstageEdit(key) }
+  function edit(key, value) { return Client.edit(key, value) }
+  function applyStaged() { Client.applyStaged() }
+  function discardStaged() { Client.discardStaged() }
+  function wholeDone(ok, r) { Client.wholeDone(ok, r) }
+  function keep() { Client.keep() }
+  function revert() { Client.revert() }
+  function clearAlert() { Client.clearAlert() }
+  function applyProfile(name) { Client.applyProfile(name) }
+  function deleteProfile(name) { Client.deleteProfile(name) }
 
   // Every page change goes through here: `how` is Model.navigate's
   // ("open", "jump", "back"). The body scrolls back to the top and the bar
@@ -380,20 +282,27 @@ Panel {
   readonly property string screenName: QsWindow.window && QsWindow.window.screen
     ? String(QsWindow.window.screen.name || "") : ""
 
+  // The loaded page item of this panel copy (for subpage ShellIpc routing).
+  readonly property var currentPage: pageLoader.item
+
   // The copy IPC should act on: the open one, else the one on the monitor
   // Hyprland has focused, else this one. Only one copy answers IPC (the
   // first live ShellIpc), so without this a hotkey opens the panel on
   // whichever monitor's bar was built first.
   function ipcCopy() {
     var copies = bar && typeof bar.moduleWidgets === "function" ? bar.moduleWidgets(moduleName) : []
-    for (var i = 0; i < copies.length; i++) {
-      if (copies[i] && copies[i].opened === true) return copies[i]
-    }
     var focused = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
-    for (var j = 0; j < copies.length; j++) {
-      if (copies[j] && focused !== "" && copies[j].screenName === focused) return copies[j]
-    }
-    return root
+    return Model.pickIpcCopy(copies, focused) || root
+  }
+
+  // The loaded page item for a subpage ShellIpc handler (`pageKey`, e.g.
+  // "safety", "test"): prefers the open copy showing that page, else the
+  // focused monitor's copy showing that page, else `fallback`.
+  function ipcPage(pageKey, fallback) {
+    var copies = bar && typeof bar.moduleWidgets === "function" ? bar.moduleWidgets(moduleName) : []
+    var focused = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
+    var copy = Model.pickIpcPageCopy(copies, focused, pageKey)
+    return copy ? copy.currentPage : fallback
   }
 
   ShellIpc {
@@ -404,12 +313,12 @@ Panel {
     // omarchy-shell qqq.oc page <name>: home|overview, cpu, gpu, fans,
     // safety|auto, memory, test.
     function page(name: string): void { var c = root.ipcCopy(); c.showPage(name); c.open() }
-    function keep(): void { root.keep() }
-    function revert(): void { root.revert() }
+    function keep(): void { root.ipcCopy().keep() }
+    function revert(): void { root.ipcCopy().revert() }
     // A safe live edit from a script: omarchy-shell qqq.oc live cpu.epp power
-    function live(key: string, value: string): void { root.liveEdit(key, value) }
+    function live(key: string, value: string): void { root.ipcCopy().liveEdit(key, value) }
     // The route a page control takes: omarchy-shell qqq.oc edit smu.co_all -5
-    function edit(key: string, value: string): void { root.edit(key, Model.ipcValue(value)) }
+    function edit(key: string, value: string): void { root.ipcCopy().edit(key, Model.ipcValue(value)) }
   }
 
   onOpenedChanged: {
@@ -779,8 +688,8 @@ Panel {
             root: root
             reason: root.strings.t("offline.reason").arg(root.socketPath)
             command: Model.OCD_START
-            retryText: oc.attempts > 0
-              ? root.strings.tn("offline.retry", oc.attempts).arg(Math.round(Model.RETRY_MS / 1000)).arg(oc.attempts)
+            retryText: Client.attempts > 0
+              ? root.strings.tn("offline.retry", Client.attempts).arg(Math.round(Model.RETRY_MS / 1000)).arg(Client.attempts)
               : root.strings.t("offline.retry.plain").arg(Math.round(Model.RETRY_MS / 1000))
             copyCursor: root.barCursorKey === "copy"
           }
