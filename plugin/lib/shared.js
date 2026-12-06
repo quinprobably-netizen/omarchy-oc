@@ -106,42 +106,15 @@ var OC_SHARED = (function () {
     return s !== "" ? s : (f && f.role === "gpu" ? "GPU" : f && f.role === "cpu" ? "CPU" : "Fan")
   }
 
-  // ---- client RPC classification & request router --------------------------
+  // ---- client RPC request router -------------------------------------------
 
   var DISCONNECTED = "disconnected"
 
-  // Read-only daemon commands. Any command not listed here (including unknown
-  // future commands) is treated as a mutation (fail-closed) and must never
-  // queue across reconnects.
-  var READ_ONLY_COMMANDS = {
-    subscribe: true,
-    status: true,
-    info: true,
-    processes: true,
-    history: true,
-    csv: true,
-    "export": true,
-    metrics: true,
-    probe: true,
-    "optimize-status": true
-  }
-
-  function isMutationRequest(cmd, args) {
-    var c = String(cmd === null || cmd === undefined ? "" : cmd).trim()
-    if (c === "") return true
-    if (Object.prototype.hasOwnProperty.call(READ_ONLY_COMMANDS, c)) return false
-    if (c === "fans") {
-      var inner = args && args.req && typeof args.req === "object" ? String(args.req.cmd || "") : ""
-      return inner !== "status"
-    }
-    return true
-  }
-
   // Pure request/reply state machine used by Client.qml and tested under node.
   // Disconnected requests fail immediately through their callback rather than
-  // queueing across reconnects; disconnect fails all in-flight callbacks and
-  // clears any unsent queue so a stress test or mutation can never flush
-  // unexpectedly after a page closes or the daemon restarts.
+  // queueing across reconnects; disconnect fails all in-flight callbacks so a
+  // stress test or mutation can never flush unexpectedly after a page closes
+  // or the daemon restarts.
   function createRequestRouter(hooks) {
     var h = hooks || {}
     var isConnected = typeof h.isConnected === "function" ? h.isConnected : function () { return false }
@@ -150,7 +123,6 @@ var OC_SHARED = (function () {
     var onError = typeof h.onError === "function" ? h.onError : function () {}
     var nextId = 1
     var callbacks = {}
-    var queue = []
 
     function request(cmd, args, cb) {
       if (!isConnected()) {
@@ -185,18 +157,12 @@ var OC_SHARED = (function () {
     }
 
     function onConnected() {
-      queue = []
       request("subscribe", null, function (ok, r) {
         if (!ok) onError("subscribe: " + r)
       })
     }
 
     function onDisconnected() {
-      var waiting = queue
-      queue = []
-      for (var i = 0; i < waiting.length; i++) {
-        if (waiting[i] && typeof waiting[i].cb === "function") waiting[i].cb(false, DISCONNECTED)
-      }
       var cbs = callbacks
       callbacks = {}
       for (var id in cbs) cbs[id](false, DISCONNECTED)
@@ -207,8 +173,7 @@ var OC_SHARED = (function () {
       handleLine: handleLine,
       onConnected: onConnected,
       onDisconnected: onDisconnected,
-      pendingCount: function () { return Object.keys(callbacks).length },
-      queueLength: function () { return queue.length }
+      pendingCount: function () { return Object.keys(callbacks).length }
     }
   }
 
@@ -265,8 +230,6 @@ var OC_SHARED = (function () {
     FAN_PROFILE_SHORT: FAN_PROFILE_SHORT,
     fanName: fanName,
     DISCONNECTED: DISCONNECTED,
-    READ_ONLY_COMMANDS: READ_ONLY_COMMANDS,
-    isMutationRequest: isMutationRequest,
     createRequestRouter: createRequestRouter,
     pickIpcCopy: pickIpcCopy,
     pickIpcPageCopy: pickIpcPageCopy

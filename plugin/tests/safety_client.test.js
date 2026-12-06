@@ -166,6 +166,24 @@ test("staging logic separates safe/risky edits, preserves CO revert-to-stock, re
   assert.deepEqual(partial.changes, { "smu.soc_tdc_a": 60 })
   assert.deepEqual(M.keepFailedStaged(retargeted, {}).changes, {})
 
+  // F37: concurrent edits made while Apply is in flight survive a clean reply:
+  // - newly staged per-core key not in submitted survives
+  // - submitted key edited to a newer value survives
+  // - failed submitted key survives for retry
+  // - unchanged successful submitted key is cleared
+  const submitted = { "smu.co_all": -10, "smu.fast_w": 100, "smu.soc_tdc_a": 60 }
+  let duringApply = M.emptyStaged()
+  duringApply = M.stage(duringApply, "custom", "smu.co_all", -15)      // newer value for submitted key
+  duringApply = M.stage(duringApply, "custom", "smu.fast_w", 100)      // unchanged submitted key (succeeded)
+  duringApply = M.stage(duringApply, "custom", "smu.soc_tdc_a", 60)    // submitted key (failed)
+  duringApply = M.stage(duringApply, "custom", "smu.co_cores.2", -20)  // concurrent new key
+  const settled = M.keepFailedStaged(duringApply, { "smu.soc_tdc_a": "SMU refused" }, submitted)
+  assert.deepEqual(settled.changes, {
+    "smu.co_all": -15,
+    "smu.soc_tdc_a": 60,
+    "smu.co_cores.2": -20,
+  })
+
   // stageBarView warns "holds" vs "keep" vs "both" when pm_table === false.
   const st = {
     active: "custom",
@@ -181,56 +199,14 @@ test("staging logic separates safe/risky edits, preserves CO revert-to-stock, re
   assert.equal(M.stageBarView(st, retargeted, labels, words).does, "CO reverts in 20 s · limits hold")
 })
 
-// ---- F2: disconnected mutation requests fail immediately -------------------
+// ---- F2 & F42: disconnected requests fail immediately, no dead queue -------
 
-test("isMutationRequest classifies read-only vs mutation RPC commands fail-closed", () => {
-  for (const [cmd, args] of [
-    ["subscribe", null],
-    ["status", null],
-    ["info", null],
-    ["processes", null],
-    ["history", { seconds: 60 }],
-    ["csv", null],
-    ["export", null],
-    ["metrics", null],
-    ["probe", null],
-    ["optimize-status", null],
-    ["fans", { req: { cmd: "status" } }],
-  ]) {
-    assert.equal(M.isMutationRequest(cmd, args), false, `${cmd} is read-only`)
-  }
+test("createRequestRouter fails all disconnected requests immediately and never flushes them on reconnect", () => {
+  // F42: dead offline-queue classifier/machinery is removed.
+  assert.equal(Shared.READ_ONLY_COMMANDS, undefined)
+  assert.equal(Shared.isMutationRequest, undefined)
+  assert.equal(M.isMutationRequest, undefined)
 
-  for (const [cmd, args] of [
-    ["test-start", { kind: "cpu", seconds: 120 }],
-    ["test-stop", null],
-    ["edit", { profile: "custom", changes: { "cpu.epp": "power" } }],
-    ["apply", { profile: "max" }],
-    ["confirm", null],
-    ["revert", null],
-    ["clear-alert", null],
-    ["delete", { profile: "old" }],
-    ["watchdog", { enabled: false }],
-    ["confirm-seconds", { seconds: 60 }],
-    ["base", { profile: "stock" }],
-    ["boot", { enabled: true }],
-    ["auto", { enabled: true }],
-    ["rule-add", { matcher: "gamemode", profile: "max" }],
-    ["rule-del", { index: 0 }],
-    ["rule-set", { index: 0, profile: "stock" }],
-    ["optimize-start", null],
-    ["optimize-stop", null],
-    ["optimize-resume", null],
-    ["fans", { req: { cmd: "calibrate" } }],
-    ["fans", { req: { cmd: "set_mode", mode: "auto" } }],
-    ["fans", null],
-    ["unknown-future-cmd", null],
-    ["", null],
-  ]) {
-    assert.equal(M.isMutationRequest(cmd, args), true, `${cmd} is a mutation`)
-  }
-})
-
-test("createRequestRouter fails disconnected mutations immediately and never flushes them on reconnect", () => {
   let connected = false
   const sent = []
   const events = []
@@ -242,10 +218,14 @@ test("createRequestRouter fails disconnected mutations immediately and never flu
     onEvent: ev => events.push(ev),
     onError: err => errors.push(err),
   })
+  assert.equal(router.queueLength, undefined)
 
-  // While offline, every mutation must fail immediately through its callback
-  // and must NOT be queued or sent.
+  // While offline, both reads and mutations fail immediately through their
+  // callback and are never queued or sent.
   const calls = [
+    ["status", null],
+    ["history", { seconds: 60 }],
+    ["fans", { req: { cmd: "status" } }],
     ["test-start", { kind: "cpu", seconds: 120 }],
     ["test-stop", null],
     ["apply", { profile: "max" }],
@@ -268,13 +248,11 @@ test("createRequestRouter fails disconnected mutations immediately and never flu
   }
   assert.equal(sent.length, 0)
   assert.equal(router.pendingCount(), 0)
-  assert.equal(router.queueLength(), 0)
 
-  // Reconnecting sends ONLY subscribe — none of the earlier mutations flush.
+  // Reconnecting sends ONLY subscribe — none of the earlier requests flush.
   connected = true
   router.onConnected()
   assert.deepEqual(sent.map(m => m.cmd), ["subscribe"])
-  assert.equal(router.queueLength(), 0)
 
   // Fresh test-start while connected goes out; disconnecting mid-flight fails
   // its callback immediately and clears all pending callbacks.
@@ -290,7 +268,6 @@ test("createRequestRouter fails disconnected mutations immediately and never flu
   router.onDisconnected()
   assert.deepEqual(inflightResult, { ok: false, res: M.DISCONNECTED })
   assert.equal(router.pendingCount(), 0)
-  assert.equal(router.queueLength(), 0)
 
   // Reconnecting again sends ONLY subscribe (never replays test-start).
   sent.length = 0

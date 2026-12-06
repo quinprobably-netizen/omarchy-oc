@@ -1958,14 +1958,25 @@ function mergeKeyErrors(prev, report, sent) {
   return out
 }
 
-// After an Apply whose report lists failed writes: the staged set keeps
-// just the keys that failed, so they can be retried or discarded.
-function keepFailedStaged(staged, errors) {
+// After an Apply whose report lists failed writes: clear ONLY submitted,
+// successful keys whose current staged value still strictly equals the
+// submitted value. Concurrent edits (keys added while Apply was in flight or
+// newer values for a submitted key) and failed keys remain staged for retry.
+function keepFailedStaged(staged, errors, submitted) {
   var out = emptyStaged()
   if (!staged) return out
   out.profile = staged.profile || ""
+  var errs = errors || {}
+  var hasSubmitted = submitted !== undefined && submitted !== null
   for (var k in staged.changes || {}) {
-    if (Object.prototype.hasOwnProperty.call(errors || {}, k)) out.changes[k] = staged.changes[k]
+    if (!hasSubmitted) {
+      if (Object.prototype.hasOwnProperty.call(errs, k)) out.changes[k] = staged.changes[k]
+      continue
+    }
+    var wasSubmitted = Object.prototype.hasOwnProperty.call(submitted, k)
+    if (!wasSubmitted || Object.prototype.hasOwnProperty.call(errs, k) || staged.changes[k] !== submitted[k]) {
+      out.changes[k] = staged.changes[k]
+    }
   }
   return out
 }
@@ -2008,7 +2019,7 @@ function barLabel(st, alive, mode) {
   var icon = profileIcon(st.active) + (heldUntilReboot(st) !== "" ? HELD_MARK : "")
   if (mode === "Icon") return icon
   if (mode === "Clocks") return icon + " " + ghz(cpuMhz(st)) + " · " + ghz(gpuMhz(st))
-  return icon + " " + fmt(cpuTemp(st), 0, "°") + " · " + fmt(gpuTemp(st), 0, "°")
+  return icon + " C " + fmt(cpuTemp(st), 0, "°C") + " · G " + fmt(gpuTemp(st), 0, "°C")
 }
 
 // Shown by the bar's shared tooltip, whose text format the plugin cannot
@@ -2116,7 +2127,6 @@ function settleInflight(inflight, st) {
 // in-flight request or a request is attempted while disconnected. The
 // offline hint already says it, so it is not an error to show in the footer.
 var DISCONNECTED = Shared.DISCONNECTED
-function isMutationRequest(cmd, args) { return Shared.isMutationRequest(cmd, args) }
 function createRequestRouter(hooks) { return Shared.createRequestRouter(hooks) }
 function pickIpcCopy(copies, focused) { return Shared.pickIpcCopy(copies, focused) }
 function pickIpcPageCopy(copies, focused, pageKey) { return Shared.pickIpcPageCopy(copies, focused, pageKey) }
@@ -2653,7 +2663,7 @@ if (typeof module !== "undefined") {
     builtinSub: builtinSub, homeProfiles: homeProfiles, homeStatus: homeStatus, homeMeters: homeMeters, COPIES_GROUP_MIN: COPIES_GROUP_MIN,
     readout: readout, cpuTierClocks: cpuTierClocks, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreResult: perCoreResult, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts, lastSample: lastSample,
     SHORT_TEST_SECONDS: SHORT_TEST_SECONDS, FAN_PROFILE_SHORT: FAN_PROFILE_SHORT,
-    isMutationRequest: isMutationRequest, createRequestRouter: createRequestRouter,
+    createRequestRouter: createRequestRouter,
     pickIpcCopy: pickIpcCopy, pickIpcPageCopy: pickIpcPageCopy
   }
 }

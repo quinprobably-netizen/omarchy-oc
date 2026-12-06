@@ -156,11 +156,11 @@ test("barLabel", () => {
   assert.equal(M.barLabel({ ...status, pending: { profile: "custom", previous: "stock", remaining: 14 } }, true, "Temps"), "KEEP 14s")
   assert.equal(M.barLabel(status, false, "Temps"), "OC offline")
   assert.equal(M.barLabel(null, false, "Temps"), "OC offline")
-  assert.equal(M.barLabel(status, true, "Temps"), "\u{F04C5} 71° · 52°")
+  assert.equal(M.barLabel(status, true, "Temps"), "\u{F04C5} C 71°C · G 52°C")
   assert.equal(M.barLabel(status, true, "Clocks"), "\u{F04C5} 4.6G · 2.4G")
   assert.equal(M.barLabel(status, true, "Icon"), "\u{F04C5}")
   const noGpu = { ...status, gpu: null }
-  assert.equal(M.barLabel(noGpu, true, "Temps"), "\u{F04C5} 71° · —")
+  assert.equal(M.barLabel(noGpu, true, "Temps"), "\u{F04C5} C 71°C · G —")
 })
 
 test("tooltip", () => {
@@ -977,7 +977,7 @@ test("limits held until reboot: readable names, the bar mark and the tooltip lin
   assert.equal(M.heldUntilReboot(status), "")
   assert.equal(M.heldUntilReboot(null), "")
   assert.equal(M.rebootLabel("<x>"), "‹x›")
-  assert.equal(M.barLabel(held, true, "Temps"), "\u{F04C5}↻ 71° · 52°")
+  assert.equal(M.barLabel(held, true, "Temps"), "\u{F04C5}↻ C 71°C · G 52°C")
   assert.equal(M.barLabel(held, true, "Icon"), "\u{F04C5}↻")
   assert.equal(M.barLabel(status, true, "Icon"), "\u{F04C5}", "no mark when nothing is held")
   const t = M.tooltip(held, true)

@@ -278,9 +278,11 @@ Panel {
   function moveRail(delta) { navigateTo(Model.railStep(page, pageFrom, delta), "jump") }
 
   // The output this copy's bar is on. Every bar builds its own copy of the
-  // widget, one per monitor.
-  readonly property string screenName: QsWindow.window && QsWindow.window.screen
-    ? String(QsWindow.window.screen.name || "") : ""
+  // widget, one per monitor. `testScreenName` allows offscreen tests to place
+  // panel copies on simulated monitors.
+  property string testScreenName: ""
+  readonly property string screenName: testScreenName !== "" ? testScreenName
+    : (QsWindow.window && QsWindow.window.screen ? String(QsWindow.window.screen.name || "") : "")
 
   // The loaded page item of this panel copy (for subpage ShellIpc routing).
   readonly property var currentPage: pageLoader.item
@@ -305,7 +307,10 @@ Panel {
     return copy ? copy.currentPage : fallback
   }
 
+  readonly property alias ipc: ipcHandler
+
   ShellIpc {
+    id: ipcHandler
     target: "qqq.oc"
     function open(): void { root.ipcCopy().open() }
     function close(): void { root.ipcCopy().close() }

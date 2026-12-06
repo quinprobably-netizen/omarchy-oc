@@ -198,15 +198,19 @@ QtObject {
   }
 
   // A refused Apply keeps the whole staged set (retry or Discard); one
-  // whose report names failed writes keeps just those keys, and the
-  // error line under the Apply bar says why.
+  // whose report succeeds clears ONLY submitted, successful keys whose current
+  // staged value still strictly matches the submitted snapshot so concurrent
+  // edits made while Apply was in flight are never silently dropped.
   function applyStaged() {
     if (Model.stagedCount(staged) === 0) return
-    var keys = Object.keys(staged.changes)
+    var req = Model.applyRequest(staged, active)
+    var submitted = {}
+    for (var k in req.changes) submitted[k] = req.changes[k]
+    var keys = Object.keys(submitted)
     // To the active profile, which holds the edits after a fork.
-    request("edit", Model.applyRequest(staged, active), function(ok, r) {
+    request("edit", req, function(ok, r) {
       client.requestDone(ok, r, keys)
-      if (ok) client.staged = Model.keepFailedStaged(client.staged, Model.rowErrors(r ? r.report : null))
+      if (ok) client.staged = Model.keepFailedStaged(client.staged, Model.rowErrors(r ? r.report : null), submitted)
     })
   }
 
