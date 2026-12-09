@@ -384,9 +384,17 @@ impl Smu {
         go().unwrap_or((0, [0; 6]))
     }
 
-    /// Read the power-metrics table (needs /dev/mem access to the table's
-    /// physical address, which is firmware-reserved memory).
+    /// Read the power-metrics table: through the ryzen_smu module when it is
+    /// loaded and knows this CPU, else from the table's physical address in
+    /// /dev/mem (which `CONFIG_STRICT_DEVMEM` blocks).
     pub fn read_table(&self, sys: &Sys) -> Result<PmLimits, String> {
+        let drv = sys.p(RYZEN_SMU_DRV);
+        if drv.join("pm_table").exists() {
+            // The module sends the transfer command over the same SMN
+            // index/data pair, so hold the SMN lock for the whole read.
+            let _g = self.smn.lock().map_err(|e| format!("ryzen_smu: SMN lock: {e}"))?;
+            return read_driver_table(&drv);
+        }
         let (r, a) = self.send(PSMU, cmd::TABLE_VERSION, [0; 6]);
         if r != RESP_OK {
             return Err(format!("table version: {}", resp_name(r)));
@@ -417,6 +425,27 @@ impl Smu {
         mem.read_exact_at(&mut buf, addr).map_err(|e| format!("/dev/mem at 0x{addr:x}: {e}"))?;
         Ok(PmLimits::parse(version, &buf))
     }
+}
+
+/// The ryzen_smu kernel module's sysfs directory. It has `pm_table` only
+/// when the module recognised the CPU and its table version.
+pub const RYZEN_SMU_DRV: &str = "/sys/kernel/ryzen_smu_drv";
+
+/// Read the PM table from ryzen_smu's sysfs files (the module transfers it
+/// and maps the firmware's memory itself, so no /dev/mem is needed).
+fn read_driver_table(drv: &std::path::Path) -> Result<PmLimits, String> {
+    let v = std::fs::read(drv.join("pm_table_version")).map_err(|e| format!("ryzen_smu pm_table_version: {e}"))?;
+    let version = v
+        .get(..4)
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes)
+        .ok_or_else(|| format!("ryzen_smu pm_table_version: {} bytes", v.len()))?;
+    let t = std::fs::read(drv.join("pm_table")).map_err(|e| format!("ryzen_smu pm_table: {e}"))?;
+    // The limits and values parsed below end at 0x48.
+    if t.len() < 0x48 {
+        return Err(format!("ryzen_smu pm_table: {} bytes", t.len()));
+    }
+    Ok(PmLimits::parse(version, &t))
 }
 
 /// A `read_table` error that no later attempt can fix: the host cannot
@@ -499,6 +528,92 @@ mod tests {
         unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_UN) };
         rx.recv_timeout(Duration::from_secs(5)).expect("goes ahead once the lock is free");
         t.join().unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A fake root with the host bridge's config space, and optionally the
+    /// ryzen_smu module's sysfs files holding `version` and `table`.
+    fn fake_root(tag: &str, driver: Option<(u32, &[u8])>) -> (PathBuf, Sys) {
+        let root = std::env::temp_dir().join(format!("oc-smu-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let cfg = root.join("sys/bus/pci/devices/0000:00:00.0/config");
+        std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        std::fs::write(&cfg, vec![0u8; 256]).unwrap();
+        std::fs::create_dir_all(root.join("run/omarchy-oc")).unwrap();
+        if let Some((version, table)) = driver {
+            let drv = root.join(RYZEN_SMU_DRV.trim_start_matches('/'));
+            std::fs::create_dir_all(&drv).unwrap();
+            std::fs::write(drv.join("pm_table_version"), version.to_le_bytes()).unwrap();
+            std::fs::write(drv.join("pm_table"), table).unwrap();
+        }
+        let sys = Sys::new(&root);
+        (root, sys)
+    }
+
+    fn table_with(vals: &[(usize, f32)]) -> Vec<u8> {
+        let mut t = vec![0u8; 0xB00];
+        for (off, v) in vals {
+            t[*off..*off + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        t
+    }
+
+    #[test]
+    fn the_table_reads_through_ryzen_smu_when_it_is_loaded() {
+        // STRICT_DEVMEM blocks /dev/mem; the module reads it in the kernel.
+        let t = table_with(&[(0x8, 1000.0), (0xC, 40.5), (0x40, 95.0), (0x44, 51.0)]);
+        let (root, sys) = fake_root("drv", Some((0x4C0009, &t)));
+        let smu = Smu { smn: Smn::open(&sys).unwrap(), family: "Phoenix".into() };
+        let p = smu.read_table(&sys).expect("reads through the module");
+        assert_eq!(p.table_version, 0x4C0009);
+        assert_eq!(p.fast_limit, Some(1000.0));
+        assert_eq!(p.fast_value, Some(40.5));
+        assert_eq!(p.tctl_limit, Some(95.0));
+        assert_eq!(p.tctl_value, Some(51.0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_short_module_table_is_an_error_not_zero_limits() {
+        let (root, sys) = fake_root("short", Some((0x4C0009, &[0u8; 16])));
+        let smu = Smu { smn: Smn::open(&sys).unwrap(), family: "Phoenix".into() };
+        let e = smu.read_table(&sys).unwrap_err();
+        assert!(e.starts_with("ryzen_smu pm_table"), "{e}");
+        assert!(!table_error_is_permanent(&e));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_module_read_waits_for_the_smn_lock() {
+        // The module's transfer command uses the same SMN index/data pair,
+        // so it must not run in the middle of another holder's transaction.
+        use std::os::fd::AsRawFd;
+        let t = table_with(&[(0x40, 95.0)]);
+        let (root, sys) = fake_root("lock", Some((0x4C0009, &t)));
+        let smu = Smu { smn: Smn::open(&sys).unwrap(), family: "Phoenix".into() };
+        let other = crate::util::open_lock(&sys.p(SMN_LOCK)).unwrap();
+        assert_eq!(unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sys2 = sys.clone();
+        let th = std::thread::spawn(move || {
+            tx.send(smu.read_table(&sys2).map(|p| p.tctl_limit)).unwrap();
+        });
+        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "read the table while the lock was held");
+        unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_UN) };
+        let got = rx.recv_timeout(Duration::from_secs(5)).expect("goes ahead once the lock is free");
+        assert_eq!(got, Ok(Some(95.0)));
+        th.join().unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn without_the_module_the_table_still_comes_from_the_mailbox() {
+        // No ryzen_smu: the old path runs (here the fake mailbox never
+        // answers, so it stops at the first PSMU command).
+        let (root, sys) = fake_root("nodrv", None);
+        let smu = Smu { smn: Smn::open(&sys).unwrap(), family: "Phoenix".into() };
+        let e = smu.read_table(&sys).unwrap_err();
+        assert!(e.starts_with("table version"), "{e}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

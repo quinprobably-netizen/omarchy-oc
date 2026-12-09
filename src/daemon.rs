@@ -506,6 +506,9 @@ impl Core {
     }
 
     pub fn apply_profile(&mut self, name: &str, origin: Origin) -> Result<Value, String> {
+        // To the journal: which path switched the profile (a stray right
+        // click on the bar widget and a rule look the same otherwise).
+        eprintln!("omarchy-ocd: apply \"{name}\" ({origin:?})");
         let t = self.cfg.profile(name).ok_or_else(|| format!("no profile named \"{name}\""))?;
         let risky = self.risky(&t);
         let confirmed = self.cfg.stable(name, &t).is_some_and(|s| s.confirmed);
