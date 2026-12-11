@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Quickshell
 import Quickshell.Hyprland
 import "../.." as Oc
 
@@ -290,15 +291,22 @@ Item {
       return ""
     }
 
-    // Every visible button labelled `label`.
-    function shownButtons(item, label, out) {
-      out = out || []
-      if (!item) return out
-      if (item.text === label && item.hasCursor !== undefined && item.visible) out.push(item)
-      var kids = item.children ? Array.prototype.slice.call(item.children) : []
-      if (item.contentItem) kids.push(item.contentItem)
-      for (var i = 0; i < kids.length; i++) shownButtons(kids[i], label, out)
-      return out
+    // The object named `name` under `item` (objectName), or null.
+    function findNamed(item, name) {
+      if (!item) return null
+      if (item.objectName === name) return item
+      var kids = [].concat(item.children ? Array.prototype.slice.call(item.children) : [],
+        item.data ? Array.prototype.slice.call(item.data) : [], item.contentItem ? [item.contentItem] : [])
+      for (var i = 0; i < kids.length; i++) {
+        var hit = findNamed(kids[i], name)
+        if (hit) return hit
+      }
+      return null
+    }
+    // Shown: the object and every parent up to the panel visible.
+    function shown(name) {
+      var o = findNamed(mon1, name)
+      return !!o && o.visible === true
     }
 
     function test_5_a_keep_window_offers_keep_and_revert() {
@@ -308,6 +316,9 @@ Item {
       compare(findText(mon1, /^Keep "/), "Keep \"Balanced\"? Reverts in 8 s; STAPM stays until reboot · Enter keeps")
       verify(mon1.barKeys().indexOf("keep") >= 0)
       verify(mon1.barKeys().indexOf("revert") >= 0)
+      verify(shown("ocKeep"), "Keep")
+      verify(shown("ocRevert"), "Revert")
+      compare(mon1.barText, "KEEP 8s · STAPM stays")
       mon1.close()
     }
 
@@ -318,8 +329,87 @@ Item {
       compare(findText(mon1, /confirms in/), "STAPM stays until reboot · confirms in 8 s")
       verify(mon1.barKeys().indexOf("keep") >= 0)
       compare(mon1.barKeys().indexOf("revert"), -1)
-      compare(shownButtons(mon1, "pending.revert").length, 0, "no Revert button")
-      verify(shownButtons(mon1, "pending.keep").length > 0, "Keep stays")
+      verify(!shown("ocRevert"), "no Revert button")
+      verify(shown("ocKeep"), "Keep stays")
+      compare(mon1.barText, "CONFIRMS 8s · STAPM stays")
+      // Enter with no cursor keeps; it is the only thing Enter does here.
+      Oc.Client.socket.clearWritten()
+      mon1.keep()
+      var msgs = sentMessages()
+      compare(msgs.length, 1)
+      compare(msgs[0].cmd, "confirm", "Keep is the daemon's confirm (Client.keep)")
+      mon1.close()
+    }
+
+    function test_7_the_body_exists_only_while_the_panel_is_shown() {
+      connectWithStatus("custom")
+      mon1.close()
+      mon2.close()
+      compare(mon1.bodyItem, null, "closed: no glance, page or timers")
+      mon1.open()
+      verify(mon1.bodyItem !== null)
+      verify(shown("ocGlance"), "the glance comes first")
+      mon1.close()
+      compare(mon1.bodyItem, null)
+    }
+
+    function test_8_no_carrier_offers_one_fix_and_never_runs_the_daemon() {
+      resetOffline()
+      Quickshell.detached = []
+      mon1.open()
+      verify(shown("ocNoCarrier"), "NO CARRIER")
+      verify(!shown("ocGlance"))
+      compare(mon1.barKeys().length, 0, "nothing to keep, apply or clear")
+      mon1.bodyItem.noCarrier.fix()
+      compare(Quickshell.detached.length, 1)
+      compare(Quickshell.detached[0][0], "wl-copy", "it copies the start command, it never starts the daemon")
+      compare(sentMessages().length, 0)
+      mon1.close()
+    }
+
+    // Every visible text under `item` equal to `text`.
+    function shownTexts(item, text, out) {
+      out = out || []
+      if (!item) return out
+      if (item.text === text && item.visible && out.indexOf(item) < 0) out.push(item)
+      var kids = item.children ? Array.prototype.slice.call(item.children) : []
+      if (item.contentItem) kids.push(item.contentItem)
+      for (var i = 0; i < kids.length; i++) shownTexts(kids[i], text, out)
+      return out
+    }
+
+    // A sysfs write the daemon reports failed (Model.errorRows) marks its
+    // own row "not applied" on the CPU and GPU pages.
+    function test_10_failed_sysfs_writes_mark_their_rows() {
+      connectWithStatus("custom")
+      mon1.ipc.page("cpu")
+      compare(shownTexts(mon1.bodyItem, "not applied").length, 0)
+      Oc.Client.keyErrors = ({ "cpu.boost": "boost: Permission denied" })
+      tryVerify(function() { return shownTexts(mon1.bodyItem, "not applied").length === 1 }, 2000, "boost says not applied")
+      // The GPU page shows its rows only with the card's knobs.
+      Oc.Client.socket.deliver({
+        event: "status", active: "custom", confirm_seconds: 20,
+        caps: { smu: true, pm_table: true, gpu: true },
+        cpu: { mhz_avg: 4563, temp: 71, package_w: 65 },
+        gpu: { name: "Arc A580", stock_power_w: 150, reading: { act_mhz: 2400, temp: 52, power_w: 40 },
+          knobs: { max_mhz: 1800, min_mhz: 600, power_profile: "base", power_profiles: ["base", "power_saving"],
+            power_w: 100, power_window_ms: 28000, rp0_mhz: 2400, rpe_mhz: 700, rpn_mhz: 300 } },
+        profiles: [{ name: "stock", tune: {} }, { name: "custom", tune: {} }]
+      })
+      mon1.ipc.page("gpu")
+      Oc.Client.keyErrors = ({ "gpu.max_mhz": "max_freq: Invalid argument", "gpu.power_profile": "power_profile: EINVAL" })
+      tryVerify(function() { return shownTexts(mon1.bodyItem, "not applied").length === 2 }, 2000, "max clock and power profile say not applied")
+      Oc.Client.keyErrors = ({})
+      mon1.close()
+    }
+
+    function test_9_closing_returns_to_the_glance_and_profiles() {
+      connectWithStatus("custom")
+      mon1.ipc.page("gpu")
+      compare(mon1.page, "gpu")
+      mon1.close()
+      mon1.open()
+      compare(mon1.page, "home")
       mon1.close()
     }
   }
