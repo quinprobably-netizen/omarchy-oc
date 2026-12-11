@@ -1,3 +1,4 @@
+.pragma library
 // Pure helpers for the Curve Optimizer search (the daemon's status.optimize,
 // src/optimize.rs): the Test page's optimizer view and the CPU page's entry
 // line. No QML types and no imports, so tests/optimize.test.js loads it

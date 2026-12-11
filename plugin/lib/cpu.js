@@ -1,3 +1,4 @@
+.pragma library
 // Pure helpers for the CPU page's A+B layout: the header line, the
 // "Changes save to …" strip and each Section's one-line summary. No QML
 // types and no .import, so tests/cpu.test.js loads it under node; the page

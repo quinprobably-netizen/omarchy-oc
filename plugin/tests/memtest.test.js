@@ -1,3 +1,4 @@
+require("./pragma.js")
 // The memory test (kind "mem") on the Test page and the Memory page.
 const test = require("node:test")
 const assert = require("node:assert/strict")

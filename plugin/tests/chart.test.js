@@ -1,3 +1,4 @@
+require("./pragma.js")
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const C = require("../lib/chart.js")

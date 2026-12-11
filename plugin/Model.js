@@ -1,3 +1,5 @@
+.pragma library
+.import "lib/shared.js" as SharedJs
 // Pure helpers for the Overclock panel. No QML types here so
 // tests/model.test.js can load this file under node.
 //
@@ -5,7 +7,7 @@
 // characters do not survive every editor and QML's JS engine reads \uXXXX
 // pairs everywhere.
 
-var Shared = typeof require === "function" ? require("./lib/shared.js") : (Qt.include("lib/shared.js"), OC_SHARED)
+var Shared = typeof require === "function" ? require("./lib/shared.js") : SharedJs.OC_SHARED
 
 var RISKY_PREFIXES = ["smu."]
 var RETRY_MS = 2000

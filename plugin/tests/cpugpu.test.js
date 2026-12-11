@@ -1,3 +1,4 @@
+require("./pragma.js")
 // The redesigned CPU and GPU pages' logic (the owner's mockups,
 // profmock/cpu*.png and gpu*.png): the subtitle line, the slider readouts,
 // the live chart's strips, the bottom slot and its Apply bar.

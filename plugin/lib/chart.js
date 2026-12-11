@@ -1,3 +1,4 @@
+.pragma library
 // Pure helpers for components/Chart.qml. No QML types here so
 // tests/chart.test.js can load this file under node.
 

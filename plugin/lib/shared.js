@@ -1,3 +1,4 @@
+.pragma library
 // Shared safety rules, constants, and client/IPC helpers used by Model.js
 // and lib/*.js. Wrapped in an IIFE so Qt.include() introduces only OC_SHARED
 // into a QML script's scope while Node loads it with require().

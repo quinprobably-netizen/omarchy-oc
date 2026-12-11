@@ -1,3 +1,5 @@
+.pragma library
+.import "shared.js" as SharedJs
 // Pure helpers for the Fans page, ported from the qqq.fans widget's
 // Model.js. No QML types here so tests/fans.test.js can load this file
 // under node.
@@ -8,7 +10,7 @@
 //
 // Nerd Font glyphs are surrogate-pair escapes (see Model.js).
 
-var Shared = typeof require === "function" ? require("./shared.js") : (Qt.include("shared.js"), OC_SHARED)
+var Shared = typeof require === "function" ? require("./shared.js") : SharedJs.OC_SHARED
 
 // A role's fans by the name their rows carry (fanName): the CPU fan, the
 // case fans (omarchy-fand's "System fan N" headers), the GPU fan.

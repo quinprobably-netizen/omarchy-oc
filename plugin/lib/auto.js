@@ -1,8 +1,10 @@
+.pragma library
+.import "shared.js" as SharedJs
 // Pure helpers for the Auto page (rules, boot apply, watchdog, the
 // Revert-after window). Shared safety rules come from lib/shared.js so both
 // QML and node:test execute the single source of truth.
 
-var Shared = typeof require === "function" ? require("./shared.js") : (Qt.include("shared.js"), OC_SHARED)
+var Shared = typeof require === "function" ? require("./shared.js") : SharedJs.OC_SHARED
 
 // Longest process name the picker shows (a comm is 15 bytes; argv0 can be
 // anything, so cap what reaches the layout).

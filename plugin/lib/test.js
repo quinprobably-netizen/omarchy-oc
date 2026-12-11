@@ -1,3 +1,5 @@
+.pragma library
+.import "shared.js" as SharedJs
 // Pure helpers for the Test page: the live view of a daemon-run stability
 // test from its `test-progress` / `test-done` events, and the results kept
 // per profile. No QML types and no imports, so tests/test.test.js can load
@@ -12,7 +14,7 @@
 // first_errors?, interrupted, message, summary?}. The daemon adds `kind`
 // and `event`.
 
-var Shared = typeof require === "function" ? require("./shared.js") : (Qt.include("shared.js"), OC_SHARED)
+var Shared = typeof require === "function" ? require("./shared.js") : SharedJs.OC_SHARED
 
 var KINDS = ["cpu", "cpu-per-core", "gpu", "mem"]
 

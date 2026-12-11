@@ -1,3 +1,4 @@
+.pragma library
 // The keyboard cursor inside a page. No QML types and no imports, so
 // tests/focus.test.js can load this file under node and the pages and
 // components under QML.

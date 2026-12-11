@@ -1,3 +1,4 @@
+.pragma library
 // Pure helpers for the Memory page. No QML types here so
 // tests/memory.test.js can load this file under node. Self-contained (no
 // .import) so the same file works from QML and node.

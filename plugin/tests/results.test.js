@@ -1,3 +1,4 @@
+require("./pragma.js")
 // The Test page's Results cells, the run headline, the memory test's
 // planned size and each test's one sentence (lib/test.js, en.json).
 const test = require("node:test")

@@ -1,3 +1,4 @@
+.pragma library
 // Interaction and type tokens shared by every surface in the panel. No QML
 // types and no imports, so node can load it; Panel.qml exposes them on
 // root and the components read them here (some get a foreground, not root).
