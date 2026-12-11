@@ -137,7 +137,13 @@ fn show_status(st: &Value) {
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     println!("profile {}   base {}   daemon {}", s(&st["active"]), s(&st["base"]), s(&st["version"]));
     if !st["pending"].is_null() {
-        println!("  ! unconfirmed: reverts to \"{}\" in {} s (omarchy-oc confirm)", s(&st["pending"]["previous"]), st["pending"]["remaining"]);
+        let p = &st["pending"];
+        if p["kind"] == "confirm" {
+            let stays: Vec<&str> = p["stays"].as_array().into_iter().flatten().filter_map(Value::as_str).map(omarchy_oc::smu::limit_label).collect();
+            println!("  ! {} stays until reboot; confirms in {} s if the machine stays up (omarchy-oc confirm)", stays.join(", "), p["remaining"]);
+        } else {
+            println!("  ! unconfirmed: reverts to \"{}\" in {} s (omarchy-oc confirm)", s(&p["previous"]), p["remaining"]);
+        }
     }
     if let Some(a) = st["alert"].as_str() {
         println!("  ! {a}");
@@ -713,6 +719,9 @@ fn main() {
                 if rest.iter().any(|a| a == "--keep") {
                     call(json!({"cmd": "confirm"}));
                     println!("Applied and kept \"{p}\".");
+                } else if r["kind"] == "confirm" {
+                    // The notes above say what stays and when it confirms.
+                    println!("Applied \"{p}\".");
                 } else {
                     let st = read_status();
                     println!("Applied \"{p}\". These are overclock settings: run `omarchy-oc confirm` within {} s to keep them, or they revert.", st["confirm_seconds"]);
@@ -741,7 +750,9 @@ fn main() {
             let (Some(p), Some(k)) = (rest.first(), rest.get(1)) else { die("set <profile> <key> <value>") };
             let v = rest.get(2).cloned().unwrap_or_default();
             let r = call(json!({"cmd": "set", "profile": p, "key": k, "value": v}));
-            if r["pending"] == json!(true) {
+            if r["kind"] == "confirm" {
+                println!("Set and re-applied; it stays until reboot and confirms by itself if the machine stays up.");
+            } else if r["pending"] == json!(true) {
                 println!("Set and re-applied; confirm within the revert window: omarchy-oc confirm");
             }
         }

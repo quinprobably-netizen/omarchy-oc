@@ -88,7 +88,7 @@ impl Core {
             return;
         }
         if self.pending.is_some() {
-            self.opt_pause("Settings are waiting for Keep or Revert; resume after", true);
+            self.opt_pause("Settings are waiting to be kept or confirmed; resume after", true);
             self.opt_restore();
             return;
         }
@@ -323,9 +323,7 @@ impl Core {
         if self.stress.is_some() || self.test.is_some() {
             return Err("a test is already running".into());
         }
-        if self.pending.is_some() {
-            return Err("confirm or revert the pending settings first".into());
-        }
+        self.no_pending()?;
         let d = Options::default();
         let int = |k: &str, def: i64| req.get(k).and_then(Value::as_i64).unwrap_or(def);
         let uint = |k: &str, def: u32| req.get(k).and_then(Value::as_u64).map(|v| v.min(u32::MAX as u64) as u32).unwrap_or(def);
@@ -375,9 +373,7 @@ impl Core {
         if self.stress.is_some() || self.test.is_some() {
             return Err("a test is already running".into());
         }
-        if self.pending.is_some() {
-            return Err("confirm or revert the pending settings first".into());
-        }
+        self.no_pending()?;
         self.opt.as_mut().ok_or("nothing to resume")?.resume()?;
         self.message = "Curve Optimizer search resumed".into();
         self.opt_save();

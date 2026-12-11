@@ -1006,28 +1006,174 @@ fn apply(c: &mut Core, name: &str) -> Value {
     call(c, json!({"cmd": "apply", "profile": name})).unwrap()
 }
 
+/// A core whose confirm/Keep window is over at the next tick.
+fn core_8500g_short(name: &str) -> (Fake, Core, FakeSmu) {
+    let (f, mut c, fake) = core_8500g(name);
+    c.cfg.confirm_seconds = 0;
+    (f, c, fake)
+}
+
 #[test]
-fn reboot_only_batch_opens_no_window() {
+fn reboot_only_batch_waits_to_see_the_machine_survive() {
     let (f, mut c, fake) = core_8500g("held-only");
     save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
     let res = apply(&mut c, "p");
-    assert_eq!(res["pending"], json!(false), "{res}");
-    assert_eq!(res["report"]["notes"], json!(["STAPM held until reboot"]), "{res}");
+    assert_eq!(res["pending"], json!(true), "{res}");
+    assert_eq!(res["kind"], json!("confirm"), "{res}");
+    assert_eq!(res["report"]["notes"], json!(["STAPM held until reboot", "confirms in 20 s if the machine stays up"]), "{res}");
     assert_eq!(fake.count(cmd::STAPM_LIMIT), 1);
+    c.tick();
     let st = c.status(1);
-    assert_eq!(st["pending"], Value::Null);
+    assert_eq!(st["pending"], json!({"profile": "p", "previous": "balanced", "remaining": 20.0, "kind": "confirm", "stays": ["stapm"]}));
     assert_eq!(st["active"], json!("p"));
     assert_eq!(st["base"], json!("p"));
     assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "{}", st["smu"]);
     assert_eq!(st["smu"]["applied"]["stapm_w"], json!(100));
     assert!(st["message"].as_str().unwrap().contains("STAPM held until reboot"), "{}", st["message"]);
     assert_eq!(st["alert"], Value::Null, "nothing failed");
-    assert!(!f.dir.join("state/dirty").exists(), "no window, no unconfirmed marker");
-    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false), "applied is not tested and kept");
+    assert!(f.dir.join("state/dirty").exists(), "guarded like any unconfirmed window");
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false), "not yet");
 }
 
 #[test]
-fn a_limit_already_held_opens_no_window() {
+fn surviving_the_window_confirms_as_a_keep_would() {
+    let (f, mut c, fake) = core_8500g_short("held-survives");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    let sent = fake.state().sent.len();
+    c.tick();
+    let st = c.status(1);
+    assert_eq!(st["pending"], Value::Null);
+    assert_eq!(st["active"], json!("p"), "nothing is reverted");
+    assert_eq!(st["base"], json!("p"));
+    assert_eq!(fake.state().sent.len(), sent, "nothing sent");
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(true));
+    assert_eq!(st["message"], json!("Confirmed \"p\": the machine stayed up"));
+    assert!(!f.dir.join("state/dirty").exists());
+    // So it may apply by itself: here after a reboot.
+    drop(c);
+    f.reboot();
+    let c = f.core();
+    assert_eq!(c.active, "p");
+}
+
+#[test]
+fn keep_confirms_a_reboot_only_window_at_once() {
+    let (f, mut c, _fake) = core_8500g("held-keep");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let st = c.status(1);
+    assert_eq!(st["pending"], Value::Null);
+    assert_eq!(st["message"], json!("Kept \"p\""));
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(true));
+    assert!(!f.dir.join("state/dirty").exists());
+}
+
+#[test]
+fn a_confirm_window_cannot_be_reverted() {
+    let (_f, mut c, fake) = core_8500g("held-no-revert");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100, "slow_w": 80}}));
+    // Only STAPM has no stock value: PPT slow comes back, so that is a
+    // normal window.
+    assert_eq!(apply(&mut c, "p")["kind"], json!("keep"));
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    save(&mut c, "q", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "q");
+    let sent = fake.state().sent.len();
+    let err = call(&mut c, json!({"cmd": "revert"})).unwrap_err();
+    assert_eq!(err, "only a reboot undoes STAPM");
+    assert_eq!(c.active, "q");
+    assert_eq!(c.status(1)["pending"]["profile"], json!("q"), "the window stays open");
+    assert_eq!(fake.state().sent.len(), sent, "nothing sent");
+}
+
+#[test]
+fn a_restart_during_a_confirm_window_does_not_confirm() {
+    for reboot in [false, true] {
+        let (f, mut c, _fake) = core_8500g(&format!("held-crash-{reboot}"));
+        save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+        apply(&mut c, "p");
+        // The daemon (or the machine) dies: no shutdown().
+        drop(c);
+        if reboot {
+            f.reboot();
+        }
+        let mut c = f.core();
+        c.cfg.confirm_seconds = 0;
+        c.tick();
+        assert_eq!(c.active, "stock", "reboot={reboot}");
+        assert_eq!(c.status(1)["pending"], Value::Null);
+        assert_eq!(profile_status(&c, "p")["confirmed"], json!(false), "reboot={reboot}");
+    }
+}
+
+#[test]
+fn a_watchdog_trip_as_the_window_ends_does_not_confirm() {
+    let (f, mut c, _fake) = core_8500g_short("held-trip");
+    call(&mut c, json!({"cmd": "watchdog", "gpu_max_c": 60, "seconds": 1})).unwrap();
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    w(&f.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/hwmon/hwmon2/temp2_input", "70000");
+    c.tick();
+    assert_eq!(c.active, "stock");
+    assert_eq!(c.status(1)["pending"], Value::Null);
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false));
+}
+
+#[test]
+fn sleeping_through_a_confirm_window_starts_it_again() {
+    let (_f, mut c, fake) = core_8500g("held-sleep");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    c.sleep_for(3600.0);
+    c.tick();
+    let st = c.status(1);
+    assert_eq!(st["pending"]["remaining"], json!(20.0), "{}", st["pending"]);
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false), "asleep is not survived");
+    assert_eq!(fake.count(cmd::STAPM_LIMIT), 2, "re-applied after resume");
+    assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "still held: {}", st["smu"]);
+}
+
+#[test]
+fn a_limit_the_smu_refused_gets_no_confirm_window() {
+    // Surviving says nothing about a value that never went on.
+    let (f, mut c, fake) = core_8500g_short("held-failed");
+    fake.state().always.insert(cmd::STAPM_LIMIT, 0xFF);
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    let res = apply(&mut c, "p");
+    assert_eq!(res["pending"], json!(false), "{res}");
+    c.tick();
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false));
+    assert!(!f.dir.join("state/dirty").exists());
+}
+
+#[test]
+fn a_re_apply_the_smu_refuses_after_sleep_ends_the_window_unconfirmed() {
+    let (f, mut c, fake) = core_8500g("held-sleep-fail");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    fake.state().always.insert(cmd::STAPM_LIMIT, 0xFF);
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(c.status(1)["pending"], Value::Null);
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false));
+    assert!(!f.dir.join("state/dirty").exists());
+}
+
+#[test]
+fn a_test_is_refused_during_a_confirm_window_without_offering_revert() {
+    let (_f, mut c, _fake) = core_8500g("held-no-test");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    for cmd in ["stress-begin", "test-start"] {
+        let err = call(&mut c, json!({"cmd": cmd, "kind": "cpu"})).unwrap_err();
+        assert_eq!(err, "keep the pending settings first, or wait for them to confirm", "{cmd}");
+    }
+}
+
+#[test]
+fn a_limit_already_held_gets_a_confirm_window() {
     // PPT fast has a stock value, but the SMU refused to take it back.
     let (_f, mut c, fake) = core_8500g("held-refused");
     save(&mut c, "p", json!({"smu": {"fast_w": 90}}));
@@ -1037,7 +1183,7 @@ fn a_limit_already_held_opens_no_window() {
     apply(&mut c, "balanced");
     assert_eq!(c.status(1)["smu"]["needs_reboot"], json!(["fast"]));
     save(&mut c, "q", json!({"smu": {"fast_w": 95}}));
-    assert_eq!(apply(&mut c, "q")["pending"], json!(false));
+    assert_eq!(apply(&mut c, "q")["kind"], json!("confirm"));
     assert_eq!(c.status(1)["smu"]["needs_reboot"], json!(["fast"]), "still held");
 }
 
@@ -1058,7 +1204,8 @@ fn mixed_batch_reverts_but_reports_what_stays() {
     for (tag, other) in [("co", json!({"smu": {"stapm_w": 100, "co_all": -10}})), ("gpu", json!({"smu": {"stapm_w": 100}, "gpu": {"power_w": 190.0}})), ("ppt", json!({"smu": {"stapm_w": 100, "fast_w": 90}}))] {
         let (_f, mut c, _fake) = core_8500g(&format!("held-mixed-{tag}"));
         save(&mut c, "p", other);
-        assert_eq!(apply(&mut c, "p")["pending"], json!(true), "{tag}");
+        assert_eq!(apply(&mut c, "p")["kind"], json!("keep"), "{tag}");
+        assert_eq!(c.status(1)["pending"]["stays"], json!(["stapm"]), "{tag}");
         let res = call(&mut c, json!({"cmd": "revert"})).unwrap();
         assert!(res["report"]["notes"].as_array().unwrap().contains(&json!("STAPM held until reboot")), "{tag}: {res}");
         let st = c.status(1);
@@ -1092,7 +1239,7 @@ fn editing_the_active_profile_cannot_revert_to_itself() {
     save(&mut c, "p", json!({"smu": {"stapm_w": 90}}));
     apply(&mut c, "p");
     let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"smu.stapm_w": 100}, "apply": true})).unwrap();
-    assert_eq!(res["pending"], json!(false), "{res}");
+    assert_eq!(res["kind"], json!("confirm"), "{res}");
     // With something that does come back in the profile, the window opens
     // and the revert still does not claim STAPM.
     let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"smu.co_all": -10}, "apply": true})).unwrap();

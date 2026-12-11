@@ -69,7 +69,18 @@ pub enum Origin {
     Optimize,
 }
 
+/// What an open window does when its time is up.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Window {
+    /// Go back to the previous profile unless kept.
+    Keep,
+    /// Nothing risky in the batch can be put back (only a reboot undoes
+    /// it): confirm the profile, as Keep would, if the machine is still up.
+    Confirm,
+}
+
 struct Pending {
+    window: Window,
     profile: String,
     previous: String,
     /// `cfg.base` before the apply that opened the window: a revert puts
@@ -123,6 +134,8 @@ pub struct Core {
     pm_retry: bool,
     smu_stock: Option<PmLimits>,
     smu_applied: SmuTune,
+    /// The SMU fields the last apply's commands went through for.
+    smu_done: Vec<String>,
     needs_reboot: Vec<String>,
     pub active: String,
     auto_profile: Option<String>,
@@ -243,6 +256,7 @@ impl Core {
             pm_retry,
             smu_stock,
             smu_applied,
+            smu_done: Vec::new(),
             needs_reboot: Vec::new(),
             active: "stock".into(),
             auto_profile: None,
@@ -292,6 +306,16 @@ impl Core {
         self.smu_stock = stock;
     }
 
+    /// Tests: as if the machine had been suspended for `secs` since the
+    /// last tick.
+    #[doc(hidden)]
+    pub fn sleep_for(&mut self, secs: f64) {
+        self.last_gap -= secs;
+        if let Some(p) = &mut self.pending {
+            p.deadline -= secs;
+        }
+    }
+
     fn stock_gpu_w(&self) -> Option<f64> {
         self.gpu.as_ref().and_then(|g| g.stock_power_w(&self.applier.originals))
     }
@@ -323,6 +347,11 @@ impl Core {
             held.push(crate::smu::limit_label(name));
         }
         (!held.is_empty()).then(|| format!("{} held until reboot", held.join(", ")))
+    }
+
+    /// Whether the last apply's SMU commands went through for all of `names`.
+    fn went_on(&self, names: &[&str]) -> bool {
+        names.iter().all(|n| self.smu_done.iter().any(|d| d == n))
     }
 
     /// Refuse an edit of a profile about to be applied that would drop a
@@ -357,7 +386,13 @@ impl Core {
         let t = now();
         self.pending
             .as_ref()
-            .map(|p| json!({"profile": p.profile, "previous": p.previous, "remaining": (p.deadline - t).max(0.0).round()}))
+            .map(|p| {
+                let kind = match p.window {
+                    Window::Keep => "keep",
+                    Window::Confirm => "confirm",
+                };
+                json!({"profile": p.profile, "previous": p.previous, "remaining": (p.deadline - t).max(0.0).round(), "kind": kind, "stays": p.stays})
+            })
             .unwrap_or(Value::Null)
     }
 
@@ -366,7 +401,7 @@ impl Core {
     fn set_pending(&mut self, p: Option<Pending>) {
         let changed = match (&self.pending, &p) {
             (None, None) => false,
-            (Some(a), Some(b)) => a.profile != b.profile,
+            (Some(a), Some(b)) => a.profile != b.profile || a.window != b.window,
             _ => true,
         };
         self.pending = p;
@@ -497,6 +532,7 @@ impl Core {
         }
         writes.extend(self.platform.plan(&t.platform));
         let mut r = self.applier.execute(&writes);
+        self.smu_done.clear();
         match &self.smu {
             Some(smu) => {
                 let rep = crate::smu::apply(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref());
@@ -514,6 +550,7 @@ impl Core {
                 if !new.is_empty() {
                     self.set_alert(format!("Could not put the SMU back to stock for {}. Reboot to restore it.", new.join(", ")));
                 }
+                self.smu_done = rep.done;
                 // Failed fields stay recorded so a later stop or restore retries them.
                 self.smu_applied = rep.applied;
                 if let Ok(b) = serde_json::to_vec_pretty(&self.smu_applied) {
@@ -582,15 +619,21 @@ impl Core {
         } else {
             Vec::new()
         };
-        // A window only when it can put back something risky.
-        let window = unkept && {
+        // Revert only when it can put back something risky.
+        let window = unkept.then(|| {
             let rest = Tune { smu: SmuTune { co_all: t.smu.co_all, co_cores: t.smu.co_cores.clone(), ..Default::default() }, ..t.clone() };
-            self.risky(&rest) || t.smu.limits().iter().any(|(n, v)| v.is_some() && !stays.contains(n))
-        };
+            let back = self.risky(&rest) || t.smu.limits().iter().any(|(n, v)| v.is_some() && !stays.contains(n));
+            if back { Window::Keep } else { Window::Confirm }
+        });
         let mut r = self.apply_tune(&t);
-        // No window: what it set stays on until a reboot, and says so now.
-        let held = if window { None } else { self.hold(&stays) };
+        // Surviving says nothing about a limit that never went on.
+        let window = window.filter(|w| *w == Window::Keep || self.went_on(&stays));
+        // No Revert: what it set stays on until a reboot, and says so now.
+        let held = if window == Some(Window::Keep) { None } else { self.hold(&stays) };
         r.notes.extend(held.clone());
+        if window == Some(Window::Confirm) {
+            r.notes.push(format!("confirms in {} s if the machine stays up", self.cfg.confirm_seconds));
+        }
         self.active = name.to_string();
         self.health_base = self.health.counts();
         self.hot_secs = 0;
@@ -604,7 +647,7 @@ impl Core {
             self.auto_blocked = None;
         }
         let deadline = now() + self.cfg.confirm_seconds as f64;
-        self.set_pending(window.then(|| Pending { profile: name.to_string(), previous, previous_base, deadline, stays }));
+        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_base, deadline, stays }));
         self.clear_dirty();
         self.save_cfg();
         self.write_running();
@@ -617,7 +660,8 @@ impl Core {
             Some(held) => format!("{summary}; {held}"),
             None => summary,
         };
-        let out = json!({"profile": name, "pending": self.pending.is_some(), "report": report_json(&r)});
+        let pending = self.pending_json();
+        let out = json!({"profile": name, "pending": self.pending.is_some(), "kind": pending["kind"], "report": report_json(&r)});
         self.last_report = out.clone();
         Ok(out)
     }
@@ -633,12 +677,13 @@ impl Core {
         self.message = if boot_ready {
             format!("Boot profile: \"{name}\"")
         } else {
-            format!("Boot profile: \"{name}\" (not kept yet: it won't apply at boot until you apply it and press Keep)")
+            format!("Boot profile: \"{name}\" (not kept yet: it won't apply at boot until you apply it and it is kept)")
         };
         Ok(json!({"base": name, "boot_ready": boot_ready}))
     }
 
-    fn confirm(&mut self) -> Result<Value, String> {
+    /// `survived`: a confirm window ran out with the machine still up.
+    fn confirm(&mut self, survived: bool) -> Result<Value, String> {
         let p = self.take_pending().ok_or("nothing to confirm")?;
         if let Some(t) = self.cfg.profile(&p.profile) {
             let s = self.cfg.stability_mut(&p.profile, &t);
@@ -647,11 +692,19 @@ impl Core {
         }
         self.clear_dirty();
         self.save_cfg();
-        self.message = format!("Kept \"{}\"", p.profile);
+        self.message = if survived {
+            format!("Confirmed \"{}\": the machine stayed up", p.profile)
+        } else {
+            format!("Kept \"{}\"", p.profile)
+        };
         Ok(json!({"profile": p.profile}))
     }
 
     fn revert(&mut self, why: &str) -> Result<Value, String> {
+        if let Some(p) = self.pending.as_ref().filter(|p| p.window == Window::Confirm) {
+            let stays: Vec<&str> = p.stays.iter().map(|n| crate::smu::limit_label(n)).collect();
+            return Err(format!("only a reboot undoes {}", stays.join(", ")));
+        }
         let p = self.take_pending().ok_or("nothing to revert")?;
         let r = self.apply_profile(&p.previous, Origin::Revert);
         self.cfg.base = if self.cfg.profile_exists(&p.previous_base) { p.previous_base } else { p.previous.clone() };
@@ -742,10 +795,8 @@ impl Core {
         self.poll_test();
         self.reap_cli_test();
 
-        if let Some(p) = &self.pending {
-            if t >= p.deadline {
-                let _ = self.revert("not confirmed in time");
-            }
+        if self.pending.as_ref().is_some_and(|p| p.window == Window::Keep && t >= p.deadline) {
+            let _ = self.revert("not confirmed in time");
         }
         self.watchdog();
         self.opt_tick();
@@ -763,8 +814,13 @@ impl Core {
                 let r = self.apply_tune(&tn);
                 self.message = format!("Re-applied \"{}\" after resume{}", self.active, if r.errors.is_empty() { "" } else { " (with errors)" });
             }
+            self.restart_confirm_window();
         }
         self.last_gap = gap;
+        // After the watchdog and the resume check, so neither is outrun.
+        if self.pending.as_ref().is_some_and(|p| p.window == Window::Confirm && t >= p.deadline) {
+            let _ = self.confirm(true);
+        }
         // A risky profile that ran 30 min without a crash clears its count.
         if let Some(since) = self.risky_since {
             if t - since > 1800.0 {
@@ -779,6 +835,22 @@ impl Core {
             }
         }
         self.write_status();
+    }
+
+    /// After a resume's re-apply: time asleep is not time survived, so a
+    /// confirm window starts over, or ends unconfirmed when a limit was
+    /// refused this time.
+    fn restart_confirm_window(&mut self) {
+        let deadline = now() + self.cfg.confirm_seconds as f64;
+        let Some(p) = self.pending.as_mut().filter(|p| p.window == Window::Confirm) else { return };
+        p.deadline = deadline;
+        let stays = p.stays.clone();
+        let on = self.went_on(&stays);
+        self.hold(&stays);
+        if !on {
+            self.set_pending(None);
+            self.clear_dirty();
+        }
     }
 
     fn push_history(&mut self, t: f64) {
@@ -1027,9 +1099,7 @@ impl Core {
         if self.stress.is_some() {
             return Err("a test is already running".into());
         }
-        if self.pending.is_some() {
-            return Err("confirm or revert the pending settings first".into());
-        }
+        self.no_pending()?;
         self.set_dirty(&self.active.clone());
         self.stress = Some(StressState {
             kind: kind.to_string(),
@@ -1226,6 +1296,15 @@ impl Core {
         self.push_event(ev);
     }
 
+    /// Refuse what may not start while a window is open.
+    fn no_pending(&self) -> Result<(), String> {
+        match self.pending.as_ref().map(|p| p.window) {
+            None => Ok(()),
+            Some(Window::Keep) => Err("confirm or revert the pending settings first".into()),
+            Some(Window::Confirm) => Err("keep the pending settings first, or wait for them to confirm".into()),
+        }
+    }
+
     /// Nothing may change the hardware under a running test: its verdict
     /// belongs to the settings it started on.
     fn no_test_running(&self) -> Result<(), String> {
@@ -1261,7 +1340,7 @@ impl Core {
                 self.no_test_running()?;
                 self.apply_profile(&p, Origin::User)
             }
-            "confirm" => self.confirm(),
+            "confirm" => self.confirm(false),
             "revert" => self.revert("by request"),
             "set" => {
                 let p = name_arg("profile")?;
@@ -1543,9 +1622,7 @@ impl Core {
                 if self.test.is_some() || self.stress.is_some() {
                     return Err("a test is already running".into());
                 }
-                if self.pending.is_some() {
-                    return Err("confirm or revert the pending settings first".into());
-                }
+                self.no_pending()?;
                 let cores = self.cpu.threads.iter().map(|t| t.core).collect::<std::collections::BTreeSet<_>>().len();
                 let (seconds, run) = match core_seconds {
                     Some(cs) => (testrun::PER_CORE_ALL_SECONDS, TestRun::spawn(&kind, testrun::per_core_command(cs, &self.paths.bin_dir))),
