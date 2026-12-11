@@ -1232,22 +1232,111 @@ fn a_limit_the_previous_profile_sets_is_really_reverted() {
 }
 
 #[test]
-fn editing_the_active_profile_cannot_revert_to_itself() {
-    // The previous profile is the edited one: Revert would send the new
-    // value again, so it is no way back for a held limit.
-    let (_f, mut c, _fake) = core_8500g("held-inplace");
+fn reverting_an_edited_limit_sends_its_old_value() {
+    let (_f, mut c, fake) = core_8500g("held-inplace");
     save(&mut c, "p", json!({"smu": {"stapm_w": 90}}));
     apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
     let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"smu.stapm_w": 100}, "apply": true})).unwrap();
-    assert_eq!(res["kind"], json!("confirm"), "{res}");
-    // With something that does come back in the profile, the window opens
-    // and the revert still does not claim STAPM.
-    let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"smu.co_all": -10}, "apply": true})).unwrap();
-    assert_eq!(res["pending"], json!(true), "{res}");
+    assert_eq!(res["kind"], json!("keep"), "Revert sends 90 W again: {res}");
+    assert_eq!(c.status(1)["pending"]["stays"], json!([]));
     call(&mut c, json!({"cmd": "revert"})).unwrap();
     let st = c.status(1);
-    assert!(st["message"].as_str().unwrap().ends_with("; STAPM held until reboot"), "{}", st["message"]);
-    assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "{}", st["smu"]);
+    assert_eq!(st["message"], json!("Reverted to \"p\" (by request)"));
+    assert_eq!(st["smu"]["applied"]["stapm_w"], json!(90));
+    assert_eq!(st["smu"]["needs_reboot"], json!([]), "{}", st["smu"]);
+    assert_eq!(fake.state().sent.iter().rev().find(|s| s.0 == cmd::STAPM_LIMIT), Some(&(cmd::STAPM_LIMIT, 90_000)));
+}
+
+#[test]
+fn reapplying_an_unkept_reboot_only_profile_has_nothing_to_revert() {
+    let (_f, mut c, fake) = core_8500g("held-again");
+    fake.state().always.insert(cmd::STAPM_LIMIT, 0xFF);
+    save(&mut c, "p", json!({"smu": {"stapm_w": 90}}));
+    assert_eq!(apply(&mut c, "p")["pending"], json!(false));
+    fake.state().always.clear();
+    assert_eq!(apply(&mut c, "p")["kind"], json!("confirm"));
+}
+
+// ---- Revert after a live edit puts back the settings from before ----------
+
+/// "mine" running with the GPU at 180 W and kept.
+fn kept_gpu_profile(c: &mut Core) {
+    save(c, "mine", json!({"gpu": {"power_w": 180.0}}));
+    apply(c, "mine");
+    call(c, json!({"cmd": "confirm"})).unwrap();
+}
+
+fn edit_gpu(c: &mut Core, watts: u32) -> Value {
+    call(c, json!({"cmd": "edit", "profile": "mine", "changes": {"gpu.power_w": watts}, "apply": true})).unwrap()
+}
+
+#[test]
+fn revert_after_a_live_edit_puts_the_old_settings_back() {
+    let f = Fake::new("revert-edit");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    assert_eq!(edit_gpu(&mut c, 190)["pending"], json!(true));
+    assert_eq!(r(&f.root, GPU_PL), "190000000");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!(c.active, "mine");
+    assert_eq!(r(&f.root, GPU_PL), "180000000", "not the edited profile by name");
+    assert_eq!(c.cfg.profiles["mine"].gpu.power_w, Some(180.0), "the profile too");
+    assert_eq!(profile_status(&c, "mine")["confirmed"], json!(true), "still the kept settings");
+    // And on disk.
+    c.shutdown();
+    assert_eq!(f.core().cfg.profiles["mine"].gpu.power_w, Some(180.0));
+}
+
+#[test]
+fn revert_after_a_curve_optimizer_set_sends_the_old_offset() {
+    let (_f, mut c, fake) = core_8500g("revert-co");
+    save(&mut c, "p", json!({"smu": {"co_all": -10}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    call(&mut c, json!({"cmd": "set", "profile": "p", "key": "smu.co_all", "value": "-20"})).unwrap();
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!(c.status(1)["smu"]["applied"]["co_all"], json!(-10));
+    assert_eq!(fake.state().sent.iter().rev().find(|s| s.0 == cmd::CO_ALL), Some(&(cmd::CO_ALL, smu::co_arg(-10))));
+    assert_eq!(c.cfg.profiles["p"].smu.co_all, Some(-10));
+}
+
+#[test]
+fn the_keep_timeout_goes_back_past_every_edit_of_the_window() {
+    let f = Fake::new("revert-edits");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    edit_gpu(&mut c, 190);
+    c.cfg.confirm_seconds = 0;
+    edit_gpu(&mut c, 195);
+    c.tick();
+    assert_eq!(r(&f.root, GPU_PL), "180000000");
+    assert_eq!(c.cfg.profiles["mine"].gpu.power_w, Some(180.0));
+}
+
+#[test]
+fn revert_restores_an_edited_profile_after_switching_away_from_it() {
+    let f = Fake::new("revert-switch");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    edit_gpu(&mut c, 190);
+    apply(&mut c, "max");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!(c.active, "mine");
+    assert_eq!(r(&f.root, GPU_PL), "180000000");
+    assert_eq!(c.cfg.profiles["mine"].gpu.power_w, Some(180.0));
+}
+
+#[test]
+fn revert_works_after_the_previous_profile_was_deleted() {
+    let f = Fake::new("revert-deleted");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    apply(&mut c, "max");
+    call(&mut c, json!({"cmd": "delete", "profile": "mine"})).unwrap();
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!(c.active, "mine");
+    assert_eq!(r(&f.root, GPU_PL), "180000000");
 }
 
 #[test]

@@ -83,6 +83,9 @@ struct Pending {
     window: Window,
     profile: String,
     previous: String,
+    /// The settings `previous` was running with. A revert goes back to
+    /// these: its saved profile may hold the edit being reverted.
+    previous_tune: Tune,
     /// `cfg.base` before the apply that opened the window: a revert puts
     /// it back (the `base` request sets the boot profile apart from the
     /// active one, so it is not always `previous`).
@@ -138,6 +141,9 @@ pub struct Core {
     smu_done: Vec<String>,
     needs_reboot: Vec<String>,
     pub active: String,
+    /// What was last applied as `active`; a live edit changes the saved
+    /// profile before it is applied.
+    running: Tune,
     auto_profile: Option<String>,
     auto_blocked: Option<String>,
     pending: Option<Pending>,
@@ -259,6 +265,7 @@ impl Core {
             smu_done: Vec::new(),
             needs_reboot: Vec::new(),
             active: "stock".into(),
+            running: Tune::default(),
             auto_profile: None,
             auto_blocked: None,
             pending: None,
@@ -596,9 +603,9 @@ impl Core {
             ));
         }
         // The safe profile to go back to is the last one that was not pending.
-        let (previous, previous_base) = match &self.pending {
-            Some(p) => (p.previous.clone(), p.previous_base.clone()),
-            None => (self.active.clone(), self.cfg.base.clone()),
+        let (previous, previous_base, previous_tune) = match &self.pending {
+            Some(p) => (p.previous.clone(), p.previous_base.clone(), p.previous_tune.clone()),
+            None => (self.active.clone(), self.cfg.base.clone(), self.running.clone()),
         };
         if risky {
             self.set_dirty(name);
@@ -609,12 +616,12 @@ impl Core {
         }
         let unkept = risky && !confirmed && origin == Origin::User;
         // What a Revert could not undo, judged before the apply changes
-        // `needs_reboot`. The previous profile re-sends its own value, which
-        // is a real revert, unless it is this profile, now edited.
+        // `needs_reboot`. A limit the previous settings set is sent again, a
+        // real revert; unless this apply changes nothing about them.
         let stays = if unkept {
-            let prev = self.cfg.profile(&previous).filter(|_| previous != name).unwrap_or_default();
+            let again = previous == name && previous_tune == t;
             let mut stays = self.unrestorable(&t.smu);
-            stays.retain(|n| prev.smu.limit(n).is_none());
+            stays.retain(|n| again || previous_tune.smu.limit(n).is_none());
             stays
         } else {
             Vec::new()
@@ -635,6 +642,7 @@ impl Core {
             r.notes.push(format!("confirms in {} s if the machine stays up", self.cfg.confirm_seconds));
         }
         self.active = name.to_string();
+        self.running = t.clone();
         self.health_base = self.health.counts();
         self.hot_secs = 0;
         self.risky_since = risky.then(now);
@@ -647,7 +655,7 @@ impl Core {
             self.auto_blocked = None;
         }
         let deadline = now() + self.cfg.confirm_seconds as f64;
-        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_base, deadline, stays }));
+        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, deadline, stays }));
         self.clear_dirty();
         self.save_cfg();
         self.write_running();
@@ -706,6 +714,10 @@ impl Core {
             return Err(format!("only a reboot undoes {}", stays.join(", ")));
         }
         let p = self.take_pending().ok_or("nothing to revert")?;
+        // The profile as it ran, not as edited (or deleted) since.
+        if !Config::is_builtin(&p.previous) {
+            self.cfg.profiles.insert(p.previous.clone(), p.previous_tune);
+        }
         let r = self.apply_profile(&p.previous, Origin::Revert);
         self.cfg.base = if self.cfg.profile_exists(&p.previous_base) { p.previous_base } else { p.previous.clone() };
         self.save_cfg();
