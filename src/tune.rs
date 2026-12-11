@@ -51,6 +51,26 @@ impl SmuTune {
     pub fn is_empty(&self) -> bool {
         *self == SmuTune::default()
     }
+
+    /// The firmware limits (not the Curve Optimizer), each under the name
+    /// `needs_reboot` uses for it.
+    pub fn limits(&self) -> [(&'static str, Option<u32>); 8] {
+        [
+            ("stapm", self.stapm_w),
+            ("fast", self.fast_w),
+            ("slow", self.slow_w),
+            ("tctl", self.tctl_c),
+            ("tdc", self.tdc_a),
+            ("edc", self.edc_a),
+            ("soc_tdc", self.soc_tdc_a),
+            ("soc_edc", self.soc_edc_a),
+        ]
+    }
+
+    /// The value set for the limit `needs_reboot` calls `name`.
+    pub fn limit(&self, name: &str) -> Option<u32> {
+        self.limits().into_iter().find(|(n, _)| *n == name).and_then(|(_, v)| v)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

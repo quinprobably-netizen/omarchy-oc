@@ -407,7 +407,7 @@ fn watchdog_falls_back_to_stock_when_fallback_became_risky() {
 // ---- SMU restores that fail are not forgotten (I1) ----------------------------
 
 use common::{FakeSmu, stock_limits};
-use omarchy_oc::smu::{self, cmd};
+use omarchy_oc::smu::{self, PmLimits, cmd};
 use omarchy_oc::tune::SmuTune;
 
 #[test]
@@ -968,4 +968,190 @@ fn fan_smoothing_edit_forks_into_custom_and_runs_with_the_curves() {
         assert_eq!(c.cfg.profiles["custom"], before);
     }
     assert_eq!(fand.lock().unwrap().log.len(), sent, "omarchy-fand never saw them");
+}
+
+// ---- limits only a reboot can put back ----------------------------------------
+
+/// The 8500G's stock set as plugin/tests/restorable.test.js has it: STAPM
+/// reads 0 (no value to send back), PPT fast/slow about 1000 W.
+fn stock_8500g() -> PmLimits {
+    PmLimits {
+        table_version: 4980745,
+        stapm_limit: Some(0.0),
+        fast_limit: Some(1000.00006),
+        slow_limit: Some(1000.00006),
+        tctl_limit: Some(95.0),
+        tdc_limit: Some(180.00002),
+        soc_tdc_limit: Some(35.0),
+        edc_limit: Some(250.00002),
+        soc_edc_limit: Some(50.000004),
+        ..Default::default()
+    }
+}
+
+fn core_8500g(name: &str) -> (Fake, Core, FakeSmu) {
+    let f = Fake::new(name);
+    let mut c = f.core();
+    let fake = FakeSmu::with_table(stock_8500g());
+    c.set_smu(Box::new(fake.clone()), Some(stock_8500g()));
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    (f, c, fake)
+}
+
+fn save(c: &mut Core, name: &str, tune: Value) {
+    call(c, json!({"cmd": "save", "profile": name, "tune": tune})).unwrap();
+}
+
+fn apply(c: &mut Core, name: &str) -> Value {
+    call(c, json!({"cmd": "apply", "profile": name})).unwrap()
+}
+
+#[test]
+fn reboot_only_batch_opens_no_window() {
+    let (f, mut c, fake) = core_8500g("held-only");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    let res = apply(&mut c, "p");
+    assert_eq!(res["pending"], json!(false), "{res}");
+    assert_eq!(res["report"]["notes"], json!(["STAPM held until reboot"]), "{res}");
+    assert_eq!(fake.count(cmd::STAPM_LIMIT), 1);
+    let st = c.status(1);
+    assert_eq!(st["pending"], Value::Null);
+    assert_eq!(st["active"], json!("p"));
+    assert_eq!(st["base"], json!("p"));
+    assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "{}", st["smu"]);
+    assert_eq!(st["smu"]["applied"]["stapm_w"], json!(100));
+    assert!(st["message"].as_str().unwrap().contains("STAPM held until reboot"), "{}", st["message"]);
+    assert_eq!(st["alert"], Value::Null, "nothing failed");
+    assert!(!f.dir.join("state/dirty").exists(), "no window, no unconfirmed marker");
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false), "applied is not tested and kept");
+}
+
+#[test]
+fn a_limit_already_held_opens_no_window() {
+    // PPT fast has a stock value, but the SMU refused to take it back.
+    let (_f, mut c, fake) = core_8500g("held-refused");
+    save(&mut c, "p", json!({"smu": {"fast_w": 90}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    fake.state().script.insert(cmd::FAST_LIMIT, [0xFF].into());
+    apply(&mut c, "balanced");
+    assert_eq!(c.status(1)["smu"]["needs_reboot"], json!(["fast"]));
+    save(&mut c, "q", json!({"smu": {"fast_w": 95}}));
+    assert_eq!(apply(&mut c, "q")["pending"], json!(false));
+    assert_eq!(c.status(1)["smu"]["needs_reboot"], json!(["fast"]), "still held");
+}
+
+#[test]
+fn ppt_stock_of_1000_w_counts_as_restorable() {
+    let (_f, mut c, fake) = core_8500g("held-ppt");
+    save(&mut c, "p", json!({"smu": {"fast_w": 90, "slow_w": 80}}));
+    assert_eq!(apply(&mut c, "p")["pending"], json!(true));
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    let st = c.status(1);
+    assert_eq!(st["smu"]["needs_reboot"], json!([]), "{}", st["smu"]);
+    assert_eq!(st["message"], json!("Reverted to \"balanced\" (by request)"));
+    assert!(fake.state().sent.contains(&(cmd::FAST_LIMIT, 1_000_000)));
+}
+
+#[test]
+fn mixed_batch_reverts_but_reports_what_stays() {
+    for (tag, other) in [("co", json!({"smu": {"stapm_w": 100, "co_all": -10}})), ("gpu", json!({"smu": {"stapm_w": 100}, "gpu": {"power_w": 190.0}})), ("ppt", json!({"smu": {"stapm_w": 100, "fast_w": 90}}))] {
+        let (_f, mut c, _fake) = core_8500g(&format!("held-mixed-{tag}"));
+        save(&mut c, "p", other);
+        assert_eq!(apply(&mut c, "p")["pending"], json!(true), "{tag}");
+        let res = call(&mut c, json!({"cmd": "revert"})).unwrap();
+        assert!(res["report"]["notes"].as_array().unwrap().contains(&json!("STAPM held until reboot")), "{tag}: {res}");
+        let st = c.status(1);
+        assert_eq!(st["active"], json!("balanced"), "{tag}");
+        assert_eq!(st["message"], json!("Reverted to \"balanced\" (by request); STAPM held until reboot"), "{tag}");
+        assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "{tag}: {}", st["smu"]);
+        assert_eq!(st["smu"]["applied"]["stapm_w"], json!(100), "{tag}");
+    }
+}
+
+#[test]
+fn a_limit_the_previous_profile_sets_is_really_reverted() {
+    let (_f, mut c, fake) = core_8500g("held-prev");
+    save(&mut c, "a", json!({"smu": {"stapm_w": 90, "co_all": -10}}));
+    apply(&mut c, "a");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    save(&mut c, "b", json!({"smu": {"stapm_w": 100}}));
+    assert_eq!(apply(&mut c, "b")["pending"], json!(true), "Revert sends a's 90 W again");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    let st = c.status(1);
+    assert_eq!(st["message"], json!("Reverted to \"a\" (by request)"));
+    assert_eq!(st["smu"]["needs_reboot"], json!([]), "{}", st["smu"]);
+    assert_eq!(fake.state().sent.iter().rev().find(|s| s.0 == cmd::STAPM_LIMIT), Some(&(cmd::STAPM_LIMIT, 90_000)));
+}
+
+#[test]
+fn editing_the_active_profile_cannot_revert_to_itself() {
+    // The previous profile is the edited one: Revert would send the new
+    // value again, so it is no way back for a held limit.
+    let (_f, mut c, _fake) = core_8500g("held-inplace");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 90}}));
+    apply(&mut c, "p");
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"smu.stapm_w": 100}, "apply": true})).unwrap();
+    assert_eq!(res["pending"], json!(false), "{res}");
+    // With something that does come back in the profile, the window opens
+    // and the revert still does not claim STAPM.
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"smu.co_all": -10}, "apply": true})).unwrap();
+    assert_eq!(res["pending"], json!(true), "{res}");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    let st = c.status(1);
+    assert!(st["message"].as_str().unwrap().ends_with("; STAPM held until reboot"), "{}", st["message"]);
+    assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "{}", st["smu"]);
+}
+
+#[test]
+fn clearing_a_held_limit_is_refused() {
+    let (f, mut c, fake) = core_8500g("held-clear");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100, "fast_w": 90}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let tune = c.cfg.profiles["p"].clone();
+    let config = std::fs::read(f.dir.join("state/config.json")).unwrap();
+    let sent = fake.state().sent.len();
+    for req in [
+        json!({"cmd": "set", "profile": "p", "key": "smu.stapm_w", "value": "stock"}),
+        json!({"cmd": "set", "profile": "p", "key": "smu.stapm_w", "value": ""}),
+        json!({"cmd": "edit", "profile": "p", "changes": {"smu.stapm_w": null}}),
+        json!({"cmd": "edit", "profile": "p", "changes": {"smu.fast_w": 95, "smu.stapm_w": "stock"}, "apply": true}),
+        json!({"cmd": "save", "profile": "p", "tune": {"smu": {"fast_w": 90}}}),
+    ] {
+        let err = call(&mut c, req.clone()).unwrap_err();
+        assert_eq!(err, "STAPM cannot return to stock until reboot", "{req}");
+        assert_eq!(c.cfg.profiles["p"], tune, "{req}");
+    }
+    assert_eq!(std::fs::read(f.dir.join("state/config.json")).unwrap(), config, "nothing saved");
+    assert_eq!(fake.state().sent.len(), sent, "nothing sent");
+    assert_eq!(c.active, "p");
+    assert_eq!(c.status(1)["pending"], Value::Null);
+}
+
+#[test]
+fn clearing_a_held_limit_of_a_builtin_forks_nothing() {
+    let (_f, mut c, _fake) = core_8500g("held-clear-fork");
+    apply(&mut c, "max");
+    let err = call(&mut c, json!({"cmd": "edit", "profile": "max", "changes": {"smu.stapm_w": null}})).unwrap_err();
+    assert_eq!(err, "STAPM cannot return to stock until reboot");
+    assert_eq!(c.active, "max");
+    assert!(!c.cfg.profiles.contains_key("custom-2"));
+    assert_eq!(c.cfg.profiles["custom"], omarchy_oc::tune::Tune::default());
+}
+
+#[test]
+fn clearing_what_can_come_back_or_is_not_in_the_firmware_is_allowed() {
+    let (_f, mut c, _fake) = core_8500g("held-clear-ok");
+    // Never applied: the firmware holds nothing of it.
+    save(&mut c, "q", json!({"smu": {"stapm_w": 100}}));
+    call(&mut c, json!({"cmd": "set", "profile": "q", "key": "smu.stapm_w", "value": "stock"})).unwrap();
+    assert_eq!(c.cfg.profiles["q"].smu.stapm_w, None);
+    // On the active profile: a limit with a stock value, and Curve Optimizer.
+    save(&mut c, "p", json!({"smu": {"fast_w": 90, "co_all": -10}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    call(&mut c, json!({"cmd": "set", "profile": "p", "key": "smu.fast_w", "value": "stock"})).unwrap();
+    call(&mut c, json!({"cmd": "set", "profile": "p", "key": "smu.co_all", "value": "stock"})).unwrap();
+    assert_eq!(c.cfg.profiles["p"].smu, SmuTune::default());
 }

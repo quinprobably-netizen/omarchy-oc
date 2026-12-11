@@ -77,6 +77,9 @@ struct Pending {
     /// active one, so it is not always `previous`).
     previous_base: String,
     deadline: f64,
+    /// The profile's limits that Revert cannot put back (`needs_reboot`
+    /// names).
+    stays: Vec<&'static str>,
 }
 
 /// A stability test in progress: the daemon's own child ([`Core::test`])
@@ -282,6 +285,8 @@ impl Core {
     /// Tests: put in a fake SMU mailbox (and the stock limits it reports).
     #[doc(hidden)]
     pub fn set_smu(&mut self, dev: Box<dyn SmuIo>, stock: Option<PmLimits>) {
+        // As at startup: the table is read once the mailbox is open.
+        self.pm = dev.read_table(&self.sys).ok();
         self.smu = Some(dev);
         self.smu_error = None;
         self.smu_stock = stock;
@@ -299,6 +304,37 @@ impl Core {
     fn risky_keys(&self, changes: &serde_json::Map<String, Value>) -> Vec<String> {
         let stock = self.stock_gpu_w();
         changes.iter().filter(|(k, v)| key_is_risky(k, v, stock)).map(|(k, _)| k.clone()).collect()
+    }
+
+    /// The limits set in `t` that only a reboot can undo.
+    fn unrestorable(&self, t: &SmuTune) -> Vec<&'static str> {
+        let back = |name| crate::smu::restorable(name, self.smu.is_some(), self.pm.is_some(), self.smu_stock.as_ref(), &self.needs_reboot);
+        t.limits().into_iter().filter(|(name, v)| v.is_some() && !back(name)).map(|(name, _)| name).collect()
+    }
+
+    /// Put those of `stays` still set in the firmware on `needs_reboot`;
+    /// returns the words saying so, None when none is.
+    fn hold(&mut self, stays: &[&str]) -> Option<String> {
+        let mut held = Vec::new();
+        for &name in stays.iter().filter(|n| self.smu_applied.limit(n).is_some()) {
+            if !self.needs_reboot.iter().any(|n| n == name) {
+                self.needs_reboot.push(name.to_string());
+            }
+            held.push(crate::smu::limit_label(name));
+        }
+        (!held.is_empty()).then(|| format!("{} held until reboot", held.join(", ")))
+    }
+
+    /// Refuse an edit of a profile about to be applied that would drop a
+    /// limit the firmware holds and cannot give up before a reboot.
+    fn check_clears(&self, before: &Tune, after: &Tune) -> Result<(), String> {
+        let stuck: Vec<&str> = self
+            .unrestorable(&self.smu_applied)
+            .into_iter()
+            .filter(|n| before.smu.limit(n).is_some() && after.smu.limit(n).is_none())
+            .map(crate::smu::limit_label)
+            .collect();
+        if stuck.is_empty() { Ok(()) } else { Err(format!("{} cannot return to stock until reboot", stuck.join(", "))) }
     }
 
     fn save_cfg(&self) {
@@ -534,7 +570,27 @@ impl Core {
             // Before the apply, which may raise an alert of its own.
             self.alert = None;
         }
-        let r = self.apply_tune(&t);
+        let unkept = risky && !confirmed && origin == Origin::User;
+        // What a Revert could not undo, judged before the apply changes
+        // `needs_reboot`. The previous profile re-sends its own value, which
+        // is a real revert, unless it is this profile, now edited.
+        let stays = if unkept {
+            let prev = self.cfg.profile(&previous).filter(|_| previous != name).unwrap_or_default();
+            let mut stays = self.unrestorable(&t.smu);
+            stays.retain(|n| prev.smu.limit(n).is_none());
+            stays
+        } else {
+            Vec::new()
+        };
+        // A window only when it can put back something risky.
+        let window = unkept && {
+            let rest = Tune { smu: SmuTune { co_all: t.smu.co_all, co_cores: t.smu.co_cores.clone(), ..Default::default() }, ..t.clone() };
+            self.risky(&rest) || t.smu.limits().iter().any(|(n, v)| v.is_some() && !stays.contains(n))
+        };
+        let mut r = self.apply_tune(&t);
+        // No window: what it set stays on until a reboot, and says so now.
+        let held = if window { None } else { self.hold(&stays) };
+        r.notes.extend(held.clone());
         self.active = name.to_string();
         self.health_base = self.health.counts();
         self.hot_secs = 0;
@@ -547,11 +603,8 @@ impl Core {
             self.auto_profile = None;
             self.auto_blocked = None;
         }
-        self.set_pending(if risky && !confirmed && origin == Origin::User {
-            Some(Pending { profile: name.to_string(), previous, previous_base, deadline: now() + self.cfg.confirm_seconds as f64 })
-        } else {
-            None
-        });
+        let deadline = now() + self.cfg.confirm_seconds as f64;
+        self.set_pending(window.then(|| Pending { profile: name.to_string(), previous, previous_base, deadline, stays }));
         self.clear_dirty();
         self.save_cfg();
         self.write_running();
@@ -560,7 +613,10 @@ impl Core {
         } else {
             format!("Applied \"{name}\" with {} error(s): {}", r.errors.len(), r.errors.join("; "))
         };
-        self.message = summary;
+        self.message = match held {
+            Some(held) => format!("{summary}; {held}"),
+            None => summary,
+        };
         let out = json!({"profile": name, "pending": self.pending.is_some(), "report": report_json(&r)});
         self.last_report = out.clone();
         Ok(out)
@@ -601,7 +657,15 @@ impl Core {
         self.cfg.base = if self.cfg.profile_exists(&p.previous_base) { p.previous_base } else { p.previous.clone() };
         self.save_cfg();
         self.message = format!("Reverted to \"{}\" ({why})", p.previous);
-        r
+        let held = self.hold(&p.stays);
+        if let Some(held) = &held {
+            self.message = format!("{}; {held}", self.message);
+        }
+        let mut r = r?;
+        if let (Some(held), Some(notes)) = (held, r["report"]["notes"].as_array_mut()) {
+            notes.push(json!(held));
+        }
+        Ok(r)
     }
 
     /// Where the watchdog goes: the configured fallback while it exists and
@@ -1207,8 +1271,10 @@ impl Core {
                     return Err(format!("\"{p}\" is built in; copy it first (omarchy-oc copy {p} my-{p})"));
                 }
                 let mut t = self.cfg.profiles.get(&p).cloned().ok_or_else(|| format!("no profile named \"{p}\""))?;
+                let before = t.clone();
                 t.set_key(&key, &val)?;
                 if self.active == p {
+                    self.check_clears(&before, &t)?;
                     self.no_test_running()?;
                 }
                 self.cfg.profiles.insert(p.clone(), t);
@@ -1226,6 +1292,7 @@ impl Core {
                 let changes = req.get("changes").and_then(Value::as_object).ok_or("missing \"changes\"")?;
                 let apply = b("apply").unwrap_or(false);
                 let mut t = self.cfg.profile(&p).ok_or_else(|| format!("no profile named \"{p}\""))?;
+                let before = t.clone();
                 // All or nothing: the whole batch is validated on a copy first.
                 for (k, v) in changes {
                     t.set_key(k, &value_text(v))?;
@@ -1237,6 +1304,9 @@ impl Core {
                 let forked = Config::is_builtin(&p);
                 let target = if forked { self.fork_name() } else { p };
                 let applies = forked || !risky.is_empty() || self.active == target;
+                if applies {
+                    self.check_clears(&before, &t)?;
+                }
                 if apply || applies {
                     self.no_test_running()?;
                 }
@@ -1262,6 +1332,7 @@ impl Core {
                 let t: Tune = serde_json::from_value(req.get("tune").cloned().unwrap_or_default()).map_err(|e| format!("tune: {e}"))?;
                 t.validate()?;
                 if self.active == p {
+                    self.check_clears(&self.cfg.profile(&p).unwrap_or_default(), &t)?;
                     self.no_test_running()?;
                 }
                 self.cfg.profiles.insert(p.clone(), t);

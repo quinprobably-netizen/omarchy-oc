@@ -726,8 +726,11 @@ fn main() {
             println!("Kept.");
         }
         "revert" => {
-            call(json!({"cmd": "revert"}));
+            let r = call(json!({"cmd": "revert"}));
             println!("Reverted.");
+            for n in r["report"]["notes"].as_array().cloned().unwrap_or_default() {
+                println!("  note: {}", n.as_str().unwrap_or(""));
+            }
         }
         "show" => {
             let p = rest.first().unwrap_or_else(|| die("show <profile>"));

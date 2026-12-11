@@ -182,6 +182,58 @@ impl PmLimits {
         }
         p
     }
+
+    /// The limit `needs_reboot` calls `name`.
+    pub fn limit(&self, name: &str) -> Option<f32> {
+        match name {
+            "stapm" => self.stapm_limit,
+            "fast" => self.fast_limit,
+            "slow" => self.slow_limit,
+            "tctl" => self.tctl_limit,
+            "tdc" => self.tdc_limit,
+            "edc" => self.edc_limit,
+            "soc_tdc" => self.soc_tdc_limit,
+            "soc_edc" => self.soc_edc_limit,
+            _ => None,
+        }
+    }
+}
+
+/// Each limit's name in `needs_reboot` (the PM table's), its profile field,
+/// and what the panel calls it.
+const LIMIT_NAMES: [(&str, &str, &str); 8] = [
+    ("stapm", "stapm_w", "STAPM"),
+    ("fast", "fast_w", "PPT fast"),
+    ("slow", "slow_w", "PPT slow"),
+    ("tctl", "tctl_c", "Temp limit"),
+    ("tdc", "tdc_a", "TDC"),
+    ("edc", "edc_a", "EDC"),
+    ("soc_tdc", "soc_tdc_a", "SoC TDC"),
+    ("soc_edc", "soc_edc_a", "SoC EDC"),
+];
+
+/// The panel's name for the limit `needs_reboot` calls `name`.
+pub fn limit_label(name: &str) -> &str {
+    LIMIT_NAMES.iter().find(|(n, _, _)| *n == name).map_or(name, |(_, _, label)| label)
+}
+
+/// Whether the daemon can put the setting `key` ("smu.stapm_w", "stapm_w" or
+/// "stapm") back by itself: Revert, the Keep timeout, a fallback, a reset to
+/// stock. The same rule as `restorable` in plugin/lib/shared.js, after
+/// [`apply`]: an SMU limit's stock value is sent only when it is above 0.
+/// So a limit cannot come back when the PM table is unreadable, its stock
+/// value is missing or 0, or it is already in `needs_reboot`. The Curve
+/// Optimizer (restore sends 0 on purpose) and sysfs keys always can, and
+/// with no SMU nothing is ever sent.
+pub fn restorable(key: &str, smu: bool, pm_table: bool, stock: Option<&PmLimits>, needs_reboot: &[String]) -> bool {
+    let key = key.strip_prefix("smu.").unwrap_or(key);
+    let Some((name, _, _)) = LIMIT_NAMES.iter().find(|(name, field, _)| key == *name || key == *field) else {
+        return true;
+    };
+    if !smu {
+        return true;
+    }
+    pm_table && !needs_reboot.iter().any(|n| n == name) && stock.and_then(|s| s.limit(name)).is_some_and(|v| v > 0.0)
 }
 
 fn table_size(version: u32) -> usize {
@@ -481,6 +533,62 @@ mod tests {
         assert!(table_error_is_permanent("SMU returned no table address"));
         assert!(!table_error_is_permanent("table transfer: busy"));
         assert!(!table_error_is_permanent("table version: timeout"));
+    }
+
+    /// The 8500G's stock set as plugin/tests/restorable.test.js has it:
+    /// STAPM reads 0, PPT fast/slow about 1000 W.
+    fn stock_8500g() -> PmLimits {
+        PmLimits {
+            table_version: 4980745,
+            stapm_limit: Some(0.0),
+            fast_limit: Some(1000.00006),
+            slow_limit: Some(1000.00006),
+            tctl_limit: Some(95.0),
+            tdc_limit: Some(180.00002),
+            soc_tdc_limit: Some(35.0),
+            edc_limit: Some(250.00002),
+            soc_edc_limit: Some(50.000004),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_limit_with_a_stock_value_that_is_not_held_can_be_put_back() {
+        let stock = stock_8500g();
+        let held = ["stapm".to_string()];
+        for key in ["smu.fast_w", "smu.slow_w", "smu.tctl_c", "smu.tdc_a", "smu.edc_a", "smu.soc_tdc_a", "smu.soc_edc_a"] {
+            assert!(restorable(key, true, true, Some(&stock), &held), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_stock_of_0_or_a_held_field_cannot_be_put_back() {
+        let stock = stock_8500g();
+        // Stock 0 alone (nothing held yet) is already enough.
+        assert!(!restorable("smu.stapm_w", true, true, Some(&stock), &[]));
+        // Held alone (the SMU refused the restore) too.
+        assert!(!restorable("smu.fast_w", true, true, Some(&stock), &["fast".to_string()]));
+        // The stem and the bare tune field are the same limit.
+        assert!(!restorable("stapm", true, true, Some(&stock), &[]));
+        assert!(!restorable("stapm_w", true, true, Some(&stock), &[]));
+    }
+
+    #[test]
+    fn no_pm_table_or_no_stock_means_no_limit_comes_back() {
+        let stock = stock_8500g();
+        assert!(!restorable("smu.fast_w", true, false, Some(&stock), &[]));
+        assert!(!restorable("smu.fast_w", true, true, None, &[]));
+        let missing = PmLimits { tdc_limit: None, ..stock_8500g() };
+        assert!(!restorable("smu.tdc_a", true, true, Some(&missing), &[]));
+    }
+
+    #[test]
+    fn curve_optimizer_and_sysfs_keys_always_come_back() {
+        for key in ["smu.co_all", "smu.co_cores.3", "gpu.power_w", "cpu.epp"] {
+            assert!(restorable(key, true, false, None, &["co_all".to_string()]), "{key}");
+        }
+        // No SMU: nothing is ever sent, so nothing is held.
+        assert!(restorable("smu.stapm_w", false, false, None, &[]));
     }
 
     #[test]
