@@ -516,7 +516,18 @@ Panel {
   function barPressed(b) {
     // A left click never commits a pending overclock: it opens the panel,
     // where Keep and Revert sit under the page (Enter keeps).
-    if (b === Qt.RightButton) root.applyProfile(Model.nextFavourite(root.favourites, root.active))
+    // A right click cycles the favourites, but one that needs a second
+    // click in the panel (Model.rowAction "arm": it sets a limit only a
+    // reboot undoes) is not applied from the bar: the panel opens on Home
+    // with that row armed, beside its warning.
+    if (b === Qt.RightButton) {
+      var next = Model.barRightClick(root.status, root.favourites)
+      if (next.action === "apply") root.applyProfile(next.name)
+      else if (next.action === "arm") {
+        root.navigateTo("home", "jump", { arm: next.name })
+        if (!root.opened) root.open()
+      }
+    }
     else if (root.pending && !root.opened) root.open()
     else root.toggle()
   }

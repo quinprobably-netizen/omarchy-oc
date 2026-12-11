@@ -109,8 +109,12 @@ Column {
     staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
   readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
   // A power limit the firmware can't report back holds until reboot,
-  // whatever Keep or Revert does (the owner's correction).
+  // whatever Keep or Revert does (the owner's correction): every limit
+  // with no PM table, else a staged one with no stock value above 0 or
+  // already held (Model.restorable; the 8500G's STAPM reads 0).
   readonly property bool limitsHold: Model.stockUnreadable(st)
+    || limitRows.some(function(r) { return Model.stagedHas(stagedChanges, r.key) && !Model.restorable(st, r.key) })
+  readonly property var resetWords: ({ reset: strings.t("cpu.readout.reset"), afterReboot: strings.t("cpu.readout.reset_reboot") })
   readonly property string limitHint: limitsHint === "unavailable" ? strings.t("cpu.limits.unavailable")
     : limitsHold ? strings.t("cpu.hint.staged_held") : stagedHint
   readonly property int coAllValue: Model.coAll(tune, stagedChanges)
@@ -839,16 +843,22 @@ Column {
         unitText: ro.unit
         tail: failed ? page.strings.t("cpu.limit.failed") : ro.tail
         tailKind: failed ? "fail" : ro.kind
-        tailTip: view.stockSpec && Model.num(view.stock) !== null ? page.strings.t("cpu.readout.spec_tip").arg(Model.fmt(view.stock, 0) + modelData.unit) : ""
+        tailTip: reset.tip !== "" ? reset.tip
+          : view.stockSpec && Model.num(view.stock) !== null ? page.strings.t("cpu.readout.spec_tip").arg(Model.fmt(view.stock, 0) + modelData.unit) : ""
         changed: ro.changed
         // A set limit has a way back to the firmware default: a cleared
-        // key is never risky, so it goes live at once.
-        resetText: view.set ? page.strings.t("cpu.readout.reset") : ""
+        // key is never risky, so it goes live at once. Not for a limit the
+        // daemon has no stock value to send back for (Model.limitReset):
+        // the clear would leave it in the firmware, so the tail's tooltip
+        // says it comes back after a reboot instead.
+        readonly property var reset: Model.limitReset(page.st, modelData.key, view.set, page.resetWords)
+        resetText: reset.text
         onReset: page.edit(modelData.key, null)
         // Every SMU limit stages: a drag is accent from the start.
         stagedFrom: from
         staged: view.staged
-        stagedText: page.limitHint
+        // Per limit: one with no stock to go back to holds until reboot.
+        stagedText: Model.restorable(page.st, modelData.key) ? page.limitHint : page.strings.t("cpu.hint.staged_held")
         disabledReason: page.smuReason
         foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
         sansFamily: page.sans; labelSize: page.small; valueSize: page.root.typeBody; noteSize: page.noteSize

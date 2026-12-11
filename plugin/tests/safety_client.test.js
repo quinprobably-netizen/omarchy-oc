@@ -50,7 +50,7 @@ test("stockUnreadable and limitsStickOnFallback both honor caps.pm_table === fal
 
   const readable = {
     caps: { smu: true, pm_table: true },
-    smu: { stock: { fast_limit: 88 } },
+    smu: { stock: { fast_limit: 88, soc_edc_limit: 50 } },
     active: "stock",
     profiles: pmFalseWithStock.profiles,
   }
@@ -120,7 +120,7 @@ test("armBeforeApply protects two-click apply for all SMU limits including soc_t
   assert.equal(M.rowAction(st, "stock", ""), "none", "active profile never re-applies")
 
   // Readable PM table with stock snapshot needs no arming.
-  const readable = { ...st, caps: { smu: true, pm_table: true } }
+  const readable = { ...st, caps: { smu: true, pm_table: true }, smu: { stock: { fast_limit: 88, soc_tdc_limit: 35, soc_edc_limit: 50 } } }
   assert.equal(M.armBeforeApply(readable, "soc-tdc"), false)
   assert.equal(M.rowAction(readable, "soc-tdc", ""), "apply")
 })

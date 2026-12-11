@@ -36,14 +36,62 @@ var OC_SHARED = (function () {
     return false
   }
 
-  // Whether the SMU's stock limits are unknown to the daemon: the PM table
-  // is unreadable (caps.pm_table false) or no stock set was ever read
-  // (smu.stock null). Then Keep/Revert and watchdog fallbacks cannot undo a
-  // limit — only a reboot restores it.
+  // Whether the SMU's stock limits are unknown to the daemon as a whole:
+  // the PM table is unreadable (caps.pm_table false) or no stock set was
+  // ever read (smu.stock null). Then Keep/Revert and watchdog fallbacks
+  // cannot undo any limit — only a reboot restores it. A stock set can
+  // still lack one limit (or read 0 for it): ask restorable per field.
   function stockUnreadable(st) {
     if (!st || !st.caps || !st.caps.smu) return false
     if (st.caps.pm_table === false) return true
     return !(st.smu && st.smu.stock)
+  }
+
+  // An SMU limit's PM-table stem (the daemon's needs_reboot names and the
+  // "<stem>_limit" fields of smu.stock): "smu.stapm_w", "stapm_w" and
+  // "stapm" all give "stapm". null for anything that is not one of
+  // SMU_LIMIT_KEYS (Curve Optimizer, sysfs keys).
+  function limitStem(key) {
+    var k = String(key || "")
+    if (k.indexOf("smu.") === 0) k = k.substring(4)
+    for (var i = 0; i < SMU_LIMIT_KEYS.length; i++) {
+      var f = SMU_LIMIT_KEYS[i]
+      if (k === f || k === f.replace(/_(w|a|c)$/, "")) return f.replace(/_(w|a|c)$/, "")
+    }
+    return null
+  }
+
+  // Whether the daemon can put the setting `key` back by itself (Revert,
+  // the Keep timeout, a fallback, a reset to stock). It mirrors
+  // src/smu.rs `apply`: an SMU limit's stock value is sent only when it is
+  // greater than 0; otherwise the limit stays in the firmware and the field
+  // goes on smu.needs_reboot. So an SMU limit is not restorable when the
+  // PM table is unreadable, no stock set was read, its stock value is
+  // missing or 0, or it is already on needs_reboot (a restore failed).
+  // Curve Optimizer (restore sends 0 on purpose) and sysfs keys always are.
+  function restorable(st, key) {
+    var stem = limitStem(key)
+    if (stem === null) return true
+    if (!st || !st.caps || !st.caps.smu) return true
+    if (st.caps.pm_table === false) return false
+    var smu = st.smu || null
+    var held = smu && Array.isArray(smu.needs_reboot) ? smu.needs_reboot : []
+    if (held.indexOf(stem) >= 0) return false
+    var stock = smu && smu.stock ? num(smu.stock[stem + "_limit"]) : null
+    return stock !== null && stock > 0
+  }
+
+  // The SMU limits `tune` sets that only a reboot can undo (restorable is
+  // false), as "smu.<field>" keys in SMU_LIMIT_KEYS order.
+  function unrestorableLimits(st, tune) {
+    var smu = tune && tune.smu ? tune.smu : null
+    if (!smu) return []
+    var out = []
+    for (var i = 0; i < SMU_LIMIT_KEYS.length; i++) {
+      var f = SMU_LIMIT_KEYS[i]
+      if (num(smu[f]) !== null && !restorable(st, "smu." + f)) out.push("smu." + f)
+    }
+    return out
   }
 
   // Whether a tune sets any non-zero Curve Optimizer value (all-core or per-core).
@@ -221,6 +269,9 @@ var OC_SHARED = (function () {
     SMU_LIMIT_KEYS: SMU_LIMIT_KEYS,
     raisesSmuLimits: raisesSmuLimits,
     stockUnreadable: stockUnreadable,
+    limitStem: limitStem,
+    restorable: restorable,
+    unrestorableLimits: unrestorableLimits,
     hasCo: hasCo,
     setsCo: setsCo,
     isPerCoreRun: isPerCoreRun,

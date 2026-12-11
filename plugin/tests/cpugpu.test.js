@@ -168,7 +168,7 @@ test("the Apply bar says exactly what Apply leads to (a power limit holds until 
   assert.equal(view({ "smu.co_cores.3": -5, "smu.fast_w": 100 }).does, "after Apply: 20 s to keep C3 · PPT fast holds until reboot")
   assert.doesNotMatch(view({ "smu.fast_w": 100 }).does, /20 s|revert/, "never a revert window for a limit stock can't restore")
   // With the PM table (stock readable) a limit reverts like the rest.
-  const readable = status({ caps: { smu: true, gpu: true, pm_table: true }, smu: { applied: {}, limits: null, stock: { fast_w: 88 }, needs_reboot: [] } })
+  const readable = status({ caps: { smu: true, gpu: true, pm_table: true }, smu: { applied: {}, limits: null, stock: { fast_limit: 88 }, needs_reboot: [] } })
   assert.equal(M.stageBarView(readable, { changes: { "smu.fast_w": 100 } }, labels, words).does, "after Apply: 20 s to keep")
   assert.deepEqual(view({}), { what: "", does: "", items: [] })
 })

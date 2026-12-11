@@ -176,7 +176,15 @@ function fmtTempC(v) {
 // Shared SMU stock/limit safety rules (lib/shared.js): honors
 // caps.pm_table === false and includes soc_tdc_a / soc_edc_a.
 var SMU_LIMIT_KEYS = Shared.SMU_LIMIT_KEYS
-function limitsStickOnFallback(st) { return Shared.stockUnreadable(st) }
+// Whether a fallback (or a revert) can leave a CPU power limit in force:
+// the PM table is unreadable, or some profile sets a limit the daemon has
+// no stock value to send back for (Shared.restorable).
+function limitsStickOnFallback(st) {
+  if (Shared.stockUnreadable(st)) return true
+  var list = st && Array.isArray(st.profiles) ? st.profiles : []
+  for (var i = 0; i < list.length; i++) if (list[i] && Shared.unrestorableLimits(st, list[i].tune).length > 0) return true
+  return false
+}
 function setsSmuLimits(p) { return Shared.raisesSmuLimits(p) }
 
 // Whether the active profile sets any CPU SMU power limit (not just the

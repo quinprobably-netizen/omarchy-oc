@@ -173,7 +173,8 @@ test("Home's status: a failed test, a crash, and the Keep window", () => {
 
   s = M.homeStatus(status({ active: "auto-co", pending: { profile: "auto-co", remaining: 7 } }), null, null, pass)
   assert.equal(s.eyebrow, "Trying out")
-  assert.equal(s.sub, "Reverts in 7 s unless you keep it")
+  // No PM table: Curve Optimizer reverts, the limits auto-co sets do not.
+  assert.equal(s.sub, "Reverts in 7 s unless you keep it · PPT fast, PPT slow, STAPM, Temp limit stays until reboot")
   assert.deepEqual(s.pending, { remaining: 7, frac: 0.7 })
   assert.equal(M.homeStatus(status({ active: "auto-co" }), null, null, pass).items[0].title, "auto-co has no stability test")
 })

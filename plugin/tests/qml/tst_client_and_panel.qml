@@ -223,5 +223,80 @@ Item {
       compare(Oc.Client.alive, true)
       verify(mon1.children.length > 0)
     }
+
+    // The 8500G's SMU state (/run/omarchy-oc/status.json): STAPM reads 0 in
+    // the table and at first start, so a profile that sets it cannot be
+    // put back. Favourites are the default eco,balanced,performance; here
+    // "balanced" sets STAPM.
+    function connectWithStapm(activeProfile, pending) {
+      resetOffline()
+      Oc.Client.connect()
+      Oc.Client.socket.deliver({
+        event: "status",
+        active: activeProfile,
+        pending: pending || null,
+        confirm_seconds: 10,
+        caps: { smu: true, pm_table: true },
+        cpu: { mhz_avg: 4563, temp: 71, package_w: 65 },
+        gpu: { name: "Arc A580", stock_power_w: 150, reading: { act_mhz: 2400, temp: 52, power_w: 40 } },
+        smu: {
+          applied: { stapm_w: 110 },
+          limits: { stapm_limit: 0.0, fast_limit: 1000.0, slow_limit: 1000.0, tctl_limit: 95.0 },
+          stock: { stapm_limit: 0.0, fast_limit: 1000.0, slow_limit: 1000.0, tctl_limit: 95.0 },
+          needs_reboot: ["stapm"]
+        },
+        profiles: [
+          { name: "eco", builtin: true, tune: { smu: {} } },
+          { name: "balanced", builtin: true, risky: true, tune: { smu: { stapm_w: 100 } } },
+          { name: "performance", builtin: true, tune: { smu: {} } }
+        ]
+      })
+      Oc.Client.socket.clearWritten()
+    }
+
+    function test_4_bar_right_click_arms_instead_of_applying_an_unrestorable_limit() {
+      connectWithStapm("eco")
+      mon1.close()
+      mon2.close()
+      mon1.navigateTo("cpu", "jump")
+      compare(mon1.favourites, "eco,balanced,performance")
+
+      mon1.barPressed(Qt.RightButton)
+      compare(sentMessages().length, 0, "nothing applied from the bar")
+      verify(mon1.opened, "the panel opens")
+      compare(mon1.page, "home")
+      tryVerify(function() { return mon1.currentPage && mon1.currentPage.armed === "balanced" }, 2000, "the row is armed on Home")
+
+      // A favourite that needs no second click still applies at once.
+      mon1.close()
+      connectWithStapm("balanced")
+      mon1.barPressed(Qt.RightButton)
+      var msgs = sentMessages()
+      compare(msgs.length, 1)
+      compare(msgs[0].cmd, "apply")
+      compare(msgs[0].profile, "performance")
+      mon1.close()
+    }
+
+    function findText(item, pattern) {
+      if (!item) return ""
+      if (item.text !== undefined && pattern.test(String(item.text))) return String(item.text)
+      var kids = [].concat(item.children ? Array.prototype.slice.call(item.children) : [],
+        item.data ? Array.prototype.slice.call(item.data) : [], item.contentItem ? [item.contentItem] : [])
+      for (var i = 0; i < kids.length; i++) {
+        var hit = findText(kids[i], pattern)
+        if (hit !== "") return hit
+      }
+      return ""
+    }
+
+    function test_5_pending_bar_names_a_limit_that_stays_and_drops_the_countdown() {
+      connectWithStapm("balanced", { profile: "balanced", previous: "eco", remaining: 8 })
+      mon1.open()
+      tryVerify(function() { return findText(mon1, /^Keep "/) !== "" }, 2000, "the Keep bar shows")
+      compare(findText(mon1, /^Keep "/), "Keep \"Balanced\"? STAPM stays until reboot · Enter keeps",
+        "no countdown for a batch only a reboot undoes; the limit is named")
+      mon1.close()
+    }
   }
 }

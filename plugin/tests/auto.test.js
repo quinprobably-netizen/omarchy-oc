@@ -523,7 +523,8 @@ test("limitsNoteShown: whenever any profile sets SMU power limits and stock is u
   const mk = (smu, stock) => ({ caps: { smu: true }, smu: { stock }, active: "max", profiles: [{ name: "max", tune: { smu } }] })
   assert.equal(A.limitsNoteShown(mk({ fast_w: 90 }, null)), true)
   assert.equal(A.limitsNoteShown(mk({ co_all: -10 }, null)), false, "Curve Optimizer reverts")
-  assert.equal(A.limitsNoteShown(mk({ fast_w: 90 }, { fast_w: 80 })), false)
+  assert.equal(A.limitsNoteShown(mk({ fast_w: 90 }, { fast_limit: 80 })), false)
+  assert.equal(A.limitsNoteShown(mk({ stapm_w: 90 }, { fast_limit: 80, stapm_limit: 0 })), true, "a stock of 0 is no stock")
   assert.equal(A.limitsNoteShown(null), false)
   // This machine: Perf active (no SMU limits), Max sets PPT: the caption
   // shows, since the watchdog may fall back from Max.

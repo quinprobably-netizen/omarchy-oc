@@ -35,9 +35,10 @@ import "../components"
 // The page says each thing once: what a built-in does is under the running
 // profile's name and in the cells' tooltips, not under every cell.
 //
-// A click applies a profile. One that sets SMU power limits is a
-// two-click apply while the stock table is unreadable (Model.armBeforeApply):
-// those limits stay until reboot and Keep/Revert cannot undo them. The
+// A click applies a profile. One that sets an SMU power limit the daemon
+// has no stock value for (Model.armBeforeApply, Model.restorable) is a
+// two-click apply: that limit stays until reboot and Keep/Revert cannot
+// undo it. The
 // first click arms it for 6 s, the second applies. Deleting is two clicks
 // the same way.
 //
@@ -114,6 +115,22 @@ Column {
   }
 
   Timer { id: armTimer; interval: 6000; onTriggered: { page.armed = ""; page.deleting = "" } }
+
+  // The bar's right click on a favourite that needs two clicks opens Home
+  // with that row armed (root.pageArgs {arm: name}, Model.barRightClick):
+  // the second click is made here, beside the warning.
+  function armFrom(args) {
+    var name = args && args.arm ? String(args.arm) : ""
+    if (name === "" || Model.rowAction(st, name, "") !== "arm") return
+    deleting = ""
+    armed = name
+    armTimer.restart()
+  }
+  Component.onCompleted: armFrom(root.pageArgs)
+  Connections {
+    target: page.root
+    function onPageArgsChanged() { page.armFrom(page.root.pageArgs) }
+  }
 
   // Esc disarms before it closes the panel (Panel.qml).
   function cancel() {
@@ -196,7 +213,7 @@ Column {
     label: modelData.label
     effect: modelData.effect
     stateParts: modelData.state
-    armedNote: page.strings.t("home.row.armed")
+    armedNote: page.strings.t("home.row.armed").arg(modelData.stays || "")
     active: modelData.on
     armed: page.armed !== "" && page.armed === modelData.name
     hasCursor: page.focused === list && list.keyAt === at

@@ -147,8 +147,8 @@ test("pendingInfo: what the Keep/Revert bar shows, null when nothing is pending"
   assert.equal(M.pendingInfo(status), null)
   assert.equal(M.pendingInfo(null), null)
   const p = M.pendingInfo({ ...status, pending: { profile: "custom", previous: "stock", remaining: 14.6 } })
-  assert.deepEqual(p, { profile: "custom", label: "custom", remaining: 15 })
-  assert.deepEqual(M.pendingInfo({ ...status, pending: { profile: "max", remaining: -2 } }), { profile: "max", label: "Max", remaining: 0 })
+  assert.deepEqual(p, { profile: "custom", label: "custom", remaining: 15, countdown: true, stays: "" })
+  assert.deepEqual(M.pendingInfo({ ...status, pending: { profile: "max", remaining: -2 } }), { profile: "max", label: "Max", remaining: 0, countdown: true, stays: "" })
   assert.equal(M.pendingInfo({ ...status, pending: { profile: "<b>x</b>", remaining: 3 } }).label, "‹b›x‹/b›", "neutralised for the bar")
 })
 
@@ -967,7 +967,10 @@ test("a profile that sets SMU limits needs a second click while the stock table 
   assert.equal(M.armBeforeApply(noTable, "stock"), false)
   assert.equal(M.armBeforeApply(noTable, "nope"), false)
   assert.equal(M.armBeforeApply({ ...noTable, active: "max" }, "max"), false, "already active: applying it again changes nothing")
-  assert.equal(M.armBeforeApply({ ...noTable, caps: { smu: true, pm_table: true }, smu: { stock: { fast_limit: 65 } } }, "max"), false, "stock readable: Revert can put the limits back")
+  assert.equal(M.armBeforeApply({ ...noTable, caps: { smu: true, pm_table: true }, smu: { stock: { fast_limit: 65, slow_limit: 65, stapm_limit: 65 } } }, "max"), false, "stock readable: Revert can put the limits back")
+  // A stock set without one of max's fields, or reading 0 for it (the 8500G's STAPM), still arms.
+  assert.equal(M.armBeforeApply({ ...noTable, caps: { smu: true, pm_table: true }, smu: { stock: { fast_limit: 65 } } }, "max"), true, "no stock value for slow/STAPM")
+  assert.equal(M.armBeforeApply({ ...noTable, caps: { smu: true, pm_table: true }, smu: { stock: { fast_limit: 65, slow_limit: 65, stapm_limit: 0 } } }, "max"), true, "STAPM stock reads 0")
   assert.equal(M.armBeforeApply(null, "max"), false)
 })
 

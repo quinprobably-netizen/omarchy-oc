@@ -332,10 +332,58 @@ function pendingRemaining(st) {
 
 // What the Keep/Revert bar under every page shows, or null while nothing
 // is pending. The label is neutralised: it names a user profile.
+// `countdown` is false when Revert would put nothing back: every risky
+// part of the pending profile is an SMU limit only a reboot undoes
+// (pendingStays). `stays` names those limits ("STAPM"), "" for none.
 function pendingInfo(st) {
   if (!st || !st.pending) return null
   var name = String(st.pending.profile || "")
-  return { profile: name, label: plain(profileLabel(name)), remaining: pendingRemaining(st) }
+  var ps = pendingStays(st)
+  return { profile: name, label: plain(profileLabel(name)), remaining: pendingRemaining(st),
+    countdown: ps.countdown, stays: limitNames(ps.stays) }
+}
+
+// What the Keep window's Revert cannot undo: {stays, countdown}. `stays`
+// are the SMU limit keys the pending profile sets that are not restorable
+// and that the previous profile does not set itself (Revert re-sends the
+// previous profile's own value, a real revert). `countdown` is whether
+// anything risky does come back on Revert: Curve Optimizer, a GPU power
+// raise, a limit with a stock value. A pending profile that is not in the
+// status keeps the countdown.
+function pendingStays(st) {
+  var out = { stays: [], countdown: true }
+  if (!st || !st.pending) return out
+  var p = profileEntry(st, String(st.pending.profile || ""))
+  if (!p || !p.tune) return out
+  var prev = profileEntry(st, String(st.pending.previous || ""))
+  var prevSmu = prev && prev.tune && prev.tune.smu ? prev.tune.smu : {}
+  out.stays = unrestorableLimits(st, p.tune).filter(function(k) { return num(prevSmu[k.substring(4)]) === null })
+  if (out.stays.length === 0) return out
+  var smu = p.tune.smu || {}
+  var gpuW = p.tune.gpu ? p.tune.gpu.power_w : null
+  var back = Shared.hasCo(p.tune)
+    || (num(gpuW) !== null && isRisky("gpu.power_w", gpuW, st.gpu ? st.gpu.stock_power_w : null))
+    || SMU_LIMIT_KEYS.some(function(f) { return num(smu[f]) !== null && out.stays.indexOf("smu." + f) < 0 })
+  out.countdown = back
+  return out
+}
+
+// The Keep/Revert bar's sentence for pendingInfo `info`; `compact` the
+// short form. `t` is strings.t. Keys: pending.bar / pending.short (the
+// countdown), .mixed (countdown, and a limit that stays), .stays (only
+// limits that stay: no countdown). %1 the profile, %2 seconds, %3 the
+// limits that stay.
+function pendingLine(info, compact, t) {
+  if (!info) return ""
+  var tt = typeof t === "function" ? t : function(k) { return k }
+  var w = function(k, fallback) { var s = String(tt(k)); return s === k ? fallback : s }
+  var base = compact ? "pending.short" : "pending.bar"
+  var text = !info.countdown
+    ? w(base + ".stays", compact ? "Keep \"%1\"? %3 stays" : "Keep \"%1\"? %3 stays until reboot · Enter keeps")
+    : info.stays !== ""
+    ? w(base + ".mixed", compact ? "Keep \"%1\"? %2 s · %3 stays" : "Keep \"%1\"? Reverts in %2 s; %3 stays until reboot · Enter keeps")
+    : w(base, compact ? "Keep \"%1\"? %2 s" : "Keep \"%1\"? Reverts in %2 s · Enter keeps")
+  return text.replace("%1", info.label).replace("%2", String(info.remaining)).replace("%3", info.stays)
 }
 
 // The share of the Keep/Revert window left (0..1), for the countdown rule
@@ -343,6 +391,7 @@ function pendingInfo(st) {
 // window's length (status.confirm_seconds) is unknown.
 function pendingFraction(st) {
   if (!st || !st.pending) return null
+  if (!pendingStays(st).countdown) return null
   var total = num(st.confirm_seconds)
   if (total === null || total <= 0) return null
   return Math.max(0, Math.min(1, pendingRemaining(st) / total))
@@ -526,16 +575,24 @@ function rowAction(st, name, armed) {
 var SMU_LIMIT_KEYS = Shared.SMU_LIMIT_KEYS
 function raisesSmuLimits(p) { return Shared.raisesSmuLimits(p) }
 function stockUnreadable(st) { return Shared.stockUnreadable(st) }
+function restorable(st, key) { return Shared.restorable(st, key) }
+function unrestorableLimits(st, tune) { return Shared.unrestorableLimits(st, tune) }
 
-// Whether applying `name` from the Overview needs a second click: the
-// profile sets SMU limits that would stay until reboot (the stock values
-// cannot be read back), and it is not the active one already (applying
-// the active profile again changes nothing).
+// "STAPM, PPT fast": the names of SMU limit keys ("smu.stapm_w"), as the
+// daemon's needs_reboot list is named (rebootLabel).
+function limitNames(keys) {
+  return (keys || []).map(function(k) { return rebootLabel(Shared.limitStem(k) || k) }).join(", ")
+}
+
+// Whether applying `name` from the Overview (or the bar's right click,
+// barRightClick) needs a second click: the profile sets an SMU limit that
+// only a reboot undoes (restorable is false for it: no stock value above
+// 0, or already on needs_reboot), and it is not the active one already
+// (applying the active profile again changes nothing).
 function armBeforeApply(st, name) {
-  if (!stockUnreadable(st)) return false
   var p = profileEntry(st, name)
   if (!p || p.name === st.active) return false
-  return raisesSmuLimits(p)
+  return unrestorableLimits(st, p.tune).length > 0
 }
 
 var EPP_SHORT = { power: "power", balance_power: "bal-pwr", balance_performance: "bal-perf", performance: "perf" }
@@ -976,14 +1033,18 @@ var LIMIT_BOUNDS = {
 
 // One SMU limit as the PM table reports it: `value` is the limit in force,
 // `use` the live draw against it, `stock` the limit read at first start.
-// `key` is the PM-table stem: fast, slow, stapm, tctl, tdc, edc.
+// `key` is the PM-table stem: fast, slow, stapm, tctl, tdc, edc. A limit
+// that reads 0 is unknown (null), as the daemon treats it (src/smu.rs
+// sends a stock value only when it is > 0): the 8500G's table reports
+// STAPM as 0.
+function positive(v) { var n = num(v); return n !== null && n > 0 ? n : null }
 function limitRow(smu, key) {
   var b = LIMIT_BOUNDS[key] || [0, 100]
   var lim = smu && smu.limits ? smu.limits : null
   var stock = smu && smu.stock ? smu.stock : null
   return {
-    value: lim ? num(lim[key + "_limit"]) : null,
-    stock: stock ? num(stock[key + "_limit"]) : null,
+    value: lim ? positive(lim[key + "_limit"]) : null,
+    stock: stock ? positive(stock[key + "_limit"]) : null,
     use: lim ? num(lim[key + "_value"]) : null,
     min: b[0],
     max: b[1]
@@ -1370,7 +1431,7 @@ function limitView(st, stem, key, tune, stagedChanges) {
   var reboot = smu && smu.needs_reboot ? smu.needs_reboot : []
   var listed = reboot.indexOf(stem) >= 0 || reboot.indexOf(field) >= 0
   var held = !staged && tuneV === null && (listed || applied !== null)
-  var heldOwn = !staged && tuneV !== null && row.stock === null && (applied !== null || listed)
+  var heldOwn = !staged && tuneV !== null && !restorable(st, key) && (applied !== null || listed)
   var pkg = (stem === "fast" || stem === "slow") && st && st.cpu && st.cpu.reading ? num(st.cpu.reading.package_w) : null
   return {
     value: shownLimit(stagedChanges, key, tuneV, live),
@@ -1421,6 +1482,20 @@ function limitReadout(view, unit, words) {
   var untouched = !view.set && !view.staged && stock !== null && v === stock
   if (untouched) return atStock(fmt(v, 0) + unit)
   return { readout: fmt(v, 0) + unit, note: origin, tip: "" }
+}
+
+// A limit slider's reset link: {text, tip}. `set` is whether the profile
+// sets the limit (limitView.set). A reset clears the key, which goes live
+// at once; for a limit the daemon cannot put back (restorable is false)
+// that would only drop it from the profile and leave it in the firmware,
+// so there is no link, and the tail's tooltip says when it does come
+// back. `words`: {reset: "Back to stock", afterReboot: "Back to stock
+// after reboot"}.
+function limitReset(st, key, set, words) {
+  var w = words || {}
+  if (!set) return { text: "", tip: "" }
+  if (!restorable(st, key)) return { text: "", tip: String(w.afterReboot || "Back to stock after reboot") }
+  return { text: String(w.reset || "Back to stock"), tip: "" }
 }
 
 // A CPU clock slider's two readout lines, in limitReadout's shape. Line 1
@@ -1525,8 +1600,9 @@ function rowReadout(view, unit, words) {
 // The bottom Apply bar's two lines for the staged set: `what` each change
 // from → to ("PPT fast 88 → 100 W · C3 0 → −5"), `does` what Apply leads
 // to, exactly:
-//   only SMU power limits, stock unreadable (stockUnreadable: no Keep or
-//   fallback can put them back)    "after Apply: holds until reboot"
+//   only SMU power limits the daemon cannot put back (restorable is
+//   false: no stock value above 0, or already held; no Keep or fallback
+//   can put them back)             "after Apply: holds until reboot"
 //   the rest (Curve Optimizer, GPU PL1, limits with a readable stock)
 //                                  "after Apply: 20 s to keep"
 //   both                           "after Apply: 20 s to keep C3 · PPT
@@ -1545,7 +1621,6 @@ function stageBarView(st, staged, labels, words) {
   var changes = staged && staged.changes ? staged.changes : {}
   var p = st ? profileEntry(st, st.active) : null
   var tune = p ? p.tune : null
-  var held = stockUnreadable(st)
   var items = [], keep = [], hold = []
   for (var key in changes) {
     if (!Object.prototype.hasOwnProperty.call(changes, key)) continue
@@ -1579,7 +1654,7 @@ function stageBarView(st, staged, labels, words) {
     var fromText = from === null ? "" : f(from) + (clears(to) ? unit : "")
     items.push(name + " " + (fromText !== "" ? fromText + " → " : "→ ") + toText)
     var limitKey = parts[0] === "smu" && !co
-    if (limitKey && held) hold.push(name)
+    if (limitKey && !restorable(st, key)) hold.push(name)
     else keep.push(name)
   }
   var secs = st ? num(st.confirm_seconds) : null
@@ -2015,7 +2090,11 @@ var HELD_MARK = "↻"
 function barLabel(st, alive, mode) {
   if (!st || !alive) return "OC offline"
   var remaining = pendingRemaining(st)
-  if (remaining >= 0) return "KEEP " + remaining + "s"
+  if (remaining >= 0) {
+    var pi = pendingInfo(st)
+    var keep = pi.countdown ? "KEEP " + remaining + "s" : "KEEP"
+    return pi.stays !== "" ? keep + " · " + pi.stays + " stays" : keep
+  }
   var icon = profileIcon(st.active) + (heldUntilReboot(st) !== "" ? HELD_MARK : "")
   if (mode === "Icon") return icon
   if (mode === "Clocks") return icon + " " + ghz(cpuMhz(st)) + " · " + ghz(gpuMhz(st))
@@ -2032,8 +2111,10 @@ function tooltip(st, alive, favourites) {
   var head = profileLabel(st.active)
   if (st.auto_switch && st.auto_profile) head += " · auto"
   var remaining = pendingRemaining(st)
-  if (remaining >= 0) head += " · keep within " + remaining + " s"
+  var pi = remaining >= 0 ? pendingInfo(st) : null
+  if (pi) head += pi.countdown ? " · keep within " + remaining + " s" : " · not kept yet"
   lines.push(plain(head))
+  if (pi && pi.stays !== "") lines.push(HELD_MARK + " " + pi.stays + " stays until reboot: Revert cannot put it back")
   var held = heldUntilReboot(st)
   if (held !== "") lines.push(HELD_MARK + " CPU limits held until reboot: " + held)
   var c = reading(st, "cpu")
@@ -2044,6 +2125,16 @@ function tooltip(st, alive, favourites) {
   var favs = String(favourites || "").split(",").map(function(x) { return x.trim() }).filter(function(x) { return x !== "" })
   if (favs.length > 1) lines.push("Right-click: next of " + favs.map(function(n) { return plain(profileLabel(n)) }).join(" → "))
   return lines.join("\n")
+}
+
+// What the bar's right click does with the next favourite: {action, name}.
+// `action` is rowAction's ("none" for the active profile, "arm" when the
+// profile needs a second click: the panel opens on Home with that row
+// armed, "apply"), or "none" with no favourites.
+function barRightClick(st, favourites) {
+  var name = nextFavourite(favourites, st ? st.active : "")
+  if (name === "") return { action: "none", name: "" }
+  return { action: rowAction(st, name, ""), name: name }
 }
 
 function nextFavourite(csv, active) {
@@ -2343,7 +2434,8 @@ function builtinSub(p, t) {
 //   duplicates  the names of copies that set exactly what a built-in does
 //               and are not running: safe to delete in one go
 // A row: {name, label, on, risky, effect (profileDescription), same, state
-// (homeRowState), arms (a two-click apply), tip, copy}.
+// (homeRowState), arms (a two-click apply), stays (the limits only a
+// reboot undoes: "STAPM", for the armed note), tip, copy}.
 var COPIES_GROUP_MIN = 3
 function homeProfiles(st, t) {
   var out = { builtins: [], mine: [], copies: [], copiesNote: "", duplicates: [] }
@@ -2352,15 +2444,15 @@ function homeProfiles(st, t) {
   var w = function(k, fallback) { var s = String(tt(k)); return s === k ? fallback : s }
   var words = descWords(w)
   var secs = num(st.confirm_seconds) || 20
-  var held = stockUnreadable(st)
   var folded = []
   st.profiles.forEach(function(p) {
     if (!p) return
     var on = p.name === st.active
     var arms = armBeforeApply(st, p.name)
+    var stays = limitNames(unrestorableLimits(st, p.tune))
     var caveat = !p.risky || on ? ""
       : w("home.row.keep", "%1 s to keep or revert").replace("%1", secs)
-        + (held && raisesSmuLimits(p) ? " · " + w("home.row.held", "PPT stays until reboot") : "")
+        + (stays !== "" ? " · " + w("home.row.held", "%1 stays until reboot").replace("%1", stays) : "")
     var tipLines = function(lead) {
       return [lead || "", caveat, profileSummary(p), arms ? w("profiles.armed.tip", "") : ""]
         .filter(function(s) { return s !== "" }).join("\n")
@@ -2368,12 +2460,12 @@ function homeProfiles(st, t) {
     if (p.builtin) {
       var sub = builtinSub(p, tt)
       out.builtins.push({ name: p.name, label: homeLabel(p.name), on: on, risky: !!p.risky,
-        arms: arms, tip: tipLines(sub.charAt(0).toUpperCase() + sub.slice(1)) })
+        arms: arms, stays: stays, tip: tipLines(sub.charAt(0).toUpperCase() + sub.slice(1)) })
       return
     }
     var desc = profileDescription(st, p, words)
     var row = { name: p.name, label: homeLabel(p.name), on: on, risky: !!p.risky, effect: desc.text, same: desc.same,
-      state: homeRowState(p, on, desc.same, tt), arms: arms, tip: tipLines(), copy: isCopy(p.name),
+      state: homeRowState(p, on, desc.same, tt), arms: arms, stays: stays, tip: tipLines(), copy: isCopy(p.name),
       crashes: num(p.crashes) || 0 }
     if (row.copy && !on) folded.push(row)
     else out.mine.push(row)
@@ -2431,8 +2523,11 @@ function homeStatus(st, t, tn, mem) {
   var trying = rem >= 0 && String(st.pending.profile || "") === String(st.active)
   if (trying) {
     out.eyebrow = w("home.status.trying", "Trying out")
+    var pi = pendingInfo(st)
     out.pending = { remaining: rem, frac: pendingFraction(st) }
-    out.sub = w("home.status.reverts", "Reverts in %1 s unless you keep it").replace("%1", rem)
+    out.sub = !pi.countdown ? w("home.status.stays", "%1 stays until reboot, kept or not").replace("%1", pi.stays)
+      : w("home.status.reverts", "Reverts in %1 s unless you keep it").replace("%1", rem)
+        + (pi.stays !== "" ? " · " + w("home.status.reverts.stays", "%1 stays until reboot").replace("%1", pi.stays) : "")
   } else if (p) {
     // A built-in in the strip's words ("everyday"), then its fan curve.
     var curve = fanEffect(p.tune ? p.tune.fans : null, label)
@@ -2499,8 +2594,10 @@ function homeStatus(st, t, tn, mem) {
   var heldList = st.smu && Array.isArray(st.smu.needs_reboot) ? st.smu.needs_reboot : []
   if (heldList.length > 0) {
     var applied = st.smu && st.smu.applied && typeof st.smu.applied === "object" ? st.smu.applied : {}
-    var watts = heldList.indexOf("fast") >= 0 ? num(applied.fast_w) : null
-    if (watts === null && heldList.indexOf("slow") >= 0) watts = num(applied.slow_w)
+    var watts = null
+    var heldStems = ["fast", "slow", "stapm"]
+    for (var hs = 0; hs < heldStems.length && watts === null; hs++)
+      if (heldList.indexOf(heldStems[hs]) >= 0) watts = num(applied[heldStems[hs] + "_w"])
     item("held", "todo", "reboot",
       watts !== null ? w("home.status.held.watts", "CPU power limit still %1 W").replace("%1", watts)
         : w("home.status.held", "CPU limits left by an earlier profile"),
@@ -2656,6 +2753,8 @@ if (typeof module !== "undefined") {
     limitRange: limitRange, modeOptions: modeOptions, governorOptions: governorOptions, cpuPolicyView: cpuPolicyView,
     cpuClockView: cpuClockView, clampCpuClock: clampCpuClock, rowErrors: rowErrors, coStageNoop: coStageNoop, bestCores: bestCores,
     SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply,
+    restorable: restorable, unrestorableLimits: unrestorableLimits, limitNames: limitNames, limitReset: limitReset,
+    pendingStays: pendingStays, pendingLine: pendingLine, barRightClick: barRightClick,
     cpuChartRefs: cpuChartRefs, cpuChartSeries: cpuChartSeries, CPU_CHART_RATIO: CPU_CHART_RATIO,
     coreClockShare: coreClockShare, coreGroups: coreGroups,
     profileTests: profileTests, tileVerdict: tileVerdict, profileTestState: profileTestState, 

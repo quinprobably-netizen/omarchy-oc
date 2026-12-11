@@ -90,7 +90,9 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
           textFormat: Text.PlainText
-          text: bar.info ? bar.root.strings.t(bar.compact ? "pending.short" : "pending.bar").arg(bar.info.label).arg(bar.info.remaining) : ""
+          // "Reverts in N s" only when Revert puts something back; a limit
+          // only a reboot undoes is named instead (Model.pendingLine).
+          text: Model.pendingLine(bar.info, bar.compact, bar.root.strings.t)
           color: bar.fg
           font.family: bar.fontFamily
           font.pixelSize: Style.font.bodySmall
