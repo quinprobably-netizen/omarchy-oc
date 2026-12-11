@@ -116,27 +116,106 @@ test("unrestorableLimits: the limits a tune sets that only a reboot undoes", () 
 
 // ---- OC-1: Keep/Revert ----------------------------------------------------
 
-test("OC-1: a pending batch made only of an unrestorable limit has no countdown", () => {
+// The daemon's window for a batch only a reboot undoes: kind "confirm".
+function confirming(over) {
+  return status(Object.assign({ active: "stapm-only",
+    pending: { profile: "stapm-only", previous: "auto-co", remaining: 9, kind: "confirm", stays: ["stapm"] } }, over || {}))
+}
+
+test("OC-1: a confirm window counts down to a confirmation, with nothing to revert", () => {
+  const st = confirming()
+  const info = M.pendingInfo(st)
+  assert.equal(info.confirm, true)
+  assert.equal(info.stays, "STAPM")
+  assert.equal(M.barLabel(st, true, "Temps"), "CONFIRMS 9s · STAPM stays")
+  assert.notEqual(M.pendingFraction(st), null, "the countdown is real")
+  const tip = M.tooltip(st, true, "")
+  assert.match(tip, /confirms in 9 s/)
+  assert.match(tip, /STAPM stays until reboot/)
+  assert.doesNotMatch(tip, /keep within|Revert|held until reboot/)
+  const t = (k) => k
+  assert.equal(M.pendingLine(info, false, t), "STAPM stays until reboot · confirms in 9 s")
+  assert.equal(M.pendingLine(info, true, t), "STAPM stays · confirms in 9 s")
+  const home = M.homeStatus(st, t, null, null)
+  assert.equal(home.eyebrow, "Trying out")
+  assert.equal(home.sub, "STAPM stays until reboot · confirms in 9 s")
+  assert.notEqual(home.pending.frac, null)
+})
+
+test("OC-1: several limits that stay take the plural", () => {
+  const info = M.pendingInfo(confirming({ pending: { profile: "stapm-only", previous: "auto-co", remaining: 9, kind: "confirm", stays: ["stapm", "fast"] } }))
+  const t = (k) => k
+  assert.equal(M.pendingLine(info, false, t), "STAPM, PPT fast stay until reboot · confirms in 9 s")
+  assert.equal(M.pendingLine(info, true, t), "STAPM, PPT fast stay · confirms in 9 s")
+})
+
+test("OC-1: the daemon says what stays in a Keep window", () => {
+  // An in-place edit: previous is the same profile, whose saved tune already
+  // holds the new values, so only the daemon knows what Revert puts back.
+  const back = status({ active: "stapm-only", pending: { profile: "stapm-only", previous: "stapm-only", remaining: 9, kind: "keep", stays: [] } })
+  assert.equal(M.pendingInfo(back).stays, "")
+  assert.equal(M.pendingLine(M.pendingInfo(back), false, (k) => k), "Keep \"stapm-only\"? Reverts in 9 s · Enter keeps")
+  const mixed = status({ active: "max", pending: { profile: "max", previous: "max", remaining: 9, kind: "keep", stays: ["stapm"] } })
+  assert.equal(M.pendingInfo(mixed).stays, "STAPM")
+})
+
+test("OC-1: an older daemon's window (no kind) still reverts, so it reads as a Keep window", () => {
   const st = status({ active: "stapm-only", pending: { profile: "stapm-only", previous: "auto-co", remaining: 9 } })
   const info = M.pendingInfo(st)
-  assert.equal(info.countdown, false)
-  assert.equal(info.stays, "STAPM")
-  assert.equal(M.barLabel(st, true, "Temps"), "KEEP · STAPM stays")
-  assert.equal(M.pendingFraction(st), null, "no countdown rule")
-  assert.match(M.tooltip(st, true, ""), /STAPM stays until reboot/)
-  assert.doesNotMatch(M.tooltip(st, true, ""), /keep within/)
-  const t = (k) => k
-  assert.equal(M.pendingLine(info, false, t), "Keep \"stapm-only\"? STAPM stays until reboot · Enter keeps")
-  assert.equal(M.pendingLine(info, true, t), "Keep \"stapm-only\"? STAPM stays")
-  const home = M.homeStatus(st, t, null, null)
-  assert.equal(home.sub, "STAPM stays until reboot, kept or not")
-  assert.equal(home.pending.frac, null)
+  assert.equal(info.confirm, false)
+  assert.equal(M.pendingLine(info, false, (k) => k), "Keep \"stapm-only\"? Reverts in 9 s; STAPM stays until reboot · Enter keeps")
+})
+
+// ---- the active profile's own held limits ---------------------------------
+
+test("held: the active profile's own limit is no to-do and gets no ↻", () => {
+  const st = status({ active: "stapm-only" })
+  assert.equal(M.heldUntilReboot(st), "")
+  assert.equal(M.barLabel(st, true, "Icon"), M.profileIcon("stapm-only"))
+  assert.doesNotMatch(M.tooltip(st, true, ""), /held until reboot|↻/)
+  assert.equal(M.homeStatus(st, (k) => k, null, null).items.find((i) => i.key === "held"), undefined)
+})
+
+test("held: a limit left by a profile no longer active keeps both", () => {
+  const st = status({ active: "auto-co" })
+  assert.equal(M.heldUntilReboot(st), "STAPM")
+  assert.equal(M.barLabel(st, true, "Icon"), M.profileIcon("auto-co") + "↻")
+  assert.match(M.tooltip(st, true, ""), /CPU limits held until reboot: STAPM/)
+})
+
+test("held: beside its own, only the earlier profile's limits are listed", () => {
+  const st = status({ active: "stapm-only", smu: Object.assign(smu(), { applied: { stapm_w: 100, fast_w: 120 }, needs_reboot: ["stapm", "fast"] }) })
+  assert.equal(M.heldUntilReboot(st), "PPT fast")
+  const held = M.homeStatus(st, (k) => k, null, null).items.find((i) => i.key === "held")
+  assert.equal(held.title, "CPU power limit still 120 W")
+})
+
+// ---- what a profile row says applying it does -----------------------------
+
+test("rows: a batch only a reboot undoes offers no revert", () => {
+  const row = M.homeProfiles(status(), (k) => k).mine.find((r) => r.name === "stapm-only")
+  assert.match(row.tip, /STAPM stays until reboot · confirms in 10 s/)
+  assert.doesNotMatch(row.tip, /keep or revert/)
+  const mixed = M.homeProfiles(status(), (k) => k).builtins.find((r) => r.name === "max")
+  assert.match(mixed.tip, /10 s to keep or revert · STAPM stays until reboot/)
+})
+
+test("rows: a confirmed profile opens no window, so nothing to keep", () => {
+  const st = status()
+  for (const p of st.profiles) p.confirmed = true
+  const rows = M.homeProfiles(st, (k) => k)
+  for (const r of rows.mine.concat(rows.builtins)) assert.doesNotMatch(r.tip, /to keep|confirms in/, r.name)
+  assert.match(rows.mine.find((r) => r.name === "stapm-only").tip, /STAPM stays until reboot/)
+})
+
+test("safety: the boot tip does not require pressing Keep for a reboot-only profile", () => {
+  assert.match(require("../i18n/en.json")["safety.boot.tip"], /only a reboot undoes/)
 })
 
 test("OC-1: a mixed pending batch keeps the countdown and names what stays", () => {
   const st = status({ active: "max", pending: { profile: "max", previous: "auto-co", remaining: 7 } })
   const info = M.pendingInfo(st)
-  assert.equal(info.countdown, true)
+  assert.equal(info.confirm, false)
   assert.equal(info.stays, "STAPM")
   assert.equal(M.barLabel(st, true, "Temps"), "KEEP 7s · STAPM stays")
   assert.notEqual(M.pendingFraction(st), null)
@@ -150,7 +229,7 @@ test("OC-1: a limit the previous profile also sets is reverted to its value", ()
   // "max" → "stapm-only": revert sends max's 110 W STAPM again, a real revert.
   const st = status({ active: "stapm-only", pending: { profile: "stapm-only", previous: "max", remaining: 5 } })
   const info = M.pendingInfo(st)
-  assert.equal(info.countdown, true)
+  assert.equal(info.confirm, false)
   assert.equal(info.stays, "")
   assert.equal(M.barLabel(st, true, "Temps"), "KEEP 5s")
 })
@@ -159,7 +238,7 @@ test("OC-1: a restorable batch (Curve Optimizer, readable PPT) keeps the plain c
   for (const name of ["auto-co", "ppt-only"]) {
     const st = status({ active: name, pending: { profile: name, previous: "balanced", remaining: 4 } })
     const info = M.pendingInfo(st)
-    assert.equal(info.countdown, true, name)
+    assert.equal(info.confirm, false, name)
     assert.equal(info.stays, "", name)
     assert.equal(M.barLabel(st, true, "Temps"), "KEEP 4s", name)
     assert.equal(M.pendingLine(info, false, (k) => k), "Keep \"" + M.profileLabel(name) + "\"? Reverts in 4 s · Enter keeps")
@@ -243,10 +322,11 @@ test("OC-9: right-click arms a favourite that needs two clicks instead of applyi
 test("en.json carries every new sentence, worded as Model's fallbacks", () => {
   const strings = require("../i18n/en.json")
   const t = (k) => (strings[k] !== undefined ? strings[k] : k)
-  const only = status({ active: "stapm-only", pending: { profile: "stapm-only", previous: "auto-co", remaining: 9 } })
+  const only = confirming()
+  const many = confirming({ pending: { profile: "stapm-only", previous: "auto-co", remaining: 9, kind: "confirm", stays: ["stapm", "fast"] } })
   const mixed = status({ active: "max", pending: { profile: "max", previous: "auto-co", remaining: 7 } })
   const plain = status({ active: "auto-co", pending: { profile: "auto-co", previous: "balanced", remaining: 4 } })
-  for (const st of [only, mixed, plain]) {
+  for (const st of [only, many, mixed, plain]) {
     const info = M.pendingInfo(st)
     for (const compact of [false, true]) assert.equal(M.pendingLine(info, compact, t), M.pendingLine(info, compact, (k) => k))
     assert.equal(M.homeStatus(st, t, null, null).sub, M.homeStatus(st, (k) => k, null, null).sub)

@@ -7,7 +7,8 @@ import "../Model.js" as Model
 // "Keep "custom"? Reverts in 14 s · Keep · Revert": the Keep/Revert
 // window, read from root.status.pending, under every page (the spec wants
 // the countdown on the page and in the bar). Keep is the selected button:
-// it is the answer the question expects. Collapses to nothing while
+// it is the answer the question expects. A window with nothing to revert
+// (`confirming`) offers Keep alone. Collapses to nothing while
 // nothing is pending. Panel.qml wires keep() to root.keep() and revert()
 // to root.revert().
 Item {
@@ -31,6 +32,11 @@ Item {
   readonly property var info: Model.pendingInfo(root.status)
   readonly property bool shown: info !== null && allowed
   readonly property var fraction: Model.pendingFraction(root.status)
+  // Nothing to revert: the window only waits to confirm. Kept through the
+  // fade-out, so Revert does not flash back as the bar closes.
+  property bool confirming: false
+  onInfoChanged: if (info) confirming = info.confirm
+  Component.onCompleted: if (info) confirming = info.confirm
   readonly property color fg: root.fg
   readonly property color accent: root.accent
   readonly property string fontFamily: root.fontFamily
@@ -70,7 +76,8 @@ Item {
       // full bar at the top of the page (a click scrolls there; "›" says
       // it goes somewhere), with the Tile hover fill behind it.
       Item {
-        width: parent.width - keepButton.width - revertButton.width - parent.spacing * 2
+        width: parent.width - keepButton.width - parent.spacing
+          - (revertButton.visible ? revertButton.width + parent.spacing : 0)
         height: question.implicitHeight + (bar.compact ? Style.space(4) : 0)
         anchors.verticalCenter: parent.verticalCenter
 
@@ -90,8 +97,8 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
           textFormat: Text.PlainText
-          // "Reverts in N s" only when Revert puts something back; a limit
-          // only a reboot undoes is named instead (Model.pendingLine).
+          // "Reverts in N s" only when Revert puts something back, else
+          // what stays and when it confirms (Model.pendingLine).
           text: Model.pendingLine(bar.info, bar.compact, bar.root.strings.t)
           color: bar.fg
           font.family: bar.fontFamily
@@ -131,6 +138,7 @@ Item {
       }
       ActionButton {
         id: revertButton
+        visible: !bar.confirming
         hasCursor: bar.cursorOn === "revert"
         anchors.verticalCenter: parent.verticalCenter
         primary: false

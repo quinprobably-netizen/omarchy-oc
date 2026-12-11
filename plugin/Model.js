@@ -331,55 +331,63 @@ function pendingRemaining(st) {
 }
 
 // What the Keep/Revert bar under every page shows, or null while nothing
-// is pending. The label is neutralised: it names a user profile.
-// `countdown` is false when Revert would put nothing back: every risky
-// part of the pending profile is an SMU limit only a reboot undoes
-// (pendingStays). `stays` names those limits ("STAPM"), "" for none.
+// is pending. The label is neutralised: it names a user profile. `confirm`:
+// nothing risky can be put back, so the window only waits to see the
+// machine survive, then confirms (no Revert). `stays` names the limits that
+// stay until reboot ("STAPM"), "" for none.
 function pendingInfo(st) {
   if (!st || !st.pending) return null
   var name = String(st.pending.profile || "")
   var ps = pendingStays(st)
   return { profile: name, label: plain(profileLabel(name)), remaining: pendingRemaining(st),
-    countdown: ps.countdown, stays: limitNames(ps.stays) }
+    confirm: ps.confirm, stays: limitNames(ps.stays) }
 }
 
-// What the Keep window's Revert cannot undo: {stays, countdown}. `stays`
-// are the SMU limit keys the pending profile sets that are not restorable
-// and that the previous profile does not set itself (Revert re-sends the
-// previous profile's own value, a real revert). `countdown` is whether
-// anything risky does come back on Revert: Curve Optimizer, a GPU power
-// raise, a limit with a stock value. A pending profile that is not in the
-// status keeps the countdown.
+// The open window's {stays, confirm}. The daemon says both: pending.stays
+// (needs_reboot names) and pending.kind ("keep" or "confirm"). An older
+// daemon sends neither; its window always reverts, and what stays is worked
+// out here.
 function pendingStays(st) {
-  var out = { stays: [], countdown: true }
-  if (!st || !st.pending) return out
+  if (!st || !st.pending) return { stays: [], confirm: false }
+  if (Array.isArray(st.pending.stays)) return { stays: st.pending.stays.slice(), confirm: st.pending.kind === "confirm" }
   var p = profileEntry(st, String(st.pending.profile || ""))
-  if (!p || !p.tune) return out
-  var prev = profileEntry(st, String(st.pending.previous || ""))
+  return { stays: p ? applyOutcome(st, p, String(st.pending.previous || "")).stays : [], confirm: false }
+}
+
+// What applying risky profile `p` over profile `previous` would leave:
+// `stays`, the SMU limit keys Revert could not put back (not restorable, and
+// not set by `previous`, whose own value Revert would send again);
+// `confirm`, true when nothing risky would come back (the daemon's rule,
+// src/daemon.rs apply_profile).
+function applyOutcome(st, p, previous) {
+  var prev = profileEntry(st, previous)
   var prevSmu = prev && prev.tune && prev.tune.smu ? prev.tune.smu : {}
-  out.stays = unrestorableLimits(st, p.tune).filter(function(k) { return num(prevSmu[k.substring(4)]) === null })
-  if (out.stays.length === 0) return out
+  var stays = unrestorableLimits(st, p.tune).filter(function(k) { return num(prevSmu[k.substring(4)]) === null })
+  if (stays.length === 0) return { stays: stays, confirm: false }
   var smu = p.tune.smu || {}
   var gpuW = p.tune.gpu ? p.tune.gpu.power_w : null
   var back = Shared.hasCo(p.tune)
     || (num(gpuW) !== null && isRisky("gpu.power_w", gpuW, st.gpu ? st.gpu.stock_power_w : null))
-    || SMU_LIMIT_KEYS.some(function(f) { return num(smu[f]) !== null && out.stays.indexOf("smu." + f) < 0 })
-  out.countdown = back
-  return out
+    || SMU_LIMIT_KEYS.some(function(f) { return num(smu[f]) !== null && stays.indexOf("smu." + f) < 0 })
+  return { stays: stays, confirm: !back }
 }
+
+// "stays" for one limit named in `names`, "stay" for several.
+function staysVerb(names) { return String(names).indexOf(", ") >= 0 ? "stay" : "stays" }
 
 // The Keep/Revert bar's sentence for pendingInfo `info`; `compact` the
 // short form. `t` is strings.t. Keys: pending.bar / pending.short (the
-// countdown), .mixed (countdown, and a limit that stays), .stays (only
-// limits that stay: no countdown). %1 the profile, %2 seconds, %3 the
-// limits that stay.
+// countdown to a revert), .mixed (the same, and a limit that stays),
+// .confirm / .confirm.many (nothing to revert: a countdown to the
+// confirmation). %1 the profile, %2 seconds, %3 the limits that stay.
 function pendingLine(info, compact, t) {
   if (!info) return ""
   var tt = typeof t === "function" ? t : function(k) { return k }
   var w = function(k, fallback) { var s = String(tt(k)); return s === k ? fallback : s }
   var base = compact ? "pending.short" : "pending.bar"
-  var text = !info.countdown
-    ? w(base + ".stays", compact ? "Keep \"%1\"? %3 stays" : "Keep \"%1\"? %3 stays until reboot · Enter keeps")
+  var verb = staysVerb(info.stays)
+  var text = info.confirm
+    ? w(base + ".confirm" + (verb === "stay" ? ".many" : ""), "%3 " + verb + (compact ? "" : " until reboot") + " · confirms in %2 s")
     : info.stays !== ""
     ? w(base + ".mixed", compact ? "Keep \"%1\"? %2 s · %3 stays" : "Keep \"%1\"? Reverts in %2 s; %3 stays until reboot · Enter keeps")
     : w(base, compact ? "Keep \"%1\"? %2 s" : "Keep \"%1\"? Reverts in %2 s · Enter keeps")
@@ -391,7 +399,6 @@ function pendingLine(info, compact, t) {
 // window's length (status.confirm_seconds) is unknown.
 function pendingFraction(st) {
   if (!st || !st.pending) return null
-  if (!pendingStays(st).countdown) return null
   var total = num(st.confirm_seconds)
   if (total === null || total <= 0) return null
   return Math.max(0, Math.min(1, pendingRemaining(st) / total))
@@ -656,9 +663,6 @@ function rebootLabel(field) {
   return plain(f)
 }
 
-// "PPT fast, Temp limit": the limits still in force from an earlier
-// profile because the stock values could not be read back, or "" when
-// nothing is held. The panel says "Stock" otherwise, so this must show.
 // What an edit on a tuning page does to the active profile: a built-in is
 // forked into "custom" by the first edit, so pages say so up front.
 // Returns "" when edits land in the active profile itself.
@@ -667,9 +671,22 @@ function editNote(st) {
   return p && p.builtin ? "edits save to custom" : ""
 }
 
+// The needs_reboot entries an earlier profile left behind: not the limits
+// the active profile sets itself, which are in force because it asks.
+function heldFromEarlier(st) {
+  var list = st && st.smu && Array.isArray(st.smu.needs_reboot) ? st.smu.needs_reboot : []
+  var p = st ? profileEntry(st, st.active) : null
+  var smu = p && p.tune && p.tune.smu ? p.tune.smu : {}
+  return list.filter(function(field) {
+    return !SMU_LIMIT_KEYS.some(function(k) { return Shared.limitStem(k) === field && num(smu[k]) !== null })
+  })
+}
+
+// "PPT fast, Temp limit": the limits still in force from an earlier
+// profile because the stock values could not be read back, or "" when
+// nothing is held. The panel says "Stock" otherwise, so this must show.
 function heldUntilReboot(st) {
-  var list = st && st.smu && st.smu.needs_reboot ? st.smu.needs_reboot : []
-  return list.map(rebootLabel).join(", ")
+  return heldFromEarlier(st).map(rebootLabel).join(", ")
 }
 
 // A watchdog trip counts as news for a day; an older one is history.
@@ -2092,8 +2109,8 @@ function barLabel(st, alive, mode) {
   var remaining = pendingRemaining(st)
   if (remaining >= 0) {
     var pi = pendingInfo(st)
-    var keep = pi.countdown ? "KEEP " + remaining + "s" : "KEEP"
-    return pi.stays !== "" ? keep + " · " + pi.stays + " stays" : keep
+    var head = (pi.confirm ? "CONFIRMS " : "KEEP ") + remaining + "s"
+    return pi.stays !== "" ? head + " · " + pi.stays + " " + staysVerb(pi.stays) : head
   }
   var icon = profileIcon(st.active) + (heldUntilReboot(st) !== "" ? HELD_MARK : "")
   if (mode === "Icon") return icon
@@ -2112,9 +2129,10 @@ function tooltip(st, alive, favourites) {
   if (st.auto_switch && st.auto_profile) head += " · auto"
   var remaining = pendingRemaining(st)
   var pi = remaining >= 0 ? pendingInfo(st) : null
-  if (pi) head += pi.countdown ? " · keep within " + remaining + " s" : " · not kept yet"
+  if (pi) head += (pi.confirm ? " · confirms in " : " · keep within ") + remaining + " s"
   lines.push(plain(head))
-  if (pi && pi.stays !== "") lines.push(HELD_MARK + " " + pi.stays + " stays until reboot: Revert cannot put it back")
+  if (pi && pi.stays !== "") lines.push(pi.confirm ? pi.stays + " " + staysVerb(pi.stays) + " until reboot"
+    : HELD_MARK + " " + pi.stays + " stays until reboot: Revert cannot put it back")
   var held = heldUntilReboot(st)
   if (held !== "") lines.push(HELD_MARK + " CPU limits held until reboot: " + held)
   var c = reading(st, "cpu")
@@ -2436,6 +2454,19 @@ function builtinSub(p, t) {
 // A row: {name, label, on, risky, effect (profileDescription), same, state
 // (homeRowState), arms (a two-click apply), stays (the limits only a
 // reboot undoes: "STAPM", for the armed note), tip, copy}.
+// What applying risky profile `p` (not the active one) brings, for its
+// tooltip: the Keep window, the wait of a batch with nothing to revert, or,
+// once kept, no window at all. `stays` names its unrestorable limits.
+function rowCaveat(st, p, stays, secs, t) {
+  var w = function(k, fallback) { var s = String(t(k)); return s === k ? fallback : s }
+  var held = stays !== "" ? w("home.row.held", "%1 stays until reboot").replace("%1", stays) : ""
+  if (p.confirmed) return held
+  var out = applyOutcome(st, p, st.active)
+  if (out.confirm) return pendingLine({ confirm: true, stays: limitNames(out.stays), remaining: secs }, false, t)
+  return [w("home.row.keep", "%1 s to keep or revert").replace("%1", secs), held]
+    .filter(function(s) { return s !== "" }).join(" · ")
+}
+
 var COPIES_GROUP_MIN = 3
 function homeProfiles(st, t) {
   var out = { builtins: [], mine: [], copies: [], copiesNote: "", duplicates: [] }
@@ -2450,9 +2481,7 @@ function homeProfiles(st, t) {
     var on = p.name === st.active
     var arms = armBeforeApply(st, p.name)
     var stays = limitNames(unrestorableLimits(st, p.tune))
-    var caveat = !p.risky || on ? ""
-      : w("home.row.keep", "%1 s to keep or revert").replace("%1", secs)
-        + (stays !== "" ? " · " + w("home.row.held", "%1 stays until reboot").replace("%1", stays) : "")
+    var caveat = !p.risky || on ? "" : rowCaveat(st, p, stays, secs, tt)
     var tipLines = function(lead) {
       return [lead || "", caveat, profileSummary(p), arms ? w("profiles.armed.tip", "") : ""]
         .filter(function(s) { return s !== "" }).join("\n")
@@ -2525,7 +2554,7 @@ function homeStatus(st, t, tn, mem) {
     out.eyebrow = w("home.status.trying", "Trying out")
     var pi = pendingInfo(st)
     out.pending = { remaining: rem, frac: pendingFraction(st) }
-    out.sub = !pi.countdown ? w("home.status.stays", "%1 stays until reboot, kept or not").replace("%1", pi.stays)
+    out.sub = pi.confirm ? pendingLine(pi, false, tt)
       : w("home.status.reverts", "Reverts in %1 s unless you keep it").replace("%1", rem)
         + (pi.stays !== "" ? " · " + w("home.status.reverts.stays", "%1 stays until reboot").replace("%1", pi.stays) : "")
   } else if (p) {
@@ -2591,7 +2620,7 @@ function homeStatus(st, t, tn, mem) {
   }
 
   // Limits an earlier profile left in the firmware.
-  var heldList = st.smu && Array.isArray(st.smu.needs_reboot) ? st.smu.needs_reboot : []
+  var heldList = heldFromEarlier(st)
   if (heldList.length > 0) {
     var applied = st.smu && st.smu.applied && typeof st.smu.applied === "object" ? st.smu.applied : {}
     var watts = null

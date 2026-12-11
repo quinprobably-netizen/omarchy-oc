@@ -345,7 +345,8 @@ Panel {
     var k = []
     if (offlineCard.visible) k.push("copy")
     if (alertBar.shown) k.push("clear")
-    if (pendingBar.shown) k.push("keep", "revert")
+    if (pendingBar.shown) k.push("keep")
+    if (pendingBar.shown && !pendingBar.confirming) k.push("revert")
     if (stageBar.shown) k.push("discard", "apply")
     return k
   }

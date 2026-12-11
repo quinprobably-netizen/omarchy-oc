@@ -290,12 +290,36 @@ Item {
       return ""
     }
 
-    function test_5_pending_bar_names_a_limit_that_stays_and_drops_the_countdown() {
-      connectWithStapm("balanced", { profile: "balanced", previous: "eco", remaining: 8 })
+    // Every visible button labelled `label`.
+    function shownButtons(item, label, out) {
+      out = out || []
+      if (!item) return out
+      if (item.text === label && item.hasCursor !== undefined && item.visible) out.push(item)
+      var kids = item.children ? Array.prototype.slice.call(item.children) : []
+      if (item.contentItem) kids.push(item.contentItem)
+      for (var i = 0; i < kids.length; i++) shownButtons(kids[i], label, out)
+      return out
+    }
+
+    function test_5_a_keep_window_offers_keep_and_revert() {
+      connectWithStapm("balanced", { profile: "balanced", previous: "eco", remaining: 8, kind: "keep", stays: ["stapm"] })
       mon1.open()
       tryVerify(function() { return findText(mon1, /^Keep "/) !== "" }, 2000, "the Keep bar shows")
-      compare(findText(mon1, /^Keep "/), "Keep \"Balanced\"? STAPM stays until reboot · Enter keeps",
-        "no countdown for a batch only a reboot undoes; the limit is named")
+      compare(findText(mon1, /^Keep "/), "Keep \"Balanced\"? Reverts in 8 s; STAPM stays until reboot · Enter keeps")
+      verify(mon1.barKeys().indexOf("keep") >= 0)
+      verify(mon1.barKeys().indexOf("revert") >= 0)
+      mon1.close()
+    }
+
+    function test_6_a_confirm_window_offers_keep_and_no_revert() {
+      connectWithStapm("balanced", { profile: "balanced", previous: "eco", remaining: 8, kind: "confirm", stays: ["stapm"] })
+      mon1.open()
+      tryVerify(function() { return findText(mon1, /confirms in/) !== "" }, 2000, "the bar shows")
+      compare(findText(mon1, /confirms in/), "STAPM stays until reboot · confirms in 8 s")
+      verify(mon1.barKeys().indexOf("keep") >= 0)
+      compare(mon1.barKeys().indexOf("revert"), -1)
+      compare(shownButtons(mon1, "pending.revert").length, 0, "no Revert button")
+      verify(shownButtons(mon1, "pending.keep").length > 0, "Keep stays")
       mon1.close()
     }
   }
