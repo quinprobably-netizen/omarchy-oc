@@ -684,7 +684,7 @@ test("live label: next to the dot, below-right where a rising curve leaves room,
   assert.ok(!/id: liveReadout/.test(page), "'now …' left the card heading")
   assert.match(page, /liveParts: page\.biosMode \? \[\] : Fans\.liveParts\(page\.fst, page\.tab, curveEditor\.shown\)/)
   const editor = require("fs").readFileSync(require("path").join(__dirname, "../components/CurveEditor.qml"), "utf8")
-  assert.match(editor, /id: liveDot[\s\S]{0,400}width: Style\.space\(7\)\n/, "a 7 px square turned 45°: under 10 px across, smaller than a handle")
+  assert.match(editor, /id: liveDot[\s\S]{0,400}width: Commons\.Style\.space\(7\)\n/, "a 7 px square turned 45°: under 10 px across, smaller than a handle")
   assert.match(editor, /id: liveLabel[\s\S]{0,700}Fans\.liveLabelPos\(liveDot\.cx, liveDot\.cy/)
 })
 

@@ -1,9 +1,9 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
 import "../lib/auto.js" as Auto
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // The Safety page's one compact "pick a profile" control: a pill showing
 // the current choice and a chevron. A click swaps the pick-one strip into
@@ -27,17 +27,17 @@ Item {
   // glyphs, so the strip fits the content column.
   property var stripOptions: options
   property string live: ""
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property color urgent: Commons.Color.urgent
-  property string fontFamily: Style.font.family
-  property real fontSize: Style.font.caption
-  property string glyphFamily: Style.font.family
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property color urgent: Phos.fault
+  property string fontFamily: Commons.Style.font.family
+  property real fontSize: Commons.Style.font.caption
+  property string glyphFamily: Commons.Style.font.family
   property bool hasCursor: false
   property bool warnMarks: false
   property real pressScale: Tokens.PRESS_SCALE
   // The pill's and the open strip's height when set (> 0): the panel's
-  // secondary control height (Style.space(28) on the Safety page).
+  // secondary control height (Commons.Style.space(28) on the Safety page).
   property real stripHeight: 0
 
   signal picked(string value)
@@ -73,24 +73,23 @@ Item {
     id: pill
     visible: !pick.picking
     anchors.verticalCenter: parent.verticalCenter
-    implicitWidth: pillRow.implicitWidth + Style.space(20)
-    implicitHeight: pick.stripHeight > 0 ? pick.stripHeight : pillRow.implicitHeight + Style.space(8)
-    radius: Style.cornerRadius
-    // The neutral button (ActionButton primary: false): an outline, the
+    implicitWidth: pillRow.implicitWidth + Commons.Style.space(20)
+    implicitHeight: pick.stripHeight > 0 ? pick.stripHeight : pillRow.implicitHeight + Commons.Style.space(8)
+    // The neutral button (TuneButton primary: false): an outline, the
     // hover fill under the pointer; accent is for the picked cell of the
     // open strip only.
     color: Qt.rgba(pick.foreground.r, pick.foreground.g, pick.foreground.b, area.containsMouse ? Tokens.HOVER_FILL : 0)
     border.width: 1
     border.color: Qt.rgba(pick.foreground.r, pick.foreground.g, pick.foreground.b, area.containsMouse ? 0.6 : 0.4)
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
     scale: area.pressed ? pick.pressScale : 1
-    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-    CursorRing { visible: pick.hasCursor; baseRadius: pill.radius; foreground: pick.foreground; accent: pick.accent }
+    Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
+    CursorRing { visible: pick.hasCursor; foreground: pick.foreground; accent: pick.accent }
     // The choice, then a chevron: the pill says "click to pick".
     Row {
       id: pillRow
       anchors.centerIn: parent
-      spacing: Style.space(6)
+      spacing: Commons.Style.space(6)
       Text {
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText

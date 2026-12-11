@@ -1,5 +1,4 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
@@ -8,7 +7,8 @@ import "../lib/tokens.js" as Tokens
 // the corner figure sit at the same size and place: the title is at the
 // same x and y on every page, sub-pages included.
 //
-//   title        sans, root.typeTitle, medium weight, fg
+//   title        sans, root.typeTitle, medium weight, fg; only with
+//                showTitle (the tabs name the page)
 //   caption      the first subtitle line: sans, root.typeSmall, dim; wraps
 //                to `captionLines` lines at most (2; 1 under an edit note)
 //   editNote     true on a page whose edits save to a profile (CPU, GPU,
@@ -46,6 +46,9 @@ Item {
 
   required property var root
   property string title: ""
+  // The page's own title; off in the tabbed panel, where the lit tab is
+  // the title.
+  property bool showTitle: false
   property string caption: ""
   property bool editNote: false
   property int captionLines: editNote ? 1 : 2
@@ -79,12 +82,14 @@ Item {
     id: labels
     anchors.left: parent.left
     anchors.right: rightRow.left
-    anchors.rightMargin: Style.space(10)
+    anchors.rightMargin: Commons.Style.space(10)
     anchors.top: parent.top
-    spacing: Style.space(2)
+    spacing: Commons.Style.space(2)
 
+    // Hidden on a tab page: the tab above already names it (showTitle).
     Text {
       id: titleText
+      visible: head.showTitle && head.title !== ""
       width: parent.width
       elide: Text.ElideRight
       textFormat: Text.PlainText
@@ -123,21 +128,20 @@ Item {
         MouseArea {
           id: backMouse
           anchors.fill: parent
-          anchors.margins: -Style.space(4)
+          anchors.margins: -Commons.Style.space(4)
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           onClicked: head.back()
         }
         CursorRing {
           visible: head.backCursor
-          baseRadius: Style.cornerRadius
           foreground: head.root.fg
           accent: head.root.accent
         }
       }
       Text {
         id: captionText
-        x: backLink.visible ? backLink.width + Style.space(16) : 0
+        x: backLink.visible ? backLink.width + Commons.Style.space(16) : 0
         width: parent.width - x
         wrapMode: Text.Wrap
         maximumLineCount: head.captionLines
@@ -156,15 +160,15 @@ Item {
   Row {
     id: rightRow
     anchors.right: parent.right
-    y: figureColumn.visible
+    y: figureColumn.visible && titleText.visible
       ? Math.max(0, labels.y + titleText.y + titleText.baselineOffset - figureLine.baselineOffset)
       : Math.max(0, (labels.implicitHeight - implicitHeight) / 2)
-    spacing: Style.space(10)
+    spacing: Commons.Style.space(10)
 
     Column {
       id: figureColumn
       visible: head.figureParts.length > 0
-      spacing: Style.space(1)
+      spacing: Commons.Style.space(1)
       Segments {
         id: figureLine
         anchors.right: parent.right

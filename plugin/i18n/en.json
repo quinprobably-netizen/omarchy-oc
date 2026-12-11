@@ -109,7 +109,6 @@
   "keys.next": "next",
   "keys.add": "add",
   "keys.cancel": "cancel",
-  "stage.target": "to %1",
   "cpu.readout.table": "table reads %1",
   "section.stock": "stock: %1",
   "offline.reason": "omarchy-ocd is not running (no daemon at %1).",
@@ -129,6 +128,10 @@
   "stage.changes": {
     "one": "%1 change: %2",
     "other": "%1 changes: %2"
+  },
+  "stage.changes.to": {
+    "one": "%1 change to %3: %2",
+    "other": "%1 changes to %3: %2"
   },
   "stage.discard": "Discard",
   "stage.does.holds": "after Apply: holds until reboot",

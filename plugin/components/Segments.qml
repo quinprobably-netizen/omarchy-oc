@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import qs.Commons
+import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
 // One line of mixed text on one baseline: words in the sans

@@ -2889,6 +2889,64 @@ function barStrip(st, alive, level) {
   return { value: value, state: state, working: working, alarm: alert }
 }
 
+// The glance's side caption: "C 49° · G 60°" (no GPU reading: "C 49°").
+function glanceTemps(st) {
+  if (!st) return ""
+  var c = num(cpuTemp(st)), g = num(gpuTemp(st))
+  var parts = []
+  if (c !== null) parts.push("C " + Math.round(c) + "°")
+  if (g !== null) parts.push("G " + Math.round(g) + "°")
+  return parts.join(" · ")
+}
+
+var DYNO_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
+// The package power limit the trace is read against: the lowest STAPM/PPT
+// the panel set (smu.applied), else the lowest the firmware reports, but
+// only a real one (firmware without a limit reads 0 or ~1000 W). null for
+// none.
+var DYNO_NO_LIMIT_W = 500
+function dynoLimit(st) {
+  var smu = st && st.smu ? st.smu : null
+  if (!smu) return null
+  var low = function(list) {
+    var out = null
+    list.forEach(function(v) {
+      var n = num(v)
+      if (n !== null && n > 0 && n < DYNO_NO_LIMIT_W && (out === null || n < out)) out = n
+    })
+    return out
+  }
+  var a = smu.applied || {}
+  var set = low([a.stapm_w, a.slow_w, a.fast_w])
+  if (set !== null) return set
+  var l = smu.limits || {}
+  return low([l.stapm_limit, l.slow_limit, l.fast_limit])
+}
+
+// The dyno trace under the headline: CPU package power over the pushed
+// history (status.history cpu_w, one sample a second), at most `columns`
+// samples, each an eighth block (▁ … █); nulls are dropped. `head` is the
+// newest sample (drawn lit), `trace` the ones before it, `watts` the
+// newest reading, `limit` the ceiling (dynoLimit) or null. Scaled to the power limit in
+// force (dynoLimit), so the trace shows the headroom; a sample over it,
+// or no limit at all, scales to the window's peak instead.
+function dynoTrace(st, columns) {
+  var n = Math.floor(num(columns) || 0)
+  var none = { trace: "", head: "", watts: "", peak: 0, limit: null }
+  if (!st || n <= 0) return none
+  var all = series(st, "cpu_w").filter(function(v) { return isFinite(v) })
+  var r = reading(st, "cpu")
+  var now = r ? num(r.package_w) : null
+  if (all.length === 0 && now === null) return none
+  var list = all.slice(-n)
+  var limit = dynoLimit(st)
+  var peak = Math.max(limit !== null ? limit : 10, Math.max.apply(null, list.length ? list : [0]), now !== null ? now : 0)
+  var glyph = function(v) { return DYNO_BLOCKS[Math.max(0, Math.min(7, Math.round(v / peak * 8) - 1))] }
+  var marks = list.map(glyph)
+  var head = marks.length ? marks.pop() : ""
+  return { trace: marks.join(""), head: head, watts: now !== null ? fmt(now, 0, " W") : "", peak: peak, limit: limit }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, mergeKeyErrors: mergeKeyErrors, keepFailedStaged: keepFailedStaged,
@@ -2908,7 +2966,7 @@ if (typeof module !== "undefined") {
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
     unstage: unstage, retarget: retarget, followFork: followFork, stageTarget: stageTarget, applyRequest: applyRequest,
-    glanceView: glanceView, glanceLevel: glanceLevel, glanceLevelOf: glanceLevelOf, headline: headline, barStrip: barStrip, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
+    glanceView: glanceView, glanceTemps: glanceTemps, dynoTrace: dynoTrace, dynoLimit: dynoLimit, glanceLevel: glanceLevel, glanceLevelOf: glanceLevelOf, headline: headline, barStrip: barStrip, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline, cpuCoreWatts: cpuCoreWatts,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice,

@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls
-import qs.Commons
+import qs.Commons as Commons
 import "../lib/chart.js" as ChartLib
 
 // One strip of the CPU and GPU pages' live chart:
@@ -49,8 +48,8 @@ Item {
   // The sample to read (−1: the newest, the readout shows `now`).
   property int cursorIndex: -1
   property string ageText: ""
-  property real labelWidth: Style.space(56)
-  property real readoutWidth: Style.space(160)
+  property real labelWidth: Commons.Style.space(56)
+  property real readoutWidth: Commons.Style.space(160)
 
   signal hovered(int index)
 
@@ -106,7 +105,7 @@ Item {
   // for the page.
   readonly property real readoutNeed: Math.max(nowMeasure.naturalWidth, limMeasure.naturalWidth, widestMeasure.naturalWidth)
 
-  implicitHeight: Style.space(34)
+  implicitHeight: Commons.Style.space(34)
 
   Text {
     anchors.verticalCenter: parent.verticalCenter
@@ -118,20 +117,20 @@ Item {
     font.family: strip.root.sansFamily
     font.pixelSize: strip.root.typeSmall
     HoverHandler { id: labelHover; enabled: strip.tip !== "" }
-    Ui.PanelToolTip {
-      visible: labelHover.hovered && strip.tip !== ""
+    LazyTip {
+      shown: labelHover.hovered && strip.tip !== ""
       delay: 400
       text: strip.tip
-      width: Math.min(implicitWidth, Style.space(320))
+      maxWidth: Commons.Style.space(320)
     }
   }
 
   Item {
     id: plot
     x: strip.labelWidth
-    y: Style.space(2)
+    y: Commons.Style.space(2)
     width: Math.max(0, strip.width - strip.labelWidth - strip.readoutWidth)
-    height: strip.height - Style.space(4)
+    height: strip.height - Commons.Style.space(4)
 
     Canvas {
       id: canvas

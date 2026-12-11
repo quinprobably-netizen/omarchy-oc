@@ -1,9 +1,9 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
 import "../lib/optimize.js" as Opt
 import "../lib/test.js" as T
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // The Test page's "Optimize CO" view: the daemon's Curve Optimizer search
 // (status.optimize, lib/optimize.js) in the run card's well.
@@ -61,8 +61,8 @@ Item {
   readonly property var tiles: Opt.tiles(coreTiles, job,
     { testing: strings.t("opt.testing"), waiting: strings.t("opt.waiting"), skipped: "—",
       deepest: strings.t("opt.deepest"), failedAt: strings.t("opt.failed_at") })
-  readonly property real pad: Style.space(12)
-  readonly property real hpad: Style.space(14)
+  readonly property real pad: Commons.Style.space(12)
+  readonly property real hpad: Commons.Style.space(14)
   // The paragraph: the options a Start uses before a search, the job's own
   // once there is one (the "?" by the headline).
   function about(next) {
@@ -78,7 +78,6 @@ Item {
   Rectangle {
     width: card.width
     height: card.height
-    radius: Style.cornerRadius + 2
     color: card.root.wellFill
   }
 
@@ -96,7 +95,7 @@ Item {
     x: card.hpad
     y: card.pad
     width: card.width - 2 * card.hpad
-    spacing: Style.space(12)
+    spacing: Commons.Style.space(12)
 
     // ---- what it does (before a search, after a stop) ----
     Text {
@@ -118,8 +117,8 @@ Item {
       implicitHeight: Math.max(headRow.implicitHeight, stepLeftText.implicitHeight)
       Row {
         id: headRow
-        width: parent.width - (stepLeftText.visible ? stepLeftText.implicitWidth + Style.space(10) : 0)
-        spacing: Style.space(6)
+        width: parent.width - (stepLeftText.visible ? stepLeftText.implicitWidth + Commons.Style.space(10) : 0)
+        spacing: Commons.Style.space(6)
         readonly property real tipWidth: aboutTip.implicitWidth + spacing
         Text {
           id: glyph
@@ -171,7 +170,7 @@ Item {
       elapsedText: card.job ? T.fmtClock(Opt.loadedSeconds(card.job)) : ""
       remainingText: card.job && Number(card.job.eta) > 0 ? card.strings.t("opt.left").arg(Opt.fmtLeft(card.job.eta)) : ""
       foreground: card.root.fg; accent: card.root.accent; urgent: card.root.urgent; fontFamily: card.root.fontFamily
-      background: Qt.tint(card.root.background !== undefined ? card.root.background : Commons.Color.popups.background, card.root.wellFill)
+      background: Qt.tint(card.root.background !== undefined ? card.root.background : Phos.surface, card.root.wellFill)
     }
 
     CoreGrid {
@@ -211,7 +210,7 @@ Item {
         id: actionNote
         anchors.left: parent.left
         anchors.right: buttons.left
-        anchors.rightMargin: Style.space(10)
+        anchors.rightMargin: Commons.Style.space(10)
         anchors.verticalCenter: parent.verticalCenter
         width: undefined
         text: card.searchState === "running" ? card.strings.t("test.wait")
@@ -223,8 +222,8 @@ Item {
         id: buttons
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(8)
-        ActionButton {
+        spacing: Commons.Style.space(8)
+        TuneButton {
           id: againButton
           visible: card.searchState === "done" || card.searchState === "failed"
           primary: false
@@ -236,7 +235,7 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.startRequested()
         }
-        ActionButton {
+        TuneButton {
           id: stopButton
           visible: card.live
           primary: false
@@ -247,7 +246,7 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.stopRequested()
         }
-        ActionButton {
+        TuneButton {
           id: resumeButton
           visible: card.searchState === "paused"
           primary: true
@@ -255,11 +254,11 @@ Item {
           text: card.strings.t("opt.resume")
           foreground: card.root.fg; accent: card.root.accent
           fontFamily: card.root.sansFamily; fontSize: card.root.typeBody
-          horizontalPadding: Style.space(18); verticalPadding: Style.space(7)
+          horizontalPadding: Commons.Style.space(18); verticalPadding: Commons.Style.space(7)
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.resumeRequested()
         }
-        ActionButton {
+        TuneButton {
           id: useButton
           visible: card.searchState === "done"
           primary: card.canUse
@@ -268,11 +267,11 @@ Item {
           enabled: card.canUse && card.root.alive
           foreground: card.root.fg; accent: card.root.accent
           fontFamily: card.root.sansFamily; fontSize: card.root.typeBody
-          horizontalPadding: Style.space(18); verticalPadding: Style.space(7)
+          horizontalPadding: Commons.Style.space(18); verticalPadding: Commons.Style.space(7)
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.useRequested()
         }
-        ActionButton {
+        TuneButton {
           id: startButton
           visible: !card.hasRun
           primary: true
@@ -282,7 +281,7 @@ Item {
           tooltipText: card.job && card.job.available === false ? card.root.strings.t("cpu.limits.unavailable") : ""
           foreground: card.root.fg; accent: card.root.accent
           fontFamily: card.root.sansFamily; fontSize: card.root.typeBody
-          horizontalPadding: Style.space(18); verticalPadding: Style.space(7)
+          horizontalPadding: Commons.Style.space(18); verticalPadding: Commons.Style.space(7)
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.startRequested()
         }

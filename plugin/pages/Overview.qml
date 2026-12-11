@@ -1,50 +1,33 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
+import qs.Commons as Commons
 import "../Model.js" as Model
-import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
-import "../lib/test.js" as T
+import "../lib/qathode"
 import "../components"
 
-// Home, status first. It answers three questions in this order, and only
-// then offers the profile list:
+// Profiles: switch profile. The glance above the tabs (Panel.qml) says
+// what is running and what needs the owner, and the dyno trace what the
+// machine is doing, so this page is only the switch:
 //
-//   what is running, and does anything need me
-//       components/StatusBlock.qml over Model.homeStatus: the active
-//       profile in plain words, then one line per thing to do (a test to
-//       run, limits an earlier profile left until reboot, a failure), each
-//       with its own action, then what is fine. Always the first thing on
-//       the page, so it is never scrolled away by a long list.
-//   what the machine is doing
-//       four meters in one row (components/Meter.qml, Model.homeMeters):
-//       a name, a figure and a bar against its own limit. The limit, the
-//       other readings and the peaks are the meter's tooltip; each opens
-//       its page (Memory as a sub-page).
-//   switch profile
-//       the built-ins as one strip of names (components/ProfileCell.qml),
-//       then the owner's named profiles as rows (components/ProfileRow.qml),
-//       each described by how it differs from a built-in ("Max + CO −25 on
-//       6 cores"). The panel's own forks ("custom", "custom-N") fold into
-//       one line, "6 copies", that opens to rows with a trash button each
-//       and one button that deletes the exact duplicates of a built-in.
-//       The overclock mark (󱐋) is on every profile that changes voltage
-//       or power limits; its tooltip says what applying it asks of you.
-//
-// The page says each thing once: what a built-in does is under the running
-// profile's name and in the cells' tooltips, not under every cell.
+//   the built-ins as one strip of names (components/ProfileCell.qml), then
+//   the owner's named profiles as rows (components/ProfileRow.qml), each
+//   described by how it differs from a built-in ("Max + CO −25 on 6
+//   cores"). The panel's own forks ("custom", "custom-N") fold into one
+//   line, "6 copies", that opens to rows with a delete each and one
+//   button that deletes the exact duplicates of a built-in. The overclock
+//   mark (󱐋) is on every profile that changes voltage or power limits;
+//   its tooltip says what applying it asks of you.
 //
 // A click applies a profile. One that sets an SMU power limit the daemon
 // has no stock value for (Model.armBeforeApply, Model.restorable) is a
 // two-click apply: that limit stays until reboot and Keep/Revert cannot
-// undo it. The
-// first click arms it for 6 s, the second applies. Deleting is two clicks
-// the same way.
+// undo it. The first click arms it for 6 s, the second applies. Deleting
+// is two clicks the same way.
 //
-// Keyboard: each status action, each meter, the strip (←/→ walk its
-// cells), the list (↑/↓ walk its rows) and the copies' buttons are Tab
-// stops; Enter activates the one under the cursor.
+// Keyboard: the strip (←/→ walk its cells), the list (↑/↓ walk its rows,
+// and leave it at either end) and the copies' buttons are cursor stops;
+// Enter activates the one under the cursor.
 Column {
   id: page
 
@@ -55,23 +38,7 @@ Column {
   readonly property bool alive: root.alive
   readonly property var strings: root.strings
 
-  // omarchy-fand's profiles ({id, label}), asked once per panel open and
-  // again now and then: the fan meter names the curve as the Fans page does.
-  property var fanProfiles: null
-  readonly property string fanCurve: {
-    if (!st || !st.fans || !fanProfiles) return ""
-    var opts = Fans.profileOptions({ profiles: fanProfiles })
-    for (var i = 0; i < opts.length; i++) if (opts[i].value === String(st.fans.profile)) return opts[i].label
-    return ""
-  }
-
-  readonly property var status: Model.homeStatus(st, strings.t, strings.tn, T.memVerdict(st))
-  readonly property var meters: Model.homeMeters(st, strings.t, fanCurve)
   readonly property var profiles: Model.homeProfiles(st, strings.t)
-  readonly property var activeEntry: st ? Model.profileEntry(st, st.active) : null
-  // The test the active profile calls for: per core when it sets Curve
-  // Optimizer (the Test page picks the same by default).
-  readonly property string testKind: T.defaultKind(activeEntry ? activeEntry.tune : null)
 
   // The folded copies, opened by their line.
   property bool copiesOpen: false
@@ -141,29 +108,12 @@ Column {
     return true
   }
 
-  // A status item's action: the Test page on the test it names, else the
-  // page it points at. A meter's door: the rail pages directly, Memory as
-  // a sub-page (its header offers "‹ Home").
-  function actOn(item) {
-    var a = item && item.action ? item.action : null
-    if (!a) return
-    if (a.kind === "test") root.openPage("test", { kind: page.testKind })
-    else if (a.kind === "memtest") root.openPage("test", { kind: "mem" })
-    else openDoor(a.door)
-  }
-  function openDoor(door) {
-    if (door === "memory") root.openPage(door)
-    else root.showPage(door)
-  }
-
-  onAliveChanged: if (!alive) { fanProfiles = null; armed = ""; deleting = "" }
+  onAliveChanged: if (!alive) { armed = ""; deleting = "" }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, the arrows and Enter here) ----
   property int cursor: -1
   readonly property var focusables: {
-    var out = statusBlock.stops.slice()
-    for (var i = 0; i < meterRepeater.count; i++) out.push(meterRepeater.itemAt(i))
-    out.push(strip, list, copiesToggle, cleanUp)
+    var out = [strip, list, copiesToggle, cleanUp]
     if (copiesOpen)
       for (var j = 0; j < copyRepeater.count; j++) {
         var r = copyRepeater.itemAt(j)
@@ -177,29 +127,17 @@ Column {
     Focus.enter(Focus.current(focusables, cursor))
   }
   function stepFocused(dx) { Focus.step(focused, dx) }
-  // ↑/↓ (Panel.qml asks before it walks the rail): true when the focused
-  // control took the key, the list moving its row (it stops at its ends).
+  // ↑/↓ (Panel.qml asks before it moves the cursor): true when the list
+  // took the key and moved its row; false at either end, so the cursor
+  // goes on to the next stop.
   function stepFocusedVertical(dy) {
     if (focused !== list) return false
-    list.keyStep(dy)
+    var next = Focus.moveIndex(list.keyIndex, list.keyCount, dy)
+    if (next === list.keyAt) return false
+    list.keyIndex = next
     return true
   }
   function activate() { Focus.activate(focused) }
-
-  Timer {
-    interval: 30000
-    repeat: true
-    triggeredOnStart: true
-    running: page.alive && page.root.opened
-    onTriggered: page.fetchFanProfiles()
-  }
-
-  function fetchFanProfiles() {
-    root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
-      if (!page) return
-      page.fanProfiles = ok && r && typeof r === "object" && Array.isArray(r.profiles) ? r.profiles : null
-    })
-  }
 
   // One row of the list; `at` is its place in the list's keyboard order.
   component ListRow: ProfileRow {
@@ -230,73 +168,20 @@ Column {
     caption: page.strings.t("overview.offline")
   }
 
-  // ---- what is running, and what needs the owner ----
-  StatusBlock {
-    id: statusBlock
-    visible: page.alive && page.status !== null
-    x: -page.root.wellBleed
-    width: parent.width + 2 * page.root.wellBleed
-    root: page.root
-    view: page.status
-    cursorItem: page.focused
-    onAct: function(item) { page.actOn(item) }
-  }
-
-  Item { visible: page.alive; width: 1; height: Style.space(16) }
-
-  // ---- what the machine is doing ----
-  Row {
-    id: meterRow
-    visible: page.alive
-    width: parent.width
-    spacing: Style.space(18)
-    readonly property int count: page.meters.length
-    readonly property real cell: count > 0 ? (width - (count - 1) * spacing) / count : 0
-    Repeater {
-      id: meterRepeater
-      model: page.meters
-      Meter {
-        id: meterItem
-        required property var modelData
-        required property int index
-        // Its fields from the page's array, not modelData, so a new status
-        // updates the figures in place.
-        readonly property var m: page.meters[index] || modelData
-        width: meterRow.cell
-        root: page.root
-        label: m.label
-        figure: m.figure
-        unit: m.unit
-        frac: m.frac
-        hot: m.hot
-        tip: [m.cap, m.detail, m.tip].filter(function(s) { return s !== "" }).join("\n")
-        hasCursor: page.focused === meterItem
-        onOpened: page.openDoor(m.door)
-      }
-    }
-  }
-
-  Item { visible: page.alive; width: 1; height: Style.space(22) }
-
   // ---- switch profile ----
-  Text {
+  Caps {
     visible: page.alive
-    textFormat: Text.PlainText
     text: page.strings.t("home.switch", "Switch profile")
-    color: page.root.fg
-    font.family: page.root.sansFamily
-    font.pixelSize: page.root.typeBody
-    font.weight: Font.DemiBold
   }
 
-  Item { visible: page.alive; width: 1; height: Style.space(8) }
+  Item { visible: page.alive; width: 1; height: Commons.Style.space(6) }
 
   // The built-ins: one strip, one Tab stop (←/→ walk the cells).
   Row {
     id: strip
     visible: page.alive
     width: parent.width
-    spacing: Style.space(6)
+    spacing: Commons.Style.space(6)
     readonly property int count: page.profiles.builtins.length
     readonly property real cell: count > 0 ? (width - (count - 1) * spacing) / count : 0
 
@@ -328,7 +213,7 @@ Column {
     }
   }
 
-  Item { visible: page.alive && page.listRows.length + page.profiles.copies.length > 0; width: 1; height: Style.space(8) }
+  Item { visible: page.alive && page.listRows.length + page.profiles.copies.length > 0; width: 1; height: Commons.Style.space(8) }
 
   // The owner's own profiles, names as typed.
   Column {
@@ -359,7 +244,7 @@ Column {
       id: copiesLine
       visible: page.profiles.copies.length > 0
       width: parent.width
-      implicitHeight: Style.space(34)
+      implicitHeight: Commons.Style.space(34)
 
       Item {
         id: copiesToggle
@@ -367,18 +252,17 @@ Column {
         function keyActivate() { page.copiesOpen = !page.copiesOpen }
         anchors.left: parent.left
         anchors.right: cleanUp.visible ? cleanUp.left : parent.right
-        anchors.rightMargin: Style.space(8)
+        anchors.rightMargin: Commons.Style.space(8)
         height: parent.height
 
         Rectangle {
           anchors.fill: parent
-          radius: Style.cornerRadius * 0.7
           color: toggleMouse.containsMouse ? page.root.restFill : "transparent"
         }
-        CursorRing { visible: page.focused === copiesToggle; baseRadius: Style.cornerRadius * 0.7; foreground: page.root.fg; accent: page.root.accent }
+        CursorRing { visible: page.focused === copiesToggle; foreground: page.root.fg; accent: page.root.accent }
         Text {
           id: chevron
-          x: Style.space(10)
+          x: Commons.Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: String.fromCodePoint(page.copiesOpen ? 0xF0140 : 0xF0142)
@@ -388,7 +272,7 @@ Column {
         }
         Text {
           id: copiesName
-          x: Style.space(34)
+          x: Commons.Style.space(34)
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: page.strings.tn("home.copies.count", page.profiles.copies.length, "%1 copies").replace("%1", page.profiles.copies.length)
@@ -398,8 +282,8 @@ Column {
           font.weight: Font.DemiBold
         }
         Text {
-          x: Math.max(Style.space(124), copiesName.x + copiesName.width + Style.space(12))
-          width: parent.width - x - Style.space(4)
+          x: Math.max(Commons.Style.space(124), copiesName.x + copiesName.width + Commons.Style.space(12))
+          width: parent.width - x - Commons.Style.space(4)
           anchors.baseline: copiesName.baseline
           elide: Text.ElideRight
           textFormat: Text.PlainText
@@ -414,16 +298,16 @@ Column {
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           onClicked: page.copiesOpen = !page.copiesOpen
-          Ui.PanelToolTip {
-            visible: toggleMouse.containsMouse
+          LazyTip {
+            shown: toggleMouse.containsMouse
             delay: 400
             text: page.strings.t("home.copies.tip", "Copies the panel made when you edited a built-in profile")
-            width: Math.min(implicitWidth, Style.space(320))
+            maxWidth: Commons.Style.space(320)
           }
         }
       }
 
-      ActionButton {
+      TuneButton {
         id: cleanUp
         readonly property int n: page.profiles.duplicates.length
         readonly property bool keyEnabled: visible

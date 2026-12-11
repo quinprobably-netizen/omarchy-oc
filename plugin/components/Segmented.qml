@@ -1,8 +1,8 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // A pick-one strip, one look everywhere (the CPU and GPU pages', the
 // Safety revert window's, the Test page's "Run for"): an outlined strip (a
@@ -21,27 +21,27 @@ Rectangle {
 
   property var options: []
   property string value: ""
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
   // Words and units in the sans, figures in the mono (`figureFamily`).
   property string fontFamily: Tokens.SANS_FAMILY
-  property real fontSize: Style.font.caption
+  property real fontSize: Commons.Style.font.caption
   property bool hasCursor: false
   // Off by default: when on, an option object with `warn: true` gets a
   // small ring in `urgent` after its label (a risky profile never kept,
   // as the Overview chips mark it).
   property bool warnMarks: false
-  property color urgent: Commons.Color.urgent
+  property color urgent: Phos.fault
   // One look for every pick-one strip: `stripHeight` is the panel's
-  // secondary control height (Style.space(28), the outlined buttons'), and
+  // secondary control height (Commons.Style.space(28), the outlined buttons'), and
   // a label's figures draw in `figureFamily` (the bar's mono) with its words
   // and units in `fontFamily` (the sans): "20 s", "2 min", "1 h". A
   // `stripHeight` of 0 or less means the same default height (a wrapper
   // passing its own unset 0 through still gets it); `figureFamily: ""`
   // draws each label whole in `fontFamily`.
-  property real stripHeight: Style.space(Tokens.BUTTON_HEIGHT)
-  property string figureFamily: Style.font.family
-  readonly property real shownHeight: stripHeight > 0 ? stripHeight : Style.space(Tokens.BUTTON_HEIGHT)
+  property real stripHeight: Commons.Style.space(Tokens.BUTTON_HEIGHT)
+  property string figureFamily: Commons.Style.font.family
+  readonly property real shownHeight: stripHeight > 0 ? stripHeight : Commons.Style.space(Tokens.BUTTON_HEIGHT)
   // Every strip draws the one look above; kept so callers that still set
   // it (the CPU and GPU pages) need no change. It changes nothing.
   property bool outlined: true
@@ -62,7 +62,7 @@ Rectangle {
   }
 
   readonly property color dim: Qt.darker(foreground, 1.4)
-  readonly property int pad: Style.space(2)
+  readonly property int pad: Commons.Style.space(2)
   FontMetrics { id: figureMetrics; font.family: seg.figureFamily !== "" ? seg.figureFamily : seg.fontFamily; font.pixelSize: seg.fontSize }
   FontMetrics { id: wordMetrics; font.family: seg.fontFamily; font.pixelSize: seg.fontSize }
   readonly property real partsAscent: Math.max(figureMetrics.ascent, wordMetrics.ascent)
@@ -77,13 +77,12 @@ Rectangle {
 
   implicitWidth: row.implicitWidth + pad * 2
   implicitHeight: row.implicitHeight + pad * 2
-  radius: Style.cornerRadius
   color: "transparent"
   border.width: 1
   border.color: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.LINE_ALPHA * 1.6)
   opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
-  CursorRing { visible: seg.hasCursor; baseRadius: seg.radius; foreground: seg.foreground; accent: seg.accent }
+  CursorRing { visible: seg.hasCursor; foreground: seg.foreground; accent: seg.accent }
 
   Row {
     id: row
@@ -104,22 +103,21 @@ Rectangle {
         // ring after its label, the Overview chips' never-kept mark.
         readonly property bool warned: seg.warnMarks && !!modelData && typeof modelData === "object" && modelData.warn === true
 
-        implicitWidth: labelRow.implicitWidth + Style.space(16)
+        implicitWidth: labelRow.implicitWidth + Commons.Style.space(16)
         implicitHeight: seg.shownHeight - 2 * seg.pad
-        radius: seg.radius > 0 ? Math.max(2, seg.radius - seg.pad) : 0
         // The chosen one an accent-filled chip; a hovered one the hover fill.
         color: on ? Qt.rgba(seg.accent.r, seg.accent.g, seg.accent.b, 0.16)
           : mouse.containsMouse ? Qt.rgba(seg.foreground.r, seg.foreground.g, seg.foreground.b, Tokens.HOVER_FILL)
           : "transparent"
 
-        Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+        Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
         scale: mouse.pressed ? Tokens.PRESS_SCALE : 1
-        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
 
         Row {
           id: labelRow
           anchors.centerIn: parent
-          spacing: Style.space(4)
+          spacing: Commons.Style.space(4)
 
           Text {
             id: label
@@ -137,7 +135,7 @@ Rectangle {
             id: partsRow
             visible: seg.figureFamily !== ""
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(3)
+            spacing: Commons.Style.space(3)
             Repeater {
               model: seg.figureFamily !== "" ? Tokens.parts(seg.labelOf(cell.modelData)) : []
               Text {
@@ -156,11 +154,10 @@ Rectangle {
           Rectangle {
             visible: cell.warned
             anchors.verticalCenter: parent.verticalCenter
-            width: Style.space(7)
+            width: Commons.Style.space(7)
             height: width
-            radius: width / 2
             color: "transparent"
-            border.width: Math.max(1, Style.space(1.5))
+            border.width: Math.max(1, Commons.Style.space(1.5))
             border.color: seg.urgent
           }
         }

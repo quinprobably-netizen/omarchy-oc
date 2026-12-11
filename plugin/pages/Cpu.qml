@@ -1,7 +1,5 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/focus.js" as Focus
@@ -57,7 +55,7 @@ Column {
   readonly property string fontFamily: root.fontFamily
   readonly property string sans: root.sansFamily
   readonly property int small: root.typeSmall
-  readonly property int noteSize: Math.max(Style.font.caption, root.typeSmall - 1)
+  readonly property int noteSize: Math.max(Commons.Style.font.caption, root.typeSmall - 1)
 
   readonly property var knobs: st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
   readonly property var profile: Model.profileEntry(st, root.active)
@@ -85,7 +83,7 @@ Column {
   readonly property var readoutWords: ({
     stock: strings.t("cpu.readout.stock"), spec: strings.t("cpu.readout.spec"), was: strings.t("cpu.readout.was"),
     held: strings.t("cpu.readout.held"), heldOwn: strings.t("cpu.readout.held_own"),
-    firmwareMax: strings.t("cpu.readout.firmware_max") })
+    firmwareMax: strings.t("cpu.readout.firmware_max"), table: strings.t("cpu.readout.table") })
   // The sliders' value column: every row's figure right-aligned in the
   // widest figure, the column as wide as the widest row needs (each row's
   // own tail or the "(stock N)" an edit would bring), so the tracks run up
@@ -99,7 +97,7 @@ Column {
   readonly property real readoutWidth: {
     var w = 0
     for (var i = 0; i < sliderItems.length; i++) if (sliderItems[i]) w = Math.max(w, sliderItems[i].restNeed)
-    return Math.max(Style.space(90), Math.ceil(figureColumn + w))
+    return Math.max(Commons.Style.space(90), Math.ceil(figureColumn + w))
   }
   function wasTail(word, value) { return readoutWords.was.arg(word).arg(Model.fmt(value, 0)) }
   // What a staged change does, said on its section's line (lib/cpu.js
@@ -159,7 +157,7 @@ Column {
       var s = stripRepeater.itemAt(i)
       if (s) w = Math.max(w, s.readoutNeed)
     }
-    return Math.max(Style.space(120), Math.ceil(w) + Style.space(12))
+    return Math.max(Commons.Style.space(120), Math.ceil(w) + Commons.Style.space(12))
   }
   // The sample being read (hover or the keyboard), −1 for now.
   property int chartCursor: -1
@@ -290,7 +288,7 @@ Column {
   readonly property real topInView: page.parent ? page.parent.y : 0
   // The key legend Panel.qml pins over the foot while a keyboard cursor
   // is in use: the slot moves up out of its way.
-  readonly property real legendRoom: root.textEditing || cursor >= 0 || root.barCursor >= 0 || root.cursorActive ? Style.space(18) : 0
+  readonly property real legendRoom: root.textEditing || cursor >= 0 || root.barCursor >= 0 || root.cursorActive ? Commons.Style.space(18) : 0
 
   spacing: 0
 
@@ -347,7 +345,7 @@ Column {
     implicitHeight: disRow.implicitHeight
     Row {
       id: disRow
-      spacing: Style.space(4)
+      spacing: Commons.Style.space(4)
       Text {
         textFormat: Text.PlainText
         text: dis.text
@@ -370,16 +368,16 @@ Column {
     MouseArea {
       id: disMouse
       anchors.fill: parent
-      anchors.margins: -Style.space(4)
+      anchors.margins: -Commons.Style.space(4)
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: dis.toggled()
     }
-    Ui.PanelToolTip {
-      visible: disMouse.containsMouse && dis.tip !== ""
+    LazyTip {
+      shown: disMouse.containsMouse && dis.tip !== ""
       delay: 500
       text: dis.tip
-      width: Math.min(implicitWidth, Style.space(320))
+      maxWidth: Commons.Style.space(320)
     }
   }
 
@@ -415,16 +413,15 @@ Column {
     property bool markFail: false
     property string tip: ""
     readonly property bool picked: page.coPick === key
-    implicitHeight: Style.space(30)
-    radius: Style.cornerRadius - 2
+    implicitHeight: Commons.Style.space(30)
     color: picked ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.14)
       : cellMouse.containsMouse ? page.root.restFill : "transparent"
     border.width: 1
     border.color: failed ? page.urgent : picked || changed || staged ? page.accent : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, Tokens.LINE_ALPHA * 1.6)
     Row {
-      x: Style.space(6)
+      x: Commons.Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
+      spacing: Commons.Style.space(2)
       Text {
         textFormat: Text.PlainText
         text: cell.name
@@ -443,7 +440,7 @@ Column {
     }
     Text {
       anchors.right: parent.right
-      anchors.rightMargin: Style.space(7)
+      anchors.rightMargin: Commons.Style.space(7)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       // "±0" at stock, sitting back as the stepper's does; any other
@@ -462,11 +459,11 @@ Column {
       cursorShape: Qt.PointingHandCursor
       onClicked: page.coPick = cell.picked ? "" : cell.key
     }
-    Ui.PanelToolTip {
-      visible: cellMouse.containsMouse && cell.tip !== ""
+    LazyTip {
+      shown: cellMouse.containsMouse && cell.tip !== ""
       delay: 500
       text: cell.tip
-      width: Math.min(implicitWidth, Style.space(320))
+      maxWidth: Commons.Style.space(320)
     }
   }
 
@@ -485,7 +482,7 @@ Column {
       title: page.strings.t("page.cpu")
       caption: !page.st ? page.strings.t("overview.offline") : ""
     }
-    Item { visible: noteStrip.visible; width: 1; height: Style.space(4) }
+    Item { visible: noteStrip.visible; width: 1; height: Commons.Style.space(4) }
     EditStrip {
       id: noteStrip
       root: page.root
@@ -494,7 +491,7 @@ Column {
       lead: CpuLib.modelName(page.st)
     }
 
-    Item { visible: page.alive; width: 1; height: Style.space(8) }
+    Item { visible: page.alive; width: 1; height: Commons.Style.space(8) }
 
     // ---- the live chart ----
     Item {
@@ -545,9 +542,9 @@ Column {
         // right. (The readouts name each line: no swatch legend.)
         Item {
           width: parent.width
-          implicitHeight: Style.space(16)
+          implicitHeight: Commons.Style.space(16)
           SegCaption {
-            x: Style.space(56)
+            x: Commons.Style.space(56)
             anchors.verticalCenter: parent.verticalCenter
             visible: text !== ""
             text: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.chart.window").arg(Model.historySpan(page.st)) : ""
@@ -560,11 +557,11 @@ Column {
             parts: Tokens.parts(Model.cpuLiveHeading(page.st).vcore)
             wordColor: page.root.dim2
             HoverHandler { id: vcoreHover }
-            Ui.PanelToolTip {
-              visible: vcoreHover.hovered && Model.cpuLiveHeading(page.st).vcoreTip !== ""
+            LazyTip {
+              shown: vcoreHover.hovered && Model.cpuLiveHeading(page.st).vcoreTip !== ""
               delay: 400
               text: Model.cpuLiveHeading(page.st).vcoreTip
-              width: Math.min(implicitWidth, Style.space(320))
+              maxWidth: Commons.Style.space(320)
             }
           }
         }
@@ -588,16 +585,23 @@ Column {
         onToggled: page.stateExtraOpen = !page.stateExtraOpen
       }
     }
-    Row {
+    // A Flow: at the panel's width boost (or the rarer ones) can wrap to
+    // a line of their own rather than run past the edge.
+    Flow {
       visible: page.alive
-      spacing: Style.space(14)
+      width: parent.width
+      spacing: Commons.Style.space(14)
       Column {
-        spacing: Style.space(3)
-        SegCaption { text: page.strings.t("cpu.state.mode") }
+        spacing: Commons.Style.space(3)
+        Row {
+          spacing: Commons.Style.space(6)
+          SegCaption { text: page.strings.t("cpu.state.mode") }
+          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.pstate_mode") !== "" ? page.strings.t("cpu.limit.failed") : "" }
+        }
         Segmented {
           id: modeSeg
           outlined: true
-          stripHeight: Style.space(24)
+          stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === modeSeg
           options: page.tokenOptions(page.knobs ? page.knobs.pstate_modes : [])
           value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
@@ -608,16 +612,16 @@ Column {
       }
       Column {
         visible: page.policy.showGovernor
-        spacing: Style.space(3)
+        spacing: Commons.Style.space(3)
         Row {
-          spacing: Style.space(6)
+          spacing: Commons.Style.space(6)
           SegCaption { text: page.strings.t("cpu.state.governor") }
           SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.governor") !== "" ? page.strings.t("cpu.limit.failed") : "" }
         }
         Segmented {
           id: governorSeg
           outlined: true
-          stripHeight: Style.space(24)
+          stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === governorSeg
           options: page.tokenOptions(page.knobs ? page.knobs.governors : [])
           value: page.knobs ? String(page.knobs.governor || "") : ""
@@ -627,12 +631,16 @@ Column {
         }
       }
       Column {
-        spacing: Style.space(3)
-        SegCaption { text: page.strings.t("cpu.state.boost") }
+        spacing: Commons.Style.space(3)
+        Row {
+          spacing: Commons.Style.space(6)
+          SegCaption { text: page.strings.t("cpu.state.boost") }
+          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.boost") !== "" ? page.strings.t("cpu.limit.failed") : "" }
+        }
         Segmented {
           id: boostSeg
           outlined: true
-          stripHeight: Style.space(24)
+          stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === boostSeg
           options: page.onOff
           value: page.knobs ? (page.knobs.boost ? "on" : "off") : ""
@@ -644,15 +652,16 @@ Column {
     }
     // The rarer ones: EPP (while the governor leaves it free), SMT and the
     // deepest C-state with its share of the last window ("C3 82 %").
-    Item { visible: page.alive && page.stateExtraShown; width: 1; height: Style.space(6) }
-    Row {
+    Item { visible: page.alive && page.stateExtraShown; width: 1; height: Commons.Style.space(6) }
+    Flow {
       visible: page.alive && page.stateExtraShown
-      spacing: Style.space(14)
+      width: parent.width
+      spacing: Commons.Style.space(14)
       Column {
         visible: page.eppShown
-        spacing: Style.space(3)
+        spacing: Commons.Style.space(3)
         Row {
-          spacing: Style.space(6)
+          spacing: Commons.Style.space(6)
           SegCaption { text: page.strings.t("cpu.state.epp") }
           SegCaption {
             readonly property bool failed: page.rowError("cpu.epp") !== ""
@@ -664,7 +673,7 @@ Column {
         Segmented {
           id: eppSeg
           outlined: true
-          stripHeight: Style.space(24)
+          stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === eppSeg
           options: Model.EPP_OPTIONS
           value: page.knobs ? String(page.knobs.epp || "") : ""
@@ -675,12 +684,16 @@ Column {
       }
       Column {
         visible: page.smtShown
-        spacing: Style.space(3)
-        SegCaption { text: page.strings.t("cpu.state.smt") }
+        spacing: Commons.Style.space(3)
+        Row {
+          spacing: Commons.Style.space(6)
+          SegCaption { text: page.strings.t("cpu.state.smt") }
+          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.smt") !== "" ? page.strings.t("cpu.limit.failed") : "" }
+        }
         Segmented {
           id: smtSeg
           outlined: true
-          stripHeight: Style.space(24)
+          stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === smtSeg
           options: page.onOff
           value: page.knobs ? (page.knobs.smt_active === true || page.knobs.smt === "on" ? "on" : "off") : ""
@@ -691,25 +704,26 @@ Column {
       }
       Column {
         visible: page.idleShown
-        spacing: Style.space(3)
+        spacing: Commons.Style.space(3)
         Row {
-          spacing: Style.space(6)
+          spacing: Commons.Style.space(6)
           SegCaption { text: page.strings.t("cpu.state.cstates") }
+          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.idle_max") !== "" ? page.strings.t("cpu.limit.failed") : "" }
           SegCaption {
             text: page.idleView.text
             HoverHandler { id: idleHover }
-            Ui.PanelToolTip {
-              visible: idleHover.hovered && page.idleView.tip !== ""
+            LazyTip {
+              shown: idleHover.hovered && page.idleView.tip !== ""
               delay: 400
               text: page.idleView.tip
-              width: Math.min(implicitWidth, Style.space(320))
+              maxWidth: Commons.Style.space(320)
             }
           }
         }
         Segmented {
           id: cstateSeg
           outlined: true
-          stripHeight: Style.space(24)
+          stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === cstateSeg
           options: page.cstateOptions
           value: Model.idleMax(page.knobs) || "all"
@@ -877,7 +891,7 @@ Column {
       hintHot: Model.stagedHas(page.stagedChanges, "smu.co_all") || page.tiles.some(function(t) { return t.staged })
       info: [page.strings.t("cpu.co.info"), page.bestCores.length > 0 ? page.strings.t("cpu.co.best") : ""].filter(function(s) { return s !== "" }).join(" ")
     }
-    Item { visible: page.alive; width: 1; height: Style.space(2) }
+    Item { visible: page.alive; width: 1; height: Commons.Style.space(2) }
     // The cells as one keyboard stop: ←/→ pick the previous/next (All,
     // then Zen 4, then Zen 4c; the stepper under the grid sets it), Enter
     // picks the first or lets go.
@@ -898,8 +912,8 @@ Column {
       CursorRing { visible: page.focused === coreBox; foreground: page.fg; accent: page.accent }
 
       readonly property var groups: Model.coreGroups(page.tiles, page.hasDense)
-      readonly property real gap: Style.space(12)
-      readonly property real cellGap: Style.space(6)
+      readonly property real gap: Commons.Style.space(12)
+      readonly property real cellGap: Commons.Style.space(6)
       readonly property int cells: page.tiles.length + 1
       readonly property real cellWidth: Math.floor((width - gap * groups.length - cellGap * Math.max(0, cells - 1 - groups.length)) / Math.max(1, cells))
 
@@ -907,7 +921,7 @@ Column {
         id: coRow
         spacing: coreBox.gap
         Column {
-          spacing: Style.space(3)
+          spacing: Commons.Style.space(3)
           SegCaption { text: page.strings.t("cpu.co.tier.all") }
           CoCell {
             width: coreBox.cellWidth
@@ -924,7 +938,7 @@ Column {
           Column {
             id: tier
             required property var modelData
-            spacing: Style.space(3)
+            spacing: Commons.Style.space(3)
             SegCaption {
               text: tier.modelData.tier === "fast" ? page.strings.t("cpu.co.tier.fast")
                 : tier.modelData.tier === "dense" ? page.strings.t("cpu.co.tier.dense") : page.strings.t("cpu.co.per_core").arg("").trim()
@@ -954,10 +968,10 @@ Column {
     }
     // The picked cell's offset: "C3 offset [− −5 +] reset", and what is
     // known about it (a refused write, a per-core result, past the BIOS).
-    Item { visible: page.alive && page.coPick !== ""; width: 1; height: Style.space(6) }
+    Item { visible: page.alive && page.coPick !== ""; width: 1; height: Commons.Style.space(6) }
     Row {
       visible: page.alive && page.coPick !== ""
-      spacing: Style.space(8)
+      spacing: Commons.Style.space(8)
       Text {
         anchors.verticalCenter: parent.verticalCenter
         width: page.root.labelWidth
@@ -999,7 +1013,7 @@ Column {
     }
     // The profile's all-core result (one per profile), only when there is
     // one; staged edits run ahead of it.
-    Item { visible: gridLine.visible; width: 1; height: Style.space(4) }
+    Item { visible: gridLine.visible; width: 1; height: Commons.Style.space(4) }
     Caption {
       id: gridLine
       visible: page.alive && page.tiles.length > 0 && page.testLine.state !== ""
@@ -1010,14 +1024,14 @@ Column {
           + (Model.stagedSmu(page.stagedChanges) ? " · " + page.strings.t("cpu.test.staged") : "")
       color: page.testLine.state === "fail" ? page.urgent : page.dim
     }
-    Item { visible: page.alive; width: 1; height: Style.space(4) }
+    Item { visible: page.alive; width: 1; height: Commons.Style.space(4) }
     // The Test page's doors (a sub-page: "‹ CPU" comes back here): the
     // per-core test, and the Curve Optimizer search with its state while
     // one runs ("Searching · core 3 at −20").
     Row {
       visible: page.alive
       width: parent.width
-      spacing: Style.space(16)
+      spacing: Commons.Style.space(16)
       DoorRow {
         id: testRow
         root: page.root
@@ -1044,7 +1058,7 @@ Column {
   // ---- the bottom slot: the last event, or the Apply bar ----
   Item {
     width: 1
-    height: Math.max(Style.space(12), page.viewHeight - page.topInView - body.height - slot.height - Style.space(2) - page.legendRoom)
+    height: Math.max(Commons.Style.space(12), page.viewHeight - page.topInView - body.height - slot.height - Commons.Style.space(2) - page.legendRoom)
   }
   StageBar {
     id: slot

@@ -1,22 +1,22 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls
-import qs.Commons
 import qs.Commons as Commons
+import "../lib/qathode"
 
 // One built-in profile on Home's strip (Model.homeProfiles' `builtins`):
 // its name, with the overclock mark on one that changes voltage or power
 // limits. A click applies it; what it does is its tooltip.
 //
-//   ┌──────────┐
-//   │  Max 󱐋   │
-//   └──────────┘
+//    Stock    ┌─────┐   Perf    Max 󱐋
+//             │ Eco │
+//             └─────┘
 //
-//   active   the running profile: accent fill and outline; a click does
-//            nothing
+//   rest     the name in ink, no box; hover draws the box in track
+//   active   the running profile: the name in phosphor in a phosphor box;
+//            a click does nothing
 //   armed    waiting for the second click of a two-click apply (it sets
-//            limits that stay until reboot): an urgent outline, and
-//            `armedNote` in place of the name
+//            limits that stay until reboot): a fault box, and `armedNote`
+//            in place of the name
 Rectangle {
   id: cell
 
@@ -34,32 +34,26 @@ Rectangle {
   readonly property bool hot: mouse.containsMouse && !active
   readonly property bool showArmed: armed && armedNote !== ""
 
-  implicitHeight: Style.space(34)
-  radius: Style.cornerRadius * 0.7
-  color: active ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
-    : hot ? root.hoverFill : root.restFill
-  border.width: active || armed ? 1 : 0
-  border.color: armed ? Qt.rgba(root.urgent.r, root.urgent.g, root.urgent.b, 0.85)
-    : Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55)
-  scale: mouse.pressed && !active ? root.pressScale : 1
-  Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+  implicitHeight: Commons.Style.space(34)
+  color: "transparent"
+  border.width: active || armed || hot ? 1 : 0
+  border.color: armed ? Phos.fault : active ? Phos.phosphor : Phos.track
 
-  CursorRing { visible: cell.hasCursor; baseRadius: cell.radius; foreground: cell.root.fg; accent: cell.root.accent }
+  CursorRing { visible: cell.hasCursor; foreground: cell.root.fg; accent: cell.root.accent }
 
   Row {
     visible: !cell.showArmed
     anchors.centerIn: parent
-    spacing: Style.space(4)
+    spacing: Commons.Style.space(4)
     Text {
       id: nameText
-      width: Math.min(implicitWidth, cell.width - Style.space(8) - (mark.visible ? mark.width + Style.space(4) : 0))
+      width: Math.min(implicitWidth, cell.width - Commons.Style.space(8) - (mark.visible ? mark.width + Commons.Style.space(4) : 0))
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: cell.label
-      color: cell.root.fg
+      color: cell.active ? Phos.phosphor : Phos.ink
       font.family: cell.root.sansFamily
       font.pixelSize: cell.root.typeBody
-      font.weight: Font.DemiBold
     }
     Text {
       id: mark
@@ -76,7 +70,7 @@ Rectangle {
   Text {
     visible: cell.showArmed
     anchors.centerIn: parent
-    width: Math.min(implicitWidth, cell.width - Style.space(8))
+    width: Math.min(implicitWidth, cell.width - Commons.Style.space(8))
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: cell.armedNote
@@ -91,11 +85,11 @@ Rectangle {
     hoverEnabled: true
     cursorShape: cell.active ? Qt.ArrowCursor : Qt.PointingHandCursor
     onClicked: cell.clicked()
-    Ui.PanelToolTip {
-      visible: cell.tooltipText !== "" && (mouse.containsMouse || cell.hasCursor)
+    LazyTip {
+      shown: cell.tooltipText !== "" && (mouse.containsMouse || cell.hasCursor)
       delay: 400
       text: cell.tooltipText
-      width: Math.min(implicitWidth, Style.space(320))
+      maxWidth: Commons.Style.space(320)
     }
   }
 }

@@ -1,5 +1,5 @@
 import QtQuick
-import qs.Commons
+import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
 // A door to another page, one line between hairlines (Home's door line):
@@ -28,7 +28,7 @@ Item {
   function keyActivate() { opened() }
 
   width: parent ? parent.width : 0
-  implicitHeight: Style.space(compact ? 28 : 44)
+  implicitHeight: Commons.Style.space(compact ? 28 : 44)
 
   Rectangle {
     visible: doorMouse.containsMouse
@@ -36,22 +36,21 @@ Item {
     y: 1
     width: parent.width + 2 * door.root.wellBleed
     height: parent.height - 1
-    radius: Style.cornerRadius
     color: door.root.restFill
   }
   Rectangle { visible: door.divider; width: parent.width; height: 1; color: door.root.lineColor }
   Item {
-    x: -door.root.wellBleed + Style.space(3)
-    y: Style.space(4)
-    width: parent.width + 2 * door.root.wellBleed - 2 * Style.space(3)
-    height: parent.height - Style.space(8)
-    CursorRing { visible: door.hasCursor; baseRadius: Style.cornerRadius; foreground: door.root.fg; accent: door.root.accent }
+    x: -door.root.wellBleed + Commons.Style.space(3)
+    y: Commons.Style.space(4)
+    width: parent.width + 2 * door.root.wellBleed - 2 * Commons.Style.space(3)
+    height: parent.height - Commons.Style.space(8)
+    CursorRing { visible: door.hasCursor; foreground: door.root.fg; accent: door.root.accent }
   }
   Text {
     id: doorName
     anchors.left: parent.left
     anchors.verticalCenter: parent.verticalCenter
-    width: Math.min(implicitWidth, parent.width - doorChevron.width - Style.space(16))
+    width: Math.min(implicitWidth, parent.width - doorChevron.width - Commons.Style.space(16))
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: door.name
@@ -61,11 +60,11 @@ Item {
   }
   Segments {
     anchors.right: doorChevron.left
-    anchors.rightMargin: Style.space(10)
+    anchors.rightMargin: Commons.Style.space(10)
     anchors.baseline: doorName.baseline
     root: door.root
     size: door.root.typeSmall
-    maxWidth: Math.max(0, door.width - doorName.width - doorChevron.width - Style.space(36))
+    maxWidth: Math.max(0, door.width - doorName.width - doorChevron.width - Commons.Style.space(36))
     parts: Tokens.parts(door.summary)
     wordColor: door.hot ? door.root.fg : door.root.dim
   }

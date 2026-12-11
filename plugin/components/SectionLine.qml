@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
+import qs.Commons as Commons
 
 // A section's line on the CPU and GPU pages, over its always-open
 // controls: the name (sans, body size, DemiBold, fg) on the left, what an
@@ -22,10 +21,17 @@ Item {
   property string info: ""
   property bool hairline: true
   default property alias extra: extraRow.data
+  readonly property Item hintItem: hintParts.length > 0 ? hintSegments : hintText
 
   width: parent ? parent.width : 0
-  readonly property real lineGap: hairline ? Style.space(11) : 0
-  implicitHeight: lineGap + Style.space(22)
+  readonly property real lineGap: hairline ? Commons.Style.space(11) : 0
+  readonly property real headHeight: Commons.Style.space(22)
+  // The hint sits at the right of the title row while it fits beside the
+  // title and the extras; else it takes its own line under them, whole
+  // (it can carry what Apply leads to, never cut).
+  readonly property real hintRoom: width - extraRow.x - extraRow.width - Commons.Style.space(10)
+  readonly property bool hintBeside: hintItem.implicitWidth <= hintRoom
+  implicitHeight: lineGap + headHeight + (hintItem.visible && !hintBeside ? hintItem.implicitHeight : 0)
 
   Rectangle {
     visible: sec.hairline
@@ -38,7 +44,7 @@ Item {
   Item {
     y: sec.lineGap
     width: parent.width
-    height: Style.space(22)
+    height: sec.headHeight
 
     Text {
       id: secTitle
@@ -50,35 +56,39 @@ Item {
       font.pixelSize: sec.root.typeBody
       font.weight: Font.DemiBold
       HoverHandler { id: secHover; enabled: sec.info !== "" }
-      Ui.PanelToolTip {
-        visible: secHover.hovered && sec.info !== ""
+      LazyTip {
+        shown: secHover.hovered && sec.info !== ""
         delay: 500
         text: sec.info
-        width: Math.min(implicitWidth, Style.space(320))
+        maxWidth: Commons.Style.space(320)
       }
     }
     Row {
       id: extraRow
       anchors.left: secTitle.right
-      anchors.leftMargin: Style.space(10)
+      anchors.leftMargin: Commons.Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
     }
     Text {
-      visible: sec.hintParts.length === 0
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
+      id: hintText
+      visible: sec.hintParts.length === 0 && sec.hint !== ""
+      x: sec.hintBeside ? parent.width - width : 0
+      y: sec.hintBeside ? (parent.height - height) / 2 : parent.height
+      width: sec.hintBeside ? implicitWidth : parent.width
+      wrapMode: Text.Wrap
       textFormat: Text.PlainText
       text: sec.hint
       color: sec.hintHot ? sec.root.accent : sec.root.dim2
       font.family: sec.root.sansFamily
-      font.pixelSize: Math.max(Style.font.caption, sec.root.typeSmall - 1)
+      font.pixelSize: Math.max(Commons.Style.font.caption, sec.root.typeSmall - 1)
     }
     Segments {
+      id: hintSegments
       visible: sec.hintParts.length > 0
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
+      x: sec.hintBeside ? parent.width - width : 0
+      y: sec.hintBeside ? (parent.height - height) / 2 : parent.height
       root: sec.root
-      size: Math.max(Style.font.caption, sec.root.typeSmall - 1)
+      size: Math.max(Commons.Style.font.caption, sec.root.typeSmall - 1)
       parts: sec.hintParts
       wordColor: sec.root.dim2
       numberColor: sec.root.dim

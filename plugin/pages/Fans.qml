@@ -1,12 +1,12 @@
 import QtQuick
-import QtQuick.Controls as Controls
-import qs.Commons
+import qs.Ui as Ui
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/fans.js" as Fans
 import "../lib/focus.js" as Focus
 import "../lib/cpu.js" as CpuLib
 import "../components"
+import "../lib/qathode"
 
 // Fans page (the A+B design): what the qqq.fans widget did, through
 // omarchy-ocd's `fans` proxy to omarchy-fand.
@@ -168,7 +168,7 @@ Column {
 
   property bool confirmCalibrate: false
 
-  spacing: Style.space(10)
+  spacing: Commons.Style.space(10)
 
   // ---- omarchy-fand status, through the proxy ----
 
@@ -402,45 +402,19 @@ Column {
     readonly property bool helpStop: true
     width: parent ? parent.width : 1
     height: 1
-    Controls.ToolTip {
-      visible: mark.keyOpen && mark.text !== ""
-      y: Style.space(6)
+    LazyTip {
+      shown: mark.keyOpen && mark.text !== ""
+      tipY: Commons.Style.space(6)
       delay: 0
-      width: Math.min(implicitWidth, Style.space(340))
-      contentItem: Text {
-        textFormat: Text.PlainText
-        text: mark.text
-        wrapMode: Text.WordWrap
-        color: Commons.Color.tooltip.text
-        font.family: page.sans
-        font.pixelSize: page.root.typeSmall
-      }
-      background: Rectangle {
-        color: Commons.Color.tooltip.background
-        border.width: 1
-        border.color: Commons.Color.tooltip.border
-      }
+      maxWidth: Commons.Style.space(340)
+      text: mark.text
     }
   }
 
   // A hover tooltip in the page's style (sans, small).
-  component Tip: Controls.ToolTip {
-    id: tipRoot
+  component Tip: LazyTip {
     delay: 400
-    width: Math.min(implicitWidth, Style.space(340))
-    contentItem: Text {
-      textFormat: Text.PlainText
-      text: tipRoot.text
-      wrapMode: Text.WordWrap
-      color: Commons.Color.tooltip.text
-      font.family: page.sans
-      font.pixelSize: page.root.typeSmall
-    }
-    background: Rectangle {
-      color: Commons.Color.tooltip.background
-      border.width: 1
-      border.color: Commons.Color.tooltip.border
-    }
+    maxWidth: Commons.Style.space(340)
   }
 
   // A visible "?" (dim, findable; fg on hover or while the keyboard holds
@@ -453,7 +427,7 @@ Column {
     property bool keyOpen: false
     readonly property bool isInfoTip: true
     visible: text !== ""
-    implicitWidth: glyphText.implicitWidth + Style.space(6)
+    implicitWidth: glyphText.implicitWidth + Commons.Style.space(6)
     implicitHeight: glyphText.implicitHeight
     Text {
       id: glyphText
@@ -465,14 +439,14 @@ Column {
       font.pixelSize: page.root.typeSmall
       font.weight: Font.DemiBold
     }
-    HoverHandler { id: glyphHover; margin: Style.space(4) }
+    HoverHandler { id: glyphHover; margin: Commons.Style.space(4) }
     // Under the glyph, over the chart it explains (above, it would cover
     // the fan picker and the tabs).
     Tip {
-      visible: (glyphHover.hovered || glyph.keyOpen) && glyph.text !== ""
+      shown: (glyphHover.hovered || glyph.keyOpen) && glyph.text !== ""
       delay: glyph.keyOpen ? 0 : 250
-      y: glyph.height + Style.space(8)
-      x: Math.round((glyph.width - width) / 2)
+      tipY: glyph.height + Commons.Style.space(8)
+      tipX: function(w) { return Math.round((glyph.width - w) / 2) }
       text: glyph.text
     }
   }
@@ -495,7 +469,7 @@ Column {
 
   // omarchy-fand away: the offline card's anatomy (the status poll is the
   // retry, every 2 s while the panel is open).
-  OfflineCard {
+  ServiceCard {
     id: fandCard
     visible: page.alive && page.polled && !page.fansAlive
     copyCursor: page.focused === fandCard
@@ -549,18 +523,16 @@ Column {
     Item {
       id: card
       width: parent.width
-      height: cardColumn.implicitHeight + Style.space(14)
+      height: cardColumn.implicitHeight + Commons.Style.space(14)
 
       Rectangle {
         anchors.fill: parent
         color: page.root.wellFill
-        radius: presetTabs.radius
-        topLeftRadius: presetTabs.firstSelected ? 0 : presetTabs.radius
       }
 
       Column {
         id: cardColumn
-        y: Style.space(10)
+        y: Commons.Style.space(10)
         width: parent.width
         spacing: 0
 
@@ -573,8 +545,8 @@ Column {
         Item {
           id: pickerBlock
           visible: page.columns.length > 0
-          x: Style.space(12)
-          width: parent.width - Style.space(24)
+          x: Commons.Style.space(12)
+          width: parent.width - Commons.Style.space(24)
           height: fanPicker.height
 
           HelpMark { text: page.strings.t("fans.fans.info") }
@@ -596,7 +568,6 @@ Column {
 
             CursorRing {
               visible: page.focused === fanPicker
-              baseRadius: Style.cornerRadius
               foreground: page.fg
               accent: page.accent
             }
@@ -604,7 +575,7 @@ Column {
             Row {
               id: pickerRow
               width: parent.width
-              spacing: Style.space(18)
+              spacing: Commons.Style.space(18)
 
               Repeater {
                 id: fanRepeater
@@ -620,27 +591,27 @@ Column {
                   readonly property bool hot: colMouse.containsMouse
                   readonly property bool lit: isPicked || hot
 
-                  width: Math.max(fanName.implicitWidth, fanReadout.implicitWidth, deaf ? Style.space(84) : 0)
-                  height: colStack.implicitHeight + Style.space(2)
+                  width: Math.max(fanName.implicitWidth, fanReadout.implicitWidth, deaf ? Commons.Style.space(84) : 0)
+                  height: colStack.implicitHeight + Commons.Style.space(2)
 
                   MouseArea {
                     id: colMouse
-                    x: -Style.space(4)
-                    width: parent.width + Style.space(8)
+                    x: -Commons.Style.space(4)
+                    width: parent.width + Commons.Style.space(8)
                     height: parent.height
                     hoverEnabled: true
                     cursorShape: fanCol.modelData.hasCurve ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: page.pickFan(fanCol.index)
                   }
                   Tip {
-                    visible: colMouse.containsMouse && text !== ""
+                    shown: colMouse.containsMouse
                     text: Fans.fanTip(fanCol.modelData)
                   }
 
                   Column {
                     id: colStack
                     width: parent.width
-                    spacing: Style.space(3)
+                    spacing: Commons.Style.space(3)
 
                     Text {
                       id: fanName
@@ -654,10 +625,9 @@ Column {
                       // (CurveTabs): the panel's one "this one" mark.
                       Rectangle {
                         visible: fanCol.isPicked
-                        y: parent.height + Style.space(1)
+                        y: parent.height + Commons.Style.space(1)
                         width: parent.width
                         height: presetTabs.markHeight
-                        radius: height / 2
                         color: page.accent
                       }
                     }
@@ -685,7 +655,7 @@ Column {
                     // Fans that ignored PWM: check again on demand
                     // (omarchy-fand also does this at every start, e.g.
                     // after a BIOS change).
-                    ActionButton {
+                    TuneButton {
                       visible: fanCol.deaf
                       primary: false
                       compact: true
@@ -726,7 +696,7 @@ Column {
           }
         }
 
-        Item { visible: page.tab !== null; width: 1; height: Style.space(14) }
+        Item { visible: page.tab !== null; width: 1; height: Commons.Style.space(14) }
 
         // "Speed % by CPU temperature ?": what the chart plots (said once
         // here: the y axis is fan speed %) and the curve's help behind the
@@ -735,15 +705,15 @@ Column {
         // by [CPU|GPU]".
         Item {
           visible: page.tab !== null
-          x: Style.space(12)
-          width: parent.width - Style.space(24)
-          height: Math.max(Style.space(24), curveSwitch.visible ? curveSwitch.implicitHeight : 0)
+          x: Commons.Style.space(12)
+          width: parent.width - Commons.Style.space(24)
+          height: Math.max(Commons.Style.space(24), curveSwitch.visible ? curveSwitch.implicitHeight : 0)
 
           Row {
             id: ownerRow
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(6)
+            spacing: Commons.Style.space(6)
             Text {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
@@ -765,7 +735,7 @@ Column {
               onChanged: function(v) { page.pickSensor(v) }
               HoverHandler { id: switchHover }
               Tip {
-                visible: switchHover.hovered && text !== ""
+                shown: switchHover.hovered
                 text: page.followsText !== "" ? page.followsText + "." : ""
               }
             }
@@ -779,14 +749,14 @@ Column {
 
         }
 
-        Item { visible: page.tab !== null; width: 1; height: Style.space(8) }
+        Item { visible: page.tab !== null; width: 1; height: Commons.Style.space(8) }
 
         CurveEditor {
           id: curveEditor
           visible: page.tab !== null
-          x: Style.space(4)
-          width: parent.width - Style.space(22)
-          height: Style.space(228)
+          x: Commons.Style.space(4)
+          width: parent.width - Commons.Style.space(22)
+          height: Commons.Style.space(228)
           // The "Points" stop: ←/→ select, Enter moves (°C, then %), and
           // the readout over the point says which keys do what.
           hasCursor: page.focused === curveEditor
@@ -807,7 +777,7 @@ Column {
           labelColor: page.dim
           fontFamily: page.fontFamily
           sansFamily: page.sans
-          handleFill: Qt.tint(Commons.Color.popups.background, page.root.wellFill)
+          handleFill: Qt.tint(Phos.surface, page.root.wellFill)
           editable: page.fansAlive && !page.calibrating
           onEdited: function(points) { page.saveCurve(points) }
         }
@@ -825,12 +795,12 @@ Column {
     property alias text: smoothWords.text
     default property alias control: smoothSlot.data
     width: parent ? parent.width : 0
-    implicitHeight: Style.space(44)
+    implicitHeight: Commons.Style.space(44)
     Text {
       id: smoothWords
       anchors.left: parent.left
       anchors.right: smoothSlot.left
-      anchors.rightMargin: Style.space(12)
+      anchors.rightMargin: Commons.Style.space(12)
       anchors.verticalCenter: parent.verticalCenter
       elide: Text.ElideRight
       textFormat: Text.PlainText
@@ -870,8 +840,8 @@ Column {
           readonly property real seconds: page.shownTuning ? Fans.smoothSeconds(page.shownTuning.ramp_up) : NaN
           hasCursor: page.focused === upStepper
           enabled: page.smoothEditable
-          valueWidth: Style.space(52)
-          stripHeight: Style.space(28)
+          valueWidth: Commons.Style.space(52)
+          stripHeight: Commons.Style.space(28)
           value: Fans.smoothIndex(seconds, "ramp_up")
           valueText: Fans.secondsText(seconds)
           from: 0
@@ -889,8 +859,8 @@ Column {
           readonly property real seconds: page.shownTuning ? Fans.smoothSeconds(page.shownTuning.ramp_down) : NaN
           hasCursor: page.focused === downStepper
           enabled: page.smoothEditable
-          valueWidth: Style.space(52)
-          stripHeight: Style.space(28)
+          valueWidth: Commons.Style.space(52)
+          stripHeight: Commons.Style.space(28)
           value: Fans.smoothIndex(seconds, "ramp_down")
           valueText: Fans.secondsText(seconds)
           from: 0
@@ -907,8 +877,8 @@ Column {
           id: holdStepper
           hasCursor: page.focused === holdStepper
           enabled: page.smoothEditable
-          valueWidth: Style.space(52)
-          stripHeight: Style.space(28)
+          valueWidth: Commons.Style.space(52)
+          stripHeight: Commons.Style.space(28)
           value: page.shownTuning ? Math.round(page.shownTuning.hysteresis) : 0
           valueText: value + " °C"
           from: Fans.TUNING_BOUNDS.hysteresis[0]
@@ -943,8 +913,8 @@ Column {
         id: sensorGrid
         width: parent.width
         columns: 2
-        columnSpacing: Style.space(24)
-        rowSpacing: Style.space(8)
+        columnSpacing: Commons.Style.space(24)
+        rowSpacing: Commons.Style.space(8)
         Repeater {
           model: page.sensorList
           Item {
@@ -964,7 +934,7 @@ Column {
             }
             Text {
               anchors.left: sensorName.right
-              anchors.leftMargin: Style.space(6)
+              anchors.leftMargin: Commons.Style.space(6)
               anchors.baseline: sensorValue.baseline
               visible: sensorCell.modelData.board
               textFormat: Text.PlainText
@@ -984,7 +954,7 @@ Column {
             }
             HoverHandler { id: sensorHover }
             Tip {
-              visible: sensorHover.hovered && text !== ""
+              shown: sensorHover.hovered && text !== ""
               text: sensorCell.modelData.tip || ""
             }
           }
@@ -997,7 +967,7 @@ Column {
   Item {
     visible: page.fansAlive
     width: parent.width
-    height: Style.space(48)
+    height: Commons.Style.space(48)
     // The hairline sits in the gap above (the Section draws none below it).
 
     Rectangle {
@@ -1012,7 +982,7 @@ Column {
       text: page.strings.t("fans.calibrate.tip") + ". " + page.strings.t("fans.bios.info")
     }
 
-    ActionButton {
+    TuneButton {
       id: calibrateButton
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter

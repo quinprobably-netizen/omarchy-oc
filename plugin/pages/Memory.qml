@@ -1,7 +1,5 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
 import qs.Commons as Commons
 import "../lib/memory.js" as Mem
 import "../lib/test.js" as T
@@ -100,11 +98,11 @@ Column {
   // Two columns: the slot, as wide as its widest name, then the part
   // (vendor and part number) in the rest, left aligned beside it.
   readonly property var columns: [
-    { key: "slot", label: strings.t("memory.dimm.slot"), width: Math.ceil(slotMetrics.width) + Style.space(16), right: false, mono: false },
+    { key: "slot", label: strings.t("memory.dimm.slot"), width: Math.ceil(slotMetrics.width) + Commons.Style.space(16), right: false, mono: false },
     { key: "part", label: strings.t("memory.dimm.part"), width: 0, right: false, mono: false }
   ]
   // The fixed column and the gap: the Part column takes exactly the rest.
-  readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width }, 0) + (columns.length - 1) * Style.space(6)
+  readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width }, 0) + (columns.length - 1) * Commons.Style.space(6)
 
   // The usage rows' one geometry: a name column, the track, a figure
   // column aligned on its slash — the used figures end at one x, the "/"
@@ -113,7 +111,7 @@ Column {
   // used part plus the slash plus the widest total (measured in the mono,
   // a little wider than Segments draws the units), so every track ends on
   // one edge too.
-  readonly property real usageNameWidth: Style.space(64)
+  readonly property real usageNameWidth: Commons.Style.space(64)
   function longest(key) {
     return page.usage.reduce(function(a, r) { return String(r[key] || "").length > a.length ? String(r[key]) : a }, "")
   }
@@ -135,7 +133,7 @@ Column {
     font.pixelSize: page.root.typeBody
     text: "/"
   }
-  readonly property real slashGap: Style.space(5)
+  readonly property real slashGap: Commons.Style.space(5)
   readonly property real usedColumn: Math.ceil(usedMetrics.width)
   readonly property real slashColumn: Math.ceil(slashMetrics.width) + 2 * slashGap
   readonly property real usageFigureWidth: usedColumn + slashColumn + Math.ceil(totalMetrics.width)
@@ -186,16 +184,14 @@ Column {
   // accent: the bar is how full, not a state).
   component Meter: Rectangle {
     property real frac: 0
-    height: Style.space(6)
-    radius: height / 2
+    height: Commons.Style.space(6)
     color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.1)
     Rectangle {
       anchors.left: parent.left
       height: parent.height
-      radius: parent.radius
       width: parent.width * Math.max(0, Math.min(1, parent.frac))
       color: page.dim
-      Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+      Behavior on width { NumberAnimation { duration: Commons.Style.duration(200); easing.type: Easing.OutCubic } }
     }
   }
 
@@ -207,7 +203,7 @@ Column {
     caption: page.st ? page.caption : page.strings.t("overview.offline")
   }
 
-  Item { width: 1; height: Style.space(18) }
+  Item { width: 1; height: Commons.Style.space(18) }
 
   // ---- usage: RAM, swap, VRAM ----
   // The name, the bar, the figure ("8.4 / 15.2 GiB"). Hovering a row says
@@ -219,14 +215,14 @@ Column {
       id: usageRow
       required property var modelData
       width: parent.width
-      implicitHeight: Style.space(36)
+      implicitHeight: Commons.Style.space(36)
 
       HoverHandler { id: usageHover }
-      Ui.PanelToolTip {
-        visible: usageHover.hovered && page.usageTip(modelData) !== ""
+      LazyTip {
+        shown: usageHover.hovered && page.usageTip(modelData) !== ""
         delay: 400
         text: page.usageTip(modelData)
-        width: Math.min(implicitWidth, Style.space(320))
+        maxWidth: Commons.Style.space(320)
       }
 
       Text {
@@ -241,7 +237,7 @@ Column {
       }
       Meter {
         x: page.usageNameWidth
-        width: Math.max(0, parent.width - page.usageNameWidth - page.usageFigureWidth - Style.space(14))
+        width: Math.max(0, parent.width - page.usageNameWidth - page.usageFigureWidth - Commons.Style.space(14))
         anchors.verticalCenter: parent.verticalCenter
         frac: usageRow.modelData.frac === null ? 0 : Number(usageRow.modelData.frac)
       }
@@ -283,7 +279,7 @@ Column {
     }
   }
 
-  Item { width: 1; height: Style.space(8) }
+  Item { width: 1; height: Commons.Style.space(8) }
 
   // ---- clocks and timings ----
   // status.mem.timings: the memory controller's registers, read once at
@@ -304,7 +300,7 @@ Column {
     summaryParts: page.timingSummary
     info: page.strings.t("memory.timings.info")
       + (page.timingRows && page.timingRows.unknown ? " " + page.strings.t("memory.timings.unknown") + "." : "")
-    contentSpacing: Style.space(6)
+    contentSpacing: Commons.Style.space(6)
 
     Repeater {
       model: page.timingRows ? ["clocks", "primary", "more"] : []
@@ -326,7 +322,7 @@ Column {
   Item {
     visible: page.alive
     width: parent.width
-    implicitHeight: Style.space(44)
+    implicitHeight: Commons.Style.space(44)
     Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
     Text {
       id: dimmsLabel
@@ -343,7 +339,7 @@ Column {
       root: page.root
       text: page.strings.t("memory.test.timings")
       anchors.left: dimmsLabel.right
-      anchors.leftMargin: Style.space(4)
+      anchors.leftMargin: Commons.Style.space(4)
       anchors.verticalCenter: dimmsLabel.verticalCenter
     }
     Text {
@@ -360,18 +356,18 @@ Column {
 
   Note {
     visible: page.alive && (page.info === null || page.dimms.length === 0)
-    bottomPadding: Style.space(10)
+    bottomPadding: Commons.Style.space(10)
     text: page.info === null && !page.infoFailed ? page.strings.t("memory.loading") : page.strings.t(page.dimmHint)
   }
 
   Column {
     visible: page.alive && page.dimms.length > 0
     width: parent.width
-    spacing: Style.space(6)
+    spacing: Commons.Style.space(6)
 
     Row {
       width: parent.width
-      spacing: Style.space(6)
+      spacing: Commons.Style.space(6)
       Repeater {
         model: page.columns
         Text {
@@ -395,7 +391,7 @@ Column {
         required property var modelData
         required property int index
         width: parent.width
-        spacing: Style.space(6)
+        spacing: Commons.Style.space(6)
         Repeater {
           model: page.columns
           // A cell: its text in fg (the slot name dim; figures in the
@@ -412,9 +408,9 @@ Column {
             // x its glyphs blur lighter than the cells beside it.
             Text {
               id: cellText
-              width: Math.ceil(Math.min(implicitWidth, parent.width - (tagText.visible ? tagText.implicitWidth + Style.space(4) : 0)))
+              width: Math.ceil(Math.min(implicitWidth, parent.width - (tagText.visible ? tagText.implicitWidth + Commons.Style.space(4) : 0)))
               x: cellItem.modelData.right
-                ? Math.floor(parent.width - width - (tagText.visible ? tagText.implicitWidth + Style.space(4) : 0)) : 0
+                ? Math.floor(parent.width - width - (tagText.visible ? tagText.implicitWidth + Commons.Style.space(4) : 0)) : 0
               horizontalAlignment: cellItem.modelData.right ? Text.AlignRight : Text.AlignLeft
               elide: Text.ElideRight
               textFormat: Text.PlainText
@@ -428,7 +424,7 @@ Column {
               id: tagText
               visible: cellItem.tag !== ""
               anchors.left: cellText.right
-              anchors.leftMargin: Style.space(4)
+              anchors.leftMargin: Commons.Style.space(4)
               anchors.baseline: cellText.baseline
               textFormat: Text.PlainText
               text: cellItem.tag
@@ -449,13 +445,13 @@ Column {
     Item {
       width: parent.width
       HoverHandler { id: memTestHover }
-      Ui.PanelToolTip {
-        visible: memTestHover.hovered && page.memTest.tip !== ""
+      LazyTip {
+        shown: memTestHover.hovered && page.memTest.tip !== ""
         delay: 400
         text: page.memTest.tip || ""
-        width: Math.min(implicitWidth, Style.space(320))
+        maxWidth: Commons.Style.space(320)
       }
-      implicitHeight: Math.max(memTestText.implicitHeight, memTestButton.implicitHeight) + Style.space(8)
+      implicitHeight: Math.max(memTestText.implicitHeight, memTestButton.implicitHeight) + Commons.Style.space(8)
       // The facts flow: when the line is too long for the room beside Test
       // it breaks between facts ("· re-test after BIOS changes" goes under),
       // never inside one.
@@ -463,7 +459,7 @@ Column {
         id: memTestText
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: parent.width - memTestButton.width - Style.space(16)
+        width: parent.width - memTestButton.width - Commons.Style.space(16)
         spacing: Math.max(2, Math.round(page.root.typeSmall * 0.33))
         readonly property var facts: String(page.memTest.text).split(" · ")
         Text {
@@ -487,7 +483,7 @@ Column {
           }
         }
       }
-      ActionButton {
+      TuneButton {
         id: memTestButton
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
@@ -514,11 +510,11 @@ Column {
   Item {
     visible: page.alive && page.spd.length > 0
     width: parent.width
-    implicitHeight: Style.space(44)
-    Rectangle { y: Style.space(10); width: parent.width; height: 1; color: page.root.lineColor }
+    implicitHeight: Commons.Style.space(44)
+    Rectangle { y: Commons.Style.space(10); width: parent.width; height: 1; color: page.root.lineColor }
     Text {
       anchors.bottom: parent.bottom
-      anchors.bottomMargin: Style.space(6)
+      anchors.bottomMargin: Commons.Style.space(6)
       textFormat: Text.PlainText
       text: page.strings.t("memory.spd")
       color: page.fg

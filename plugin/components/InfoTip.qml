@@ -1,7 +1,7 @@
 import QtQuick
-import QtQuick.Controls
-import qs.Commons
+import qs.Ui as Ui
 import qs.Commons as Commons
+import "../lib/qathode"
 
 // The one place help prose lives: a small "?" in dim (root.dim, not the
 // fainter dim2, so it is findable) that shows `text` on
@@ -20,7 +20,7 @@ Item {
   readonly property bool isInfoTip: true
 
   visible: text !== ""
-  implicitWidth: visible ? glyph.implicitWidth + Style.space(4) : 0
+  implicitWidth: visible ? glyph.implicitWidth + Commons.Style.space(4) : 0
   implicitHeight: glyph.implicitHeight
 
   Text {
@@ -30,34 +30,21 @@ Item {
     text: "?"
     color: area.containsMouse || tip.keyOpen ? tip.root.fg : tip.root.dim
     font.family: tip.root.fontFamily
-    font.pixelSize: Style.font.caption
+    font.pixelSize: Commons.Style.font.caption
     font.bold: true
   }
 
   MouseArea {
     id: area
     anchors.fill: parent
-    anchors.margins: -Style.space(4)
+    anchors.margins: -Commons.Style.space(4)
     hoverEnabled: true
     acceptedButtons: Qt.NoButton
   }
 
-  ToolTip {
-    visible: tip.visible && (area.containsMouse || tip.keyOpen)
+  LazyTip {
+    shown: tip.visible && (area.containsMouse || tip.keyOpen)
     delay: tip.keyOpen ? 0 : 250
-    contentItem: Text {
-      textFormat: Text.PlainText
-      text: tip.text
-      wrapMode: Text.WordWrap
-      width: Math.min(implicitWidth, Style.space(300))
-      color: Commons.Color.tooltip.text
-      font.family: tip.root.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
-    background: Rectangle {
-      color: Commons.Color.tooltip.background
-      border.width: 1
-      border.color: Commons.Color.tooltip.border
-    }
+    text: tip.text
   }
 }

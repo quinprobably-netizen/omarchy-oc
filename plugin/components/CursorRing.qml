@@ -1,22 +1,20 @@
 import QtQuick
-import qs.Commons
-import qs.Commons as Commons
+import "../lib/qathode"
 
-// The page's keyboard cursor (lib/focus.js): a 2 px ring a few pixels
-// outside its parent, in the kit's focus border colour (Style.focusBorderFor,
-// what a Ui Button's cursor uses). Bind `visible` to the control's
-// `hasCursor` and `baseRadius` to its corner radius.
+// The page's keyboard cursor (lib/focus.js): a square 1 px phosphor
+// outline a few pixels outside its parent. Bind `visible` to the
+// control's `hasCursor`. The old colour and radius properties are
+// accepted and ignored.
 Rectangle {
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property real baseRadius: Style.cornerRadius
-  readonly property real gap: Style.space(3)
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property real baseRadius: 0
+  readonly property real gap: 3
 
   visible: false
   anchors.fill: parent
   anchors.margins: -gap
-  radius: baseRadius > 0 ? baseRadius + gap : 0
   color: "transparent"
-  border.width: Math.max(2, Style.space(2))
-  border.color: Style.focusBorderFor(foreground, accent)
+  border.width: 1
+  border.color: Phos.phosphor
 }

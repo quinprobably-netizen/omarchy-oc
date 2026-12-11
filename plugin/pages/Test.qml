@@ -1,10 +1,7 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
 import Quickshell.Io
-import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
 import "../Model.js" as Model
 import "../lib/test.js" as T
 import "../lib/optimize.js" as Opt
@@ -13,6 +10,7 @@ import "../lib/gpu.js" as Gpu
 import "../lib/chart.js" as ChartLib
 import "../lib/tokens.js" as Tokens
 import "../components"
+import "../lib/qathode"
 
 // Test page (a sub-page: Home's profile "Test" action, CPU's "Test Curve
 // Optimizer per core" line; root.pageArgs.kind may pick the test, e.g.
@@ -338,33 +336,6 @@ Column {
     return parts.join(" · ")
   }
 
-  function ipcTargetPage() {
-    return page.root && typeof page.root.ipcPage === "function" ? page.root.ipcPage("test", page) : page
-  }
-
-  ShellIpc {
-    target: "qqq.oc.test"
-    // `minutes`: the whole run, or for cpu-per-core each core's phase.
-    function start(kind: string, minutes: string): string {
-      var p = page.ipcTargetPage()
-      if (!p) return "error: test page not open"
-      if (kind === "cpu-per-core") p.coreSeconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_CORE_SECONDS)
-      else p.seconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_SECONDS)
-      var err = p.start(kind)
-      return err !== "" ? "error: " + err : "ok"
-    }
-    function stop(): string {
-      var p = page.ipcTargetPage()
-      if (!p) return "error: test page not open"
-      var err = p.stop()
-      return err !== "" ? "error: " + err : "ok"
-    }
-    function set(): void {
-      var p = page.ipcTargetPage()
-      if (p) p.applySuggestion()
-    }
-  }
-
   spacing: 0
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
@@ -426,20 +397,20 @@ Column {
     implicitHeight: cellColumn.implicitHeight
     TextMetrics { id: noteMetrics; font.family: page.sans; font.pixelSize: page.root.typeSmall; text: cell.shown.note }
     HoverHandler { id: cellHover }
-    Ui.PanelToolTip {
-      visible: cellHover.hovered && cell.shown.tip !== ""
+    LazyTip {
+      shown: cellHover.hovered && cell.shown.tip !== ""
       delay: 400
       text: cell.shown.tip
-      width: Math.min(implicitWidth, Style.space(320))
+      maxWidth: Commons.Style.space(320)
     }
     Column {
       id: cellColumn
       anchors.verticalCenter: parent.verticalCenter
       width: parent.width
-      spacing: Style.space(1)
+      spacing: Commons.Style.space(1)
       Row {
         id: cellRow
-        spacing: Style.space(5)
+        spacing: Commons.Style.space(5)
         Text {
           id: glyphText
           visible: cell.shown.glyph !== ""
@@ -506,7 +477,7 @@ Column {
     valueLabel: page.running ? page.strings.t("test.elapsed") : ""
   }
 
-  Item { width: 1; height: Style.space(14) }
+  Item { width: 1; height: Commons.Style.space(14) }
 
   // ---- what to prove: the tabs of the run card ----
   // The panel's shared card tabs (components/CurveTabs.qml, as on Fans).
@@ -521,7 +492,6 @@ Column {
     options: page.tabOptions
     value: page.shownKind
     fill: page.root.wellFill
-    radius: Style.cornerRadius + 2
     onChanged: function(v) { page.pickedKind = v }
   }
 
@@ -552,15 +522,13 @@ Column {
     visible: page.alive && !page.isOpt
     width: parent.width
     implicitHeight: cardBody.implicitHeight + 2 * pad
-    readonly property real pad: Style.space(12)
-    readonly property real hpad: Style.space(14)
+    readonly property real pad: Commons.Style.space(12)
+    readonly property real hpad: Commons.Style.space(14)
 
     Rectangle {
       width: card.width
       height: card.height
-      radius: Style.cornerRadius + 2
       // Square under the first tab while it is the picked one.
-      topLeftRadius: page.shownKind === T.KINDS[0] ? 0 : Style.cornerRadius + 2
       color: page.root.wellFill
     }
 
@@ -569,13 +537,13 @@ Column {
       x: card.hpad
       y: card.pad
       width: card.width - 2 * card.hpad
-      spacing: Style.space(12)
+      spacing: Commons.Style.space(12)
 
       // ---- the run: live, or the one that just ended ----
       Column {
         visible: page.showRun
         width: parent.width
-        spacing: Style.space(10)
+        spacing: Commons.Style.space(10)
 
         // "Running · core 3 · 40 blocks/s · 84 W" then, from the first
         // error, the count in urgent; once it ended the Results' verdict
@@ -583,7 +551,7 @@ Column {
         // Figures in the mono, words and units in the sans.
         Row {
           width: parent.width
-          spacing: Style.space(6)
+          spacing: Commons.Style.space(6)
           Text {
             id: doneGlyph
             visible: text !== ""
@@ -616,7 +584,7 @@ Column {
           dim2: page.root.dim2
           visible: page.view.running && sampleCount > 1
           width: parent.width
-          height: Style.space(130)
+          height: Commons.Style.space(130)
           color: "transparent"
           series: T.traceBands(page.traceSeries, page.traceIsGpu, { clock: page.traceColors.clock }, page.strings.t("test.trace.from"))
           weights: []
@@ -645,7 +613,7 @@ Column {
           elapsedText: page.view.elapsed !== null ? T.fmtClock(page.view.elapsed) : ""
           remainingText: page.view.running && page.view.left !== null ? page.strings.t("test.left").arg(T.fmtClock(page.view.left)) : ""
           foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-          background: Qt.tint(page.root.background !== undefined ? page.root.background : Commons.Color.popups.background, page.root.wellFill)
+          background: Qt.tint(page.root.background !== undefined ? page.root.background : Phos.surface, page.root.wellFill)
         }
 
         // The results grid: one tile per core with the Curve Optimizer
@@ -676,12 +644,12 @@ Column {
           Note {
             anchors.left: parent.left
             anchors.right: stopButton.left
-            anchors.rightMargin: Style.space(10)
+            anchors.rightMargin: Commons.Style.space(10)
             anchors.verticalCenter: parent.verticalCenter
             width: undefined
             text: page.strings.t("test.wait")
           }
-          ActionButton {
+          TuneButton {
             id: stopButton
             visible: page.running
             anchors.right: parent.right
@@ -706,7 +674,7 @@ Column {
       Column {
         visible: !page.running
         width: parent.width
-        spacing: Style.space(12)
+        spacing: Commons.Style.space(12)
 
         // What the picked test does, in one dim line; the full
         // description is its tooltip.
@@ -721,11 +689,11 @@ Column {
           font.family: page.sans
           font.pixelSize: page.root.typeSmall
           HoverHandler { id: aboutHover }
-          Ui.PanelToolTip {
-            visible: aboutHover.hovered
+          LazyTip {
+            shown: aboutHover.hovered
             delay: 400
             text: page.strings.t("test.about." + page.kind + ".tip")
-            width: Math.min(implicitWidth, Style.space(320))
+            maxWidth: Commons.Style.space(320)
           }
         }
 
@@ -749,7 +717,7 @@ Column {
           Segmented {
             id: lengthSeg
             anchors.left: runForText.right
-            anchors.leftMargin: Style.space(12)
+            anchors.leftMargin: Commons.Style.space(12)
             anchors.verticalCenter: parent.verticalCenter
             hasCursor: page.focused === lengthSeg
             options: page.perCore ? T.CORE_LENGTHS : T.LENGTHS
@@ -758,7 +726,7 @@ Column {
             foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.root.typeSmall
             onChanged: function(v) { if (page.perCore) page.coreSeconds = v; else page.seconds = v }
           }
-          ActionButton {
+          TuneButton {
             id: actionButton
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
@@ -769,8 +737,8 @@ Column {
             foreground: page.fg; accent: page.accent
             fontFamily: page.sans
             fontSize: page.root.typeBody
-            horizontalPadding: Style.space(18)
-            verticalPadding: Style.space(7)
+            horizontalPadding: Commons.Style.space(18)
+            verticalPadding: Commons.Style.space(7)
             onClicked: page.start(page.kind)
           }
         }
@@ -808,12 +776,11 @@ Column {
 
   // ---- suggestion ----
   // A failing core: its safer Curve Optimizer value, one click to stage.
-  Item { visible: page.suggestion !== null && !page.isOpt; width: 1; height: Style.space(10) }
+  Item { visible: page.suggestion !== null && !page.isOpt; width: 1; height: Commons.Style.space(10) }
   Rectangle {
     visible: page.alive && page.suggestion !== null && !page.isOpt
     width: parent.width
-    implicitHeight: suggestRow.implicitHeight + Style.space(18)
-    radius: Style.cornerRadius + 2
+    implicitHeight: suggestRow.implicitHeight + Commons.Style.space(18)
     color: Qt.rgba(page.urgent.r, page.urgent.g, page.urgent.b, 0.12)
     border.width: 1
     border.color: Qt.rgba(page.urgent.r, page.urgent.g, page.urgent.b, 0.45)
@@ -823,9 +790,9 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: Style.space(14)
-      anchors.rightMargin: Style.space(14)
-      spacing: Style.space(10)
+      anchors.leftMargin: Commons.Style.space(14)
+      anchors.rightMargin: Commons.Style.space(14)
+      spacing: Commons.Style.space(10)
 
       Text {
         width: parent.width - setButton.width - parent.spacing
@@ -839,7 +806,7 @@ Column {
         font.family: page.sans
         font.pixelSize: page.root.typeBody
       }
-      ActionButton {
+      TuneButton {
         id: setButton
         primary: false
         anchors.verticalCenter: parent.verticalCenter
@@ -858,7 +825,7 @@ Column {
   }
 
   // ---- results: a verdict per profile ----
-  Item { visible: page.alive && !page.running; width: 1; height: Style.space(18) }
+  Item { visible: page.alive && !page.running; width: 1; height: Commons.Style.space(18) }
 
   // "Results · risky profiles" as Home labels its sections ("CPU",
   // "Memory"): the small sans a shade under fg, so it heads the table
@@ -866,7 +833,7 @@ Column {
   Text {
     visible: page.alive && !page.running
     width: parent.width
-    bottomPadding: Style.space(6)
+    bottomPadding: Commons.Style.space(6)
     textFormat: Text.PlainText
     text: page.strings.t("test.results")
     color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, 0.8)
@@ -882,8 +849,8 @@ Column {
     id: resultsHead
     visible: page.alive && !page.running && page.results.length > 0
     width: parent.width
-    implicitHeight: Style.space(24)
-    readonly property real gutter: Style.space(20)
+    implicitHeight: Commons.Style.space(24)
+    readonly property real gutter: Commons.Style.space(20)
     readonly property real cpuX: Math.round(width * 0.2)
     readonly property real gpuX: Math.round(width * 0.6)
     // A result cell's width: to the next column, less the gutter.
@@ -903,7 +870,7 @@ Column {
 
   Note {
     visible: page.alive && !page.running && page.results.length === 0
-    bottomPadding: Style.space(10)
+    bottomPadding: Commons.Style.space(10)
     text: page.strings.t("test.results.none")
   }
 
@@ -922,7 +889,7 @@ Column {
       Item {
         width: parent.width
         // Taller when a cell's last words take a line of their own.
-        implicitHeight: Math.max(Style.space(40), cpuCell.implicitHeight + Style.space(16), gpuCell.implicitHeight + Style.space(16))
+        implicitHeight: Math.max(Commons.Style.space(40), cpuCell.implicitHeight + Commons.Style.space(16), gpuCell.implicitHeight + Commons.Style.space(16))
         Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
         // The active profile: its name in the semibold (the header says
         // "On Perf", so no word follows it). Every cell is clipped to its
@@ -930,7 +897,7 @@ Column {
         // column, the GPU one to the "ago" at the right end.
         Text {
           anchors.verticalCenter: parent.verticalCenter
-          width: Math.min(implicitWidth, resultsHead.cpuX - Style.space(10))
+          width: Math.min(implicitWidth, resultsHead.cpuX - Commons.Style.space(10))
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: resultRow.modelData.label
@@ -970,8 +937,8 @@ Column {
       Column {
         visible: resultRow.modelData.active && (!resultRow.untested || resultRow.modelData.crashes > 0)
         width: parent.width
-        spacing: Style.space(6)
-        bottomPadding: Style.space(10)
+        spacing: Commons.Style.space(6)
+        bottomPadding: Commons.Style.space(10)
 
         Repeater {
           model: resultRow.modelData.active ? [resultRow.cpu, resultRow.gpu].filter(function(r) { return r !== null }) : []
@@ -979,12 +946,12 @@ Column {
             id: lastRun
             required property var modelData
             width: parent.width
-            spacing: Style.space(6)
+            spacing: Commons.Style.space(6)
             Note {
               visible: text !== ""
               text: {
                 var lines = T.resultLines(lastRun.modelData.detail, lastRun.modelData.peakPart, lastRun.modelData.clockPart,
-                  function(s) { return captionMetrics.advanceWidth(s) }, width - Style.space(40))
+                  function(s) { return captionMetrics.advanceWidth(s) }, width - Commons.Style.space(40))
                 if (!lines.length) return ""
                 // ("short" is the Results cell's word, above it.)
                 return page.strings.t("test.last." + lastRun.modelData.kind) + " · " + lines.join(" · ")

@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import qs.Commons
 import qs.Commons as Commons
 
 // A daemon that is not there: an urgent-tinted card (the anatomy of the
@@ -39,8 +38,7 @@ Rectangle {
   // As a page's focusable (lib/focus.js): Enter copies.
   function keyActivate() { copy() }
 
-  implicitHeight: column.implicitHeight + Style.space(16)
-  radius: Style.cornerRadius
+  implicitHeight: column.implicitHeight + Commons.Style.space(16)
   color: Qt.rgba(urgent.r, urgent.g, urgent.b, 0.14)
   border.width: 1
   border.color: Qt.rgba(urgent.r, urgent.g, urgent.b, 0.5)
@@ -50,8 +48,8 @@ Rectangle {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
-    anchors.margins: Style.space(8)
-    spacing: Style.space(6)
+    anchors.margins: Commons.Style.space(8)
+    spacing: Commons.Style.space(6)
 
     Text {
       width: parent.width
@@ -60,35 +58,34 @@ Rectangle {
       text: card.reason
       color: card.urgent
       font.family: card.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      font.pixelSize: Commons.Style.font.bodySmall
     }
 
     // The command, in the mono font on a faint code well, and Copy.
     Row {
       visible: card.command !== ""
       width: parent.width
-      spacing: Style.space(8)
+      spacing: Commons.Style.space(8)
 
       Rectangle {
         width: parent.width - copyButton.width - parent.spacing
-        height: Math.max(commandText.implicitHeight + Style.space(6), copyButton.height)
+        height: Math.max(commandText.implicitHeight + Commons.Style.space(6), copyButton.height)
         anchors.verticalCenter: parent.verticalCenter
-        radius: Style.cornerRadius
         color: Qt.rgba(card.fg.r, card.fg.g, card.fg.b, 0.06)
 
         Text {
           id: commandText
           anchors.left: parent.left
           anchors.right: parent.right
-          anchors.leftMargin: Style.space(6)
-          anchors.rightMargin: Style.space(6)
+          anchors.leftMargin: Commons.Style.space(6)
+          anchors.rightMargin: Commons.Style.space(6)
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: card.command
           color: card.fg
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
+          font.family: Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.bodySmall
         }
       }
 
@@ -96,11 +93,11 @@ Rectangle {
       TextMetrics {
         id: copyMetrics
         font.family: card.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Commons.Style.font.caption
         text: card.root.strings.t("offline.copied").length > card.root.strings.t("offline.copy").length
           ? card.root.strings.t("offline.copied") : card.root.strings.t("offline.copy")
       }
-      ActionButton {
+      TuneButton {
         id: copyButton
         width: Math.max(implicitWidth, copyMetrics.advanceWidth + horizontalPadding * 2)
         anchors.verticalCenter: parent.verticalCenter
@@ -124,7 +121,7 @@ Rectangle {
       text: card.retryText
       color: card.root.dim
       font.family: card.fontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Commons.Style.font.caption
     }
   }
 }

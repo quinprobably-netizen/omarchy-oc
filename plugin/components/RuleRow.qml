@@ -1,8 +1,8 @@
 import QtQuick
-import QtQuick.Controls
-import qs.Commons
+import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // One automation rule, read as the sentence it is: "When ‹Any Steam game›
 // runs, use [Max ⌄]  ✕". No box: the rule sits in the Automation section's
@@ -27,20 +27,20 @@ Column {
   property string warnTooltip: ""
   property string whenText: "When"
   property string useText: "runs, use"
-  property real pillX: Style.space(260)
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property color urgent: Commons.Color.urgent
-  property string fontFamily: Style.font.family
-  property real fontSize: Style.font.bodySmall
-  property string glyphFamily: Style.font.family
+  property real pillX: Commons.Style.space(260)
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property color urgent: Phos.fault
+  property string fontFamily: Commons.Style.font.family
+  property real fontSize: Commons.Style.font.bodySmall
+  property string glyphFamily: Commons.Style.font.family
   // Owned by the caller too (the page keeps which row is open, so a
   // rebuilt delegate comes back open): bind it and act on `toggled()`.
   property bool picking: false
   // The page's keyboard cursor rings the row.
   property bool hasCursor: false
   // The pill's and the picker strip's height when set (> 0): the panel's
-  // secondary control height (Style.space(28) on the Safety page).
+  // secondary control height (Commons.Style.space(28) on the Safety page).
   property real stripHeight: 0
 
   signal toggled()
@@ -55,17 +55,17 @@ Column {
   Item {
     id: line
     width: parent.width
-    implicitHeight: Math.max(pill.implicitHeight, words.implicitHeight) + Style.space(10)
+    implicitHeight: Math.max(pill.implicitHeight, words.implicitHeight) + Commons.Style.space(10)
 
-    CursorRing { visible: rule.hasCursor; baseRadius: Style.cornerRadius; foreground: rule.foreground; accent: rule.accent }
+    CursorRing { visible: rule.hasCursor; foreground: rule.foreground; accent: rule.accent }
 
     // "When ‹program› runs, use": the program in fg medium, the joining
     // words dim; the program elides before the pill's column.
     Row {
       id: words
       anchors.verticalCenter: parent.verticalCenter
-      width: rule.pillX - Style.space(10)
-      spacing: Style.space(5)
+      width: rule.pillX - Commons.Style.space(10)
+      spacing: Commons.Style.space(5)
       Text {
         id: whenWord
         anchors.verticalCenter: parent.verticalCenter
@@ -102,23 +102,22 @@ Column {
       id: pill
       x: rule.pillX
       anchors.verticalCenter: parent.verticalCenter
-      implicitWidth: pillRow.implicitWidth + Style.space(20)
-      implicitHeight: rule.stripHeight > 0 ? rule.stripHeight : pillRow.implicitHeight + Style.space(8)
-      radius: Style.cornerRadius
-      // The neutral button (ActionButton primary: false): an outline, the
+      implicitWidth: pillRow.implicitWidth + Commons.Style.space(20)
+      implicitHeight: rule.stripHeight > 0 ? rule.stripHeight : pillRow.implicitHeight + Commons.Style.space(8)
+      // The neutral button (TuneButton primary: false): an outline, the
       // hover fill under the pointer (and while its picker is open);
       // accent is for the picked cell of the strip only.
       color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, rule.picking || pillArea.containsMouse ? Tokens.HOVER_FILL : 0)
       border.width: 1
       border.color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, rule.picking || pillArea.containsMouse ? 0.6 : 0.4)
-      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
       scale: pillArea.pressed ? Tokens.PRESS_SCALE : 1
-      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
 
       Row {
         id: pillRow
         anchors.centerIn: parent
-        spacing: Style.space(6)
+        spacing: Commons.Style.space(6)
         Text {
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
@@ -133,11 +132,10 @@ Column {
         Rectangle {
           visible: rule.warn
           anchors.verticalCenter: parent.verticalCenter
-          width: Style.space(8)
+          width: Commons.Style.space(8)
           height: width
-          radius: width / 2
           color: "transparent"
-          border.width: Math.max(1, Style.space(1.5))
+          border.width: Math.max(1, Commons.Style.space(1.5))
           border.color: rule.dim
         }
         Text {
@@ -157,22 +155,10 @@ Column {
         cursorShape: Qt.PointingHandCursor
         onClicked: rule.toggled()
       }
-      ToolTip {
-        visible: rule.warn && rule.warnTooltip !== "" && pillArea.containsMouse
-        text: rule.warnTooltip
+      LazyTip {
+        shown: rule.warn && rule.warnTooltip !== "" && pillArea.containsMouse
         delay: 400
-        contentItem: Text {
-          textFormat: Text.PlainText
-          text: rule.warnTooltip
-          color: Commons.Color.tooltip.text
-          font.family: rule.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
-        background: Rectangle {
-          color: Commons.Color.tooltip.background
-          border.width: 1
-          border.color: Commons.Color.tooltip.border
-        }
+        text: rule.warnTooltip
       }
     }
 
@@ -180,15 +166,14 @@ Column {
       id: remove
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
-      width: Style.space(24)
-      height: Style.space(24)
-      radius: Style.cornerRadius
+      width: Commons.Style.space(24)
+      height: Commons.Style.space(24)
       // A bare glyph that takes the hover fill: removing a rule is no
       // fault, so no urgent.
       color: Qt.rgba(rule.foreground.r, rule.foreground.g, rule.foreground.b, removeArea.containsMouse ? Tokens.HOVER_FILL : 0)
-      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
       scale: removeArea.pressed ? Tokens.PRESS_SCALE : 1
-      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
 
       Text {
         anchors.centerIn: parent
@@ -206,22 +191,10 @@ Column {
         cursorShape: Qt.PointingHandCursor
         onClicked: rule.removed()
       }
-      ToolTip {
-        visible: rule.removeTooltip !== "" && removeArea.containsMouse
-        text: rule.removeTooltip
+      LazyTip {
+        shown: rule.removeTooltip !== "" && removeArea.containsMouse
         delay: 400
-        contentItem: Text {
-          textFormat: Text.PlainText
-          text: rule.removeTooltip
-          color: Commons.Color.tooltip.text
-          font.family: rule.fontFamily
-          font.pixelSize: Style.font.bodySmall
-        }
-        background: Rectangle {
-          color: Commons.Color.tooltip.background
-          border.width: 1
-          border.color: Commons.Color.tooltip.border
-        }
+        text: rule.removeTooltip
       }
     }
   }
@@ -229,15 +202,15 @@ Column {
   // The picker unfolds under the row, under the pill's column.
   Item {
     width: parent.width
-    implicitHeight: rule.picking ? picker.implicitHeight + Style.space(6) : 0
+    implicitHeight: rule.picking ? picker.implicitHeight + Commons.Style.space(6) : 0
     visible: rule.picking || picker.opacity > 0
     clip: true
-    Behavior on implicitHeight { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+    Behavior on implicitHeight { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
 
     Segmented {
       id: picker
       x: Math.max(0, Math.min(rule.pillX, parent.width - implicitWidth))
-      y: Style.space(2)
+      y: Commons.Style.space(2)
       options: rule.profiles
       // A never-kept risky profile: the dim ring, as on the Overview chips.
       warnMarks: true
@@ -246,7 +219,7 @@ Column {
       value: rule.profile
       enabled: rule.enabled
       opacity: rule.picking ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: Style.duration(rule.picking ? 160 : 120); easing.type: Easing.OutCubic } }
+      Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(rule.picking ? 160 : 120); easing.type: Easing.OutCubic } }
       foreground: rule.foreground; accent: rule.accent; fontFamily: rule.fontFamily; fontSize: Math.round(rule.fontSize * 0.87)
       onChanged: function(v) { rule.picked(v) }
     }

@@ -1,7 +1,7 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
 import "../lib/chart.js" as ChartLib
+import "../lib/qathode"
 
 // Stacked strips: one band per series, each on its own pinned scale, so
 // a clock in MHz, a temperature and a power draw stack in one box without
@@ -58,13 +58,13 @@ Rectangle {
   property int minRun: 4
   property int maxGap: 2
   property real tick: 1
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property string fontFamily: Style.font.family
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property string fontFamily: Commons.Style.font.family
   // The words (band labels, the window note, "now") in a sans of their
   // own (root.sansFamily on an A+B page); the values stay in the mono.
   property string sansFamily: fontFamily
-  property real labelSize: Style.font.caption
+  property real labelSize: Commons.Style.font.caption
   // The chart's own surface; an A+B page sets it transparent inside a
   // Section's well (one box, not two).
   property color fillColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
@@ -109,27 +109,26 @@ Rectangle {
   property color dim2: Qt.rgba(dim.r, dim.g, dim.b, 0.78)
   readonly property var list: series || []
   readonly property bool showAxis: note !== "" || nowText !== ""
-  readonly property real axisHeight: showAxis ? axisMetrics.height + Style.space(2) : 0
+  readonly property real axisHeight: showAxis ? axisMetrics.height + Commons.Style.space(2) : 0
   readonly property var bandList: ChartLib.bands(list.length, height - axisHeight, 1, weights || [])
   // The plot area of a band: under its header row, a small inset at both
   // sides, a hair of room at the top so a line on its ceiling still
   // shows, and at the bottom so the floor is not the separator.
-  readonly property real padX: Style.space(6)
-  readonly property real padTop: Style.space(2)
-  readonly property real padBottom: Style.space(3)
-  readonly property real headerHeight: Math.max(headerMetrics.height, labelMetrics.height) + Style.space(2)
+  readonly property real padX: Commons.Style.space(6)
+  readonly property real padTop: Commons.Style.space(2)
+  readonly property real padBottom: Commons.Style.space(3)
+  readonly property real headerHeight: Math.max(headerMetrics.height, labelMetrics.height) + Commons.Style.space(2)
   readonly property real plotRight: Math.max(padX, width - padX)
 
-  implicitHeight: Style.space(184)
-  radius: Style.cornerRadius
+  implicitHeight: Commons.Style.space(184)
   color: fillColor
 
-  CursorRing { visible: chart.hasCursor; baseRadius: chart.radius; foreground: chart.foreground; accent: chart.accent }
+  CursorRing { visible: chart.hasCursor; foreground: chart.foreground; accent: chart.accent }
 
   TextMetrics {
     id: headerMetrics
     font.family: chart.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    font.pixelSize: Commons.Style.font.bodySmall
     text: "0"
   }
 
@@ -315,8 +314,8 @@ Rectangle {
         id: valueText
         anchors.right: parent.right
         anchors.rightMargin: chart.padX
-        y: Style.space(1)
-        width: Math.max(0, Math.min(implicitWidth, band.width - 2 * chart.padX - labelText.implicitWidth - Style.space(8)))
+        y: Commons.Style.space(1)
+        width: Math.max(0, Math.min(implicitWidth, band.width - 2 * chart.padX - labelText.implicitWidth - Commons.Style.space(8)))
         horizontalAlignment: Text.AlignRight
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -325,7 +324,7 @@ Rectangle {
         // Live values in one colour; a hot series keeps its alert tone.
         color: band.modelData.hot ? band.tone : chart.foreground
         font.family: chart.fontFamily
-        font.pixelSize: Style.font.bodySmall
+        font.pixelSize: Commons.Style.font.bodySmall
       }
 
       Text {

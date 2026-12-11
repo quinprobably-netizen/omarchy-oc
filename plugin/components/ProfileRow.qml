@@ -1,8 +1,7 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls
-import qs.Commons
 import qs.Commons as Commons
+import "../lib/qathode"
 
 // One profile on Home's list (the owner's daily task: switch profile). A
 // click applies it. What it does, in plain words, on one fixed-height line:
@@ -63,31 +62,27 @@ Item {
   signal deleteClicked()
 
   // The fourth type size, for the active row's note.
-  readonly property int typeCaption: Style.font.caption
+  readonly property int typeCaption: Commons.Style.font.caption
   readonly property bool hot: mouse.containsMouse && !active
   readonly property bool showArmed: armed && armedNote !== ""
   // Columns: the icon, the name, what it does.
-  readonly property real pad: Style.space(10)
-  readonly property real nameX: Style.space(34)
-  readonly property real effectX: Style.space(124)
-  readonly property real lineHeight: Style.space(30)
+  readonly property real pad: Commons.Style.space(10)
+  readonly property real nameX: Commons.Style.space(34)
+  readonly property real effectX: Commons.Style.space(124)
+  readonly property real lineHeight: Commons.Style.space(30)
 
-  implicitHeight: note !== "" ? lineHeight + Style.space(14) : lineHeight
+  implicitHeight: note !== "" ? lineHeight + Commons.Style.space(14) : lineHeight
 
-  // The box: the active row's accent fill and outline, the armed row's
-  // urgent outline, a hover fill on the others.
+  // The box, square and unfilled: the active row's phosphor outline, the
+  // armed row's fault outline, a track outline under the pointer.
   Rectangle {
     anchors.fill: parent
-    radius: Style.cornerRadius * 0.7
-    color: row.active ? Qt.rgba(row.root.accent.r, row.root.accent.g, row.root.accent.b, 0.13)
-      : row.hot ? row.root.restFill : "transparent"
-    border.width: row.active || row.armed ? 1 : 0
-    border.color: row.armed ? Qt.rgba(row.root.urgent.r, row.root.urgent.g, row.root.urgent.b, 0.85)
-      : Qt.rgba(row.root.accent.r, row.root.accent.g, row.root.accent.b, 0.55)
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    color: "transparent"
+    border.width: row.active || row.armed || row.hot ? 1 : 0
+    border.color: row.armed ? Phos.fault : row.active ? Phos.phosphor : Phos.track
   }
 
-  CursorRing { visible: row.hasCursor; baseRadius: Style.cornerRadius * 0.7; foreground: row.root.fg; accent: row.root.accent }
+  CursorRing { visible: row.hasCursor; foreground: row.root.fg; accent: row.root.accent }
 
   Text {
     id: glyph
@@ -111,7 +106,7 @@ Item {
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: row.label
-    color: row.root.fg
+    color: row.active ? Phos.phosphor : row.root.fg
     font.family: row.root.sansFamily
     font.pixelSize: row.root.typeBody
     font.weight: Font.DemiBold
@@ -119,9 +114,9 @@ Item {
 
   Text {
     id: effectText
-    x: Math.max(row.effectX, nameText.x + nameText.width + Style.space(12))
+    x: Math.max(row.effectX, nameText.x + nameText.width + Commons.Style.space(12))
     anchors.baseline: nameText.baseline
-    width: Math.max(0, (row.showArmed ? row.width - row.pad : stateRow.x - Style.space(12)) - x)
+    width: Math.max(0, (row.showArmed ? row.width - row.pad : stateRow.x - Commons.Style.space(12)) - x)
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: row.showArmed ? row.armedNote : row.effect
@@ -134,10 +129,10 @@ Item {
   Row {
     id: stateRow
     visible: !row.showArmed
-    x: row.width - row.pad - width - (row.canDelete ? trash.width + Style.space(6) : 0)
+    x: row.width - row.pad - width - (row.canDelete ? trash.width + Commons.Style.space(6) : 0)
     // The effect's font and size: on its line, on the name's baseline.
     y: effectText.y
-    spacing: Style.space(5)
+    spacing: Commons.Style.space(5)
     Repeater {
       model: row.deleteArmed ? 1 : row.stateParts ? row.stateParts.length : 0
       Text {
@@ -161,7 +156,7 @@ Item {
   Text {
     visible: row.note !== ""
     x: effectText.x
-    y: row.lineHeight - Style.space(6)
+    y: row.lineHeight - Commons.Style.space(6)
     width: row.width - x - row.pad
     elide: Text.ElideRight
     textFormat: Text.PlainText
@@ -184,28 +179,14 @@ Item {
   readonly property string tipShown: [nameText.truncated ? label : "", tooltipText]
     .filter(function(x) { return x !== "" }).join("\n")
 
-  ToolTip {
-    id: tip
-    visible: row.tipShown !== "" && (mouse.containsMouse || row.hasCursor)
+  LazyTip {
+    shown: row.tipShown !== "" && (mouse.containsMouse || row.hasCursor)
     delay: 400
     // Under the row, from the effect's column (the caveat sits where the
     // active row's note would), inside the row's width.
-    x: Math.max(0, Math.min(row.effectX - Style.space(8), row.width - implicitWidth))
-    y: row.height + Style.space(2)
-    contentItem: Text {
-      width: Math.min(implicitWidth, row.width - tip.leftPadding - tip.rightPadding)
-      wrapMode: Text.Wrap
-      textFormat: Text.PlainText
-      text: row.tipShown
-      color: Commons.Color.tooltip.text
-      font.family: row.root.sansFamily
-      font.pixelSize: row.root.typeSmall
-    }
-    background: Rectangle {
-      color: Commons.Color.tooltip.background
-      border.width: 1
-      border.color: Commons.Color.tooltip.border
-    }
+    tipX: function(w) { return Math.max(0, Math.min(row.effectX - Commons.Style.space(8), row.width - w)) }
+    tipY: row.height + Commons.Style.space(2)
+    text: row.tipShown
   }
 
   MouseArea {
@@ -222,16 +203,15 @@ Item {
     visible: row.canDelete
     function keyActivate() { row.deleteClicked() }
     anchors.right: parent.right
-    anchors.rightMargin: Style.space(4)
+    anchors.rightMargin: Commons.Style.space(4)
     y: Math.round((row.lineHeight - height) / 2)
-    width: Style.space(24)
-    height: Style.space(24)
+    width: Commons.Style.space(24)
+    height: Commons.Style.space(24)
     Rectangle {
       anchors.fill: parent
-      radius: Style.cornerRadius * 0.6
       color: trashMouse.containsMouse ? row.root.hoverFill : "transparent"
     }
-    CursorRing { visible: row.deleteCursor; baseRadius: Style.cornerRadius * 0.6; foreground: row.root.fg; accent: row.root.accent }
+    CursorRing { visible: row.deleteCursor; foreground: row.root.fg; accent: row.root.accent }
     Text {
       anchors.centerIn: parent
       textFormat: Text.PlainText
@@ -246,11 +226,11 @@ Item {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: row.deleteClicked()
-      Ui.PanelToolTip {
-        visible: row.deleteTip !== "" && trashMouse.containsMouse
+      LazyTip {
+        shown: row.deleteTip !== "" && trashMouse.containsMouse
         delay: 400
         text: row.deleteTip
-        width: Math.min(implicitWidth, Style.space(320))
+        maxWidth: Commons.Style.space(320)
       }
     }
   }

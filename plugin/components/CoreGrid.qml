@@ -1,10 +1,9 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // One tile per physical core, the tiers apart:
 //
@@ -57,19 +56,19 @@ Item {
   property var best: []
   // Core ids whose last write was refused: an urgent outline.
   property var failed: []
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property color urgent: Commons.Color.urgent
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property color urgent: Phos.fault
   property color okColor: accent
   // Lines the results-only grid keeps for each tile's verdict: 2 puts a
   // tile's `verdictSub` (the loaded core's clock) under its word, and
   // every tile reserves the line.
   property int verdictLines: 1
-  property string fontFamily: Style.font.family
+  property string fontFamily: Commons.Style.font.family
   // The tier captions' face (root.sansFamily on an A+B page).
   property string sansFamily: Tokens.SANS_FAMILY
 
-  FontMetrics { id: lineMetrics; font.family: grid.fontFamily; font.pixelSize: Style.font.caption }
+  FontMetrics { id: lineMetrics; font.family: grid.fontFamily; font.pixelSize: Commons.Style.font.caption }
 
   signal tapped(int core)
 
@@ -85,10 +84,10 @@ Item {
   readonly property int count: order.length
   readonly property bool oneLine: count <= 8
   readonly property int perRow: oneLine ? Math.max(1, count) : 8
-  readonly property real columnSpacing: Style.space(5)
-  readonly property real rowSpacing: Style.space(5)
+  readonly property real columnSpacing: Commons.Style.space(5)
+  readonly property real rowSpacing: Commons.Style.space(5)
   // The space between the tiers: a little more than between two tiles.
-  readonly property real tierGap: Style.space(14)
+  readonly property real tierGap: Commons.Style.space(14)
   readonly property real cell: oneLine
     ? Math.max(0, width - columnSpacing * Math.max(0, count - groups.length) - tierGap * Math.max(0, groups.length - 1)) / Math.max(1, count)
     : Math.max(0, width - columnSpacing * (perRow - 1)) / perRow
@@ -102,7 +101,7 @@ Item {
     width: parent.width
     columns: grid.oneLine ? Math.max(1, grid.groups.length) : 1
     columnSpacing: grid.tierGap
-    rowSpacing: Style.space(8)
+    rowSpacing: Commons.Style.space(8)
 
     Repeater {
       model: grid.groups
@@ -110,7 +109,7 @@ Item {
       Column {
         id: group
         required property var modelData
-        spacing: Style.space(3)
+        spacing: Commons.Style.space(3)
 
         // "Zen 4" / "Zen 4c": tiny and dim, over its tiles.
         Text {
@@ -119,7 +118,7 @@ Item {
           text: String(group.modelData.label)
           color: Qt.rgba(grid.dim.r, grid.dim.g, grid.dim.b, 0.85)
           font.family: grid.sansFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Commons.Style.font.caption
         }
 
         Grid {
@@ -142,9 +141,8 @@ Item {
               readonly property bool refused: !!grid.failed && grid.failed.indexOf(modelData.core) >= 0
 
               width: grid.cell
-              implicitHeight: col.implicitHeight + Style.space(10)
-              radius: Style.cornerRadius
-              color: tile.on ? Style.selectedFillFor(grid.foreground, grid.accent)
+              implicitHeight: col.implicitHeight + Commons.Style.space(10)
+              color: tile.on ? Commons.Style.selectedFillFor(grid.foreground, grid.accent)
                 : area.containsMouse && grid.interactive ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, Tokens.HOVER_FILL)
                 : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, Tokens.REST_FILL)
               scale: area.pressed ? Tokens.PRESS_SCALE : 1
@@ -158,17 +156,17 @@ Item {
                 : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
               clip: true
 
-              Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+              Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
 
               Column {
                 id: col
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.topMargin: Style.space(4)
-                anchors.leftMargin: Style.space(5)
-                anchors.rightMargin: Style.space(4)
-                spacing: Style.space(1)
+                anchors.topMargin: Commons.Style.space(4)
+                anchors.leftMargin: Commons.Style.space(5)
+                anchors.rightMargin: Commons.Style.space(4)
+                spacing: Commons.Style.space(1)
 
                 // The core id; bold on a hybrid part's Zen 4 cores.
                 Text {
@@ -178,7 +176,7 @@ Item {
                   text: "C" + tile.modelData.core + (tile.best ? " ★" : "")
                   color: tile.tier.strong ? grid.foreground : grid.dim
                   font.family: grid.fontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: Commons.Style.font.caption
                   font.bold: tile.tier.strong
                 }
 
@@ -196,7 +194,7 @@ Item {
                   color: tile.beyond ? grid.urgent : tile.marked ? grid.accent
                     : tile.modelData.reached === false || Model.num(tile.modelData.co) === 0 ? grid.dim : grid.foreground
                   font.family: grid.fontFamily
-                  font.pixelSize: Style.font.subtitle
+                  font.pixelSize: Commons.Style.font.subtitle
                   font.bold: true
                 }
 
@@ -210,8 +208,8 @@ Item {
                 // the column's inset): a ~70 px tile then holds "4957 MHz ✓"
                 // and "failed −15" whole.
                 Item {
-                  x: -Style.space(3)
-                  width: parent.width + Style.space(3) + Style.space(2)
+                  x: -Commons.Style.space(3)
+                  width: parent.width + Commons.Style.space(3) + Commons.Style.space(2)
                   height: grid.verdictLines > 1 && !grid.showClock
                     ? Math.ceil(lineMetrics.lineSpacing * grid.verdictLines) + 2
                     : lineText.implicitHeight
@@ -243,7 +241,7 @@ Item {
                     }
                     color: tile.modelData.test === "fail" ? grid.urgent : grid.dim
                     font.family: grid.fontFamily
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: Commons.Style.font.caption
                   }
                 }
               }
@@ -255,7 +253,7 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: Math.max(2, Style.space(2))
+                height: Math.max(2, Commons.Style.space(2))
                 color: tile.verdict
               }
 
@@ -269,11 +267,11 @@ Item {
               }
               // The tier in words ("Zen 4c core"), whatever the grid's mode.
               HoverHandler { id: tierHover }
-              Ui.PanelToolTip {
-                visible: tierHover.hovered && tile.tier.tip !== ""
+              LazyTip {
+                shown: tierHover.hovered && tile.tier.tip !== ""
                 delay: 600
                 text: tile.tier.tip
-                width: Math.min(implicitWidth, Style.space(320))
+                maxWidth: Commons.Style.space(320)
               }
             }
           }

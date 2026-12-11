@@ -1,10 +1,7 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
 import Quickshell.Io
-import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
 import "../Model.js" as Model
 import "../lib/auto.js" as Auto
 import "../lib/focus.js" as Focus
@@ -103,11 +100,11 @@ Column {
   readonly property real pillX: Math.round(width * 0.56)
   // Every stepper, pick-one strip and profile pill here: the panel's
   // secondary control height, as its outlined buttons.
-  readonly property real controlHeight: Style.space(28)
+  readonly property real controlHeight: Commons.Style.space(28)
   // One row pitch for every row on the page, the watchdog's included: a
   // Section header's height (Section.rowHeight), so the card's rows, the
   // two sentences and the Automation line keep one rhythm.
-  readonly property real rowPitch: Style.space(44)
+  readonly property real rowPitch: Commons.Style.space(44)
   // What boot applies (Stock: nothing), as the boot picker shows it.
   readonly property string bootValue: Auto.bootProfile(st)
 
@@ -171,27 +168,6 @@ Column {
     if (bootPick.picking) { bootPick.picking = false; return true }
     if (adding) { closeAdd(); return true }
     return false
-  }
-
-  // Scripting hook (and how the live check drives the pickers):
-  //   omarchy-shell qqq.oc.auto pick 0      open rule 0's profile picker
-  //   omarchy-shell qqq.oc.auto add         open the add-rule picker
-  function ipcTargetPage() {
-    return page.root && typeof page.root.ipcPage === "function" ? page.root.ipcPage("safety", page) : page
-  }
-
-  ShellIpc {
-    target: "qqq.oc.auto"
-    function pick(index: int): void {
-      var p = page.ipcTargetPage()
-      if (!p) return
-      p.openSection("automation")
-      p.pickingIndex = index
-    }
-    function add(): void {
-      var p = page.ipcTargetPage()
-      if (p) p.openAdd()
-    }
   }
 
   function request(cmd, args, cb) {
@@ -339,26 +315,26 @@ Column {
     property alias textColor: sentenceText.color
     default property alias control: slot.data
     // The least room above and below the words when they outgrow the pitch.
-    property real padding: Style.space(5)
+    property real padding: Commons.Style.space(5)
     // Shown over the words on hover: a definition with no room on the
     // row ("An error is a machine check or …").
     property string tooltipText: ""
     width: parent ? parent.width : 0
     HoverHandler { id: sentenceHover; enabled: sentence.tooltipText !== "" }
-    Ui.PanelToolTip {
-      visible: sentenceHover.hovered && sentence.tooltipText !== ""
+    LazyTip {
+      shown: sentenceHover.hovered && sentence.tooltipText !== ""
       delay: 400
       text: sentence.tooltipText
-      width: Math.min(implicitWidth, Style.space(320))
+      maxWidth: Commons.Style.space(320)
     }
     implicitHeight: Math.max(page.rowPitch, Math.max(words.implicitHeight, slot.childrenRect.height) + 2 * padding)
     Column {
       id: words
       anchors.left: parent.left
       anchors.right: slot.left
-      anchors.rightMargin: Style.space(12)
+      anchors.rightMargin: Commons.Style.space(12)
       anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
+      spacing: Commons.Style.space(2)
       Text {
         id: sentenceText
         width: parent.width
@@ -393,10 +369,10 @@ Column {
   component FormRow: Row {
     property alias label: formLabel.text
     width: parent ? parent.width : 0
-    spacing: Style.space(10)
+    spacing: Commons.Style.space(10)
     Text {
       id: formLabel
-      width: Style.space(84)
+      width: Commons.Style.space(84)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       color: page.dim
@@ -417,22 +393,21 @@ Column {
   }
 
   // A program in the add-rule picker: the neutral outlined button
-  // (ActionButton primary: false), smaller.
+  // (TuneButton primary: false), smaller.
   component Pick: Rectangle {
     id: pick
     property string label: ""
     property bool hasCursor: false
     signal clicked()
-    implicitWidth: pickText.implicitWidth + Style.space(20)
+    implicitWidth: pickText.implicitWidth + Commons.Style.space(20)
     implicitHeight: page.controlHeight
-    radius: Style.cornerRadius
     color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, pickArea.containsMouse ? Tokens.HOVER_FILL : 0)
     border.width: 1
     border.color: Qt.rgba(page.fg.r, page.fg.g, page.fg.b, pickArea.containsMouse ? 0.6 : 0.4)
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
     scale: pickArea.pressed ? page.root.pressScale : 1
-    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-    CursorRing { visible: pick.hasCursor; baseRadius: pick.radius; foreground: page.fg; accent: page.accent }
+    Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
+    CursorRing { visible: pick.hasCursor; foreground: page.fg; accent: page.accent }
     Text {
       id: pickText
       anchors.centerIn: parent
@@ -461,7 +436,7 @@ Column {
     caption: page.strings.t(page.st ? "safety.caption" : "overview.offline")
   }
 
-  Item { width: 1; height: Style.space(16) }
+  Item { width: 1; height: Commons.Style.space(16) }
 
   // ---- the watchdog card: the page's dominant element ----
   // In the content column (one inset for cards: the Fans and Test cards'
@@ -472,14 +447,13 @@ Column {
     width: parent.width
     implicitHeight: cardBody.implicitHeight + bottomPad
     // The Fans card's inset (its fan picker's x).
-    readonly property real hpad: Style.space(12)
+    readonly property real hpad: Commons.Style.space(12)
     // Section.bottomPad: the well ends as an open Section's does.
-    readonly property real bottomPad: Style.space(14)
+    readonly property real bottomPad: Commons.Style.space(14)
 
     Rectangle {
       width: card.width
       height: card.height
-      radius: Style.cornerRadius
       color: page.root.wellFill
     }
 
@@ -493,7 +467,7 @@ Column {
       // first row (a pitch, or as tall as its two lines need with room).
       Item {
         width: parent.width
-        implicitHeight: Math.max(page.rowPitch, titleBlock.implicitHeight + Style.space(20))
+        implicitHeight: Math.max(page.rowPitch, titleBlock.implicitHeight + Commons.Style.space(20))
 
         Text {
           id: shield
@@ -509,11 +483,11 @@ Column {
         Column {
           id: titleBlock
           anchors.left: shield.right
-          anchors.leftMargin: Style.space(8)
+          anchors.leftMargin: Commons.Style.space(8)
           anchors.right: watchdogToggle.left
-          anchors.rightMargin: Style.space(10)
+          anchors.rightMargin: Commons.Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(2)
+          spacing: Commons.Style.space(2)
           Text {
             width: parent.width
             elide: Text.ElideRight
@@ -556,7 +530,7 @@ Column {
       Note {
         visible: !page.wdOn
         text: page.strings.t("safety.watchdog.offtext")
-        bottomPadding: Style.space(2)
+        bottomPadding: Commons.Style.space(2)
       }
 
       // On: the settings as one sentence over five lines.
@@ -573,7 +547,7 @@ Column {
           Stepper {
             id: cpuTripStepper
             hasCursor: page.focused === cpuTripStepper
-            valueWidth: Style.space(52)
+            valueWidth: Commons.Style.space(52)
             stripHeight: page.controlHeight
             value: page.wdCpuC
             valueText: Auto.fmtTempC(value)
@@ -590,7 +564,7 @@ Column {
           Stepper {
             id: gpuTripStepper
             hasCursor: page.focused === gpuTripStepper
-            valueWidth: Style.space(52)
+            valueWidth: Commons.Style.space(52)
             stripHeight: page.controlHeight
             value: Auto.watchdogShown(page.wdEdits, page.wd, "gpu_max_c")
             valueText: Auto.fmtTempC(value)
@@ -612,7 +586,7 @@ Column {
           Stepper {
             id: vramTripStepper
             hasCursor: page.focused === vramTripStepper
-            valueWidth: Style.space(52)
+            valueWidth: Commons.Style.space(52)
             stripHeight: page.controlHeight
             value: Auto.watchdogShown(page.wdEdits, page.wd, "vram_max_c")
             valueText: Auto.fmtTempC(value)
@@ -629,7 +603,7 @@ Column {
           Stepper {
             id: secondsStepper
             hasCursor: page.focused === secondsStepper
-            valueWidth: Style.space(52)
+            valueWidth: Commons.Style.space(52)
             stripHeight: page.controlHeight
             value: Auto.watchdogShown(page.wdEdits, page.wd, "seconds")
             valueText: value + " s"
@@ -677,7 +651,7 @@ Column {
           }
         }
 
-        Item { width: 1; height: Style.space(2) }
+        Item { width: 1; height: Commons.Style.space(2) }
         // One sentence: why the CPU trip sits above the throttle point.
         Note {
           textFormat: Text.StyledText
@@ -687,7 +661,7 @@ Column {
     }
   }
 
-  Item { width: 1; height: Style.space(8) }
+  Item { width: 1; height: Commons.Style.space(8) }
 
   // ---- the revert window and boot apply: one sentence each ----
   // How long a risky profile runs before the Keep/Revert bar reverts it on
@@ -730,24 +704,24 @@ Column {
     id: bootRow
     visible: page.alive
     width: parent.width
-    readonly property real gap: Style.space(10)
+    readonly property real gap: Commons.Style.space(10)
     readonly property var hint: Auto.bootHint(page.strings.t, page.st, Model.tileVerdict)
     // The picker sits at the right edge like every other control here; the
     // open strip of seven names may not fit beside the words: then it
     // takes its own line under them, still at the right edge.
     readonly property real pickRoom: width - bootWords.width - gap
     readonly property bool pickBelow: bootPick.picking && bootPick.width > pickRoom
-    readonly property real lineHeight: Math.max(page.rowPitch, bootWords.implicitHeight + Style.space(10))
+    readonly property real lineHeight: Math.max(page.rowPitch, bootWords.implicitHeight + Commons.Style.space(10))
     implicitHeight: lineHeight + (pickBelow ? bootPick.height + gap : 0)
 
     Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
 
     HoverHandler { id: bootHover }
-    Ui.PanelToolTip {
-      visible: bootHover.hovered && !bootPick.picking
+    LazyTip {
+      shown: bootHover.hovered && !bootPick.picking
       delay: 400
       text: page.strings.t("safety.boot.tip")
-      width: Math.min(implicitWidth, Style.space(320))
+      maxWidth: Commons.Style.space(320)
     }
 
     // The words, and under them "kept · untested" / "not kept — it won't
@@ -756,7 +730,7 @@ Column {
       id: bootWords
       y: (bootRow.lineHeight - height) / 2
       width: Math.min(implicitWidth, bootRow.width - bootPick.pillWidth - bootRow.gap)
-      spacing: Style.space(2)
+      spacing: Commons.Style.space(2)
       Text {
         textFormat: Text.PlainText
         text: page.strings.t("safety.boot")
@@ -784,7 +758,7 @@ Column {
       id: bootPick
       objectName: "bootPick"
       // The closed pill's width, which the words leave room for.
-      readonly property real pillWidth: Style.space(110)
+      readonly property real pillWidth: Commons.Style.space(110)
       x: bootRow.width - width
       y: bootRow.pickBelow ? bootRow.lineHeight : (bootRow.lineHeight - height) / 2
       hasCursor: page.focused === bootPick
@@ -815,7 +789,7 @@ Column {
     summaryParts: Tokens.parts(Auto.automationSummary(page.strings.t, page.strings.tn, page.st,
       page.st && page.st.auto_profile ? Model.plain(Model.profileLabel(page.st.auto_profile)) : ""))
     info: page.strings.t("auto.rules.info")
-    contentSpacing: Style.space(4)
+    contentSpacing: Commons.Style.space(4)
 
     Sentence {
       text: page.strings.t("safety.auto.switch")
@@ -885,10 +859,10 @@ Column {
       }
     }
 
-    Item { width: 1; height: Style.space(2) }
+    Item { width: 1; height: Commons.Style.space(2) }
 
     // "Add a rule", or the form in its place.
-    ActionButton {
+    TuneButton {
       id: addButton
       visible: !page.adding
       primary: false
@@ -905,16 +879,16 @@ Column {
       id: addForm
       visible: page.adding
       width: parent.width
-      spacing: Style.space(8)
+      spacing: Commons.Style.space(8)
 
       Rectangle { width: parent.width; height: 1; color: page.root.lineColor }
 
       // Type to narrow the programs below; Enter adds the one left.
       FormRow {
         label: page.strings.t("auto.add.filter")
-        TextField {
+        Ui.TextField {
           id: filterField
-          width: parent.width - Style.space(84) - parent.spacing
+          width: parent.width - Commons.Style.space(84) - parent.spacing
           anchors.verticalCenter: parent.verticalCenter
           // Tab belongs to the panel's cursor, not Qt's focus chain.
           activeFocusOnTab: false
@@ -924,7 +898,7 @@ Column {
           accent: page.accent
           font.family: page.sans
           font.pixelSize: page.root.typeSmall
-          verticalPadding: Style.space(4)
+          verticalPadding: Commons.Style.space(4)
           onTextChanged: page.filterText = text
           // A click into the field puts the page cursor on it. Holding the
           // keyboard, it stands the panel's key catcher aside.
@@ -957,7 +931,7 @@ Column {
       // form's width under its own.
       Column {
         width: parent.width
-        spacing: Style.space(6)
+        spacing: Commons.Style.space(6)
         Text {
           textFormat: Text.PlainText
           text: page.strings.t("auto.add.profile")
@@ -987,8 +961,8 @@ Column {
         label: page.strings.t("auto.add.when")
         Flow {
           id: pickFlow
-          width: parent.width - Style.space(84) - parent.spacing
-          spacing: Style.space(6)
+          width: parent.width - Commons.Style.space(84) - parent.spacing
+          spacing: Commons.Style.space(6)
 
           // One keyboard stop: ←/→ walk the programs, Enter adds the rule.
           property int keyIndex: 0
@@ -1032,7 +1006,7 @@ Column {
         text: page.strings.t(page.procsLoading ? "auto.add.loading" : "auto.add.noprocs")
       }
 
-      ActionButton {
+      TuneButton {
         id: cancelButton
         primary: false
         hasCursor: page.focused === cancelButton

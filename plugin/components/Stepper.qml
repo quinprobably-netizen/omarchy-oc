@@ -1,10 +1,9 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // An integer stepper: [label] [− value +] [clear] [hint]. The three middle
 // parts sit in one strip drawn and sized like Segmented (the rest fill, a
@@ -16,7 +15,7 @@ import "../lib/tokens.js" as Tokens
 //
 // The caller owns the value: bind `value` and act on `changed(v)` (clamped
 // to from..to) and `cleared()` (the clear button, shown when `clearText`
-// is set and the value is not 0: a neutral ActionButton). `highlight` (an
+// is set and the value is not 0: a neutral TuneButton). `highlight` (an
 // override, or a staged value) draws the figure bold in the accent, and 0
 // ("±0", stock) is dimmed.
 //
@@ -38,28 +37,28 @@ Item {
   property bool highlight: false
   property bool warn: false
   property string hint: ""
-  property color urgent: Commons.Color.urgent
+  property color urgent: Phos.fault
   // `compact`: bodySmall figures and a narrower value, for several
   // steppers on one row. `valueWidth` sets the value column (the default
   // fits "100 °C" compact, "−30" otherwise).
   property bool compact: false
-  property real valueWidth: compact ? Style.space(44) : Style.space(40)
+  property real valueWidth: compact ? Commons.Style.space(44) : Commons.Style.space(40)
   // The size of the value and the step glyphs; the strip's height follows
   // it as a Segmented strip's follows its fontSize (root.typeSmall beside
   // a Segmented on an A+B page).
-  property real fontSize: compact ? Style.font.bodySmall : Style.font.body
+  property real fontSize: compact ? Commons.Style.font.bodySmall : Commons.Style.font.body
   // The strip's height, when set (> 0): the panel's secondary control
-  // height (Style.space(28) on the Safety page, as its pick-one strips
+  // height (Commons.Style.space(28) on the Safety page, as its pick-one strips
   // and buttons). 0: from `fontSize`, as a Segmented cell's.
   property real stripHeight: 0
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property string fontFamily: Style.font.family
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property string fontFamily: Commons.Style.font.family
   // The words (label, unit, glyphs, the clear button, the hint) in a sans
   // of their own (root.sansFamily on an A+B page); the figures stay in the
   // mono.
   property string sansFamily: fontFamily
-  property real wordSize: Style.font.caption
+  property real wordSize: Commons.Style.font.caption
   property bool hasCursor: false
   // A tooltip over the whole stepper, for a fact about the value that has
   // no room on the row ("The GPU trip is active; xe reports no throttle
@@ -70,15 +69,15 @@ Item {
   signal cleared()
 
   readonly property color dim: Qt.darker(foreground, 1.4)
-  readonly property int pad: Style.space(2)
+  readonly property int pad: Commons.Style.space(2)
   readonly property var valueParts: Tokens.parts(valueText)
 
   HoverHandler { id: tipHover }
-  Ui.PanelToolTip {
-    visible: tipHover.hovered && stepper.tooltipText !== ""
+  LazyTip {
+    shown: tipHover.hovered && stepper.tooltipText !== ""
     delay: 400
     text: stepper.tooltipText
-    width: Math.min(implicitWidth, Style.space(320))
+    maxWidth: Commons.Style.space(320)
   }
 
   implicitWidth: row.implicitWidth
@@ -104,15 +103,14 @@ Item {
     property string glyph: ""
     property int delta: 0
     readonly property bool canStep: delta < 0 ? stepper.value > stepper.from : stepper.value < stepper.to
-    height: stepper.stripHeight > 0 ? stepper.stripHeight - 2 * stepper.pad : Math.round(glyphMetrics.height) + Style.space(6)
-    width: Math.max(height + Style.space(4), glyphMetrics.advanceWidth(glyph) + Style.space(16))
-    radius: Style.cornerRadius > 0 ? Math.max(2, Style.cornerRadius - stepper.pad) : 0
+    height: stepper.stripHeight > 0 ? stepper.stripHeight - 2 * stepper.pad : Math.round(glyphMetrics.height) + Commons.Style.space(6)
+    width: Math.max(height + Commons.Style.space(4), glyphMetrics.advanceWidth(glyph) + Commons.Style.space(16))
     // On the strip's rest fill: the sum reads as the hover fill.
     color: area.containsMouse && canStep ? Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, Tokens.HOVER_FILL - Tokens.REST_FILL)
       : Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, 0)
-    Behavior on color { ColorAnimation { duration: Style.duration(100) } }
+    Behavior on color { ColorAnimation { duration: Commons.Style.duration(100) } }
     scale: area.pressed && canStep ? Tokens.PRESS_SCALE : 1
-    Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
 
     // The glyph drawn, not typeset: the bar's mono draws "−" as a short
     // dash beside its "+", so both are bars of one length and weight
@@ -130,7 +128,6 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: mark.len
         height: mark.thick
-        radius: height / 2
         color: mark.tone
       }
       Rectangle {
@@ -138,7 +135,6 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: mark.thick
         height: mark.len
-        radius: width / 2
         color: mark.tone
       }
     }
@@ -159,7 +155,7 @@ Item {
 
   Row {
     id: row
-    spacing: stepper.compact ? Style.space(4) : Style.space(8)
+    spacing: stepper.compact ? Commons.Style.space(4) : Commons.Style.space(8)
 
     Text {
       visible: stepper.label !== ""
@@ -168,7 +164,7 @@ Item {
       text: stepper.label
       color: stepper.dim
       font.family: stepper.sansFamily
-      font.pixelSize: Math.max(Style.font.bodySmall, stepper.wordSize)
+      font.pixelSize: Math.max(Commons.Style.font.bodySmall, stepper.wordSize)
     }
 
     // The strip: − value +.
@@ -177,10 +173,9 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       implicitWidth: stripRow.implicitWidth + 2 * stepper.pad
       implicitHeight: stripRow.implicitHeight + 2 * stepper.pad
-      radius: Style.cornerRadius
       color: Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, Tokens.REST_FILL)
 
-      CursorRing { visible: stepper.hasCursor; baseRadius: strip.radius; foreground: stepper.foreground; accent: stepper.accent }
+      CursorRing { visible: stepper.hasCursor; foreground: stepper.foreground; accent: stepper.accent }
 
       Row {
         id: stripRow
@@ -199,7 +194,7 @@ Item {
             id: valueRow
             readonly property real ascent: Math.max(monoMetrics.ascent, glyphMetrics.ascent)
             anchors.centerIn: parent
-            spacing: Style.space(3)
+            spacing: Commons.Style.space(3)
             Repeater {
               model: stepper.valueParts
               Text {
@@ -225,7 +220,7 @@ Item {
     }
 
     // Hidden at 0: there is nothing to reset.
-    ActionButton {
+    TuneButton {
       visible: stepper.clearText !== "" && Number(stepper.value) !== 0
       anchors.verticalCenter: parent.verticalCenter
       primary: false

@@ -1,10 +1,9 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls
-import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // One limit on one line: the label, a thin track with the stock value as a
 // tick and the knob at the value, and the readout right of it, in a value
@@ -64,9 +63,9 @@ Item {
   property string tailTip: ""
   property bool changed: false
   property string disabledReason: ""
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property color urgent: Commons.Color.urgent
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property color urgent: Phos.fault
   property color stockColor: Qt.darker(foreground, 1.4)
   property color lineColor: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.LINE_ALPHA)
   // The neutral fill: a data mark.
@@ -78,15 +77,15 @@ Item {
   property string note: ""
   property bool showRange: false
   readonly property bool engaged: mouse.containsMouse || hasCursor || dragging
-  property string fontFamily: Style.font.family
+  property string fontFamily: Commons.Style.font.family
   property string sansFamily: fontFamily
-  property real labelSize: Style.font.bodySmall
-  property real valueSize: Style.font.subtitle
-  property real noteSize: Style.font.caption
-  property real labelWidth: Style.space(96)
-  property real readoutWidth: Style.space(170)
+  property real labelSize: Commons.Style.font.bodySmall
+  property real valueSize: Commons.Style.font.subtitle
+  property real noteSize: Commons.Style.font.caption
+  property real labelWidth: Commons.Style.space(96)
+  property real readoutWidth: Commons.Style.space(170)
   property real figureWidth: 0
-  property real readoutGap: Style.space(14)
+  property real readoutGap: Commons.Style.space(14)
   property string reserveTail: ""
   property bool hasCursor: false
   // The page scrolls under the wheel (root.scrollable): a plain notch over
@@ -110,7 +109,7 @@ Item {
   readonly property var shownValue: dragging ? liveValue : keyValue !== null ? keyValue : Model.num(value)
   readonly property bool hasValue: shownValue !== null
   readonly property real range: Math.max(0.0001, to - from)
-  readonly property real knobSize: Style.space(12)
+  readonly property real knobSize: Commons.Style.space(12)
 
   function frac(v) {
     var n = Model.num(v)
@@ -151,10 +150,10 @@ Item {
   // `visible`: that reads false under a hidden ancestor and would stick).
   readonly property var shows: Model.sliderNote(stagedNow, note, resetText, value, active)
   readonly property bool noteLine: stagedNow ? stagedText !== "" : shows.note
-  readonly property real lineHeight: Style.space(24)
+  readonly property real lineHeight: Commons.Style.space(24)
   readonly property real centreY: lineHeight / 2
 
-  implicitHeight: lineHeight + (noteLine ? noteMetrics.height + Style.space(1) : 0)
+  implicitHeight: lineHeight + (noteLine ? noteMetrics.height + Commons.Style.space(1) : 0)
   FontMetrics { id: noteMetrics; font.family: slider.sansFamily; font.pixelSize: slider.noteSize }
   opacity: active ? 1 : Tokens.DISABLED_OPACITY
 
@@ -182,18 +181,17 @@ Item {
       id: track
       x: slider.knobSize / 2
       width: Math.max(0, parent.width - slider.knobSize)
-      y: slider.centreY - Style.space(1)
-      height: Math.max(2, Style.space(2))
+      y: slider.centreY - Commons.Style.space(1)
+      height: Math.max(2, Commons.Style.space(2))
 
-      Rectangle { anchors.fill: parent; radius: height / 2; color: slider.lineColor }
+      Rectangle { anchors.fill: parent; color: slider.lineColor }
       Rectangle {
         height: parent.height
-        radius: height / 2
         width: parent.width * slider.frac(slider.hasValue ? slider.shownValue : slider.ghostValue)
         color: slider.tailKind === "held" ? slider.urgent : slider.hot ? slider.accent : slider.markColor
         Behavior on width {
           enabled: !slider.dragging
-          NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }
+          NumberAnimation { duration: Commons.Style.duration(140); easing.type: Easing.OutCubic }
         }
       }
       // The stock (or spec) value: a thin tick through the track.
@@ -212,18 +210,17 @@ Item {
       visible: slider.hasValue || Model.num(slider.stock) !== null
       width: slider.knobSize
       height: slider.knobSize
-      radius: width / 2
       x: track.x + track.width * slider.frac(slider.hasValue ? slider.shownValue : slider.ghostValue) - width / 2
       y: slider.centreY - height / 2
       color: slider.tone
-      border.width: slider.stagedNow ? Math.max(2, Style.space(2)) : 0
-      border.color: Commons.Color.popups.background
+      border.width: slider.stagedNow ? Math.max(2, Commons.Style.space(2)) : 0
+      border.color: Phos.surface
       scale: mouse.containsMouse || slider.dragging ? 1.15 : 1
       Behavior on x {
         enabled: !slider.dragging
-        NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Commons.Style.duration(140); easing.type: Easing.OutCubic }
       }
-      Behavior on scale { NumberAnimation { duration: Style.duration(110); easing.type: Easing.OutCubic } }
+      Behavior on scale { NumberAnimation { duration: Commons.Style.duration(110); easing.type: Easing.OutCubic } }
     }
 
     MouseArea {
@@ -256,7 +253,7 @@ Item {
       }
       onPositionChanged: function(m) {
         if (!slider.dragging) return
-        if (fromUnset && Math.abs(m.x - pressX) < Style.space(4)) return
+        if (fromUnset && Math.abs(m.x - pressX) < Commons.Style.space(4)) return
         fromUnset = false
         var v = valueFromX(m.x)
         if (v === slider.liveValue) return
@@ -296,7 +293,7 @@ Item {
     id: readout
     x: slider.width - slider.readoutWidth
     y: slider.centreY - monoMetrics.height / 2
-    spacing: Style.space(4)
+    spacing: Commons.Style.space(4)
     readonly property real ascent: monoMetrics.ascent
     Text {
       width: slider.figureWidth > 0 ? Math.max(slider.figureWidth, implicitWidth) : implicitWidth
@@ -325,6 +322,7 @@ Item {
       text: slider.tail
       readonly property bool resets: slider.shows.reset && (slider.tailKind === "was" || slider.tailKind === "heldOwn")
       color: slider.tailKind === "held" || slider.tailKind === "fail" ? slider.urgent
+        : slider.tailKind === "table" ? Phos.warn
         : resets && tailMouse.containsMouse ? slider.foreground : slider.dim2
       font.family: slider.sansFamily
       font.pixelSize: slider.labelSize
@@ -332,16 +330,16 @@ Item {
       MouseArea {
         id: tailMouse
         anchors.fill: parent
-        anchors.margins: -Style.space(3)
+        anchors.margins: -Commons.Style.space(3)
         hoverEnabled: true
         cursorShape: tailText.resets ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: if (tailText.resets) slider.reset()
       }
-      Ui.PanelToolTip {
-        visible: tailMouse.containsMouse && (tailText.resets ? slider.resetText !== "" : slider.tailTip !== "")
+      LazyTip {
+        shown: tailMouse.containsMouse && (tailText.resets ? slider.resetText !== "" : slider.tailTip !== "")
         delay: 400
         text: tailText.resets ? slider.resetText : slider.tailTip
-        width: Math.min(implicitWidth, Style.space(320))
+        maxWidth: Commons.Style.space(320)
       }
     }
   }
@@ -349,7 +347,7 @@ Item {
   Text {
     visible: slider.noteLine
     x: slider.labelWidth + track.x
-    y: slider.lineHeight - Style.space(3)
+    y: slider.lineHeight - Commons.Style.space(3)
     textFormat: Text.PlainText
     text: slider.stagedNow ? slider.stagedText : slider.note
     color: slider.stagedNow ? slider.accent : slider.dim2
@@ -365,11 +363,11 @@ Item {
       required property var modelData
       required property int index
       x: index === 0 ? slider.labelWidth + track.x : slider.labelWidth + track.x + track.width - width
-      y: slider.noteLine ? slider.lineHeight - Style.space(3) + noteMetrics.height : slider.centreY + slider.knobSize / 2
+      y: slider.noteLine ? slider.lineHeight - Commons.Style.space(3) + noteMetrics.height : slider.centreY + slider.knobSize / 2
       z: 3
-      width: rangeText.implicitWidth + Style.space(4)
+      width: rangeText.implicitWidth + Commons.Style.space(4)
       height: rangeText.implicitHeight
-      color: Commons.Color.popups.background
+      color: Phos.surface
       Text {
         id: rangeText
         anchors.centerIn: parent
@@ -390,21 +388,10 @@ Item {
     hoverEnabled: true
     acceptedButtons: Qt.NoButton
   }
-  ToolTip {
+  LazyTip {
     readonly property bool why: slider.disabledReason !== "" && hover.containsMouse
-    visible: why || (slider.wheelScrolls && slider.wheelHint !== "" && mouse.containsMouse && !slider.dragging)
+    shown: why || (slider.wheelScrolls && slider.wheelHint !== "" && mouse.containsMouse && !slider.dragging)
     delay: why ? 400 : 900
-    contentItem: Text {
-      textFormat: Text.PlainText
-      text: slider.disabledReason !== "" ? slider.disabledReason : slider.wheelHint
-      color: Commons.Color.tooltip.text
-      font.family: slider.sansFamily
-      font.pixelSize: Style.font.bodySmall
-    }
-    background: Rectangle {
-      color: Commons.Color.tooltip.background
-      border.width: 1
-      border.color: Commons.Color.tooltip.border
-    }
+    text: slider.disabledReason !== "" ? slider.disabledReason : slider.wheelHint
   }
 }

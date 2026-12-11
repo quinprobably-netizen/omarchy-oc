@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
+import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/cpu.js" as CpuLib
 import "../lib/tokens.js" as Tokens
@@ -73,11 +72,11 @@ Item {
   }
 
   HoverHandler { id: hover }
-  Ui.PanelToolTip {
-    visible: hover.hovered && strip.visible
+  LazyTip {
+    shown: hover.hovered && strip.visible
     delay: 600
     text: strings.t("cpu.strip.tip")
-    width: Math.min(implicitWidth, Style.space(320))
+    maxWidth: Commons.Style.space(320)
   }
 
   Row {
@@ -91,7 +90,7 @@ Item {
         required property int index
         // The lead gives way first when the line is too long.
         width: part.modelData.kind === "lead"
-          ? Math.min(part.implicitWidth, Math.max(Style.space(40), strip.width - strip.restWidth - strip.verdictWidth))
+          ? Math.min(part.implicitWidth, Math.max(Commons.Style.space(40), strip.width - strip.restWidth - strip.verdictWidth))
           : part.implicitWidth
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -104,12 +103,12 @@ Item {
     }
   }
   // " · 󰄬 kept and tested 3 h ago": the figure mono, the words sans.
-  readonly property real verdictWidth: hasVerdict ? Math.min(Style.space(150), sepText.implicitWidth + Style.space(12)
+  readonly property real verdictWidth: hasVerdict ? Math.min(Commons.Style.space(150), sepText.implicitWidth + Commons.Style.space(12)
     + (markText.visible ? markText.implicitWidth + verdictRow.spacing : 0) + verdictLine.naturalWidth) : 0
   Text {
     id: sepText
     visible: strip.hasVerdict
-    x: sentenceRow.width + Style.space(6)
+    x: sentenceRow.width + Commons.Style.space(6)
     textFormat: Text.PlainText
     text: "·"
     color: strip.root.dim
@@ -119,8 +118,8 @@ Item {
   Row {
     id: verdictRow
     visible: strip.hasVerdict
-    x: sepText.x + sepText.implicitWidth + Style.space(6)
-    spacing: Style.space(4)
+    x: sepText.x + sepText.implicitWidth + Commons.Style.space(6)
+    spacing: Commons.Style.space(4)
     Text {
       id: markText
       visible: strip.verdictState !== ""

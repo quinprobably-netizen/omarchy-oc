@@ -1,10 +1,9 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
 import qs.Commons as Commons
 import "../lib/fans.js" as Fans
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // Temperature -> fan speed chart with draggable points (ported from the
 // qqq.fans widget).
@@ -43,15 +42,15 @@ Item {
   property string sansFamily: fontFamily
   // The handles' fill: the surface the chart sits on, so a hollow handle
   // hides the curve under it.
-  property color handleFill: Commons.Color.popups.background
+  property color handleFill: Phos.surface
   // The 0 % region is shaded up to `stopEnd` (°C; NaN for none) and
   // labelled with what 0 % does to the fan ("off" / "slowest").
   property real stopEnd: NaN
   property string stopLabel: ""
-  property color foreground: Commons.Color.foreground
+  property color foreground: Phos.ink
   // `accent` is the controls' (the handles' rings, the handle under the
   // cursor filled); the curve line is a data mark in `dataColor`, neutral.
-  property color accent: Commons.Color.accent
+  property color accent: Phos.phosphor
   property color dataColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.82)
   // The live operating point's marker: dim, as the readout beside it.
   property color liveColor: labelColor
@@ -59,7 +58,7 @@ Item {
   // Fans.liveParts; [] for none) and its tooltip.
   property var liveParts: []
   property string liveTip: ""
-  property string fontFamily: Style.font.family
+  property string fontFamily: Commons.Style.font.family
   property bool editable: true
 
   // While dragging (and briefly after, until the daemon echoes the new
@@ -116,18 +115,18 @@ Item {
 
   signal edited(var points)
 
-  implicitHeight: Style.space(228)
+  implicitHeight: Commons.Style.space(228)
 
   // Room for "100%" left of the plot, half of "100°" right of it, half a
   // handle above the 100 % line and the °C ticks below. A point's readout
   // floats over the plot (above its handle, below it at the top).
-  readonly property real padL: Style.space(40)
-  readonly property real padR: Style.space(16)
-  readonly property real padT: Style.space(8)
-  readonly property real padB: Style.space(22)
+  readonly property real padL: Commons.Style.space(40)
+  readonly property real padR: Commons.Style.space(16)
+  readonly property real padT: Commons.Style.space(8)
+  readonly property real padB: Commons.Style.space(22)
   readonly property real plotW: Math.max(1, width - padL - padR)
   readonly property real plotH: Math.max(1, height - padT - padB)
-  readonly property real handle: Style.space(12)
+  readonly property real handle: Commons.Style.space(12)
 
   function xOf(t) { return padL + (t - Fans.T_MIN) / (Fans.T_MAX - Fans.T_MIN) * plotW }
   function yOf(p) { return padT + (1 - p / 100) * plotH }
@@ -178,8 +177,8 @@ Item {
       ctx.reset()
       var fg = root.foreground, ac = root.dataColor
       var pts = root.shown
-      var monoFont = Math.round(Style.font.bodySmall) + "px '" + root.fontFamily + "'"
-      var sansFont = Math.round(Style.font.bodySmall) + "px '" + root.sansFamily + "'"
+      var monoFont = Math.round(Commons.Style.font.bodySmall) + "px '" + root.fontFamily + "'"
+      var sansFont = Math.round(Commons.Style.font.bodySmall) + "px '" + root.sansFamily + "'"
       ctx.font = monoFont
 
       // stop zone: where the curve commands 0 %, shaded under the grid
@@ -206,7 +205,7 @@ Item {
         ctx.font = monoFont
         var tw = ctx.measureText(String(t)).width
         var tx = gx - (tw + degW) / 2
-        var ty = root.padT + root.plotH + Style.space(6)
+        var ty = root.padT + root.plotH + Commons.Style.space(6)
         ctx.fillText(String(t), tx, ty)
         ctx.font = sansFont
         ctx.fillText("°", tx + tw, ty)
@@ -217,9 +216,9 @@ Item {
         var gy = Math.round(root.yOf(p)) + 0.5
         ctx.beginPath(); ctx.moveTo(root.padL, gy); ctx.lineTo(root.padL + root.plotW, gy); ctx.stroke()
         ctx.font = sansFont
-        ctx.fillText("%", root.padL - Style.space(8), gy)
+        ctx.fillText("%", root.padL - Commons.Style.space(8), gy)
         ctx.font = monoFont
-        ctx.fillText(String(p), root.padL - Style.space(8) - pctW, gy)
+        ctx.fillText(String(p), root.padL - Commons.Style.space(8) - pctW, gy)
       }
 
       // words in the sans
@@ -228,17 +227,17 @@ Item {
       if (root.axisLabel !== "") {
         ctx.textAlign = "left"
         ctx.textBaseline = "top"
-        ctx.fillText(root.axisLabel + " →", root.padL + Style.space(4), root.padT + Style.space(3))
+        ctx.fillText(root.axisLabel + " →", root.padL + Commons.Style.space(4), root.padT + Commons.Style.space(3))
       }
       // what 0 % means, inside the stop zone when it has the room: at its
       // top, as the band's name (the live label takes the bottom of the
       // zone when the curve is read at 0 %, above-left of its dot)
       if (stopW > 0 && root.stopLabel !== "") {
         var sw = ctx.measureText(root.stopLabel).width
-        if (sw + Style.space(8) <= stopW) {
+        if (sw + Commons.Style.space(8) <= stopW) {
           ctx.textAlign = "left"
           ctx.textBaseline = "top"
-          ctx.fillText(root.stopLabel, root.padL + Style.space(4), root.padT + Style.space(4))
+          ctx.fillText(root.stopLabel, root.padL + Commons.Style.space(4), root.padT + Commons.Style.space(4))
         }
       }
       if (!pts || pts.length === 0) return
@@ -251,7 +250,7 @@ Item {
         if (pts[i][0] > Fans.T_MIN && pts[i][0] < Fans.T_MAX) ctx.lineTo(root.xOf(pts[i][0]), root.yOf(pts[i][1]))
       }
       ctx.lineTo(root.xOf(Fans.T_MAX), root.yOf(Fans.interp(pts, Fans.T_MAX)))
-      ctx.lineWidth = Math.max(2, Style.space(2))
+      ctx.lineWidth = Math.max(2, Commons.Style.space(2))
       ctx.strokeStyle = ac
       ctx.stroke()
 
@@ -289,9 +288,8 @@ Item {
       y: root.yOf(pt[1]) - height / 2
       width: hot ? root.handle * 1.4 : root.handle
       height: width
-      radius: width / 2
       color: hot ? root.accent : root.handleFill
-      border.width: Math.max(2, Style.space(2))
+      border.width: Math.max(2, Commons.Style.space(2))
       border.color: root.accent
       visible: root.editable || hot
 
@@ -300,10 +298,9 @@ Item {
         anchors.centerIn: parent
         width: root.handle * 2.2
         height: width
-        radius: width / 2
         color: "transparent"
-        border.width: Math.max(2, Style.space(2))
-        border.color: Style.focusBorderFor(root.foreground, root.accent)
+        border.width: Math.max(2, Commons.Style.space(2))
+        border.color: Commons.Style.focusBorderFor(root.foreground, root.accent)
       }
     }
   }
@@ -320,14 +317,14 @@ Item {
     readonly property real cx: root.xOf(at)
     readonly property real cy: root.yOf(visible ? Fans.interp(root.shown, root.currentTemp) : 0)
     visible: isFinite(root.currentTemp) && root.shown.length > 0
-    width: Style.space(7)
+    width: Commons.Style.space(7)
     height: width
     rotation: 45
     antialiasing: true
     x: cx - width / 2
     y: cy - height / 2
     color: root.liveColor
-    border.width: Math.max(1, Style.space(1))
+    border.width: Math.max(1, Commons.Style.space(1))
     border.color: root.handleFill
   }
 
@@ -339,11 +336,11 @@ Item {
   Item {
     id: liveLabel
     // Clear of a handle on a flat stretch beside the dot.
-    readonly property real gap: root.handle / 2 + Style.space(2)
-    readonly property var plot: ({ left: root.padL + Style.space(2), top: root.padT, right: root.padL + root.plotW - Style.space(2),
-      bottom: root.padT + root.plotH - Style.space(2) })
+    readonly property real gap: root.handle / 2 + Commons.Style.space(2)
+    readonly property var plot: ({ left: root.padL + Commons.Style.space(2), top: root.padT, right: root.padL + root.plotW - Commons.Style.space(2),
+      bottom: root.padT + root.plotH - Commons.Style.space(2) })
     readonly property var pos: Fans.liveLabelPos(liveDot.cx, liveDot.cy, width, height, plot, gap)
-    readonly property var typeRoot: ({ sansFamily: root.sansFamily, fontFamily: root.fontFamily, typeBody: Style.font.bodySmall,
+    readonly property var typeRoot: ({ sansFamily: root.sansFamily, fontFamily: root.fontFamily, typeBody: Commons.Style.font.bodySmall,
       fg: root.foreground, dim: root.labelColor, dim2: root.labelColor, accent: root.accent, urgent: root.accent })
     visible: liveDot.visible && root.liveParts.length > 0 && !readout.visible
     width: liveText.implicitWidth
@@ -353,15 +350,15 @@ Item {
     Segments {
       id: liveText
       root: liveLabel.typeRoot
-      size: Style.font.bodySmall
+      size: Commons.Style.font.bodySmall
       parts: root.liveParts
     }
     HoverHandler { id: liveHover }
-    Ui.PanelToolTip {
-      visible: liveHover.hovered && root.liveTip !== ""
+    LazyTip {
+      shown: liveHover.hovered && root.liveTip !== ""
       delay: 400
       text: root.liveTip
-      width: Math.min(implicitWidth, Style.space(320))
+      maxWidth: Commons.Style.space(320)
     }
   }
 
@@ -383,16 +380,15 @@ Item {
     readonly property real above: root.yOf(atP) - height - root.handle
     // What Segments reads off the panel root: the two families, in the
     // tooltip's one text colour.
-    readonly property var typeRoot: ({ sansFamily: root.sansFamily, fontFamily: root.fontFamily, typeBody: Style.font.bodySmall,
-      fg: Commons.Color.tooltip.text, dim: Commons.Color.tooltip.text, dim2: Commons.Color.tooltip.text,
+    readonly property var typeRoot: ({ sansFamily: root.sansFamily, fontFamily: root.fontFamily, typeBody: Commons.Style.font.bodySmall,
+      fg: Phos.ink, dim: Phos.ink, dim2: Phos.ink,
       accent: root.accent, urgent: root.accent })
     visible: has || probe
-    color: Commons.Color.tooltip.background
+    color: Phos.surface
     border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.3)
     border.width: 1
-    radius: Style.cornerRadius
-    width: readoutText.implicitWidth + Style.space(10)
-    height: readoutText.implicitHeight + Style.space(4)
+    width: readoutText.implicitWidth + Commons.Style.space(10)
+    height: readoutText.implicitHeight + Commons.Style.space(4)
     x: Math.min(root.width - width, Math.max(0, root.xOf(at) - width / 2))
     y: above >= 0 ? above : root.yOf(atP) + root.handle
 
@@ -401,10 +397,10 @@ Item {
       id: readoutText
       anchors.centerIn: parent
       root: readout.typeRoot
-      size: Style.font.bodySmall
-      wordColor: Commons.Color.tooltip.text
-      numberColor: Commons.Color.tooltip.text
-      hintColor: Commons.Color.tooltip.text
+      size: Commons.Style.font.bodySmall
+      wordColor: Phos.ink
+      numberColor: Phos.ink
+      hintColor: Phos.ink
       parts: Tokens.parts(readout.has && readout.keyed ? Fans.keyReadoutText(readout.at, readout.atP, root.keyMode, root.keyWords)
         : Fans.readoutText(readout.at, readout.atP))
     }

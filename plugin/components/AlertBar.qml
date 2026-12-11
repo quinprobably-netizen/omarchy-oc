@@ -1,13 +1,13 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
+import "../lib/qathode"
 
 // The daemon's alert (a watchdog fallback, a fault, a limit that needs a
-// reboot) with Clear, above every page: the anatomy of the pending and
-// stage bars in the urgent tint. Collapses to nothing while there is no
-// alert. Panel.qml wires clear() to root.clearAlert(); Clear joins the top
-// bars' keyboard ring as "clear".
-Item {
+// reboot) above every page, with Clear: a fault mark, the sentence in
+// fault, and [ Clear ] under it. Nothing while there is no alert.
+// Panel.qml wires clear() to root.clearAlert(); Clear joins the bars'
+// keyboard ring as "clear".
+Column {
   id: bar
 
   required property var root
@@ -19,63 +19,29 @@ Item {
 
   readonly property string text: root.alert
   readonly property bool shown: text !== ""
-  readonly property color fg: root.fg
-  readonly property color urgent: root.urgent
-  readonly property string fontFamily: root.fontFamily
+  readonly property alias clearButton: clearAction
 
-  implicitHeight: shown ? card.implicitHeight : 0
-  visible: shown || card.opacity > 0
-  clip: true
+  visible: shown
+  spacing: Commons.Style.spacing.xs
 
-  Behavior on implicitHeight { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-
-  Rectangle {
-    id: card
-    width: parent.width
-    implicitHeight: row.implicitHeight + Style.space(14)
-    radius: Style.cornerRadius
-    color: Qt.rgba(bar.urgent.r, bar.urgent.g, bar.urgent.b, 0.14)
-    border.width: 1
-    border.color: Qt.rgba(bar.urgent.r, bar.urgent.g, bar.urgent.b, 0.5)
-    opacity: bar.shown ? 1 : 0
-    scale: bar.shown ? 1 : 0.97
-    transformOrigin: Item.Top
-
-    Behavior on opacity { NumberAnimation { duration: Style.duration(bar.shown ? 180 : 120); easing.type: Easing.OutCubic } }
-    Behavior on scale {
-      NumberAnimation { duration: Style.duration(180); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
+  Row {
+    width: bar.width
+    spacing: Commons.Style.spacing.md
+    Mark { id: mark; tone: "fault" }
+    Txt {
+      width: parent.width - mark.width - parent.spacing
+      wrapMode: Text.Wrap
+      maximumLineCount: 3
+      text: bar.text
+      color: Phos.fault
     }
-
-    Row {
-      id: row
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.margins: Style.space(8)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(8)
-
-      Text {
-        width: parent.width - clearButton.width - parent.spacing
-        anchors.verticalCenter: parent.verticalCenter
-        wrapMode: Text.Wrap
-        textFormat: Text.PlainText
-        text: bar.text
-        color: bar.urgent
-        font.family: bar.fontFamily
-        font.pixelSize: Style.font.bodySmall
-      }
-      ActionButton {
-        id: clearButton
-        anchors.verticalCenter: parent.verticalCenter
-        primary: false
-        hasCursor: bar.cursorOn === "clear"
-        text: bar.root.strings.t("alert.clear")
-        foreground: bar.fg
-        accent: bar.root.accent
-        fontFamily: bar.fontFamily
-        compact: true
-        onClicked: bar.clear()
-      }
-    }
+  }
+  ActionButton {
+    id: clearAction
+    x: Commons.Style.spacing.md + mark.width
+    text: bar.root.strings.t("alert.clear")
+    key: ""
+    focused: bar.cursorOn === "clear"
+    onClicked: bar.clear()
   }
 }

@@ -332,13 +332,16 @@ test("singleton Client, multi-monitor IPC routing, and removed unused components
       `Panel.qml ShellIpc.${fn} routes through root.ipcCopy()`)
   }
 
-  const autoQml = fs.readFileSync(path.join(pluginDir, "pages/Auto.qml"), "utf8")
-  assert.match(autoQml, /ipcPage\("safety", page\)/)
-
-  const testQml = fs.readFileSync(path.join(pluginDir, "pages/Test.qml"), "utf8")
-  assert.match(testQml, /ipcPage\("test", page\)/)
-  assert.match(testQml, /function start\(kind: string, minutes: string\): string/)
-  assert.match(testQml, /function stop\(\): string/)
+  // qqq.oc.test and qqq.oc.auto live in Panel.qml, registered once, and
+  // open the routed copy on their page (root.ipcPage); the pages register
+  // nothing.
+  assert.match(panelQml, /target: "qqq\.oc\.test"/)
+  assert.match(panelQml, /target: "qqq\.oc\.auto"/)
+  assert.match(panelQml, /function start\(kind: string, minutes: string\): string \{[^}]*root\.ipcPage\("test"\)/)
+  assert.match(panelQml, /function stop\(\): string \{[^}]*root\.ipcPage\("test"\)/)
+  assert.match(panelQml, /function pick\(index: int\): void \{[^}]*root\.ipcPage\("safety"\)/)
+  for (const f of ["pages/Auto.qml", "pages/Test.qml"])
+    assert.doesNotMatch(fs.readFileSync(path.join(pluginDir, f), "utf8"), /ShellIpc/, f + " registers no IPC of its own")
 
   // F12: unused RowLabel.qml and SectionLabel.qml are deleted.
   assert.equal(fs.existsSync(path.join(pluginDir, "components/RowLabel.qml")), false)

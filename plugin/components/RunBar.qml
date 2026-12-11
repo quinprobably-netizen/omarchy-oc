@@ -1,8 +1,7 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
 import qs.Commons as Commons
+import "../lib/qathode"
 
 // The Test page's progress bar while a run shows: the fill in the accent
 // (the run is the state), a 1 px cut at each phase boundary of a per-core
@@ -26,26 +25,25 @@ Column {
   property bool failed: false
   property string elapsedText: ""
   property string remainingText: ""
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property color urgent: Commons.Color.urgent
-  property color background: Commons.Color.popups.background
-  property string fontFamily: Style.font.family
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property color urgent: Phos.fault
+  property color background: Phos.surface
+  property string fontFamily: Commons.Style.font.family
   readonly property color dim: Qt.darker(foreground, 1.4)
 
-  spacing: Style.space(3)
+  spacing: Commons.Style.space(3)
 
   Item {
     width: bar.width
     // Room above and below the track for the error ticks.
-    height: track.height + Style.space(4)
+    height: track.height + Commons.Style.space(4)
 
     Rectangle {
       id: track
       anchors.verticalCenter: parent.verticalCenter
       width: parent.width
-      height: Math.max(4, Style.space(6))
-      radius: height / 2
+      height: Math.max(4, Commons.Style.space(6))
       color: Qt.rgba(bar.foreground.r, bar.foreground.g, bar.foreground.b, 0.1)
       clip: true
 
@@ -61,10 +59,9 @@ Column {
       Rectangle {
         width: parent.width * Math.max(0, Math.min(100, bar.pct)) / 100
         height: parent.height
-        radius: parent.radius
         color: bar.failed ? bar.urgent : bar.accent
         Behavior on width {
-          NumberAnimation { duration: Style.duration(200); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
+          NumberAnimation { duration: Commons.Style.duration(200); easing.type: Easing.Bezier; easing.bezierCurve: Commons.Style.easeOut }
         }
       }
 
@@ -92,22 +89,22 @@ Column {
         required property int index
         readonly property string tip: bar.errorTips && index < bar.errorTips.length ? String(bar.errorTips[index]) : ""
         x: Math.round(Math.min(track.width - width, Number(modelData) * track.width))
-        width: Math.max(2, Style.space(2))
+        width: Math.max(2, Commons.Style.space(2))
         height: parent.height
         color: bar.urgent
 
         MouseArea {
           id: tickMouse
           anchors.centerIn: parent
-          width: Style.space(10)
-          height: parent.height + Style.space(4)
+          width: Commons.Style.space(10)
+          height: parent.height + Commons.Style.space(4)
           hoverEnabled: true
           acceptedButtons: Qt.NoButton
-          Ui.PanelToolTip {
-            visible: tickMouse.containsMouse && errorTick.tip !== ""
+          LazyTip {
+            shown: tickMouse.containsMouse && errorTick.tip !== ""
             delay: 200
             text: errorTick.tip
-            width: Math.min(implicitWidth, Style.space(320))
+            maxWidth: Commons.Style.space(320)
           }
         }
       }
@@ -126,7 +123,7 @@ Column {
       text: bar.elapsedText
       color: bar.dim
       font.family: bar.fontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Commons.Style.font.caption
     }
     Text {
       anchors.right: parent.right
@@ -134,7 +131,7 @@ Column {
       text: bar.remainingText
       color: bar.dim
       font.family: bar.fontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Commons.Style.font.caption
     }
   }
 }

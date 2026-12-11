@@ -44,13 +44,14 @@ test("tabs: profiles, CPU, GPU, memory, fans, test, rules; Memory is a tab now",
   assert.deepEqual(M.RAIL.map(p => strings["tab." + p.key]), ["PROFILES", "CPU", "GPU", "MEMORY", "FANS", "TEST", "RULES"])
 })
 
-test("tabs: the labels fit the 326 px column at the caption size", () => {
+test("tabs: the labels fit the 406 px column at the caption size", () => {
   const strings = require("../i18n/en.json")
   // Caps: 10 px JetBrains Mono (6 px advance) plus 0.12 em spacing; the
-  // kit's PageTabs puts 12 px between tabs; numbers off.
+  // kit's PageTabs puts 12 px between tabs. Numbers off: "1 PROFILES"
+  // and the rest come to ~482 px; the digits still jump.
   const chars = M.RAIL.map(p => strings["tab." + p.key].length).reduce((a, b) => a + b, 0)
   const width = chars * 7.2 + (M.RAIL.length - 1) * 12
-  assert.ok(width <= 326, `${width} px`)
+  assert.ok(width <= 406, `${width} px`)
 })
 
 test("tabs: a tab opened from a page goes back to it, one opened by its tab does not", () => {
@@ -224,4 +225,55 @@ test("failed sysfs writes land on their controls", () => {
   assert.equal(r["gpu.min_mhz"], "invalid")
   assert.equal(r["gpu.max_mhz"], "invalid")
   assert.equal(r["gpu.power_profile"], "busy")
+})
+
+// ---- the glance's side caption and the dyno trace ---------------------------
+
+test("glance temps: CPU and GPU, short", () => {
+  assert.equal(M.glanceTemps(status()), "C 60° · G 50°")
+  assert.equal(M.glanceTemps(status({ gpu: null })), "C 60°")
+  assert.equal(M.glanceTemps(null), "")
+})
+
+test("dyno trace: package power as eighth blocks, scaled to the window's peak", () => {
+  const st = status({ cpu: { reading: { package_w: 40 } }, history: { t: [1, 2, 3, 4], series: { cpu_w: [10, 20, 40, null] } },
+    smu: { applied: {}, limits: { slow_limit: 1000, fast_limit: 1000, stapm_limit: 0 } } })
+  const d = M.dynoTrace(st, 8)
+  assert.equal(Array.from(d.trace).length, 2, "the history before the newest, nulls dropped")
+  assert.equal(d.head, "█", "the newest sample is the head, at the peak")
+  assert.equal(Array.from(d.trace)[0], "▂")
+  assert.equal(d.watts, "40 W")
+  assert.equal(d.peak, 40)
+  // Wider than the history: just the samples there are.
+  assert.equal(Array.from(d.trace).length + Array.from(d.head).length, 3)
+  // Narrower: only the newest samples.
+  const n = M.dynoTrace(st, 2)
+  assert.equal(Array.from(n.trace).length + Array.from(n.head).length, 2)
+  assert.deepEqual(M.dynoTrace(null, 8), { trace: "", head: "", watts: "", peak: 0, limit: null })
+})
+
+test("dyno trace: scaled to the package power limit in force", () => {
+  const hist = { t: [1, 2, 3], series: { cpu_w: [25, 50, 25] } }
+  // The panel's own STAPM/PPT (smu.applied) is the ceiling: the lowest set.
+  const set = status({ cpu: { reading: { package_w: 25 } }, history: hist,
+    smu: { applied: { stapm_w: 100, slow_w: 120, fast_w: null }, limits: { slow_limit: 1000, fast_limit: 1000, stapm_limit: 0 } } })
+  const d = M.dynoTrace(set, 8)
+  assert.equal(d.peak, 100)
+  assert.equal(d.limit, 100)
+  assert.equal(d.head, "▂", "25 of 100 W is two eighths")
+  assert.equal(Array.from(d.trace)[1], "▄")
+  // Nothing set: the firmware's own limit when it reports a real one.
+  const fw = status({ cpu: { reading: { package_w: 25 } }, history: hist,
+    smu: { applied: {}, limits: { slow_limit: 80, fast_limit: 1000, stapm_limit: 0 } } })
+  assert.equal(M.dynoTrace(fw, 8).limit, 80)
+  // A firmware "1000 W" (no limit): the window's own peak, no limit.
+  const none = status({ cpu: { reading: { package_w: 25 } }, history: hist,
+    smu: { applied: {}, limits: { slow_limit: 1000, fast_limit: 1000, stapm_limit: 0 } } })
+  assert.equal(M.dynoTrace(none, 8).limit, null)
+  assert.equal(M.dynoTrace(none, 8).peak, 50)
+  // A spike over the limit reads full and lifts the scale.
+  const over = status({ cpu: { reading: { package_w: 130 } }, history: { t: [1, 2], series: { cpu_w: [25, 130] } },
+    smu: { applied: { stapm_w: 100 }, limits: {} } })
+  assert.equal(M.dynoTrace(over, 8).head, "█")
+  assert.equal(M.dynoTrace(over, 8).peak, 130)
 })

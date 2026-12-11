@@ -1,9 +1,9 @@
 import QtQuick
-import QtQuick.Controls as Controls
-import qs.Commons
+import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // The panel's one set of card tabs: the fan curves on the Fans page
 // (Quiet … Full, then the active profile's own, named after it) and the test
@@ -33,13 +33,11 @@ Item {
   property var options: []
   property string value: ""
   property color fill: root.wellFill
-  // One size on every page: the body size on a tab row Style.space(36)
+  // One size on every page: the body size on a tab row Commons.Style.space(36)
   // high.
   property real fontSize: root.typeBody
   property bool hasCursor: false
   property string tooltipText: ""
-  // The rounding of the tab's top corners and the card's.
-  property real radius: Style.space(8)
 
   signal changed(string value)
 
@@ -56,7 +54,7 @@ Item {
 
   readonly property bool firstSelected: options.length > 0 && String(options[0].value) === shownValue
   // Segmented.markHeight: the selected marker's thickness.
-  readonly property real markHeight: Math.max(2, Style.space(2))
+  readonly property real markHeight: Math.max(2, Commons.Style.space(2))
 
   function keyStep(dx) {
     var v = Focus.optionStep(Focus.optionValues(options), shownValue, dx)
@@ -64,7 +62,7 @@ Item {
   }
 
   implicitWidth: row.implicitWidth
-  implicitHeight: Style.space(36)
+  implicitHeight: Commons.Style.space(36)
 
   Row {
     id: row
@@ -78,7 +76,7 @@ Item {
         required property var modelData
         readonly property bool on: String(modelData.value) === tabs.shownValue
 
-        width: label.implicitWidth + Style.space(28)
+        width: label.implicitWidth + Commons.Style.space(28)
         height: row.height
 
         // The selected tab: the card's fill, square at the bottom where it
@@ -87,10 +85,6 @@ Item {
           visible: cell.on
           anchors.fill: parent
           color: tabs.fill
-          topLeftRadius: tabs.radius
-          topRightRadius: tabs.radius
-          bottomLeftRadius: 0
-          bottomRightRadius: 0
         }
 
         Text {
@@ -108,10 +102,9 @@ Item {
         Rectangle {
           visible: cell.on
           anchors.horizontalCenter: label.horizontalCenter
-          y: label.y + label.height + Style.space(1)
+          y: label.y + label.height + Commons.Style.space(1)
           width: label.width
           height: tabs.markHeight
-          radius: height / 2
           color: tabs.root.accent
         }
 
@@ -128,31 +121,19 @@ Item {
   }
 
   HoverHandler { id: stripHover }
-  Controls.ToolTip {
-    visible: stripHover.hovered && tabs.tooltipText !== ""
+  LazyTip {
+    shown: stripHover.hovered && tabs.tooltipText !== ""
     delay: 700
-    y: tabs.height + Style.space(4)
-    width: Math.min(implicitWidth, Style.space(340))
-    contentItem: Text {
-      textFormat: Text.PlainText
-      text: tabs.tooltipText
-      wrapMode: Text.WordWrap
-      color: Commons.Color.tooltip.text
-      font.family: tabs.root.sansFamily
-      font.pixelSize: tabs.root.typeSmall
-    }
-    background: Rectangle {
-      color: Commons.Color.tooltip.background
-      border.width: 1
-      border.color: Commons.Color.tooltip.border
-    }
+    tipY: tabs.height + Commons.Style.space(4)
+    maxWidth: Commons.Style.space(340)
+    text: tabs.tooltipText
   }
 
   Item {
-    x: -Style.space(2)
-    y: Style.space(2)
-    width: row.width + Style.space(4)
-    height: parent.height - Style.space(4)
-    CursorRing { visible: tabs.hasCursor; baseRadius: tabs.radius; foreground: tabs.root.fg; accent: tabs.root.accent }
+    x: -Commons.Style.space(2)
+    y: Commons.Style.space(2)
+    width: row.width + Commons.Style.space(4)
+    height: parent.height - Commons.Style.space(4)
+    CursorRing { visible: tabs.hasCursor; foreground: tabs.root.fg; accent: tabs.root.accent }
   }
 }

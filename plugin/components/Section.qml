@@ -1,8 +1,8 @@
 import QtQuick
-import QtQuick.Controls
-import qs.Commons
+import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // One collapsible settings section (the A+B design): a summary line, the
 // section's name on the left and what it is set to now on the right, with
@@ -73,7 +73,7 @@ Item {
   property string info: ""
   property bool divider: true
   property bool hasCursor: false
-  property real contentSpacing: Style.space(10)
+  property real contentSpacing: Commons.Style.space(10)
 
   default property alias content: body.data
   readonly property alias header: head
@@ -100,9 +100,9 @@ Item {
   function keys(inner) { return [head].concat(inner || []) }
 
   // How far the well reaches past the column on each side.
-  readonly property real bleed: root && root.wellBleed !== undefined ? root.wellBleed : Style.space(8)
-  readonly property real rowHeight: Style.space(44)
-  readonly property real bottomPad: Style.space(14)
+  readonly property real bleed: root && root.wellBleed !== undefined ? root.wellBleed : Commons.Style.space(8)
+  readonly property real rowHeight: Commons.Style.space(44)
+  readonly property real bottomPad: Commons.Style.space(14)
   readonly property bool hot: mouse.containsMouse || hasCursor
 
   readonly property var shownParts: expanded && hint !== ""
@@ -135,7 +135,7 @@ Item {
     return !!prev && prev.isSection === true && prev.expanded === true
   }
 
-  implicitWidth: Style.space(300)
+  implicitWidth: Commons.Style.space(300)
   implicitHeight: expanded ? column.y + column.implicitHeight + bottomPad : head.height
 
   // The open well behind header and content.
@@ -144,7 +144,6 @@ Item {
     x: -sec.bleed
     width: sec.width + 2 * sec.bleed
     height: sec.height
-    radius: Style.cornerRadius
     color: sec.root.wellFill
   }
 
@@ -172,7 +171,6 @@ Item {
       width: sec.width + 2 * sec.bleed
       y: 1
       height: parent.height - 1
-      radius: Style.cornerRadius
       color: sec.root.restFill
     }
 
@@ -180,7 +178,7 @@ Item {
       id: nameText
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      width: Math.min(implicitWidth, parent.width - chevron.width - Style.space(16))
+      width: Math.min(implicitWidth, parent.width - chevron.width - Commons.Style.space(16))
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: sec.name
@@ -193,20 +191,20 @@ Item {
       id: summaryRow
       root: sec.root
       anchors.right: chevron.left
-      anchors.rightMargin: Style.space(10)
+      anchors.rightMargin: Commons.Style.space(10)
       anchors.baseline: nameText.baseline
       parts: sec.shownParts
-      maxWidth: Math.max(0, parent.width - nameText.width - chevron.width - Style.space(10) - Style.space(16))
+      maxWidth: Math.max(0, parent.width - nameText.width - chevron.width - Commons.Style.space(10) - Commons.Style.space(16))
       wordColor: sec.hot ? sec.root.fg : sec.root.dim
       hintColor: sec.root.dim
     }
 
     // A changed value's stock setting, over the summary: "stock: Power
     // saving" (the header's MouseArea takes the hover; its x says where).
-    ToolTip {
+    LazyTip {
       readonly property real px: mouse.x + mouse.mouseX
-      visible: mouse.containsMouse && sec.changed && sec.stock !== "" && !(sec.expanded && sec.hint !== "")
-        && px >= summaryRow.x - Style.space(4) && px <= summaryRow.x + summaryRow.width + Style.space(4)
+      shown: mouse.containsMouse && sec.changed && sec.stock !== "" && !(sec.expanded && sec.hint !== "")
+        && px >= summaryRow.x - Commons.Style.space(4) && px <= summaryRow.x + summaryRow.width + Commons.Style.space(4)
       delay: 400
       text: sec.root.strings ? sec.root.strings.t("section.stock").arg(sec.stock) : "stock: " + sec.stock
     }
@@ -236,13 +234,12 @@ Item {
     // The keyboard cursor rings the whole row, out to the well's edges,
     // clear of the hairline above and the info paragraph below.
     Item {
-      x: -sec.bleed + Style.space(3)
-      y: Style.space(4)
-      width: sec.width + 2 * sec.bleed - 2 * Style.space(3)
-      height: parent.height - Style.space(10)
+      x: -sec.bleed + Commons.Style.space(3)
+      y: Commons.Style.space(4)
+      width: sec.width + 2 * sec.bleed - 2 * Commons.Style.space(3)
+      height: parent.height - Commons.Style.space(10)
       CursorRing {
         visible: sec.hasCursor
-        baseRadius: Style.cornerRadius
         foreground: sec.root.fg
         accent: sec.root.accent
       }
@@ -264,24 +261,12 @@ Item {
       width: 1
       height: nameText.height
 
-      ToolTip {
-        visible: helpMark.keyOpen && !sec.expanded && sec.info !== ""
-        y: helpMark.height + Style.space(10)
-        width: Math.min(implicitWidth, Style.space(320))
+      LazyTip {
+        shown: helpMark.keyOpen && !sec.expanded && sec.info !== ""
+        tipY: helpMark.height + Commons.Style.space(10)
+        maxWidth: Commons.Style.space(320)
         delay: 0
-        contentItem: Text {
-          textFormat: Text.PlainText
-          text: sec.info
-          wrapMode: Text.WordWrap
-          color: Commons.Color.tooltip.text
-          font.family: sec.root.sansFamily
-          font.pixelSize: sec.root.typeSmall
-        }
-        background: Rectangle {
-          color: Commons.Color.tooltip.background
-          border.width: 1
-          border.color: Commons.Color.tooltip.border
-        }
+        text: sec.info
       }
     }
   }
@@ -289,7 +274,7 @@ Item {
   Column {
     id: column
     visible: sec.expanded
-    y: head.height - Style.space(2)
+    y: head.height - Commons.Style.space(2)
     width: sec.width
     spacing: sec.contentSpacing
 

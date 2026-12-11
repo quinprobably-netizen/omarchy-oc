@@ -1,8 +1,8 @@
 import QtQuick
-import qs.Commons
+import qs.Ui as Ui
 import qs.Commons as Commons
-import qs.Ui
 import "../lib/tokens.js" as Tokens
+import "../lib/qathode"
 
 // A compact labelled switch for a settings row ("Boost [on]"). The caller
 // owns the value: bind `checked` and act on `toggled(checked)`, which
@@ -16,10 +16,10 @@ Item {
 
   property string label: ""
   property bool checked: false
-  property color foreground: Commons.Color.foreground
-  property color accent: Commons.Color.accent
-  property string fontFamily: Style.font.family
-  property real fontSize: Style.font.caption
+  property color foreground: Phos.ink
+  property color accent: Phos.phosphor
+  property string fontFamily: Commons.Style.font.family
+  property real fontSize: Commons.Style.font.caption
   property bool hasCursor: false
 
   signal toggled(bool checked)
@@ -49,7 +49,7 @@ Item {
 
   Row {
     id: row
-    spacing: Style.space(6)
+    spacing: Commons.Style.space(6)
 
     Text {
       anchors.verticalCenter: parent.verticalCenter
@@ -66,9 +66,8 @@ Item {
     Rectangle {
       id: track
       anchors.verticalCenter: parent.verticalCenter
-      width: Style.space(30)
-      height: Style.space(16)
-      radius: Style.cornerRadius > 0 ? height / 2 : 0
+      width: Commons.Style.space(30)
+      height: Commons.Style.space(16)
       // Hover: the on track lightens like a primary button; the off
       // track takes the hover fill inside its outline.
       color: toggle.shownChecked ? (mouse.containsMouse ? Qt.lighter(toggle.accent, 1.12) : toggle.accent)
@@ -76,18 +75,17 @@ Item {
         : "transparent"
       border.width: toggle.shownChecked ? 0 : 1
       border.color: Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, mouse.containsMouse ? 0.6 : 0.35)
-      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
       scale: mouse.pressed ? Tokens.PRESS_SCALE : 1
-      Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
 
       Rectangle {
-        width: parent.height - Style.space(6)
+        width: parent.height - Commons.Style.space(6)
         height: width
-        radius: Style.cornerRadius > 0 ? width / 2 : 0
         anchors.verticalCenter: parent.verticalCenter
-        x: toggle.shownChecked ? parent.width - width - Style.space(3) : Style.space(3)
-        color: toggle.shownChecked ? Commons.Color.background : Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, 0.55)
-        Behavior on x { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+        x: toggle.shownChecked ? parent.width - width - Commons.Style.space(3) : Commons.Style.space(3)
+        color: toggle.shownChecked ? Phos.ground : Qt.rgba(toggle.foreground.r, toggle.foreground.g, toggle.foreground.b, 0.55)
+        Behavior on x { NumberAnimation { duration: Commons.Style.duration(140); easing.type: Easing.OutCubic } }
       }
     }
   }

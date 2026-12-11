@@ -1,7 +1,5 @@
 import QtQuick
 import qs.Ui as Ui
-import QtQuick.Controls as Controls
-import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/gpu.js" as Gpu
@@ -44,6 +42,11 @@ Column {
   readonly property var st: root.status
   readonly property bool alive: root.alive
   readonly property var strings: root.strings
+  // A GPU write the daemon reported failed (sysfs, Client.keyErrors):
+  // the row says "not applied" instead of its usual tail.
+  readonly property var rowErrors: root.keyErrors
+  function rowError(key) { return rowErrors && Object.prototype.hasOwnProperty.call(rowErrors, key) ? rowErrors[key] : "" }
+  readonly property string failedWord: strings.t("cpu.limit.failed")
   readonly property color fg: root.fg
   readonly property color dim: root.dim
   readonly property color accent: root.accent
@@ -51,7 +54,7 @@ Column {
   readonly property string fontFamily: root.fontFamily
   readonly property string sans: root.sansFamily
   readonly property int small: root.typeSmall
-  readonly property int noteSize: Math.max(Style.font.caption, root.typeSmall - 1)
+  readonly property int noteSize: Math.max(Commons.Style.font.caption, root.typeSmall - 1)
 
   // info.json, fetched once per page load: vendor, PCIe link and ReBAR for
   // the name's tooltip. The page works without it.
@@ -94,7 +97,7 @@ Column {
       var s = stripRepeater.itemAt(i)
       if (s) w = Math.max(w, s.readoutNeed)
     }
-    return Math.max(Style.space(120), Math.ceil(w) + Style.space(12))
+    return Math.max(Commons.Style.space(120), Math.ceil(w) + Commons.Style.space(12))
   }
   property int chartCursor: -1
   readonly property int sampleCount: st && st.history && st.history.t ? st.history.t.length : 0
@@ -104,7 +107,7 @@ Column {
   // needs, so the tracks run up to it and end together.
   readonly property var sliderItems: [powerSlider, maxSlider, minSlider]
   readonly property real figureColumn: Math.ceil(Math.max(powerSlider.figureNeed, maxSlider.figureNeed, minSlider.figureNeed))
-  readonly property real readoutWidth: Math.max(Style.space(90),
+  readonly property real readoutWidth: Math.max(Commons.Style.space(90),
     Math.ceil(figureColumn + Math.max(powerSlider.restNeed, maxSlider.restNeed, minSlider.restNeed)))
   function wasTail(value) { return Model.num(value) !== null ? readoutWords.was.arg(readoutWords.stock).arg(Model.fmt(value, 0)) : "" }
   readonly property var noteTexts: ({
@@ -174,7 +177,7 @@ Column {
   readonly property real topInView: page.parent ? page.parent.y : 0
   // The key legend Panel.qml pins over the foot while a keyboard cursor
   // is in use: the slot moves up out of its way.
-  readonly property real legendRoom: root.textEditing || cursor >= 0 || root.barCursor >= 0 || root.cursorActive ? Style.space(18) : 0
+  readonly property real legendRoom: root.textEditing || cursor >= 0 || root.barCursor >= 0 || root.cursorActive ? Commons.Style.space(18) : 0
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   property int cursor: -1
@@ -243,15 +246,15 @@ Column {
         width: parent.width * 0.4
         height: header.topHeight
         HoverHandler { id: figureHover }
-        Ui.PanelToolTip {
-          visible: figureHover.hovered && page.throttleTip !== ""
+        LazyTip {
+          shown: figureHover.hovered && page.throttleTip !== ""
           delay: 400
           text: page.throttleTip
-          width: Math.min(implicitWidth, Style.space(320))
+          maxWidth: Commons.Style.space(320)
         }
       }
     }
-    Item { visible: noteStrip.visible; width: 1; height: Style.space(4) }
+    Item { visible: noteStrip.visible; width: 1; height: Commons.Style.space(4) }
     // "Arc A580 · Perf active · …"; the board, PCIe link and ReBAR, the
     // core voltage and what the link means on hover.
     EditStrip {
@@ -261,15 +264,15 @@ Column {
       width: parent.width
       lead: page.st && page.st.gpu && page.st.gpu.name ? Model.plain(page.st.gpu.name) : ""
       HoverHandler { id: nameHover }
-      Ui.PanelToolTip {
-        visible: nameHover.hovered && page.shown
+      LazyTip {
+        shown: nameHover.hovered && page.shown
         delay: 500
         text: [page.head.caption, page.head.captionTip, page.strings.t("cpu.strip.tip")].filter(function(s) { return s !== "" }).join("\n")
-        width: Math.min(implicitWidth, Style.space(320))
+        maxWidth: Commons.Style.space(320)
       }
     }
 
-    Item { visible: page.alive; width: 1; height: Style.space(8) }
+    Item { visible: page.alive; width: 1; height: Commons.Style.space(8) }
 
     // ---- no GPU ----
     Text {
@@ -307,7 +310,7 @@ Column {
           LiveStrip {
             required property var modelData
             width: chartColumn.width
-            height: Style.space(44)
+            height: Commons.Style.space(44)
             root: page.root
             label: modelData.label
             values: modelData.values
@@ -329,12 +332,12 @@ Column {
         }
         Item {
           width: parent.width
-          implicitHeight: Style.space(16)
+          implicitHeight: Commons.Style.space(16)
           // The window the plots cover; the core voltage and how much of
           // the time the GPU is awake on the right.
           SegCaption {
             readonly property string span: Model.historySpan(page.st)
-            x: Style.space(56)
+            x: Commons.Style.space(56)
             anchors.verticalCenter: parent.verticalCenter
             visible: text !== ""
             text: span !== "" ? page.strings.t("cpu.chart.window").arg(span) : ""
@@ -381,8 +384,8 @@ Column {
       figure: ro.figure
       unitText: ro.unit
       // The driver kept another PL1 than the profile's: "held at 150 W".
-      tail: page.powerHeld !== "" ? page.powerHeld : ro.tail
-      tailKind: page.powerHeld !== "" ? "heldOwn" : ro.kind
+      tail: page.rowError("gpu.power_w") !== "" ? page.failedWord : page.powerHeld !== "" ? page.powerHeld : ro.tail
+      tailKind: page.rowError("gpu.power_w") !== "" ? "fail" : page.powerHeld !== "" ? "heldOwn" : ro.kind
       changed: ro.changed
       resetText: page.powerSet ? page.strings.t("cpu.readout.reset") : ""
       onReset: page.edit("gpu.power_w", null)
@@ -423,8 +426,8 @@ Column {
       showRange: true
       figure: ro.figure
       unitText: ro.unit
-      tail: ro.tail
-      tailKind: ro.kind
+      tail: page.rowError("gpu.max_mhz") !== "" ? page.failedWord : ro.tail
+      tailKind: page.rowError("gpu.max_mhz") !== "" ? "fail" : ro.kind
       changed: ro.changed
       resetText: page.maxSet ? page.strings.t("cpu.readout.reset") : ""
       onReset: page.edit("gpu.max_mhz", null)
@@ -457,8 +460,8 @@ Column {
       showRange: true
       figure: ro.figure
       unitText: ro.unit
-      tail: ro.tail
-      tailKind: ro.kind
+      tail: page.rowError("gpu.min_mhz") !== "" ? page.failedWord : ro.tail
+      tailKind: page.rowError("gpu.min_mhz") !== "" ? "fail" : ro.kind
       changed: ro.changed
       resetText: page.minSet ? page.strings.t("cpu.readout.reset") : ""
       onReset: page.edit("gpu.min_mhz", null)
@@ -478,12 +481,12 @@ Column {
     Item {
       visible: page.shown
       width: parent.width
-      implicitHeight: profileSeg.implicitHeight + Style.space(4)
+      implicitHeight: profileSeg.implicitHeight + Commons.Style.space(4)
       Segmented {
         id: profileSeg
         anchors.verticalCenter: parent.verticalCenter
         outlined: true
-        stripHeight: Style.space(24)
+        stripHeight: Commons.Style.space(24)
         hasCursor: page.focused === profileSeg
         options: page.profileOptions
         value: page.profileValue
@@ -494,10 +497,11 @@ Column {
       SegCaption {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(0, parent.width - profileSeg.width - Style.space(16))
+        width: Math.max(0, parent.width - profileSeg.width - Commons.Style.space(16))
         horizontalAlignment: Text.AlignRight
         elide: Text.ElideRight
-        text: page.strings.t("gpu.profile.line")
+        color: page.rowError("gpu.power_profile") !== "" ? page.urgent : page.root.dim2
+        text: page.rowError("gpu.power_profile") !== "" ? page.failedWord : page.strings.t("gpu.profile.line")
       }
     }
 
@@ -527,10 +531,10 @@ Column {
         id: client
         required property var modelData
         width: parent.width
-        implicitHeight: Style.space(26)
+        implicitHeight: Commons.Style.space(26)
         Text {
           anchors.verticalCenter: parent.verticalCenter
-          width: Style.space(140)
+          width: Commons.Style.space(140)
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: String(client.modelData.name)
@@ -558,7 +562,7 @@ Column {
     }
 
     // ---- the Test page's door (a sub-page: "‹ GPU" comes back here) ----
-    Item { visible: page.shown; width: 1; height: Style.space(6) }
+    Item { visible: page.shown; width: 1; height: Commons.Style.space(6) }
     DoorRow {
       id: testRow
       root: page.root
@@ -575,7 +579,7 @@ Column {
   // ---- the bottom slot: the last event, or the Apply bar ----
   Item {
     width: 1
-    height: Math.max(Style.space(12), page.viewHeight - page.topInView - body.height - slot.height - Style.space(2) - page.legendRoom)
+    height: Math.max(Commons.Style.space(12), page.viewHeight - page.topInView - body.height - slot.height - Commons.Style.space(2) - page.legendRoom)
   }
   StageBar {
     id: slot

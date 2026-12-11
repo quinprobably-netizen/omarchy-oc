@@ -44,7 +44,7 @@ test("resultCell: ✓ on every pass with its length; 'short' and 'per-core untes
   // The page: the last words on a line of their own when the column is too narrow; real gutters between columns.
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
   assert.match(page, /readonly property bool wrapNote: notes\.length > 1 && fullWidth > width/)
-  assert.match(page, /readonly property real gutter: Style\.space\(20\)/)
+  assert.match(page, /readonly property real gutter: Commons\.Style\.space\(20\)/)
   assert.match(page, /colWidth: gpuX - cpuX - gutter/)
 })
 
