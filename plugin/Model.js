@@ -33,20 +33,27 @@ var PROFILE_LABELS = { stock: "Stock", eco: "Eco", balanced: "Balanced", perform
 // sub-page was opened by name (the IPC `page` command), and the rail button
 // lit meanwhile. `label` is the English fallback: the panel shows en.json
 // "rail.<key>" for rail pages and "page.<key>" for sub-pages.
+//
+// Phosphor: every page is a tab under the glance (en.json "tab.<key>":
+// PROFILES CPU GPU MEMORY FANS TEST RULES), in this order; RAIL keeps its
+// name for the tab list. A tab that `returns` (Memory, Test) remembers the
+// page that opened it (a profile's "Run test", Home's memory line), and Esc
+// goes back there.
 var PAGES = [
   { key: "home",   icon: "󰕮", label: "Home",   file: "Overview.qml", rail: true },  // 󰕮
   { key: "cpu",    icon: "󰍛", label: "CPU",    file: "Cpu.qml", rail: true },       // 󰍛
   { key: "gpu",    icon: "󰢮", label: "GPU",    file: "Gpu.qml", rail: true },       // 󰢮
+  { key: "memory", icon: "󰘚", label: "Memory", file: "Memory.qml", rail: true, returns: true },  // 󰘚
   { key: "fans",   icon: "󰈐", label: "Fans",   file: "Fans.qml", rail: true },      // 󰈐
   { key: "test",   icon: "󰙨", label: "Test",   file: "Test.qml", rail: true, returns: true },  // 󰙨
-  { key: "safety", icon: "󰕥", label: "Safety", file: "Auto.qml", rail: true, foot: true },  // 󰕥
-  { key: "memory", icon: "󰘚", label: "Memory", file: "Memory.qml", home: "home" }  // 󰘚
+  { key: "safety", icon: "󰕥", label: "Rules",  file: "Auto.qml", rail: true }       // 󰕥
 ]
 
-// Older names that still open a page (IPC `page overview`, `page auto`).
-var PAGE_ALIASES = { overview: "home", auto: "safety" }
+// Older names that still open a page (IPC `page overview`, `page auto`),
+// and the tabs' own words (`page profiles`, `page rules`).
+var PAGE_ALIASES = { overview: "home", profiles: "home", auto: "safety", rules: "safety" }
 
-// The rail's pages, top to bottom (the foot last).
+// The tabs, left to right.
 var RAIL = PAGES.filter(function (p) { return p.rail === true })
 
 // A page name (any case, or an alias) as its key; "" for no such page.
@@ -185,13 +192,37 @@ function emptyStaged() {
   return { profile: "", changes: {} }
 }
 
-// Returns a new staged set with `key` added, aimed at `profile`. The staged
-// set follows the active profile (R22): a live edit that forks a built-in
-// into custom must not drop what was staged, so nothing here starts over.
+// Returns a new staged set with `key` added. An empty set is aimed at
+// `profile` (the active one); one that already holds edits keeps its
+// target, so edits stay bound to the profile they were made on (OC-6):
+// only a fork moves them (followFork).
 function stage(staged, profile, key, value) {
-  var out = retarget(staged, profile)
+  var keep = stagedCount(staged) > 0 && staged.profile
+  var out = retarget(staged, keep ? "" : profile)
   out.changes[key] = value
   return out
+}
+
+// The staged set after the active profile changed from `previous` to
+// `next` (OC-6). A live edit that forks a built-in into a copy ("custom",
+// "custom-N") carries the stage to the fork, where the edits now live (the
+// R22 case). A rule, a favourite or any other switch leaves it aimed where
+// the edits were made; Apply sends them there. Offline ("") keeps it.
+function followFork(staged, previous, next, st) {
+  var out = retarget(staged, "")
+  var prev = String(previous || ""), to = String(next || "")
+  if (to === "" || stagedCount(out) === 0 || out.profile !== prev) return out
+  var entry = profileEntry(st, prev)
+  var builtin = Object.prototype.hasOwnProperty.call(PROFILE_LABELS, prev) || !!(entry && entry.builtin)
+  if (builtin && isCopy(to)) out.profile = to
+  return out
+}
+
+// The profile a staged set will be applied to when that is not the one
+// running (its label), else "": the stage bar names it.
+function stageTarget(st, staged) {
+  if (!st || stagedCount(staged) === 0 || !staged.profile || staged.profile === st.active) return ""
+  return plain(profileLabel(staged.profile))
 }
 
 // Returns a copy of the staged set aimed at `profile` (the newly active
@@ -205,10 +236,11 @@ function retarget(staged, profile) {
   return out
 }
 
-// The `edit` request Apply sends: the staged keys go to the active profile,
-// the one now holding the edits, not the profile they were staged on.
+// The `edit` request Apply sends: the staged keys go to the profile they
+// were staged on (followFork moved them to a fork), else the active one.
 function applyRequest(staged, active) {
-  var s = retarget(staged, active)
+  var s = retarget(staged, "")
+  if (!s.profile) s.profile = String(active || "")
   return { profile: s.profile, changes: s.changes, apply: true }
 }
 
@@ -1452,8 +1484,14 @@ function limitView(st, stem, key, tune, stagedChanges) {
   var held = !staged && tuneV === null && (listed || applied !== null)
   var heldOwn = !staged && tuneV !== null && !restorable(st, key) && (applied !== null || listed)
   var pkg = (stem === "fast" || stem === "slow") && st && st.cpu && st.cpu.reading ? num(st.cpu.reading.package_w) : null
+  // OC-8: a set limit the table (or the daemon's record, when the table
+  // reads 0 or nothing) disagrees with: the request stays the figure and
+  // the row says what is in force.
+  var force = row.value !== null ? row.value : applied
+  var inForce = tuneV !== null && !staged && !held && !heldOwn && force !== null && Math.abs(force - tuneV) >= 0.5 ? force : null
   return {
     value: shownLimit(stagedChanges, key, tuneV, live),
+    inForce: inForce,
     stock: stock,
     stockSpec: stockSpec,
     use: row.use,
@@ -1599,6 +1637,12 @@ function rowReadout(view, unit, words) {
   }
   var off = v !== null && (stock === null ? !!(view && (view.set || view.staged)) : Math.abs(v - stock) >= 0.5)
   out.changed = off
+  if (view && num(view.inForce) !== null && w.table) {
+    out.tail = String(w.table).replace("%1", fmt(view.inForce, 0))
+    out.kind = "table"
+    out.changed = true
+    return out
+  }
   if (view && view.heldOwn && w.heldOwn) {
     out.tail = String(w.heldOwn)
     out.kind = "heldOwn"
@@ -1992,13 +2036,20 @@ var ERROR_ROWS = {
   tdc: ["smu.tdc_a"], edc: ["smu.edc_a"], soc_tdc: ["smu.soc_tdc_a"], soc_edc: ["smu.soc_edc_a"],
   co_all: ["smu.co_all"],
   scaling_governor: ["cpu.governor"], energy_performance_preference: ["cpu.epp"],
-  scaling_min_freq: ["cpu.min_mhz"], scaling_max_freq: ["cpu.max_mhz", "cpu.max_mhz_dense"]
+  scaling_min_freq: ["cpu.min_mhz"], scaling_max_freq: ["cpu.max_mhz", "cpu.max_mhz_dense"],
+  // src/apply.rs names a failed sysfs write by its file (cpuidle's
+  // "disable" as "cpuidle state"): CPU boost, SMT, the pstate mode, the
+  // C-state cap, PCIe ASPM, and the GPU's clocks, power profile and limit.
+  boost: ["cpu.boost"], control: ["cpu.smt"], status: ["cpu.pstate_mode"], "cpuidle state": ["cpu.idle_max"],
+  policy: ["platform.aspm"], min_freq: ["gpu.min_mhz"], max_freq: ["gpu.max_mhz"], power_profile: ["gpu.power_profile"]
 }
 
 function errorRows(name) {
   var s = String(name).trim()
   var m = /^co\[(\d+)\]$/.exec(s)
   if (m) return ["smu.co_cores." + m[1]]
+  if (/^power\d+_max$/.test(s)) return ["gpu.power_w"]
+  if (/^power\d+_max_interval$/.test(s)) return ["gpu.power_window_ms"]
   var own = function(n) { return Object.prototype.hasOwnProperty.call(ERROR_ROWS, n) ? ERROR_ROWS[n] : null }
   return own(s) || own(s.replace(/_limit$/, "").replace(/_(w|a|c)$/, "")) || []
 }
@@ -2114,10 +2165,13 @@ function barLabel(st, alive, mode) {
     var head = (pi.confirm ? "CONFIRMS " : "KEEP ") + remaining + "s"
     return pi.stays !== "" ? head + " · " + pi.stays + " " + staysVerb(pi.stays) : head
   }
-  var icon = profileIcon(st.active) + (heldUntilReboot(st) !== "" ? HELD_MARK : "")
-  if (mode === "Icon") return icon
-  if (mode === "Clocks") return icon + " " + ghz(cpuMhz(st)) + " · " + ghz(gpuMhz(st))
-  return icon + " C " + fmt(cpuTemp(st), 0, "°C") + " · G " + fmt(gpuTemp(st), 0, "°C")
+  // The held mark goes last, apart from the icon (it read as a second,
+  // clipped icon when it touched it).
+  var icon = profileIcon(st.active)
+  var held = heldUntilReboot(st) !== "" ? " " + HELD_MARK : ""
+  if (mode === "Icon") return icon + held
+  if (mode === "Clocks") return icon + " " + ghz(cpuMhz(st)) + " · " + ghz(gpuMhz(st)) + held
+  return icon + " C " + fmt(cpuTemp(st), 0, "°C") + " · G " + fmt(gpuTemp(st), 0, "°C") + held
 }
 
 // Shown by the bar's shared tooltip, whose text format the plugin cannot
@@ -2755,6 +2809,86 @@ function homeMeters(st, t, fanCurve) {
   return out
 }
 
+// ---- Phosphor: the glance and the bar strip ---------------------------------
+//
+// The panel opens on a glance (lib/qathode Glance): the running profile in
+// block letters, then at most three attention rows, worst first. Home's
+// status items (homeStatus) are its rows, each with a level:
+//   fault   something broke: hardware errors, a watchdog trip, a crash, a
+//           failed test (homeStatus tone "fail")
+//   warn    needs a look soon: limits an earlier profile left until reboot,
+//           the watchdog switched off
+//   note    worth knowing, nothing to do now: a test not run, memory only
+//           partly tested. Notes never colour the bar.
+var GLANCE_WARN = { held: true, watchdog: true }
+
+function glanceLevelOf(item) {
+  if (!item) return "note"
+  if (item.tone === "fail") return "fault"
+  return GLANCE_WARN[item.key] ? "warn" : "note"
+}
+
+// {headline, name, sub, alerts: [{key, level, text, action}], alarm, calm}:
+// `alarm` when any row is a fault, `calm` the "what is fine" line for when
+// there are no rows. The headline here assumes 12 letters; the panel cuts
+// `name` to its own width with headline().
+function glanceView(st, t, tn, mem) {
+  var hs = homeStatus(st, t, tn, mem)
+  if (!hs) return { headline: "", name: "", sub: "", alerts: [], alarm: false, calm: "" }
+  var rank = { fault: 0, warn: 1, note: 2 }
+  var alerts = hs.items.map(function(it, i) {
+    return { key: it.key, level: glanceLevelOf(it), text: it.detail ? it.title + " · " + it.detail : it.title,
+      action: it.action || null, order: i }
+  })
+  alerts.sort(function(a, b) { return rank[a.level] - rank[b.level] || a.order - b.order })
+  return {
+    headline: headline(hs.name, 12), name: hs.name, sub: hs.sub, alerts: alerts,
+    alarm: alerts.some(function(a) { return a.level === "fault" }), calm: hs.ok
+  }
+}
+
+// The bar's level for glance rows: "fault", "warn" or "" (notes never
+// colour the bar), as qathode nav.js barLevel.
+function glanceLevel(alerts) {
+  var list = alerts || []
+  if (list.some(function(a) { return a && a.level === "fault" })) return "fault"
+  if (list.some(function(a) { return a && a.level === "warn" })) return "warn"
+  return ""
+}
+
+// What the block font can draw (the kit's letters plus lib/blockfont.js).
+var HEADLINE_CHARS = /[A-Z0-9 \/.\-]/
+
+// A profile name as a block headline of at most `maxChars` letters: upper
+// case, characters the font has no glyph for dropped, and a name too long
+// cut with a "." in its last cell.
+function headline(name, maxChars) {
+  var n = Math.floor(num(maxChars) || 0)
+  if (n <= 0) return ""
+  var s = Array.from(String(name || "").toUpperCase()).filter(function(c) { return HEADLINE_CHARS.test(c) }).join("")
+  s = s.replace(/\s+/g, " ").trim()
+  if (s.length <= n) return s
+  return s.substring(0, n - 1).replace(/[ .\-]+$/, "") + "."
+}
+
+// The bar widget's strip (lib/qathode BarStrip): {value, state, working,
+// alarm}. The lit share is the CPU temperature against the limit in force
+// (Home's CPU meter); the state is the worst of the daemon's alert and
+// the glance's rows (`level`, from glanceLevel), a Keep window, and a hot
+// CPU; it sweeps while a stress test or the Curve Optimizer search runs.
+// The label turns fault (alarm) with no daemon or a daemon alert.
+function barStrip(st, alive, level) {
+  if (!st || !alive) return { value: 0, state: "fault", working: false, alarm: true }
+  var m = homeMeters(st, null, "").filter(function(x) { return x.key === "cpu" })[0]
+  var value = m && num(m.frac) !== null ? m.frac : 0
+  var alert = !!st.alert
+  var state = alert || level === "fault" ? "fault"
+    : level === "warn" || !!st.pending || (m && m.hot) ? "warn" : ""
+  var working = !!(st.stress && typeof st.stress === "object")
+    || !!(st.optimize && typeof st.optimize === "object" && st.optimize.state === "running")
+  return { value: value, state: state, working: working, alarm: alert }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, mergeKeyErrors: mergeKeyErrors, keepFailedStaged: keepFailedStaged,
@@ -2773,7 +2907,8 @@ if (typeof module !== "undefined") {
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
-    unstage: unstage, retarget: retarget, applyRequest: applyRequest, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
+    unstage: unstage, retarget: retarget, followFork: followFork, stageTarget: stageTarget, applyRequest: applyRequest,
+    glanceView: glanceView, glanceLevel: glanceLevel, glanceLevelOf: glanceLevelOf, headline: headline, barStrip: barStrip, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline, cpuCoreWatts: cpuCoreWatts,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice,

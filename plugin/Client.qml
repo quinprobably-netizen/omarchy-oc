@@ -169,10 +169,15 @@ QtObject {
     flushLive()
   }
 
-  // The staged set follows the active profile (R22): a live edit that forks
-  // a built-in into custom keeps it, aimed at the fork. Offline ("") keeps
-  // the old target.
-  onActiveChanged: staged = Model.retarget(staged, active)
+  // The staged set stays on the profile its edits were made on (OC-6); a
+  // live edit that forks a built-in into custom carries it to the fork
+  // (R22, Model.followFork). Offline ("") keeps the old target.
+  property string lastActive: ""
+  onActiveChanged: {
+    if (active === "") return
+    staged = Model.followFork(staged, lastActive, active, status)
+    lastActive = active
+  }
 
   // Risky keys wait in `staged` until applyStaged() sends them with apply:true.
   function stageEdit(key, value) {
@@ -207,7 +212,7 @@ QtObject {
     var submitted = {}
     for (var k in req.changes) submitted[k] = req.changes[k]
     var keys = Object.keys(submitted)
-    // To the active profile, which holds the edits after a fork.
+    // To the profile the edits were staged on (a fork's, after one).
     request("edit", req, function(ok, r) {
       client.requestDone(ok, r, keys)
       if (ok) client.staged = Model.keepFailedStaged(client.staged, Model.rowErrors(r ? r.report : null), submitted)

@@ -78,10 +78,10 @@ test("stageKeepsProfile", () => {
   assert.equal(s.profile, "custom")
   assert.equal(M.stagedCount(s), 2)
   assert.deepEqual(s.changes, { "smu.co_all": -10, "smu.fast_w": 120 })
-  // The staged set follows the active profile (R22): staging against
-  // another one keeps what is there and re-targets it.
+  // OC-6: staging while another profile runs keeps what is there and its
+  // target (followFork alone moves a stage, to a fork of a built-in).
   const other = M.stage(s, "other", "smu.tctl_c", 90)
-  assert.equal(other.profile, "other")
+  assert.equal(other.profile, "custom")
   assert.equal(M.stagedCount(other), 3)
   assert.deepEqual(other.changes, { "smu.co_all": -10, "smu.fast_w": 120, "smu.tctl_c": 90 })
   assert.equal(M.stagedCount(s), 2, "input untouched")
@@ -358,7 +358,7 @@ test("limitView: no PM table draws the AMD spec tick and caps Tctl at Tjmax", ()
   const st = noTable()
   const fast = M.limitView(st, "fast", "smu.fast_w", null, null)
   // The track runs ¼× to 2× the spec, and past the spec tints urgent.
-  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 22, max: 176, warnFrom: 88, set: false, staged: false, held: false, heldOwn: false, now: 38.2 })
+  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 22, max: 176, warnFrom: 88, set: false, staged: false, held: false, heldOwn: false, now: 38.2, inForce: null })
   // The live draw: the PM table's, else RAPL package power on the PPT rows only.
   assert.equal(M.limitView(st, "tdc", "smu.tdc_a", null, null).now, null)
   assert.equal(M.limitView(st, "slow", "smu.slow_w", null, null).now, 38.2)
@@ -981,8 +981,8 @@ test("limits held until reboot: readable names, the bar mark and the tooltip lin
   assert.equal(M.heldUntilReboot(status), "")
   assert.equal(M.heldUntilReboot(null), "")
   assert.equal(M.rebootLabel("<x>"), "‹x›")
-  assert.equal(M.barLabel(held, true, "Temps"), "\u{F04C5}↻ C 71°C · G 52°C")
-  assert.equal(M.barLabel(held, true, "Icon"), "\u{F04C5}↻")
+  assert.equal(M.barLabel(held, true, "Temps"), "\u{F04C5} C 71°C · G 52°C ↻")
+  assert.equal(M.barLabel(held, true, "Icon"), "\u{F04C5} ↻")
   assert.equal(M.barLabel(status, true, "Icon"), "\u{F04C5}", "no mark when nothing is held")
   const t = M.tooltip(held, true)
   assert.ok(t.indexOf("↻ CPU limits held until reboot: PPT fast, Temp limit") >= 0, t)
@@ -996,7 +996,7 @@ test("offline hint names the socket", () => {
 })
 
 test("pages", () => {
-  assert.deepEqual(M.PAGES.map(p => p.key), ["home", "cpu", "gpu", "fans", "test", "safety", "memory"])
+  assert.deepEqual(M.PAGES.map(p => p.key), ["home", "cpu", "gpu", "memory", "fans", "test", "safety"])
   assert.equal(M.pageIndex("gpu"), 2)
   assert.equal(M.pageIndex("nope"), 0)
   assert.equal(M.pageSource("overview"), "pages/Overview.qml")
@@ -1007,34 +1007,32 @@ test("pages", () => {
   M.PAGES.forEach(function (p) {
     assert.ok(p.file, p.key + " has its page")
     assert.ok(p.icon && p.label, p.key + " has an icon and a label")
-    assert.ok(p.rail || p.home, p.key + " is on the rail or has a home")
+    assert.ok(p.rail, p.key + " is a tab")
   })
 })
 
-test("the rail: Home, CPU, GPU, Fans, Test, then Safety at the foot", () => {
-  assert.deepEqual(M.RAIL.map(p => p.key), ["home", "cpu", "gpu", "fans", "test", "safety"])
-  assert.deepEqual(M.RAIL.filter(p => p.foot).map(p => p.key), ["safety"])
+test("the tabs: Profiles, CPU, GPU, Memory, Fans, Test, Rules (Phosphor; Memory was a sub-page)", () => {
+  assert.deepEqual(M.RAIL.map(p => p.key), ["home", "cpu", "gpu", "memory", "fans", "test", "safety"])
   assert.equal(M.railIndex("home"), 0)
-  assert.equal(M.railIndex("safety"), 5)
-  assert.equal(M.railIndex("auto"), 5, "an alias")
-  assert.equal(M.railIndex("memory"), -1, "a sub-page is not on the rail")
+  assert.equal(M.railIndex("safety"), 6)
+  assert.equal(M.railIndex("auto"), 6, "an alias")
+  assert.equal(M.railIndex("memory"), 3)
   assert.equal(M.isRailPage("fans"), true)
   assert.equal(M.isRailPage("test"), true)
   assert.equal(M.isSubPage("test"), false)
-  assert.equal(M.isSubPage("memory"), true)
+  assert.equal(M.isSubPage("memory"), false)
   assert.equal(M.isSubPage("cpu"), false)
   assert.equal(M.isSubPage("nope"), false)
 })
 
-test("the rail's words, the sub-page titles and the back link are in en.json", () => {
+test("the tabs' words, the page titles and the key line words are in en.json", () => {
   const strings = require("../i18n/en.json")
   M.RAIL.forEach(p => {
+    assert.ok(strings["tab." + p.key], "tab." + p.key)
     assert.ok(strings["rail." + p.key], "rail." + p.key)
-    assert.ok(strings["rail." + p.key + ".tip"], "rail." + p.key + ".tip")
   })
-  M.PAGES.filter(p => !p.rail).forEach(p => assert.ok(strings["page." + p.key], "page." + p.key))
   assert.ok(strings["nav.back"].indexOf("%1") >= 0)
-  for (const k of ["keys.legend", "keys.legend.short"]) assert.ok(/Esc back/.test(strings[k + ".sub"]), k + ".sub")
+  for (const k of ["panels", "page", "move", "adjust", "act", "keep", "back", "close"]) assert.ok(strings["keys." + k], "keys." + k)
 })
 
 test("page names: every IPC name, aliases, any case; unknown opens Home", () => {
@@ -1052,7 +1050,8 @@ test("page names: every IPC name, aliases, any case; unknown opens Home", () => 
 
 test("back target and lit rail button of a sub-page", () => {
   assert.equal(M.backTarget("cpu", ""), "", "a rail page has no back link")
-  assert.equal(M.backTarget("memory", ""), "home", "opened by name: its home")
+  assert.equal(M.backTarget("memory", ""), "", "a tab opened by name has no back")
+  assert.equal(M.backTarget("memory", "home"), "home", "opened from Home: back to Home")
   assert.equal(M.backTarget("test", "cpu"), "cpu", "opened from CPU: back to CPU")
   assert.equal(M.backTarget("test", "test"), "", "from the rail: no back link")
   assert.equal(M.backTarget("test", "nope"), "")
@@ -1061,7 +1060,7 @@ test("back target and lit rail button of a sub-page", () => {
   assert.equal(M.railKey("gpu", "home"), "gpu", "a rail page ignores an origin")
   assert.equal(M.railKey("test", "cpu"), "test", "Test is on the rail: it lights itself")
   assert.equal(M.railKey("test", ""), "test")
-  assert.equal(M.railKey("memory", "test"), "test", "a sub-page lights the rail page it was opened from")
+  assert.equal(M.railKey("memory", "test"), "memory", "Memory is a tab: it lights itself")
   assert.equal(M.railKey("overview", ""), "home")
   assert.equal(M.railKey("auto", ""), "safety")
 })
@@ -1072,7 +1071,8 @@ test("↑/↓ step along the rail order and wrap", () => {
   assert.equal(M.railStep("test", "", 1), "safety")
   assert.equal(M.railStep("safety", "", 1), "home")
   assert.equal(M.railStep("home", "", -1), "safety")
-  assert.equal(M.railStep("memory", "", 1), "cpu", "a sub-page steps from its lit button")
+  assert.equal(M.railStep("memory", "", 1), "fans")
+  assert.equal(M.railStep("gpu", "", 1), "memory")
   assert.equal(M.railStep("test", "cpu", 1), "safety")
   assert.equal(M.railStep("test", "cpu", -1), "fans")
 })
@@ -1088,12 +1088,12 @@ test("navigate: a back stack of depth 1", () => {
   assert.deepEqual(M.navigate(s, "test", "open"), s, "the page already shown keeps its origin")
   assert.deepEqual(M.navigate(s, null, "back"), { page: "cpu", from: "" })
 
-  // Sub-page to sub-page: back returns one step, then to that one's home.
+  // Tab to tab: back returns one step, then stays (a tab opened by name).
   s = M.navigate({ page: "memory", from: "home" }, "test", "open")
   assert.deepEqual(s, { page: "test", from: "memory" })
   s = M.navigate(s, null, "back")
   assert.deepEqual(s, { page: "memory", from: "" })
-  assert.deepEqual(M.navigate(s, null, "back"), { page: "home", from: "" })
+  assert.deepEqual(M.navigate(s, null, "back"), { page: "memory", from: "" })
 
   // The rail, the keyboard and IPC jump: no origin kept.
   assert.deepEqual(M.navigate({ page: "cpu", from: "" }, "memory", "jump"), { page: "memory", from: "" })
@@ -1164,7 +1164,7 @@ test("staged changes survive a live fork and apply to the new active profile (R2
   // PPT staged while stock is active.
   let s = M.stage(M.emptyStaged(), "stock", "smu.fast_w", 90)
   // A live EPP edit forks stock into custom: status.active becomes custom.
-  s = M.retarget(s, "custom")
+  s = M.followFork(s, "stock", "custom", null)
   assert.equal(s.profile, "custom")
   assert.deepEqual(s.changes, { "smu.fast_w": 90 }, "not dropped")
   // Staging again keeps both, aimed at custom.
@@ -1173,9 +1173,9 @@ test("staged changes survive a live fork and apply to the new active profile (R2
   assert.deepEqual(s.changes, { "smu.fast_w": 90, "smu.co_all": -10 })
   // Apply goes to the profile that now holds the edits.
   assert.deepEqual(M.applyRequest(s, "custom"), { profile: "custom", changes: { "smu.fast_w": 90, "smu.co_all": -10 }, apply: true })
-  // ...even when the staged set still names the profile it was staged on.
-  const stale = M.stage(M.emptyStaged(), "stock", "smu.fast_w", 90)
-  assert.equal(M.applyRequest(stale, "custom").profile, "custom")
+  // OC-6: a stage not carried by a fork goes where it was made.
+  const stale = M.stage(M.emptyStaged(), "fast", "smu.fast_w", 90)
+  assert.equal(M.applyRequest(stale, "custom").profile, "fast")
   // Offline (no active profile): the staged set keeps its target.
   assert.equal(M.retarget(s, "").profile, "custom")
   assert.equal(M.applyRequest(s, "").profile, "custom")

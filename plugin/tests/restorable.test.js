@@ -180,7 +180,7 @@ test("held: the active profile's own limit is no to-do and gets no ↻", () => {
 test("held: a limit left by a profile no longer active keeps both", () => {
   const st = status({ active: "auto-co" })
   assert.equal(M.heldUntilReboot(st), "STAPM")
-  assert.equal(M.barLabel(st, true, "Icon"), M.profileIcon("auto-co") + "↻")
+  assert.equal(M.barLabel(st, true, "Icon"), M.profileIcon("auto-co") + " ↻")
   assert.match(M.tooltip(st, true, ""), /CPU limits held until reboot: STAPM/)
 })
 
