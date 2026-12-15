@@ -369,6 +369,54 @@ function pendingRemaining(st) {
 // nothing risky can be put back, so the window only waits to see the
 // machine survive, then confirms (no Revert). `stays` names the limits that
 // stay until reboot ("STAPM"), "" for none.
+// One Keep window by name: its {profile, previous, kind}. The countdown
+// ticking down is the same window; "" with nothing pending.
+function pendingKey(st) {
+  if (!st || !st.pending) return ""
+  var p = st.pending
+  return [String(p.profile || ""), String(p.previous || ""), String(p.kind || "keep")].join("\n")
+}
+
+// Keep from the panel (Enter, or a click on Keep) waits until the window
+// has been on screen this long: the press that applied a change must not
+// also keep it before anyone saw the machine survive it. `since` is when
+// the window appeared (0: none on record), `now` the clock, both in ms.
+var KEEP_GUARD_MS = 1000
+function keepAllowed(since, now) {
+  var a = Number(since), b = Number(now)
+  return a > 0 && b - a >= KEEP_GUARD_MS
+}
+
+// ---- the bars' keyboard cursor ----------------------------------------------
+//
+// The cursor over the bars' buttons names one (`focus`: "clear", "keep",
+// "revert", "discard", "apply"; "" for none), never a position: `keys`,
+// the buttons shown, is rebuilt whenever a bar comes or goes, and an index
+// into it would slide onto another button.
+
+// The cursor after the buttons changed: where it was, or nowhere when its
+// button went.
+function barFocusAfter(focus, keys) {
+  var f = String(focus || "")
+  return f !== "" && keys && keys.indexOf(f) >= 0 ? f : ""
+}
+
+// ↑/↓: the next button that way; "" past either end (the cursor leaves
+// the bars) or when `focus` is not shown.
+function barFocusStep(focus, keys, d) {
+  var i = keys ? keys.indexOf(String(focus || "")) : -1
+  if (i < 0) return ""
+  var n = i + (d < 0 ? -1 : 1)
+  return n >= 0 && n < keys.length ? keys[n] : ""
+}
+
+// ←/→: the neighbour that way, staying on the end button.
+function barFocusClamp(focus, keys, d) {
+  var i = keys ? keys.indexOf(String(focus || "")) : -1
+  if (i < 0) return ""
+  return keys[Math.max(0, Math.min(keys.length - 1, i + (d < 0 ? -1 : 1)))]
+}
+
 function pendingInfo(st) {
   if (!st || !st.pending) return null
   var name = String(st.pending.profile || "")
@@ -2949,6 +2997,8 @@ function dynoTrace(st, columns) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    pendingKey: pendingKey, KEEP_GUARD_MS: KEEP_GUARD_MS, keepAllowed: keepAllowed,
+    barFocusAfter: barFocusAfter, barFocusStep: barFocusStep, barFocusClamp: barFocusClamp,
     pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, mergeKeyErrors: mergeKeyErrors, keepFailedStaged: keepFailedStaged,
     RISKY_PREFIXES: RISKY_PREFIXES, RETRY_MS: RETRY_MS, PAGES: PAGES, pageIndex: pageIndex, pageSource: pageSource,
     PAGE_ALIASES: PAGE_ALIASES, RAIL: RAIL, pageKey: pageKey, pageKeyOrEmpty: pageKeyOrEmpty, pageEntry: pageEntry,

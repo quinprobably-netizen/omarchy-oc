@@ -229,13 +229,12 @@ Item {
     // the table and at first start, so a profile that sets it cannot be
     // put back. Favourites are the default eco,balanced,performance; here
     // "balanced" sets STAPM.
-    function connectWithStapm(activeProfile, pending) {
-      resetOffline()
-      Oc.Client.connect()
-      Oc.Client.socket.deliver({
+    function stapmStatus(activeProfile, pending, alert) {
+      return {
         event: "status",
         active: activeProfile,
         pending: pending || null,
+        alert: alert || null,
         confirm_seconds: 10,
         caps: { smu: true, pm_table: true },
         cpu: { mhz_avg: 4563, temp: 71, package_w: 65 },
@@ -251,8 +250,26 @@ Item {
           { name: "balanced", builtin: true, risky: true, tune: { smu: { stapm_w: 100 } } },
           { name: "performance", builtin: true, tune: { smu: {} } }
         ]
-      })
+      }
+    }
+
+    function connectWithStapm(activeProfile, pending, alert) {
+      resetOffline()
+      Oc.Client.connect()
+      Oc.Client.socket.deliver(stapmStatus(activeProfile, pending, alert))
       Oc.Client.socket.clearWritten()
+    }
+
+    // The next status of the same connection (the daemon sends one a second).
+    function nextStapm(activeProfile, pending, alert) {
+      Oc.Client.socket.deliver(stapmStatus(activeProfile, pending, alert))
+    }
+
+    // The panel's clock, so a test can let the Keep guard run out.
+    property real fakeNow: 100000
+    function useFakeClock(panel) {
+      fakeNow = 100000
+      panel.clock = function() { return fakeNow }
     }
 
     function test_4_bar_right_click_arms_instead_of_applying_an_unrestorable_limit() {
@@ -332,12 +349,123 @@ Item {
       verify(!shown("ocRevert"), "no Revert button")
       verify(shown("ocKeep"), "Keep stays")
       compare(mon1.barText, "CONFIRMS 8s · STAPM stays")
-      // Enter with no cursor keeps; it is the only thing Enter does here.
+      // The IPC keep is the daemon's confirm, at once.
       Oc.Client.socket.clearWritten()
       mon1.keep()
       var msgs = sentMessages()
       compare(msgs.length, 1)
       compare(msgs[0].cmd, "confirm", "Keep is the daemon's confirm (Client.keep)")
+      mon1.close()
+    }
+
+    function keepWindow(remaining) {
+      return { profile: "balanced", previous: "eco", remaining: remaining, kind: "keep", stays: [] }
+    }
+
+    // Enter with no cursor keeps, but not a window that only just appeared:
+    // the press that applied a change must not also keep it.
+    function test_11_enter_keeps_only_a_window_that_has_been_shown_a_moment() {
+      useFakeClock(mon1)
+      connectWithStapm("balanced", keepWindow(9))
+      mon1.open()
+      tryVerify(function() { return shown("ocKeep") }, 2000, "the Keep bar shows")
+
+      mon1.enterKey()
+      compare(sentMessages().length, 0, "Enter in the window's first moment keeps nothing")
+      mon1.bodyItem.pendingBar.keep()
+      compare(sentMessages().length, 0, "nor does a click on Keep")
+
+      // The countdown ticking is the same window: the wait does not restart.
+      fakeNow += 600
+      nextStapm("balanced", keepWindow(8))
+      fakeNow += 400
+      mon1.enterKey()
+      var msgs = sentMessages()
+      compare(msgs.length, 1)
+      compare(msgs[0].cmd, "confirm")
+
+      // A new window waits again.
+      Oc.Client.socket.clearWritten()
+      nextStapm("performance", { profile: "performance", previous: "balanced", remaining: 10, kind: "keep", stays: [] })
+      mon1.enterKey()
+      compare(sentMessages().length, 0)
+      fakeNow += 1000
+      mon1.bodyItem.pendingBar.keep()
+      compare(sentMessages().length, 1, "a click on Keep works once the window has been shown")
+      mon1.clock = null
+      mon1.close()
+    }
+
+    // The cursor over the bars' buttons names its button. With the cursor
+    // on Revert, the window running out must not put it on Apply.
+    function test_12_the_bar_cursor_never_slides_onto_another_button() {
+      useFakeClock(mon1)
+      connectWithStapm("balanced", keepWindow(9))
+      Oc.Client.stageEdit("smu.fast_w", 100)
+      mon1.open()
+      tryVerify(function() { return shown("ocKeep") }, 2000, "the Keep bar shows")
+      compare(mon1.barKeys().join(","), "keep,revert,discard,apply")
+      mon1.moveCursor(1)
+      mon1.moveCursor(1)
+      compare(mon1.barCursorKey, "revert")
+
+      // The window runs out (the daemon reverted): the pending bar goes.
+      fakeNow += 5000
+      nextStapm("eco", null)
+      compare(mon1.barKeys().join(","), "discard,apply")
+      compare(mon1.barCursorKey, "", "the cursor dropped; it is not on Apply")
+      Oc.Client.socket.clearWritten()
+      mon1.enterKey()
+      compare(sentMessages().length, 0, "Enter applies nothing")
+      compare(Oc.Client.staged.changes["smu.fast_w"], 100, "the staged edit is still staged")
+
+      // A bar appearing above the cursor leaves it on its button.
+      mon1.moveCursor(1)
+      mon1.moveCursor(1)
+      compare(mon1.barCursorKey, "apply")
+      nextStapm("eco", null, "Watchdog: CPU 97 °C, switched to stock")
+      compare(mon1.barKeys().join(","), "clear,discard,apply")
+      compare(mon1.barCursorKey, "apply")
+      Oc.Client.discardStaged()
+      mon1.clock = null
+      mon1.close()
+    }
+
+    // With the cursor on Clear, the alert going away (cleared on another
+    // monitor) must not turn the next Enter into Keep.
+    function test_13_enter_after_its_button_went_does_nothing() {
+      useFakeClock(mon1)
+      connectWithStapm("balanced", keepWindow(9), "Watchdog: CPU 97 °C, switched to stock")
+      mon1.open()
+      tryVerify(function() { return shown("ocKeep") }, 2000, "the Keep bar shows")
+      compare(mon1.barKeys().join(","), "clear,keep,revert")
+      mon1.moveCursor(1)
+      compare(mon1.barCursorKey, "clear")
+      fakeNow += 3000
+      nextStapm("balanced", keepWindow(6))
+      compare(mon1.barCursorKey, "", "the cursor dropped with its button")
+      mon1.enterKey()
+      compare(sentMessages().length, 0, "the Enter meant for Clear keeps nothing")
+      // A second, deliberate Enter is the usual cursor-less Keep.
+      mon1.enterKey()
+      var msgs = sentMessages()
+      compare(msgs.length, 1)
+      compare(msgs[0].cmd, "confirm")
+
+      // With the cursor on Revert, Clear going away leaves it on Revert.
+      Oc.Client.socket.clearWritten()
+      nextStapm("balanced", keepWindow(5), "Watchdog: CPU 97 °C, switched to stock")
+      mon1.moveCursor(1)
+      mon1.moveCursor(1)
+      mon1.moveCursor(1)
+      compare(mon1.barCursorKey, "revert")
+      nextStapm("balanced", keepWindow(4))
+      compare(mon1.barCursorKey, "revert")
+      mon1.enterKey()
+      msgs = sentMessages()
+      compare(msgs.length, 1)
+      compare(msgs[0].cmd, "revert")
+      mon1.clock = null
       mon1.close()
     }
 

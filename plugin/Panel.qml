@@ -205,7 +205,7 @@ Ui.Panel {
   function navigateTo(name, how, args) {
     var s = Model.navigate({ page: page, from: pageFrom }, name, how)
     if (s.page !== page) dropToast()
-    barCursor = -1
+    barFocus = ""
     if (scroller) scroller.contentY = 0
     pageArgs = args === undefined ? null : args
     pageFrom = s.from
@@ -317,7 +317,8 @@ Ui.Panel {
   onOpenedChanged: {
     hideHelp()
     textEditing = false
-    barCursor = -1
+    barFocus = ""
+    staleEnter = false
     if (!opened) {
       dropToast()
       page = "home"
@@ -330,9 +331,22 @@ Ui.Panel {
   //
   // The page's own cursor (lib/focus.js): each page keeps `cursor` (−1:
   // none) over its `focusables`. The bars' buttons above the page (alert
-  // Clear, Keep/Revert, Discard/Apply) come first in the ring: barCursor
-  // indexes barKeys().
-  property int barCursor: -1
+  // Clear, Keep/Revert, Discard/Apply) come first in the ring. The cursor
+  // there names its button (barFocus, one of barKeys()), never a position:
+  // the list is rebuilt whenever a bar comes or goes, and an index would
+  // slide onto another button (Revert became Apply when the Keep window
+  // ran out). When the button under the cursor goes away the cursor drops
+  // and the next Enter does nothing (staleEnter), so a press meant for it
+  // never falls through to Keep.
+  property string barFocus: ""
+  property bool staleEnter: false
+  readonly property var barKeyList: barKeys()
+  readonly property int barCursor: barKeyList.indexOf(barFocus)
+  onBarKeyListChanged: {
+    if (barFocus === "" || Model.barFocusAfter(barFocus, barKeyList) !== "") return
+    barFocus = ""
+    staleEnter = true
+  }
   function barKeys() {
     var b = bodyItem
     if (!b) return []
@@ -343,13 +357,10 @@ Ui.Panel {
     if (b.stageBar.shown) k.push("discard", "apply")
     return k
   }
-  readonly property string barCursorKey: {
-    var k = barKeys()
-    return barCursor >= 0 && barCursor < k.length ? k[barCursor] : ""
-  }
+  readonly property string barCursorKey: Model.barFocusAfter(barFocus, barKeyList)
   function pressBar(key) {
     if (key === "clear") clearAlert()
-    else if (key === "keep") keep()
+    else if (key === "keep") keepFromPanel()
     else if (key === "revert") revert()
     else if (key === "discard") discardStaged()
     else if (key === "apply") applyStaged()
@@ -363,19 +374,18 @@ Ui.Panel {
     var pageItems = p && p.focusables ? p.focusables : []
     var d = direction < 0 ? -1 : 1
     var cur = p && typeof p.cursor === "number" ? p.cursor : -1
-    if (barCursor >= 0) {
-      var nb = barCursor + d
-      if (nb >= 0 && nb < keys.length) { barCursor = nb; return }
-      barCursor = -1
+    if (barCursorKey !== "") {
+      barFocus = Model.barFocusStep(barFocus, keys, d)
+      if (barFocus !== "") return
       if (p && typeof p.tabRequested === "function") { p.cursor = -1; p.tabRequested(d) }
       return
     }
-    if (cur < 0 && d > 0 && keys.length > 0) { barCursor = 0; return }
+    if (cur < 0 && d > 0 && keys.length > 0) { barFocus = keys[0]; return }
     var nxt = Focus.next(pageItems, cur, d)
     var wrapped = nxt < 0 || (cur >= 0 && (d > 0 ? nxt <= cur : nxt >= cur))
     if (keys.length > 0 && wrapped) {
       clearPageCursor()
-      barCursor = d > 0 ? 0 : keys.length - 1
+      barFocus = keys[d > 0 ? 0 : keys.length - 1]
       return
     }
     if (p && typeof p.tabRequested === "function") p.tabRequested(d)
@@ -391,7 +401,7 @@ Ui.Panel {
   }
   readonly property bool cursorActive: barCursor >= 0 || pageHasCursor()
   function clearPageCursor() {
-    barCursor = -1
+    barFocus = ""
     var p = currentPage
     if (p && typeof p.cursor === "number") p.cursor = -1
   }
@@ -459,10 +469,38 @@ Ui.Panel {
   onFocusedControlChanged: hideHelp()
   onBarCursorChanged: hideHelp()
 
+  // Keep from the panel (Enter, a click on Keep) waits until the Keep
+  // window has been on screen for Model.KEEP_GUARD_MS: the press that
+  // applied a change must not also keep it before anyone saw the machine
+  // survive it. The IPC `keep` is a command of its own and does not wait.
+  // `clock` (ms) is for tests; pendingSince is when this window appeared.
+  property var clock: null
+  function nowMs() { return typeof clock === "function" ? clock() : Date.now() }
+  readonly property string pendingId: Model.pendingKey(status)
+  property real pendingSince: 0
+  onPendingIdChanged: pendingSince = pendingId !== "" ? nowMs() : 0
+  function keepFromPanel() {
+    if (!pending || !Model.keepAllowed(pendingSince, nowMs())) return false
+    keep()
+    return true
+  }
+
+  // Enter acts on the cursor; with no cursor it keeps a pending profile
+  // (never behind a focused control's back, and not right after the
+  // button under the cursor went away). NO CARRIER: copy the start command.
+  function enterKey() {
+    if (!alive) { if (bodyItem && bodyItem.noCarrier) bodyItem.noCarrier.fix(); return }
+    if (staleEnter) { staleEnter = false; return }
+    if (barCursorKey !== "") pressBar(barCursorKey)
+    else if (pageHasCursor() && typeof currentPage.activate === "function") currentPage.activate()
+    else if (pending) keepFromPanel()
+  }
+
   // Esc steps back one level: the help, what the page has open (an armed
   // row, a picker: a page's cancel()), the cursor, the page that opened
   // this one, then the panel.
   function escapeKey() {
+    staleEnter = false
     if (helpTip) { hideHelp(); return }
     var p = currentPage
     if (p && typeof p.cancel === "function" && p.cancel()) return
@@ -546,6 +584,7 @@ Ui.Panel {
       onTabRequested: function(direction) { root.switchPanel(direction < 0 ? -1 : 1) }
       onMoveRequested: function(dx, dy) {
         if (!root.alive) return
+        root.staleEnter = false
         var p = root.currentPage
         if (dy !== 0) {
           // A list under the cursor (Profiles) walks its rows first.
@@ -557,9 +596,8 @@ Ui.Panel {
           Qt.callLater(root.revealCursor)
           return
         }
-        if (root.barCursor >= 0) {
-          var n = root.barKeys().length
-          root.barCursor = Math.max(0, Math.min(n - 1, root.barCursor + dx))
+        if (root.barCursorKey !== "") {
+          root.barFocus = Model.barFocusClamp(root.barFocus, root.barKeyList, dx)
           return
         }
         if (root.focusedTakesArrows()) {
@@ -569,17 +607,10 @@ Ui.Panel {
         root.clearPageCursor()
         if (root.tabs) root.tabs.handleMove(dx)
       }
-      // Enter acts on the cursor; with no cursor it keeps a pending
-      // profile (never behind a focused control's back). NO CARRIER: copy
-      // the start command.
-      onActivateRequested: {
-        if (!root.alive) { if (root.bodyItem && root.bodyItem.noCarrier) root.bodyItem.noCarrier.fix(); return }
-        if (root.barCursorKey !== "") root.pressBar(root.barCursorKey)
-        else if (root.pageHasCursor() && typeof root.currentPage.activate === "function") root.currentPage.activate()
-        else if (root.pending) root.keep()
-      }
+      onActivateRequested: root.enterKey()
       onCloseRequested: root.escapeKey()
       onTextKey: function(t, modifiers) {
+        root.staleEnter = false
         if (t === "?") { root.toggleHelp(); return }
         if (root.alive && root.tabs) root.tabs.handleText(t)
       }
@@ -679,7 +710,7 @@ Ui.Panel {
               width: head.width
               cursorOn: root.barCursorKey === "keep" || root.barCursorKey === "revert" ? root.barCursorKey : ""
               root: root
-              onKeep: root.keep()
+              onKeep: root.keepFromPanel()
               onRevert: root.revert()
             }
             StageBar {
