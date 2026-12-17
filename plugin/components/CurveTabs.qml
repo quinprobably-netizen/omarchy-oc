@@ -2,7 +2,6 @@ import QtQuick
 import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/focus.js" as Focus
-import "../lib/tokens.js" as Tokens
 import "../lib/qathode"
 
 // The panel's one set of card tabs: the fan curves on the Fans page
@@ -23,8 +22,7 @@ import "../lib/qathode"
 // `changed(value)`. `hasCursor` rings the strip; Left/Right (`keyStep`)
 // pick the neighbouring tab. `enabled: false` locks it (a test running,
 // fans calibrating): the selected tab stays lit, the others fade, nothing
-// takes a click. `firstSelected` tells the card to square its top-left
-// corner under the first tab; `radius` is the card's corner rounding.
+// takes a click.
 // `tooltipText`: what a tab does, shown on a hover over the strip.
 Item {
   id: tabs
@@ -52,7 +50,6 @@ Item {
     changed(v)
   }
 
-  readonly property bool firstSelected: options.length > 0 && String(options[0].value) === shownValue
   // Segmented.markHeight: the selected marker's thickness.
   readonly property real markHeight: Math.max(2, Commons.Style.space(2))
 

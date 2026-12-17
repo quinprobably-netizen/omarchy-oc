@@ -302,7 +302,6 @@ Rectangle {
       readonly property var geom: index < chart.bandList.length ? chart.bandList[index] : ({ top: 0, height: 0 })
       readonly property var scale: ChartLib.scaleOf(modelData, null, null)
       readonly property color tone: modelData.color ? modelData.color : chart.foreground
-      readonly property real plotHeight: Math.max(0, geom.height - chart.headerHeight)
 
       y: geom.top
       width: chart.width

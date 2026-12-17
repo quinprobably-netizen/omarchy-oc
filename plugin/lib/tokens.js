@@ -3,8 +3,7 @@
 // types and no imports, so node can load it; Panel.qml exposes them on
 // root and the components read them here (some get a foreground, not root).
 //
-// Interaction (root.restFill / root.hoverFill / root.pressScale /
-// root.disabledOpacity):
+// Interaction (root.restFill / root.hoverFill / root.pressScale):
 //   REST_FILL         foreground alpha of a clickable surface at rest
 //   HOVER_FILL        foreground alpha while the pointer is over it
 //   PRESS_SCALE       scale while it is pressed (one press rule)

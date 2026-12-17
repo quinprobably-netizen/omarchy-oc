@@ -38,7 +38,6 @@ Item {
   property real verticalPadding: 0
 
   readonly property real labelSize: Commons.Style.font.body
-  readonly property real buttonHeight: implicitHeight
   readonly property bool hot: hover.hovered
 
   signal clicked()

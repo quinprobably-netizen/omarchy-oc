@@ -126,9 +126,6 @@ Ui.Panel {
   onPageChanged: { textEditing = false; hideHelp() }
   function restoreKeys() { keyCatcher.forceActiveFocus() }
 
-  // Session state of the CPU page's "Live" section.
-  property bool cpuLiveOpen: false
-
   // ---- Phosphor roles under the names the pages use ---------------------
   readonly property color fg: Phos.ink
   readonly property color accent: Phos.phosphor
@@ -146,21 +143,15 @@ Ui.Panel {
   readonly property color restFill: "transparent"
   readonly property color hoverFill: Phos.mix(Phos.surface, Phos.ink, 0.07)
   readonly property real pressScale: 1
-  readonly property real disabledOpacity: 0.45
   readonly property color wellFill: "transparent"
   readonly property color lineColor: Phos.track
 
   // The one grid for label · bar · value rows, at the 406 px column.
   readonly property real labelWidth: Commons.Style.space(96)
-  readonly property real meterValueWidth: Commons.Style.space(120)
-  readonly property real pageInset: 0
   readonly property real wellBleed: 0
 
   // Data marks: ink mixed toward the ground, opaque.
   readonly property color dataColor: Phos.mix(Phos.ground, Phos.ink, 0.55)
-  readonly property color clockColor: dataColor
-  readonly property color tempColor: Phos.mix(Phos.ground, Phos.ink, 0.8)
-  readonly property color powerColor: Phos.mix(Phos.ground, Phos.ink, 0.68)
   readonly property color stockColor: Phos.mix(Phos.ground, Phos.ink, 0.7)
   readonly property color okColor: Phos.ok
 

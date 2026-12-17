@@ -1078,13 +1078,6 @@ function ago(t, now) {
   return Math.floor(s / 86400) + " d ago"
 }
 
-var HEALTH_TIP_LINES = 5
-var HEALTH_TIP_CHARS = 90
-
-// What part of the machine an event's `class` (a newer daemon) names;
-// "unknown" and anything else name nothing.
-var HEALTH_CLASSES = { memory: "memory controller", core: "core", fabric: "fabric" }
-
 // Session peaks (status.peaks, since the daemon started) per tile: the
 // tile's tooltip lists them with when each was reached. Nothing on the
 // tile itself: a session peak under a "last 2 min" heading reads as a

@@ -312,7 +312,6 @@ Column {
     property string hint: ""
     // Urgent for a real fault (a machine check counted).
     property alias hintColor: sentenceHint.color
-    property alias textColor: sentenceText.color
     default property alias control: slot.data
     // The least room above and below the words when they outgrow the pitch.
     property real padding: Commons.Style.space(5)

@@ -163,8 +163,6 @@ Column {
       return
     }
   }
-  function sensorsOpen(on) { sensorsSection.setExpanded(on) }
-  readonly property alias editorItem: curveEditor
 
   property bool confirmCalibrate: false
 
