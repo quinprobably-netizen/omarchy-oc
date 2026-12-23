@@ -1305,6 +1305,27 @@ fn a_test_is_refused_during_a_confirm_window_without_offering_revert() {
 }
 
 #[test]
+fn a_held_limit_still_shows_after_a_restart_on_stock() {
+    let (f, mut c, _fake) = core_8500g("held-restart");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    apply(&mut c, "stock");
+    assert_eq!(c.status(1)["smu"]["needs_reboot"], json!(["stapm"]));
+    c.shutdown();
+    drop(c);
+    // The daemon opens the real mailbox as it starts. A plain file takes its
+    // test message, and is no use for more.
+    w(&f.root, "/sys/bus/pci/devices/0000:00:00.0/config", &"\0".repeat(256));
+    let c = f.core();
+    let st = c.status(1);
+    assert_eq!((c.active.as_str(), &st["caps"]["smu"]), ("stock", &json!(true)), "{}", st["caps"]);
+    assert_eq!(st["smu"]["applied"]["stapm_w"], json!(100));
+    assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "still at 100 W");
+    assert!(st["alert"].as_str().unwrap_or("").contains("Reboot to restore it"), "{}", st["alert"]);
+}
+
+#[test]
 fn a_limit_already_held_gets_a_confirm_window() {
     // PPT fast has a stock value, but the SMU refused to take it back.
     let (_f, mut c, fake) = core_8500g("held-refused");

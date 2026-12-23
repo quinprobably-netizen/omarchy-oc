@@ -529,6 +529,11 @@ impl Core {
                 Err(e) => self.message = e,
             }
         }
+        if self.active == "stock" && self.needs_reboot.is_empty() && !self.smu_applied.is_empty() {
+            // Nothing was applied, and the last stop could not put these
+            // back: once more, and whatever stays on shows.
+            let _ = self.apply_tune(&Tune::default());
+        }
         self.write_running();
         self.opt_load();
     }
