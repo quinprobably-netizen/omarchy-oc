@@ -105,6 +105,7 @@ impl Fake {
     /// Simulate a reboot: new boot id, /run wiped, hardware back to stock.
     pub fn reboot(&self) {
         w(&self.root, "/proc/sys/kernel/random/boot_id", "boot-2");
+        w(&self.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/hwmon/hwmon2/power2_max", "150000000");
         let _ = fs::remove_dir_all(self.dir.join("run"));
     }
 }

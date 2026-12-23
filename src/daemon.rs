@@ -1470,6 +1470,11 @@ impl Core {
                 if !valid_name(&to) || Config::is_builtin(&to) || self.cfg.profile_exists(&to) {
                     return Err(format!("\"{to}\" is not a usable profile name"));
                 }
+                // An open window and a test know their profiles by name.
+                self.no_pending()?;
+                if self.active == from {
+                    self.no_test_running()?;
+                }
                 let t = self.cfg.profiles.remove(&from).ok_or_else(|| format!("no user profile named \"{from}\""))?;
                 self.cfg.profiles.insert(to.clone(), t);
                 if let Some(st) = self.cfg.stability.remove(&from) {
@@ -1480,13 +1485,17 @@ impl Core {
                         r.profile = to.clone();
                     }
                 }
-                if self.cfg.base == from {
-                    self.cfg.base = to.clone();
-                }
-                if self.active == from {
-                    self.active = to.clone();
+                let named = [&mut self.cfg.base, &mut self.cfg.watchdog.fallback].into_iter();
+                let named = named.chain(&mut self.auto_profile).chain(&mut self.auto_blocked).chain(self.opt.as_mut().map(|j| &mut j.from));
+                for name in named.filter(|n| **n == from) {
+                    *name = to.clone();
                 }
                 self.save_cfg();
+                if self.active == from {
+                    // The markers too: a crash is counted by that name.
+                    self.active = to.clone();
+                    self.write_running();
+                }
                 Ok(json!({"profile": to}))
             }
             "delete" => {

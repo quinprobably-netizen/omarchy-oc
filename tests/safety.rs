@@ -1565,3 +1565,53 @@ fn copying_over_the_running_profile_is_refused() {
     call(&mut c, json!({"cmd": "copy", "from": "wild", "to": "mine"})).unwrap();
     assert_eq!(profile_status(&c, "mine")["confirmed"], json!(false));
 }
+
+#[test]
+fn renaming_the_running_profile_keeps_the_crash_guard_on_it() {
+    let f = Fake::new("rename-active");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    call(&mut c, json!({"cmd": "boot", "enabled": false})).unwrap();
+    call(&mut c, json!({"cmd": "rename", "from": "mine", "to": "daily"})).unwrap();
+    assert_eq!(c.active, "daily");
+    // The machine dies with it on: an unclean shutdown of "daily".
+    drop(c);
+    let marker = r(&f.dir, "state/running");
+    f.reboot();
+    let mut c = f.core();
+    assert_eq!(profile_status(&c, "daily")["crashes"], json!(1), "running: {marker}");
+    // And a restart of the daemon alone carries on with a renamed profile.
+    apply(&mut c, "daily");
+    call(&mut c, json!({"cmd": "rename", "from": "daily", "to": "mine"})).unwrap();
+    drop(c);
+    assert_eq!(f.core().active, "mine");
+}
+
+#[test]
+fn renaming_is_refused_while_a_window_or_a_test_goes_by_the_name() {
+    let f = Fake::new("rename-window");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    edit_gpu(&mut c, 190);
+    let res = call(&mut c, json!({"cmd": "rename", "from": "mine", "to": "daily"}));
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let running = c.active.clone();
+    assert_eq!(profile_status(&c, &running)["confirmed"], json!(true), "Keep keeps the profile that runs");
+    assert_eq!(res.unwrap_err(), "confirm or revert the pending settings first");
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+    let e = call(&mut c, json!({"cmd": "rename", "from": "mine", "to": "daily"})).unwrap_err();
+    assert_eq!(e, "stop the test first (a gpu stability test is running)");
+}
+
+#[test]
+fn the_watchdog_still_finds_its_fallback_after_a_rename() {
+    let f = Fake::new("rename-fallback");
+    let mut c = f.core();
+    save(&mut c, "calm", json!({"gpu": {"power_w": 100.0}}));
+    call(&mut c, json!({"cmd": "watchdog", "fallback": "calm", "gpu_max_c": 60, "seconds": 1})).unwrap();
+    call(&mut c, json!({"cmd": "rename", "from": "calm", "to": "quiet"})).unwrap();
+    apply(&mut c, "performance");
+    w(&f.root, &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input"), "70000");
+    c.tick();
+    assert_eq!(c.active, "quiet");
+}
