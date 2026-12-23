@@ -141,6 +141,10 @@ pub struct Core {
     pm_retry: bool,
     smu_stock: Option<PmLimits>,
     smu_applied: SmuTune,
+    /// The Curve Optimizer in `smu_applied` may not be on (the SMU refused
+    /// part of it, or a daemon before this one sent it): send it again even
+    /// if it has not changed.
+    co_again: bool,
     /// The SMU fields the last apply's commands went through for.
     smu_done: Vec<String>,
     needs_reboot: Vec<String>,
@@ -266,6 +270,7 @@ impl Core {
             pm_retry,
             smu_stock,
             smu_applied,
+            co_again: true,
             smu_done: Vec::new(),
             needs_reboot: Vec::new(),
             active: "stock".into(),
@@ -560,7 +565,8 @@ impl Core {
         self.smu_done.clear();
         match &self.smu {
             Some(smu) => {
-                let rep = crate::smu::apply(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref());
+                let rep = crate::smu::apply_again(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), self.co_again);
+                self.co_again = rep.co_failed;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);
                 // A field whose command went through no longer waits for a reboot.

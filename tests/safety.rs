@@ -517,6 +517,28 @@ fn restore_smu_deletes_record_only_when_all_restored() {
     assert!(!p.run("smu-applied.json").exists(), "{out:?}");
 }
 
+#[test]
+fn a_refused_curve_optimizer_is_sent_again_with_the_next_apply() {
+    // −5 on every core, −10 on core 1; the SMU refuses one or the other.
+    for refused in [cmd::CO_ALL, cmd::CO_PER_CORE] {
+        let (_f, mut c, fake) = core_8500g(&format!("co-refused-{refused}"));
+        save(&mut c, "p", json!({"smu": {"co_all": -5, "co_cores": {"1": -10}}}));
+        fake.state().script.insert(refused, [0xFF].into());
+        let res = apply(&mut c, "p");
+        assert_eq!(res["report"]["errors"].as_array().unwrap().len(), 1, "{res}");
+        fake.state().sent.clear();
+        // Applied again, it used to report success with nothing sent, and a
+        // test would have passed at stock voltage.
+        let res = apply(&mut c, "p");
+        assert_eq!(fake.state().sent, [(cmd::CO_ALL, smu::co_arg(-5)), (cmd::CO_PER_CORE, smu::co_core_arg(1, -10))], "{res}");
+        assert_eq!(res["report"]["errors"], json!([]), "{res}");
+        // Once it is on, an apply that changes nothing sends nothing.
+        fake.state().sent.clear();
+        apply(&mut c, "p");
+        assert!(fake.state().sent.is_empty(), "{:x?}", fake.state().sent);
+    }
+}
+
 // ---- detect is passive: no SMU access at all (I2) ------------------------------
 
 #[test]

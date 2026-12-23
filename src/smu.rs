@@ -283,12 +283,21 @@ pub struct SmuReport {
     /// (A field whose stock value is unknown is dropped: nothing can
     /// restore it but a reboot.)
     pub applied: SmuTune,
+    /// Part of the Curve Optimizer did not go on: `applied` has it, the SMU
+    /// may not.
+    pub co_failed: bool,
 }
 
 /// Send every set field of `t`. For fields set before (in `prev`) but
 /// unset now, send the stock value from `stock` (or 0 for the Curve
 /// Optimizer).
 pub fn apply(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>) -> SmuReport {
+    apply_again(dev, t, prev, stock, false)
+}
+
+/// [`apply`]. The Curve Optimizer is sent only when it differs from `prev`,
+/// or with `co_again`: when what `prev` says may never have gone on.
+pub fn apply_again(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>, co_again: bool) -> SmuReport {
     let mut rep = SmuReport::default();
     let st = |f: fn(&PmLimits) -> Option<f32>| stock.and_then(f);
     let lim = |rep: &mut SmuReport, name: &str, id: u32, want: Option<u32>, was: Option<u32>, stockv: Option<f32>, scale: f32| -> Option<u32> {
@@ -334,7 +343,8 @@ pub fn apply(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimi
     rep.applied.co_all = t.co_all;
     rep.applied.co_cores = t.co_cores.clone();
     let co_changed = t.co_all != prev.co_all || t.co_cores != prev.co_cores;
-    if co_changed {
+    let limit_errors = rep.errors.len();
+    if co_changed || (co_again && (t.co_all.is_some() || !t.co_cores.is_empty())) {
         let all = t.co_all.unwrap_or(0);
         match mp1(dev, cmd::CO_ALL, co_arg(all)) {
             Ok(()) => {
@@ -372,6 +382,7 @@ pub fn apply(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimi
             }
         }
     }
+    rep.co_failed = rep.errors.len() > limit_errors;
     rep
 }
 
