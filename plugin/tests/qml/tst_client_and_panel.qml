@@ -609,6 +609,28 @@ Item {
       mon1.close()
     }
 
+    // Opening the panel built its page twice and threw the first away; each
+    // copy asked for info.json twice.
+    function test_23_opening_a_page_builds_it_once() {
+      connectWithStatus("custom")
+      mon1.ipc.page("memory")
+      compare(sentMessages().filter(function(m) { return m.cmd === "info" }).length, 1)
+      Oc.Client.socket.clearWritten()
+      mon1.ipc.page("gpu")
+      compare(sentMessages().filter(function(m) { return m.cmd === "info" }).length, 1, "a page change too")
+
+      // Opened while the daemon is away, the page is built when it is back.
+      mon1.close()
+      resetOffline()
+      mon1.ipc.page("memory")
+      compare(mon1.currentPage, null)
+      Oc.Client.connect()
+      Oc.Client.socket.deliver(forkStatus("eco"))
+      compare(mon1.currentPage.caption, "")
+      compare(sentMessages().filter(function(m) { return m.cmd === "info" }).length, 1)
+      mon1.close()
+    }
+
     // Running `activeProfile`: the built-in "eco", or one of its `copies`.
     function forkStatus(activeProfile, copies) {
       return {

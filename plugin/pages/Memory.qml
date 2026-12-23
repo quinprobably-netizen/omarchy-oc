@@ -147,8 +147,8 @@ Column {
     })
   }
 
-  Component.onCompleted: if (alive) fetchInfo()
-  onAliveChanged: if (alive && info === null) fetchInfo()
+  // The page is built only while the daemon is there (Panel.qml).
+  Component.onCompleted: fetchInfo()
 
   // Only populated slots are rows (the header caption names the layout).
   function cell(row, key) {

@@ -777,9 +777,8 @@ Ui.Panel {
               x: view.ringRoom
               width: view.width - 2 * view.ringRoom
               readonly property string src: Model.pageSource(root.page)
-              onSrcChanged: load()
-              Component.onCompleted: load()
-              function load() { setSource(Qt.resolvedUrl(src), { root: root }) }
+              // Also the first load: `src` changes from "" as this is built.
+              onSrcChanged: setSource(Qt.resolvedUrl(src), { root: root })
             }
           }
 
