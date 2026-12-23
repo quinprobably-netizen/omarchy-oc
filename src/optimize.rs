@@ -601,11 +601,15 @@ impl Job {
         }
     }
 
+    /// A paused job owes nothing more: `from` is back already, or the
+    /// watchdog's profile is on, or one picked since.
     pub fn stop(&mut self, now: f64) -> Result<(), String> {
         if !self.active() {
             return Err("the optimizer is not running".into());
         }
+        let restore = self.restore || self.state == State::Running;
         self.end(State::Stopped, "Stopped".into(), now);
+        self.restore = restore;
         Ok(())
     }
 

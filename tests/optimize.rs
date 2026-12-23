@@ -359,6 +359,28 @@ fn heat_trip_pauses_without_a_verdict() {
 }
 
 #[test]
+fn stopping_a_paused_search_leaves_the_profile_alone() {
+    let (f, mut c, _) = setup("opt-stop-paused");
+    call(&mut c, json!({"cmd": "apply", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    call(&mut c, json!({"cmd": "watchdog", "gpu_max_c": 60, "seconds": 1})).unwrap();
+    plan(&f, &["wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the first step", |st| !st["optimize"]["current"].is_null());
+    let temp = "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/hwmon/hwmon2/temp2_input";
+    common::w(&f.root, temp, "70000");
+    tick_until(&mut c, "the pause", |st| st["optimize"]["state"] == json!("paused") && st["stress"].is_null() && st["active"] == json!("stock"));
+    common::w(&f.root, temp, "50000");
+    // The overclock the watchdog took off does not come back with a Stop.
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    c.tick();
+    assert_eq!(c.active, "stock");
+    let o = opt(&c);
+    assert_eq!((&o["state"], &o["message"]), (&json!("stopped"), &json!("Stopped")));
+    assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores.values().copied().collect::<Vec<_>>(), [0, 0], "and auto-co holds safe values only");
+}
+
+#[test]
 fn tester_that_cannot_run_pauses_and_restores() {
     let (f, mut c, _) = setup("opt-norun");
     call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
