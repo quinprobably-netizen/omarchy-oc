@@ -227,3 +227,13 @@ test("the pages: every control kept, the keyboard follows the drawn order", () =
   assert.doesNotMatch(cpu + gpu, /cpu\.history"|gpu\.history"/)
   assert.match(read("components/LimitSlider.qml"), /Model\.sliderNote\(/)
 })
+
+// The CPU and GPU pages have no collapsible Sections: everything is open
+// (SectionLine), as the owner's mockup draws them.
+test("the CPU and GPU pages are always open: no collapsed sections", () => {
+  for (const page of ["Cpu.qml", "Gpu.qml"]) {
+    const qml = fs.readFileSync(path.join(__dirname, "../pages", page), "utf8")
+    assert.equal((qml.match(/^\s+Section \{$/gm) || []).length, 0, page + " has no collapsed sections")
+    assert.ok((qml.match(/^\s+SectionLine \{$/gm) || []).length >= 3, page + " names its sections")
+  }
+})
