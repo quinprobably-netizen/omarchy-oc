@@ -21,14 +21,6 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 
-impl Report {
-    pub fn merge(&mut self, o: Report) {
-        self.changed.extend(o.changed);
-        self.errors.extend(o.errors);
-        self.notes.extend(o.notes);
-    }
-}
-
 /// Current value in the same form we write it: bracketed choice files
 /// ("[base] power_saving") reduce to the active word.
 fn normalize(raw: &str) -> String {

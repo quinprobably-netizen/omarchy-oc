@@ -42,10 +42,6 @@ impl Sys {
         self.read(path)?.parse().ok()
     }
 
-    pub fn read_i64(&self, path: impl AsRef<Path>) -> Option<i64> {
-        self.read(path)?.parse().ok()
-    }
-
     pub fn write(&self, path: impl AsRef<Path>, value: &str) -> io::Result<()> {
         let p = self.p(path);
         fs::write(&p, value).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", p.display())))

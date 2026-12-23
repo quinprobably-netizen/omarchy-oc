@@ -1209,13 +1209,6 @@ impl Core {
         Ok(json!({"profile": self.active}))
     }
 
-    /// The test that `begin_test` started is over: record its verdict
-    /// against the profile it ran on. `r` carries `passed`, `errors`,
-    /// `seconds`, `detail` and `completed` (false when the run was cut
-    /// short). Kernel-reported hardware errors during the run (machine
-    /// checks; GPU hangs for a GPU test) count as failures too. A run cut
-    /// short without errors says nothing and is not recorded. Returns
-    /// `{profile, result, recorded}`.
     /// What a memory verdict is keyed on, as the memory is now.
     fn mem_now(&self) -> crate::memtest::MemNow {
         crate::memtest::MemNow {
@@ -1225,6 +1218,13 @@ impl Core {
         }
     }
 
+    /// The test that `begin_test` started is over: record its verdict
+    /// against the profile it ran on. `r` carries `passed`, `errors`,
+    /// `seconds`, `detail` and `completed` (false when the run was cut
+    /// short). Kernel-reported hardware errors during the run (machine
+    /// checks; GPU hangs for a GPU test) count as failures too. A run cut
+    /// short without errors says nothing and is not recorded. Returns
+    /// `{profile, result, recorded}`.
     pub fn record_test(&mut self, kind: &str, r: &Value) -> Result<Value, String> {
         let st = self.stress.take().ok_or("no stress test running")?;
         let (m, g) = self.health.counts();
@@ -1803,8 +1803,6 @@ impl Core {
     }
 }
 
-/// Forward a fan request to omarchy-fand (the fan backend); only its
-/// control commands pass.
 /// Ticks of per-thread clocks kept for one CPU test (2 h at 1 Hz).
 const MAX_CLOCK_ROWS: usize = 7200;
 /// Without a load window: how long the CPU tester's light-load reference
@@ -1926,6 +1924,8 @@ fn test_peaks(h: &History, kind: &str, from: f64, until: f64, per_core: bool, co
     (p.samples > 0).then_some(p)
 }
 
+/// Forward a fan request to omarchy-fand (the fan backend); only its
+/// control commands pass.
 pub fn fans_proxy(fans: &Fans, req: &Value) -> Result<Value, String> {
     let inner = req.get("req").cloned().ok_or("missing \"req\"")?;
     let c = inner.get("cmd").and_then(Value::as_str).unwrap_or("");
