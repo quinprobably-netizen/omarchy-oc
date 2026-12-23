@@ -200,6 +200,29 @@ fn crash_mid_step_never_reapplies_that_offset() {
 }
 
 #[test]
+fn a_crash_while_stopping_does_not_bring_the_old_overclock_back() {
+    let (f, mut c, _) = setup("opt-stop-crash");
+    call(&mut c, json!({"cmd": "apply", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    call(&mut c, json!({"cmd": "boot", "enabled": false})).unwrap();
+    plan(&f, &["pass", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    // The machine dies under −5 before the tester is gone, so before "max"
+    // was put back: no shutdown().
+    drop(c);
+    f.reboot();
+    let (mut c, smu) = core(&f);
+    assert!(c.status(1)["alert"].as_str().unwrap_or("").contains("Started at stock settings"), "{}", c.status(1)["alert"]);
+    for _ in 0..3 {
+        c.tick();
+    }
+    assert_eq!(c.active, "stock", "the crash guard's stock stays");
+    assert!(smu.state().sent.is_empty(), "nothing goes on by itself: {:x?}", smu.state().sent);
+}
+
+#[test]
 fn clean_daemon_stop_mid_step_also_counts_against_the_offset() {
     let (f, mut c, _) = setup("opt-restart");
     plan(&f, &["wait"]);

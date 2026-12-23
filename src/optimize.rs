@@ -556,6 +556,10 @@ impl Job {
     /// that was running between steps pauses too. Returns whether a step
     /// was failed.
     pub fn recover(&mut self, now: f64) -> bool {
+        // A restore the last daemon still owed is off: after a crash it
+        // would put an overclock back by itself, and what runs now is the
+        // crash guard's and boot apply's choice.
+        self.restore = false;
         if self.state != State::Running {
             return false;
         }
