@@ -1482,7 +1482,10 @@ function limitRange(stem, stock, tjmax) {
   }
   var s = num(stock)
   if (s === null || s <= 0) return [b[0], b[1]]
-  return [Math.max(b[0], Math.round(s * LIMIT_SPAN[0])), Math.min(b[1], Math.round(s * LIMIT_SPAN[1]))]
+  var lo = Math.max(b[0], Math.round(s * LIMIT_SPAN[0])), hi = Math.min(b[1], Math.round(s * LIMIT_SPAN[1]))
+  // Firmware without a limit says ~1000 W: a quarter of that is past the
+  // daemon's top, so it gives no scale either.
+  return lo < hi ? [lo, hi] : [b[0], b[1]]
 }
 
 // One limit slider's state. `stem` is the PM-table stem (fast, slow, tctl,

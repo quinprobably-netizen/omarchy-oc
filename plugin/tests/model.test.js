@@ -505,6 +505,7 @@ test("limitRange scales the track from the spec, clamped to the daemon's bounds"
   assert.deepEqual(M.limitRange("stapm", null), [10, 200])
   assert.deepEqual(M.limitRange("fast", 0), [10, 200])
   assert.deepEqual(M.limitRange("fast", 30), [10, 60], "a small spec floors at the bound")
+  assert.deepEqual(M.limitRange("fast", 1000), [10, 200], "firmware's way of saying no limit: not 250 to 200")
 })
 
 test("limitView: the 8500G's ranges and spec tints; a held value past the track still reads", () => {

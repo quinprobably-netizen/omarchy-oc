@@ -73,6 +73,20 @@ function status(over) {
 
 // ---- the predicate --------------------------------------------------------
 
+// This box's firmware reports a PPT of 1000 W: no limit. A quarter of that
+// is above the 200 W the daemon takes, so the track ran from 250 to 200 and
+// every drag staged 250 W, which the daemon refuses.
+test("a stock limit past the daemon's bounds leaves the slider its full range", () => {
+  for (const stem of ["fast", "slow"]) {
+    const v = M.limitView(status(), stem, "smu." + stem + "_w", null, null)
+    assert.deepEqual([v.min, v.max], [10, 200], stem)
+    assert.equal(Math.round(v.stock), 1000)
+  }
+  // EDC's 250 A is the bound itself, whatever the float says: scaled as ever.
+  const edc = M.limitView(status(), "edc", "smu.edc_a", null, null)
+  assert.deepEqual([edc.min, edc.max], [63, 250])
+})
+
 test("restorable: a limit with a stock value > 0 that is not held can be put back", () => {
   const st = status()
   assert.equal(Shared.restorable(st, "smu.fast_w"), true)
