@@ -223,15 +223,15 @@ function coFor(tune, core) {
   return all === null ? 0 : all
 }
 
-// A failing core gets a value 5 closer to 0 (Model.suggestCo); at 0 there
-// is nothing safer to set.
+// The first failing core that runs below stock gets a value 5 closer to 0.
+// One at 0 or above has nothing safer to set: 0 would take voltage away
+// from a core at +10.
 function suggestion(bad, tune) {
-  if (bad.length === 0) return null
-  var c = bad[0]
-  var from = coFor(tune, c.core)
-  var to = Math.min(0, from + 5)
-  if (to === from) return null
-  return { core: c.core, errors: c.errors, from: from, co: to }
+  for (var i = 0; i < bad.length; i++) {
+    var from = coFor(tune, bad[i].core)
+    if (from < 0) return { core: bad[i].core, errors: bad[i].errors, from: from, co: Math.min(0, from + 5) }
+  }
+  return null
 }
 
 // "9877 GFLOPS" / "412 GB/s" for the GPU, "40 blocks/s" for the CPU,

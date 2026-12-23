@@ -92,6 +92,16 @@ test("testView: the suggestion comes from the all-core value when the core has n
   assert.equal(clean.suggestion, null, "no errors, no suggestion")
 })
 
+test("testView: a core above stock gets no suggestion, and never hides an undervolted one's", () => {
+  // Going from +10 to 0 would take voltage away from a core that just failed.
+  const raised = T.testView(recorded, Object.assign({}, ctx, { tune: { smu: { co_cores: { "2": 10 } } } }))
+  assert.equal(raised.suggestion, null)
+  // Core 0 failed at stock too: core 2 is the one that can be eased.
+  const v = T.testView([progress(41.9, "core 2", { errors: { 0: 1, 2: 3 } })], ctx)
+  assert.deepEqual(v.cores.filter(c => c.state === "bad").map(c => c.core), [0, 2])
+  assert.deepEqual(v.suggestion, { core: 2, errors: 3, from: -20, co: -15 })
+})
+
 test("testView: an all-core run marks every core running, then ok when done", () => {
   const run = [progress(0, "reference", { kind: "cpu" }), progress(50, "all cores", { kind: "cpu" })]
   const c = { kind: "cpu", seconds: 120, cores, tune: null }
