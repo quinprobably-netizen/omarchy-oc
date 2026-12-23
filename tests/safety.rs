@@ -1808,6 +1808,29 @@ fn a_revert_goes_back_under_the_rule() {
 }
 
 #[test]
+fn a_rule_that_ended_while_the_daemon_was_down_ends() {
+    let (f, mut c) = with_max_kept("rule-daemon-died", "balanced");
+    on_a_rule(&f, &mut c, "max");
+    // The daemon dies without a clean stop; the program outlives that once,
+    // and ends before the next restart.
+    drop(c);
+    let mut c = f.core();
+    c.tick();
+    assert_eq!((c.active.as_str(), c.status(1)["auto_profile"].as_str()), ("max", Some("max")));
+    drop(c);
+    std::fs::remove_dir_all(f.root.join("proc/700")).unwrap();
+    let mut c = f.core();
+    c.tick();
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("balanced", "150000000"), "the overclock was on for the program only");
+    // One applied by hand comes back and stays, rule or not.
+    apply(&mut c, "max");
+    drop(c);
+    let mut c = f.core();
+    c.tick();
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("max", "190000000"));
+}
+
+#[test]
 fn automation_cannot_be_switched_off_under_a_running_test() {
     let f = Fake::new("auto-off-test");
     let mut c = f.core();

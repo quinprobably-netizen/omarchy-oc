@@ -472,6 +472,7 @@ impl Core {
         let mut crashed = false;
         // Same boot: the daemon itself restarted; carry on where it was.
         let same_boot_active = marker(self.paths.run("active")).map(|(p, _)| p);
+        let by_rule = std::fs::read_to_string(self.paths.run("active")).is_ok_and(|s| s.lines().nth(2) == Some("rule"));
         if let Some((profile, boot)) = marker(self.paths.state("dirty")) {
             if boot == self.boot_id {
                 // The daemon died (panic, SIGKILL) during a Keep/Revert
@@ -521,7 +522,12 @@ impl Core {
         };
         if let Some((p, origin)) = target {
             match self.apply_profile(&p, origin) {
-                Ok(_) => self.message = start_message(&p, origin),
+                Ok(_) => {
+                    self.message = start_message(&p, origin);
+                    if by_rule && origin == Origin::Resume && !self.base_is_risky() {
+                        self.auto_profile = Some(p);
+                    }
+                }
                 Err(e) if origin == Origin::Resume => {
                     // Still on the hardware if `restore` did not run.
                     let _ = self.apply_tune(&Tune::default());
@@ -545,7 +551,10 @@ impl Core {
     }
 
     fn write_running(&self) {
-        let body = format!("{}\n{}\n", self.active, self.boot_id);
+        // With a third line when a rule put it on: it still ends with its
+        // program if the daemon dies and comes back.
+        let by_rule = if self.auto_profile.as_ref() == Some(&self.active) { "rule\n" } else { "" };
+        let body = format!("{}\n{}\n{by_rule}", self.active, self.boot_id);
         let _ = write_atomic(&self.paths.state("running"), body.as_bytes(), 0o644);
         let _ = write_atomic(&self.paths.run("active"), body.as_bytes(), 0o644);
     }
@@ -777,6 +786,7 @@ impl Core {
         self.cfg.base = if self.cfg.profile_exists(&p.previous_base) { p.previous_base } else { p.previous.clone() };
         self.auto_profile = p.previous_auto.filter(|_| !self.base_is_risky());
         self.save_cfg();
+        self.write_running();
         self.message = format!("Reverted to \"{}\" ({why})", p.previous);
         let held = self.hold(&p.stays);
         if let Some(held) = &held {
@@ -1030,6 +1040,7 @@ impl Core {
             }
         }
         self.auto_profile = want;
+        self.write_running();
     }
 
     fn base_is_risky(&self) -> bool {
