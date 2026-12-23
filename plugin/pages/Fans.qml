@@ -752,6 +752,7 @@ Column {
           // the readout over the point says which keys do what.
           hasCursor: page.focused === curveEditor
           keyWords: ({ select: page.strings.t("fans.curve.key.select"), temp: page.strings.t("fans.curve.key.temp"), duty: page.strings.t("fans.curve.key.duty") })
+          curveKey: page.tab ? page.tab.key : ""
           points: page.tab ? page.tab.points : []
           currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
           stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }

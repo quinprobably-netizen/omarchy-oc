@@ -773,6 +773,52 @@ Item {
       verify(page.sent[page.sent.length - 1] - before > 30, JSON.stringify(page.sent))
     }
 
+    // omarchy-fand's status for a CPU and a GPU fan with a curve each.
+    function fandStatus() {
+      var fan = function(id, kind) {
+        return { id: id, role: id, kind: kind, label: id.toUpperCase() + " fan", connected: true, calibrated: true, responsive: true,
+          rpm: 900, percent: 40, max_rpm: 2000 }
+      }
+      var sensor = function(id) { return { id: id, label: id.toUpperCase(), temp: 50, held: 50, ok: true, critical: 95 } }
+      return {
+        mode: "curve", profile: "custom", profiles: [{ id: "balanced", label: "Balanced" }, { id: "custom", label: "Custom" }],
+        fans: [fan("cpu", "pwm"), fan("gpu", "gpu")], sensors: [sensor("cpu"), sensor("gpu")],
+        curves: { cpu: { cpu: [[40, 20], [60, 50], [80, 100]] }, gpu: { gpu: [[50, 0], [70, 40], [90, 90]] } },
+        tuning: { ramp_up: 30, ramp_down: 5, hysteresis: 2 }
+      }
+    }
+
+    // A changed curve shows as a draft until omarchy-fand has it. Picking
+    // another fan before that must show that fan's own curve: the draft
+    // would else be saved as the other fan's with the next change.
+    function test_20_a_curve_draft_stays_with_its_fan() {
+      connectWithStatus("custom")
+      mon1.ipc.page("fans")
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "fans" })[0] }
+      tryVerify(function() { return asked() !== undefined }, 2000, "the page asks omarchy-fand")
+      Oc.Client.socket.deliver({ id: asked().id, ok: true, result: fandStatus() })
+      var page = mon1.currentPage
+      var ed = page.focusables.filter(function(f) { return f && f.draft !== undefined })[0]
+      compare(ed.shown[1][1], 50)
+      Oc.Client.socket.clearWritten()
+
+      ed.keyPoint = 1
+      ed.keyMode = "duty"
+      ed.keyStep(1)
+      compare(ed.shown[1][1], 55, "the draft")
+      page.pickFan(1)
+      compare(JSON.stringify(ed.shown), "[[50,0],[70,40],[90,90]]", "the GPU fan's own curve")
+
+      ed.keyPoint = 1
+      ed.keyStep(1)
+      var edit = sentMessages().filter(function(m) { return m.cmd === "edit" })[0]
+      editReply(edit, "custom")
+      edit = sentMessages().filter(function(m) { return m.cmd === "edit" })[1]
+      compare(JSON.stringify(edit.changes["fans.curves"]),
+        JSON.stringify({ cpu: { cpu: [[40, 20], [60, 55], [80, 100]] }, gpu: { gpu: [[50, 0], [70, 45], [90, 90]] } }))
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

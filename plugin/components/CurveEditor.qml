@@ -62,8 +62,12 @@ Item {
   property bool editable: true
 
   // While dragging (and briefly after, until the daemon echoes the new
-  // curve back) the chart shows the local draft instead of `points`.
+  // curve back) the chart shows the local draft instead of `points`. It is
+  // a draft of one curve (`curveKey`, the page's tab key), dropped when the
+  // page shows another.
   property var draft: null
+  property string curveKey: ""
+  onCurveKeyChanged: { dragIndex = -1; draft = null }
   property int dragIndex: -1
   property int hoverIndex: -1
   readonly property var shown: draft || points || []
