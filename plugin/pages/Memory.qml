@@ -208,13 +208,16 @@ Column {
 
   // ---- usage: RAM, swap, VRAM ----
   // The name, the bar, the figure ("8.4 / 15.2 GiB"). Hovering a row says
-  // the percent (and, for VRAM, who holds the most).
+  // the percent (and, for VRAM, who holds the most). The model is a count:
+  // a list of live figures would rebuild the rows with every status, and
+  // the tooltip under the pointer with them.
   Repeater {
-    model: page.alive ? page.usage : []
+    model: page.alive ? page.usage.length : 0
 
     Item {
       id: usageRow
-      required property var modelData
+      required property int index
+      readonly property var modelData: page.usage[index] || { key: "", value: "", used: "", total: "", frac: null }
       width: parent.width
       implicitHeight: Commons.Style.space(36)
 

@@ -8,7 +8,7 @@ import "../../components" as Parts
 Item {
   id: stage
   width: 600
-  height: 700
+  height: 900
 
   QtObject {
     id: fakeBar
@@ -950,6 +950,66 @@ Item {
       compare(page.shownKind, "optimize", "while it runs")
       Oc.Client.socket.deliver(status({ state: "done", profile: "auto-co", cores: [], current: null, result: { "0": -20 } }, null))
       compare(page.shownKind, "optimize", "once it is done")
+      mon1.close()
+    }
+
+    // The tooltip of `item` (hovered `x` px from its left edge) is still the
+    // same one after `status`: a new one shows only after its delay again.
+    function tipStays(page, item, x, status) {
+      var open = function() { return findItem(page, function(i) { return i.wanted === true && !!i.popup }) }
+      var scroller = item.parent
+      while (scroller && scroller.contentY === undefined) scroller = scroller.parent
+      // Until the panel has unfolded and the row has settled in view.
+      var nudge = 0
+      tryVerify(function() {
+        if (scroller && scroller.contentHeight > scroller.height)
+          scroller.contentY = Math.max(0, Math.min(scroller.contentHeight - scroller.height,
+            item.mapToItem(scroller.contentItem, 0, 0).y - scroller.height / 2))
+        nudge = 1 - nudge
+        var at = item.mapToItem(page, x + nudge, item.height / 2)
+        mouseMove(page, at.x, at.y)
+        return open() !== null
+      }, 2000, "it has a tooltip")
+      var popup = open().popup
+      Oc.Client.socket.deliver(status)
+      wait(0)
+      verify(open() !== null && open().popup === popup, "the tooltip stays")
+      mouseMove(page, 0, 0)
+    }
+
+    // The rows of live figures were rebuilt with every status, once a
+    // second, and took the tooltip under the pointer with them.
+    function test_26_a_tooltip_stays_while_the_figures_move_data() {
+      return [
+        { tag: "a memory row", page: "memory", x: 20, row: function(i) { return !!i.modelData && i.modelData.key === "ram" } },
+        { tag: "the temperature strip", page: "cpu", x: 10, row: function(i) { return i.labelWidth !== undefined && !!i.tip } },
+        { tag: "a core under test", page: "test", x: 20, row: function(i) { return i.beyond !== undefined && i.marked !== undefined && i.visible } },
+        { tag: "a sensor", page: "fans", x: 10, row: function(i) { return !!i.modelData && i.modelData.label === "DIMM" } }
+      ]
+    }
+    function test_26_a_tooltip_stays_while_the_figures_move(data) {
+      var status = function(n) {
+        var s = forkStatus("custom", ["custom"])
+        s.cpu = { cores: [{ core: 0, cpu: 0, tier: "fast" }, { core: 1, cpu: 1, tier: "dense" }],
+          knobs: { hw_max_mhz: 5000, max_mhz: 5000, has_dense: true },
+          reading: { temp: 50 + n, package_w: 30, threads: [{ cpu: 0, mhz: 4000 + n }, { cpu: 1, mhz: 3000 + n }] } }
+        s.mem = { reading: { used_mib: 8000 + 200 * n, total_mib: 15500, used_pct: 50 + n, dimm_temps: [{ temp: 40 + n, driver: "spd5118" }] } }
+        s.history = { t: [1000 + n, 1001 + n], series: { cpu_temp: [50, 50 + n], cpu_w: [30, 30 + n], cpu_mhz_fast: [4000, 4000 + n] } }
+        s.stress = { kind: "cpu", profile: "custom", started: 990, seconds: 600 }
+        return s
+      }
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(status(1))
+      Oc.Client.socket.clearWritten()
+      mon1.ipc.page(data.page)
+      var page = mon1.currentPage
+      if (data.page === "fans") {
+        var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "fans" })[0] }
+        tryVerify(function() { return asked() !== undefined }, 2000, "the page asks omarchy-fand")
+        Oc.Client.socket.deliver({ id: asked().id, ok: true, result: fandStatus() })
+        findItem(page, function(i) { return i.isSection === true && i.name === "Sensors" }).setExpanded(true)
+      }
+      tipStays(page, findItem(page, data.row), data.x, status(2))
       mon1.close()
     }
 

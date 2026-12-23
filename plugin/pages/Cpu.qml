@@ -510,11 +510,13 @@ Column {
       Column {
         id: chartColumn
         width: parent.width
+        // A count again: the strip's tooltip outlives the status.
         Repeater {
           id: stripRepeater
-          model: page.strips
+          model: page.strips.length
           LiveStrip {
-            required property var modelData
+            required property int index
+            readonly property var modelData: page.strips[index]
             width: chartColumn.width
             root: page.root
             label: modelData.label

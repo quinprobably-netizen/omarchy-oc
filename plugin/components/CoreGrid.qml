@@ -72,12 +72,15 @@ Item {
     columnSpacing: grid.tierGap
     rowSpacing: Commons.Style.space(8)
 
+    // The models are counts: the tiles carry live clocks, and a list would
+    // rebuild them, and the tooltip under the pointer, with every status.
     Repeater {
-      model: grid.groups
+      model: grid.groups.length
 
       Column {
         id: group
-        required property var modelData
+        required property int index
+        readonly property var modelData: grid.groups[index] || { label: "", tiles: [] }
         spacing: Commons.Style.space(3)
 
         // "Zen 4" / "Zen 4c": tiny and dim, over its tiles.
@@ -96,11 +99,13 @@ Item {
           rowSpacing: grid.rowSpacing
 
           Repeater {
-            model: group.modelData.tiles
+            model: group.modelData.tiles.length
 
             Rectangle {
               id: tile
-              required property var modelData
+              required property int index
+              readonly property var modelData: group.modelData.tiles[index]
+                || { core: "", tier: "", co: 0, override: false, staged: false, verdictText: "", verdictSub: "" }
               readonly property bool marked: !!modelData.override || !!modelData.staged
               readonly property bool beyond: Model.coBeyondBios(modelData.co)
               readonly property var tier: Model.coreTier(modelData.tier, grid.hasDense)

@@ -910,11 +910,13 @@ Column {
         columns: 2
         columnSpacing: Commons.Style.space(24)
         rowSpacing: Commons.Style.space(8)
+        // A count, as in the fan picker: the tooltips outlive the reading.
         Repeater {
-          model: page.sensorList
+          model: page.sensorList.length
           Item {
             id: sensorCell
-            required property var modelData
+            required property int index
+            readonly property var modelData: page.sensorList[index] || { label: "", temp: NaN, lost: false, urgent: false, board: false, tip: "" }
             width: (sensorGrid.width - sensorGrid.columnSpacing) / 2
             height: Math.max(sensorName.implicitHeight, sensorValue.implicitHeight)
             Text {
