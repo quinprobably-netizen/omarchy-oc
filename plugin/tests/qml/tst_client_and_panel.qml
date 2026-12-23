@@ -1093,6 +1093,26 @@ Item {
       mon1.close()
     }
 
+    // A fan edit made while a profile opens went into the profile before it;
+    // off a built-in its copy then took over from the one just opened.
+    function test_45_a_fan_edit_waits_for_the_profile_being_opened() {
+      connectOnEco(["custom", "mine"])
+      mon1.ipc.page("fans")
+      var asked = function(cmd) { return sentMessages().filter(function(m) { return m.cmd === cmd }) }
+      tryVerify(function() { return asked("fans").length > 0 }, 2000, "the page asks omarchy-fand")
+      Oc.Client.socket.deliver({ id: asked("fans")[0].id, ok: true, result: fandStatus() })
+      Oc.Client.applyProfile("mine")
+      mon1.currentPage.sendEdit(function() { return { "fans.profile": "cool" } })
+      mon1.currentPage.sendEdit(function() { return { "fans.profile": "silent" } })
+      compare(asked("edit").length, 0)
+      editReply(asked("apply")[0], "mine")
+      compare(asked("edit").length, 1)
+      editReply(asked("edit")[0], "mine")
+      compare(asked("edit").map(function(m) { return m.profile + " " + m.changes["fans.profile"] }).join(", "), "mine cool, mine silent")
+      editReply(asked("edit")[1], "mine")
+      mon1.close()
+    }
+
     // The first item under `item` for which `test` holds.
     function findItem(item, test) {
       if (!item) return null

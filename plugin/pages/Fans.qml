@@ -241,30 +241,31 @@ Column {
     if (job.edit) {
       var changes = job.edit()
       if (!changes) { pump(); return }
-      var target = editProfile
-      if (target === "") return
+      if (editProfile === "") return
       busy = true
       if (changes["fans.curves"]) localCurves = changes["fans.curves"]
-      pendingFans = { profile: target, changes: changes }
+      pendingFans = { profile: editProfile, changes: changes }
       pendingTimer.restart()
       var client = root.client
-      client.request("edit", { profile: target, changes: changes }, function(ok, r) {
-        // The footer and per-key report, as for any live edit; also when
-        // the page is gone by now.
-        client.requestDone(ok, r, Object.keys(changes))
-        if (!page) return
-        page.busy = false
-        page.editSeq++
-        if (ok && r && r.profile) {
-          if (page.pendingFans) page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
-        } else {
-          page.pendingFans = null
-          page.localCurves = null
-          page.localTuning = null
-        }
-        page.fansError = ""
-        page.refresh()
-        page.pump()
+      client.inTurn(function() {
+        client.request("edit", { profile: client.target, changes: changes }, function(ok, r) {
+          // The footer and per-key report, as for any live edit; also when
+          // the page is gone by now.
+          client.requestDone(ok, r, Object.keys(changes))
+          if (!page) return
+          page.busy = false
+          page.editSeq++
+          if (ok && r && r.profile) {
+            if (page.pendingFans) page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
+          } else {
+            page.pendingFans = null
+            page.localCurves = null
+            page.localTuning = null
+          }
+          page.fansError = ""
+          page.refresh()
+          page.pump()
+        })
       })
       return
     }
