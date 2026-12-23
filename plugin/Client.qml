@@ -88,6 +88,7 @@ QtObject {
     switchesOut++
     return router.request(cmd, args, function(ok, r) {
       client.switchesOut--
+      if (ok && r && r.pending) client.windowsOpened++
       if (ok && r && r.profile && r.applied !== false) {
         client.switched = { from: client.active, to: String(r.profile) }
         // The staged set moves with the profile it was made on (OC-6): only
@@ -104,6 +105,8 @@ QtObject {
   // names the profile the next change belongs in, so what comes after one
   // waits for it, in the order it was asked for (`turns`).
   property int switchesOut: 0
+  // Replies that left a Keep window open: each starts it over.
+  property int windowsOpened: 0
   property var turns: []
   function inTurn(send) {
     turns.push(send)

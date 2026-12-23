@@ -440,6 +440,44 @@ Item {
       mon1.close()
     }
 
+    // Another Apply in the window, or another overclock opened from it,
+    // starts it over: Keep waits again. Pressed at once, it kept settings
+    // nobody had seen run.
+    function test_44_keep_waits_again_when_the_window_starts_over() {
+      useFakeClock(mon1)
+      var confirms = function() { return sentMessages().filter(function(m) { return m.cmd === "confirm" }).length }
+      var opensWindow = function(profile) {
+        var m = sentMessages()
+        Oc.Client.socket.deliver({ id: m[m.length - 1].id, ok: true, result: { profile: profile, pending: true, kind: "keep", report: { changed: [], errors: [], notes: [] } } })
+      }
+      connectWithStapm("balanced", keepWindow(9))
+      mon1.open()
+      tryVerify(function() { return shown("ocKeep") }, 2000, "the Keep bar shows")
+      fakeNow += 1000
+
+      Oc.Client.stageEdit("smu.fast_w", 100)
+      Oc.Client.applyStaged()
+      mon1.bodyItem.pendingBar.keep()
+      compare(confirms(), 0, "the Apply is still on its way")
+      opensWindow("balanced")
+      mon1.bodyItem.pendingBar.keep()
+      nextStapm("balanced", keepWindow(10))
+      mon1.enterKey()
+      compare(confirms(), 0, "the new settings have only just gone on")
+      fakeNow += 1000
+      mon1.bodyItem.pendingBar.keep()
+      compare(confirms(), 1)
+
+      connectWithStapm("balanced", keepWindow(9))
+      fakeNow += 1000
+      Oc.Client.applyProfile("performance")
+      opensWindow("performance")
+      mon1.bodyItem.pendingBar.keep()
+      compare(confirms(), 0, "the bar still names the profile before")
+      mon1.clock = null
+      mon1.close()
+    }
+
     // The cursor over the bars' buttons names its button. With the cursor
     // on Revert, the window running out must not put it on Apply.
     function test_12_the_bar_cursor_never_slides_onto_another_button() {

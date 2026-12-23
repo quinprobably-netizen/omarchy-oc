@@ -463,14 +463,16 @@ Ui.Panel {
   // window has been on screen for Model.KEEP_GUARD_MS: the press that
   // applied a change must not also keep it before anyone saw the machine
   // survive it. The IPC `keep` is a command of its own and does not wait.
+  // Any change of the profile on trial starts the window over, and the
+  // wait with it, from when the change goes out.
   // `clock` (ms) is for tests; pendingSince is when this window appeared.
   property var clock: null
   function nowMs() { return typeof clock === "function" ? clock() : Date.now() }
-  readonly property string pendingId: Model.pendingKey(status)
+  readonly property string pendingId: pending ? Model.pendingKey(status) + "\n" + Client.windowsOpened : ""
   property real pendingSince: 0
   onPendingIdChanged: pendingSince = pendingId !== "" ? nowMs() : 0
   function keepFromPanel() {
-    if (!pending || !Model.keepAllowed(pendingSince, nowMs())) return false
+    if (!pending || Client.switchesOut > 0 || !Model.keepAllowed(pendingSince, nowMs())) return false
     keep()
     return true
   }
