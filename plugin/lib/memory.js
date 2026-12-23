@@ -305,7 +305,8 @@ function usageRows(st, info) {
 
   var vramUsed = g ? num(g.vram_used_mib) : null
   if (vramUsed !== null) {
-    var barGib = info && info.gpu ? num(info.gpu.vram_bar_gib) : null
+    // Without Resizable BAR (false) it is 256 MiB of the card.
+    var barGib = info && info.gpu && info.gpu.resizable_bar !== false ? num(info.gpu.vram_bar_gib) : null
     var totalMib = barGib !== null && barGib > 0 ? barGib * 1024 : num(g.vram_total_mib)
     var vramFrac = totalMib !== null && totalMib > 0 ? vramUsed / totalMib
       : num(g.vram_used_pct) !== null ? num(g.vram_used_pct) / 100 : null

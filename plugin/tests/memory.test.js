@@ -242,6 +242,13 @@ test("usage rows: RAM, swap and VRAM alike; VRAM sized from the daemon without i
   assert.deepEqual(pctOnly[1], { key: "vram", frac: 0.5, value: "50 %", text: "7.6 GiB", used: "7.6 GiB", total: "" })
 })
 
+test("without Resizable BAR its size is not the card's", () => {
+  const vram = Mem.usageRows({ gpu: { reading: { vram_used_mib: 3300 } } }, { gpu: { resizable_bar: false, vram_bar_gib: 0.3 } })
+    .find(r => r.key === "vram")
+  assert.equal(vram.text, "3.2 GiB")
+  assert.equal(vram.frac, null)
+})
+
 test("dimmTemps: a module's sensor reading, paired only when every module has one", () => {
   const st = (temps) => ({ mem: { reading: { dimm_temps: temps } } })
   assert.deepEqual(Mem.dimmTemps(st([{ dimm: "DIMM 1", slot: 1, temp: 43.4 }]), 1), ["43 °C"])
