@@ -85,6 +85,22 @@ test("editStrip: the active profile, where an edit goes, and its verdict; built-
   assert.equal(C.editStrip(null, "co-test", words), null)
 })
 
+test("a built-in's copy goes by the name the daemon will give it", () => {
+  // src/daemon.rs fork_name: "custom" while it is missing or still empty,
+  // else the first free "custom-N".
+  const eco = { name: "eco", builtin: true, tune: { cpu: { boost: false } } }
+  const on = (...mine) => ({ ...status, active: "eco", profiles: [eco, ...mine] })
+  const empty = { cpu: { boost: null }, smu: { fast_w: null, co_cores: {} }, fans: { profile: null, curves: {} } }
+  const full = { cpu: { boost: true } }
+  const goes = (st) => C.editTarget(st, "eco", M.profileLabel)
+  assert.equal(goes(on()), "Custom")
+  assert.equal(goes(on({ name: "custom", tune: empty })), "Custom", "still empty")
+  assert.equal(goes(on({ name: "custom", tune: full })), "custom-2")
+  assert.equal(goes(on({ name: "custom", tune: full }, { name: "custom-2", tune: empty }, { name: "custom-4", tune: full })), "custom-3",
+    "only an empty custom is taken over")
+  assert.equal(C.editStrip(on({ name: "custom", tune: full }), "eco", words).target, "custom-2")
+})
+
 test("what a change does: only the exceptions are said (needs Apply); where an edit is saved", () => {
   const strings = require("../i18n/en.json")
   const w = { staged: strings["cpu.hint.staged"], stagedBare: strings["cpu.hint.staged_bare"] }

@@ -2,6 +2,7 @@ import QtQuick
 import qs.Ui as Ui
 import qs.Commons as Commons
 import "../Model.js" as Model
+import "../lib/cpu.js" as CpuLib
 import "../lib/qathode"
 
 // The staged risky edits and their Apply, read from root.staged. Two
@@ -58,11 +59,12 @@ Item {
   readonly property color fg: root.fg
   readonly property color accent: root.accent
   readonly property string fontFamily: root.fontFamily
-  // On a built-in the edit forks into Custom: the button says so.
-  readonly property bool forks: Model.editNote(root.status) !== ""
+  // On a built-in the edit goes into a copy ("Custom"): the button says so.
+  readonly property string copy: Model.editNote(root.status) !== ""
+    ? CpuLib.editTarget(root.status, root.status.active, Model.profileLabel) : ""
   readonly property string applyText: target !== "" ? root.strings.t("stage.apply.to").arg(target)
-    : forks ? root.strings.t("stage.apply.custom") : root.strings.t("stage.apply")
-  readonly property string applyTip: target !== "" ? applyText : forks ? root.strings.t("stage.apply.fork") : profile !== "" ? root.strings.t("stage.apply.to").arg(profile) : ""
+    : copy !== "" ? root.strings.t("stage.apply.copy").arg(copy) : root.strings.t("stage.apply")
+  readonly property string applyTip: target !== "" ? applyText : copy !== "" ? root.strings.t("stage.apply.fork").arg(copy) : profile !== "" ? root.strings.t("stage.apply.to").arg(profile) : ""
 
   readonly property alias discardItem: slotDiscard
   readonly property alias applyItem: slotApply

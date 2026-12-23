@@ -160,7 +160,7 @@ Column {
   function edit(key, value, shown) {
     if (!Model.isRisky(key, value, root.stockGpuW)) {
       var unit = key.indexOf("_mhz") > 0 ? " MHz" : key === "gpu.power_w" ? " W" : ""
-      var echo = profile && profile.builtin ? "Applied \"custom\"" : "Applied \"" + root.active + "\""
+      var echo = "Applied \"" + (profile && profile.builtin ? CpuLib.forkName(st) : root.active) + "\""
       Live.setEdit(CpuLib.editEvent(editLabels[key] || key, shown !== undefined ? shown : value, unit, editTarget,
         { saved: strings.t("stage.event.saved"), stock: strings.t("stage.event.stock") }), st ? st.message : "", echo)
       lastEdit = Live.edit()

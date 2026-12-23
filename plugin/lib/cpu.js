@@ -74,19 +74,30 @@ function profileOf(st, name) {
   return null
 }
 
+// The profile the daemon copies a built-in into on its first edit (fork_name
+// in src/daemon.rs): "custom" while it is missing or still empty, else the
+// first free "custom-N".
+function forkName(st) {
+  var custom = profileOf(st, "custom")
+  if (!custom || tuneDiff(custom.tune) === 0) return "custom"
+  var n = 2
+  while (profileOf(st, "custom-" + n)) n++
+  return "custom-" + n
+}
+
 // Where an edit on a tuning page lands, and what is known about that
-// profile (Model.editNote's rule: a built-in forks into "custom" on the
-// first edit; any other profile takes the edit itself). null without a
-// status or an active profile the status lists. `label` (Model.profileLabel)
-// gives a profile's display name; without it, the name itself. The page
+// profile (a built-in forks into forkName's on the first edit; any other
+// profile takes the edit itself). null without a status or an active
+// profile the status lists. `label` (Model.profileLabel) gives a
+// profile's display name; without it, the name itself. The page
 // header's edit note (components/EditStrip.qml) reads "Perf active · edits
 // save a copy as Custom" / "co-test active · edits save to it
 // · ✓ kept and tested 7 h ago", on one line.
 //   active   the active profile, by its label ("Perf")
 //   target   the profile the edit is saved to, by its label ("Co-test",
 //            "Custom")
-//   fork     the active profile is a built-in: the edit goes to custom
-//            (no verdict then: custom is what the edit makes)
+//   fork     the active profile is a built-in: the edit goes to a copy
+//            (no verdict then: the copy is what the edit makes)
 //   verdict  the target's state in words, `words` keys:
 //              keptTested  "kept and tested %1" (when)
 //              tested      "tested %1"
@@ -114,7 +125,7 @@ function editStrip(st, active, words, label, untested) {
   if (!p) return null
   var say = function(key, arg) { return String(w[key] || key).replace("%1", arg === undefined ? "" : arg).trim() }
   var named = function(n, builtin) { return profileName(n, builtin, label) }
-  if (p.builtin) return { active: named(p.name, true), target: named("custom"), fork: true, verdict: "", state: "" }
+  if (p.builtin) return { active: named(p.name, true), target: named(forkName(st)), fork: true, verdict: "", state: "" }
   var newest = null
   var tests = [p.cpu_test, p.gpu_test, p.cpu_per_core_test]
   var failed = false
@@ -138,12 +149,12 @@ function editStrip(st, active, words, label, untested) {
 }
 
 // Where an edit on a tuning page is saved, by label: the active profile
-// itself ("co-test"), "Custom" while a built-in is active (the first edit
-// forks it); "" without the profile in the status.
+// itself ("co-test"), its copy ("Custom") while a built-in is active; ""
+// without the profile in the status.
 function editTarget(st, active, label) {
   var p = profileOf(st, active)
   if (!p) return ""
-  return p.builtin ? "Custom" : profileName(p.name, false, label)
+  return profileName(p.builtin ? forkName(st) : p.name, false, label)
 }
 
 // What a change in an open Section does, its hint, in one grammar on the
@@ -320,7 +331,7 @@ function slotText(edit, message) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    identity: identity, editStrip: editStrip, ago: ago, profileName: profileName,
+    identity: identity, forkName: forkName, editStrip: editStrip, ago: ago, profileName: profileName,
     editTarget: editTarget, editHint: editHint,
     modelName: modelName, tuneDiff: tuneDiff, closestBuiltin: closestBuiltin, headerNote: headerNote,
     tierClocks: tierClocks, editEvent: editEvent, slotText: slotText

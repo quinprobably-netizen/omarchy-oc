@@ -823,6 +823,34 @@ Item {
       compare(bar.applyText, "Apply to \"mine\"")
       compare(bar.applyTip, bar.applyText)
       Oc.Client.discardStaged()
+
+      // "custom" has edits already: the daemon makes "custom-2".
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom"]))
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      compare(bar.applyText, "Apply to custom-2")
+      verify(/go into custom-2,/.test(bar.applyTip), bar.applyTip)
+      Oc.Client.discardStaged()
+    }
+
+    // The foot of the CPU and GPU pages says where the last change was
+    // saved, until the daemon reports something else.
+    function test_48_the_foot_names_the_copy_a_change_went_into_data() {
+      return [{ tag: "cpu" }, { tag: "gpu" }]
+    }
+    function test_48_the_foot_names_the_copy_a_change_went_into(data) {
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(Object.assign(forkStatus("eco", ["custom"]), { message: "Applied \"eco\" by request" }))
+      mon1.ipc.page(data.tag)
+      var page = mon1.currentPage
+      page.edit(data.tag + ".max_mhz", 2200)
+      verify(/2200 MHz · saved to custom-2$/.test(page.restText), page.restText)
+      Oc.Client.flushLive()
+      editReply(sentMessages().filter(function(m) { return m.cmd === "edit" })[0], "custom-2")
+      Oc.Client.socket.deliver(Object.assign(forkStatus("custom-2", ["custom", "custom-2"]), { message: "Applied \"custom-2\"" }))
+      verify(/2200 MHz · saved to custom-2$/.test(page.restText), "still there: " + page.restText)
+      Oc.Client.socket.deliver(Object.assign(forkStatus("eco", ["custom", "custom-2"]), { message: "Applied \"eco\"" }))
+      compare(page.restText, "")
+      mon1.close()
     }
 
     // A profile opened by hand, or gone back to, runs from the daemon's
