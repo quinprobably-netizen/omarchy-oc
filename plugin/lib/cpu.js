@@ -1,27 +1,18 @@
 .pragma library
+.import "shared.js" as SharedJs
 // Pure helpers for the CPU page's A+B layout: the header line, the
 // "Changes save to …" strip and each Section's one-line summary. No QML
-// types and no .import, so tests/cpu.test.js loads it under node; the page
-// hands in what Model.js already computed (limit and clock views, the
-// policy view, the idle cap) and gets back strings or Segments parts
-// ([text, kind]; kinds in lib/tokens.js: w word, n figure, h hint, u
-// urgent, a accent). A summary value that differs from stock is accent
-// (kind a); the Section shows the stock setting in its tooltip.
+// types, so tests/cpu.test.js loads it under node; the page hands in what
+// Model.js already computed (limit and clock views, the policy view, the
+// idle cap) and gets back strings or Segments parts ([text, kind]; kinds in
+// lib/tokens.js: w word, n figure, h hint, u urgent, a accent). A summary
+// value that differs from stock is accent (kind a); the Section shows the
+// stock setting in its tooltip.
 
-function num(value) {
-  if (typeof value === "number") return isFinite(value) ? value : null
-  if (typeof value === "string") {
-    var s = value.trim()
-    if (s === "") return null
-    var n = Number(s)
-    return isFinite(n) ? n : null
-  }
-  return null
-}
+var Shared = typeof require === "function" ? require("./shared.js") : SharedJs.OC_SHARED
 
-function plain(s) {
-  return String(s === null || s === undefined ? "" : s).replace(/[<>]/g, function(c) { return c === "<" ? "‹" : "›" })
-}
+function num(v) { return Shared.num(v) }
+function plain(s) { return Shared.plain(s) }
 
 function fmt(v, digits) {
   var n = num(v)
@@ -57,16 +48,7 @@ function identity(st) {
 
 // ---- the "Changes save to …" strip ----------------------------------------
 
-function ago(t, now) {
-  var a = num(t), b = num(now)
-  if (a === null || b === null) return ""
-  var s = Math.max(0, b - a)
-  if (s < 10) return "just now"
-  if (s < 60) return Math.floor(s) + " s ago"
-  if (s < 3600) return Math.floor(s / 60) + " min ago"
-  if (s < 86400) return Math.floor(s / 3600) + " h ago"
-  return Math.floor(s / 86400) + " d ago"
-}
+function ago(t, now) { return Shared.ago(t, now) }
 
 function profileOf(st, name) {
   var list = st && Array.isArray(st.profiles) ? st.profiles : []

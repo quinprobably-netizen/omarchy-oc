@@ -1025,18 +1025,7 @@ function fanProfileName(token, label) {
 
 // ---- Overview: health and session peaks -----------------------------------
 
-// How long before `now` (the status's own clock) unix time `t` was:
-// "just now", "45 s ago", "4 min ago", "2 h ago", "3 d ago"; "" unknown.
-function ago(t, now) {
-  var a = num(t), b = num(now)
-  if (a === null || b === null) return ""
-  var s = Math.max(0, b - a)
-  if (s < 10) return "just now"
-  if (s < 60) return Math.floor(s) + " s ago"
-  if (s < 3600) return Math.floor(s / 60) + " min ago"
-  if (s < 86400) return Math.floor(s / 3600) + " h ago"
-  return Math.floor(s / 86400) + " d ago"
-}
+function ago(t, now) { return Shared.ago(t, now) }
 
 // Session peaks (status.peaks, since the daemon started) per tile: the
 // tile's tooltip lists them with when each was reached. Nothing on the

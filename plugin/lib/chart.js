@@ -5,8 +5,8 @@
 // The CPU and GPU pages' live charts share one geometry so a reading looks
 // the same on both: every band's scale top at LIMIT_RATIO × the limit in
 // force, so the limit's line sits at the same height in every band (Model.js
-// CPU_CHART_RATIO and lib/gpu.js CHART_RATIO are this figure; those files
-// take no imports, tests/chart.test.js keeps them equal).
+// CPU_CHART_RATIO and lib/gpu.js CHART_RATIO are this figure;
+// tests/chart.test.js keeps them equal).
 var LIMIT_RATIO = 1.2
 
 function finite(v) {

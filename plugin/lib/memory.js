@@ -1,23 +1,12 @@
 .pragma library
+.import "shared.js" as SharedJs
 // Pure helpers for the Memory page. No QML types here so
-// tests/memory.test.js can load this file under node. Self-contained (no
-// .import) so the same file works from QML and node.
+// tests/memory.test.js can load this file under node.
 
-function num(value) {
-  if (typeof value === "number") return isFinite(value) ? value : null
-  if (typeof value === "string") {
-    var s = value.trim()
-    if (s === "") return null
-    var n = Number(s)
-    return isFinite(n) ? n : null
-  }
-  return null
-}
+var Shared = typeof require === "function" ? require("./shared.js") : SharedJs.OC_SHARED
 
-function plain(s) {
-  if (s === null || s === undefined) return ""
-  return String(s).replace(/</g, "‹").replace(/>/g, "›")
-}
+function num(v) { return Shared.num(v) }
+function plain(s) { return Shared.plain(s) }
 
 function gib(mib) {
   var n = num(mib)

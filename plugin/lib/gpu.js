@@ -1,7 +1,9 @@
 .pragma library
+.import "shared.js" as SharedJs
 // Pure helpers for the GPU page. No QML types here so tests/gpu.test.js
-// can load this file under node. Self-contained (no .import) so the same
-// file works from QML and node.
+// can load this file under node.
+
+var Shared = typeof require === "function" ? require("./shared.js") : SharedJs.OC_SHARED
 
 var CLIENTS_MAX = 6
 var POWER_MIN_W = 30
@@ -11,8 +13,8 @@ var POWER_MAX_RATIO = 1.3
 var POWER_BOUND_W = 300  // tune::Bounds::GPU_W: the daemon refuses more
 // The chart's power band runs to the PL1 itself: the limit's name is in
 // the band's header row, so the line needs no room around it.
-// Every band's scale top over its limit: lib/chart.js LIMIT_RATIO (this
-// file takes no imports; tests/chart.test.js keeps the two equal).
+// Every band's scale top over its limit: lib/chart.js LIMIT_RATIO
+// (tests/chart.test.js keeps the two equal).
 var CHART_RATIO = 1.2
 var CLOCK_BOUNDS = [100, 4000]  // tune::Bounds for gpu.min_mhz / gpu.max_mhz
 var TEMP_MAX_C = 100
@@ -24,21 +26,8 @@ var TRIP_MARGIN_C = 5
 // is held at the clock before it (chart.js holdBlips).
 var BLIP_RUN = 2
 
-function num(value) {
-  if (typeof value === "number") return isFinite(value) ? value : null
-  if (typeof value === "string") {
-    var s = value.trim()
-    if (s === "") return null
-    var n = Number(s)
-    return isFinite(n) ? n : null
-  }
-  return null
-}
-
-function plain(s) {
-  if (s === null || s === undefined) return ""
-  return String(s).replace(/</g, "‹").replace(/>/g, "›")
-}
+function num(v) { return Shared.num(v) }
+function plain(s) { return Shared.plain(s) }
 
 function fmt(v, digits, unit) {
   var n = num(v)
