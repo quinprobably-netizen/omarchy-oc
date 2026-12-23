@@ -1717,6 +1717,10 @@ impl Core {
                 self.begin_test(&kind, None, pid)
             }
             "stress-end" => {
+                // A CLI run that began before the daemon restarted.
+                if self.test.is_some() {
+                    return Err("not the test that is running".into());
+                }
                 let kind = match s("kind") {
                     Some(k) => k.to_string(),
                     None => self.stress.as_ref().map(|st| st.kind.clone()).ok_or("no stress test running")?,

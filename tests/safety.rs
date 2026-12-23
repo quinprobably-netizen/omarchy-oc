@@ -751,6 +751,25 @@ fn a_cli_test_stopped_early_keeps_the_last_verdict() {
     }
 }
 
+/// A CLI run outlives a restart of the daemon, which knows nothing of it
+/// then, and ends while the daemon runs a test of its own.
+#[test]
+fn a_cli_run_from_before_a_restart_does_not_end_the_daemons_test() {
+    let f = Fake::new("stress-outlives");
+    f.tester("omarchy-oc", "exec sleep 30");
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
+    drop(c);
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "test-start", "kind": "cpu", "seconds": 60})).unwrap();
+    let end = call(&mut c, json!({"cmd": "stress-end", "kind": "cpu", "passed": true, "errors": 0, "seconds": 60.0}));
+    assert_eq!(profile_status(&c, "stock")["cpu_test"], Value::Null, "no verdict yet: {end:?}");
+    assert!(end.is_err(), "{end:?}");
+    let apply = call(&mut c, json!({"cmd": "apply", "profile": "performance"}));
+    assert!(apply.unwrap_err().contains("stop the test first"), "nothing changes under the test");
+    call(&mut c, json!({"cmd": "test-stop"})).unwrap();
+}
+
 // ---- read-only status additions: trip log, test peaks, throttle latch, session peaks ----
 
 const GPU_DEV: &str = "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0";
