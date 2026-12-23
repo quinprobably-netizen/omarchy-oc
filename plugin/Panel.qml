@@ -94,7 +94,7 @@ Ui.Panel {
   readonly property string barLevel: glance ? Model.glanceLevel(glance.alerts) : ""
   readonly property var strip: Model.barStrip(status, alive, barLevel)
 
-  // ---- pages (Model.js: PAGES, RAIL (the tabs), navigate) --------------------
+  // ---- pages (Model.js: PAGES, navigate) -------------------------------------
   //
   // `page` is the shown page's key (home, cpu, gpu, memory, fans, test,
   // safety); `pageFrom` the page that opened it ("" otherwise), the
@@ -106,7 +106,6 @@ Ui.Panel {
   property var pageArgs: null
   readonly property string backPage: Model.backTarget(page, pageFrom)
   readonly property string backText: backPage !== "" ? catalog.t("nav.back").arg(pageLabel(backPage)) : ""
-  readonly property string railPage: Model.railKey(page, pageFrom)
 
   // A page's name as shown: "Memory", "Rules".
   function pageLabel(key) {
@@ -745,10 +744,10 @@ Ui.Panel {
 
             PageTabs {
               id: tabRow
-              pages: Model.RAIL.map(function(p) { return p.key })
-              labels: Model.RAIL.map(function(p) { return root.t("tab." + p.key) })
+              pages: Model.PAGES.map(function(p) { return p.key })
+              labels: Model.PAGES.map(function(p) { return root.t("tab." + p.key) })
               numbered: false
-              current: root.railPage
+              current: root.page
               onPicked: function(p) { root.showPage(p) }
             }
           }

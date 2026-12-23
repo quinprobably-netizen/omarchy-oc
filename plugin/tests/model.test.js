@@ -898,8 +898,6 @@ test("limits held until reboot: readable names, the bar mark and the tooltip lin
 
 test("pages", () => {
   assert.deepEqual(M.PAGES.map(p => p.key), ["home", "cpu", "gpu", "memory", "fans", "test", "safety"])
-  assert.equal(M.pageIndex("gpu"), 2)
-  assert.equal(M.pageIndex("nope"), 0)
   assert.equal(M.pageSource("overview"), "pages/Overview.qml")
   assert.equal(M.pageSource("home"), "pages/Overview.qml")
   assert.equal(M.pageSource("safety"), "pages/Auto.qml")
@@ -907,24 +905,13 @@ test("pages", () => {
   assert.equal(M.pageSource("test"), "pages/Test.qml")
   M.PAGES.forEach(function (p) {
     assert.ok(p.file, p.key + " has its page")
-    assert.ok(p.icon && p.label, p.key + " has an icon and a label")
-    assert.ok(p.rail, p.key + " is a tab")
+    assert.ok(p.label, p.key + " has a label")
   })
-})
-
-test("the tabs: Profiles, CPU, GPU, Memory, Fans, Test, Rules (Phosphor; Memory was a sub-page)", () => {
-  assert.deepEqual(M.RAIL.map(p => p.key), ["home", "cpu", "gpu", "memory", "fans", "test", "safety"])
-  assert.equal(M.isRailPage("fans"), true)
-  assert.equal(M.isRailPage("test"), true)
-  assert.equal(M.isSubPage("test"), false)
-  assert.equal(M.isSubPage("memory"), false)
-  assert.equal(M.isSubPage("cpu"), false)
-  assert.equal(M.isSubPage("nope"), false)
 })
 
 test("the tabs' words, the page titles and the key line words are in en.json", () => {
   const strings = require("../i18n/en.json")
-  M.RAIL.forEach(p => {
+  M.PAGES.forEach(p => {
     assert.ok(strings["tab." + p.key], "tab." + p.key)
     assert.ok(strings["rail." + p.key], "rail." + p.key)
   })
@@ -945,21 +932,15 @@ test("page names: every IPC name, aliases, any case; unknown opens Home", () => 
   assert.equal(M.pageEntry("auto").key, "safety")
 })
 
-test("back target and lit rail button of a sub-page", () => {
-  assert.equal(M.backTarget("cpu", ""), "", "a rail page has no back link")
+test("where a page's back link goes", () => {
+  assert.equal(M.backTarget("cpu", ""), "", "a page that does not return has no back link")
   assert.equal(M.backTarget("memory", ""), "", "a tab opened by name has no back")
   assert.equal(M.backTarget("memory", "home"), "home", "opened from Home: back to Home")
   assert.equal(M.backTarget("test", "cpu"), "cpu", "opened from CPU: back to CPU")
-  assert.equal(M.backTarget("test", "test"), "", "from the rail: no back link")
+  assert.equal(M.backTarget("test", "test"), "", "from its tab: no back link")
   assert.equal(M.backTarget("test", "nope"), "")
   assert.equal(M.backTarget("test", ""), "")
-  assert.equal(M.railKey("gpu", ""), "gpu")
-  assert.equal(M.railKey("gpu", "home"), "gpu", "a rail page ignores an origin")
-  assert.equal(M.railKey("test", "cpu"), "test", "Test is on the rail: it lights itself")
-  assert.equal(M.railKey("test", ""), "test")
-  assert.equal(M.railKey("memory", "test"), "memory", "Memory is a tab: it lights itself")
-  assert.equal(M.railKey("overview", ""), "home")
-  assert.equal(M.railKey("auto", ""), "safety")
+  assert.equal(M.backTarget("gpu", "home"), "", "it ignores an origin")
 })
 
 test("navigate: a back stack of depth 1", () => {
@@ -980,12 +961,12 @@ test("navigate: a back stack of depth 1", () => {
   assert.deepEqual(s, { page: "memory", from: "" })
   assert.deepEqual(M.navigate(s, null, "back"), { page: "memory", from: "" })
 
-  // The rail, the keyboard and IPC jump: no origin kept.
+  // The tabs, the keyboard and IPC jump: no origin kept.
   assert.deepEqual(M.navigate({ page: "cpu", from: "" }, "memory", "jump"), { page: "memory", from: "" })
   assert.deepEqual(M.navigate({ page: "test", from: "cpu" }, "gpu", "open"), { page: "gpu", from: "" })
   assert.deepEqual(M.navigate({ page: "cpu", from: "" }, "auto", "jump"), { page: "safety", from: "" })
   assert.deepEqual(M.navigate({ page: "cpu", from: "" }, "nope", "jump"), { page: "home", from: "" })
-  // Back on a rail page stays.
+  // Back on a page with no origin stays.
   assert.deepEqual(M.navigate({ page: "gpu", from: "" }, null, "back"), { page: "gpu", from: "" })
   // No state yet: from Home.
   assert.deepEqual(M.navigate(null, "test", "open"), { page: "test", from: "home" })

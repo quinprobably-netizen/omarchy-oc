@@ -37,11 +37,10 @@ function status(extra) {
 // ---- tabs ------------------------------------------------------------------
 
 test("tabs: profiles, CPU, GPU, memory, fans, test, rules; Memory is a tab now", () => {
-  assert.deepEqual(M.RAIL.map(p => p.key), ["home", "cpu", "gpu", "memory", "fans", "test", "safety"])
-  assert.equal(M.isSubPage("memory"), false)
+  assert.deepEqual(M.PAGES.map(p => p.key), ["home", "cpu", "gpu", "memory", "fans", "test", "safety"])
   assert.equal(M.pageKey("rules"), "safety", "the tab's own name opens it")
   const strings = require("../i18n/en.json")
-  assert.deepEqual(M.RAIL.map(p => strings["tab." + p.key]), ["PROFILES", "CPU", "GPU", "MEMORY", "FANS", "TEST", "RULES"])
+  assert.deepEqual(M.PAGES.map(p => strings["tab." + p.key]), ["PROFILES", "CPU", "GPU", "MEMORY", "FANS", "TEST", "RULES"])
 })
 
 test("tabs: the labels fit the 406 px column at the caption size", () => {
@@ -49,8 +48,8 @@ test("tabs: the labels fit the 406 px column at the caption size", () => {
   // Caps: 10 px JetBrains Mono (6 px advance) plus 0.12 em spacing; the
   // kit's PageTabs puts 12 px between tabs. Numbers off: "1 PROFILES"
   // and the rest come to ~482 px; the digits still jump.
-  const chars = M.RAIL.map(p => strings["tab." + p.key].length).reduce((a, b) => a + b, 0)
-  const width = chars * 7.2 + (M.RAIL.length - 1) * 12
+  const chars = M.PAGES.map(p => strings["tab." + p.key].length).reduce((a, b) => a + b, 0)
+  const width = chars * 7.2 + (M.PAGES.length - 1) * 12
   assert.ok(width <= 406, `${width} px`)
 })
 

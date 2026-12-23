@@ -24,36 +24,25 @@ var PROFILE_LABELS = { stock: "Stock", eco: "Eco", balanced: "Balanced", perform
 
 // ---- pages and navigation ---------------------------------------------------
 //
-// Every page by key. `rail` pages get a button on the rail, in this order,
-// the `foot` one pinned to the rail's bottom (Safety). The others are
-// sub-pages: a page opens one (Home's memory row, a "Test" action) and its
-// header's back link ("‹ Home") returns to the page it came from (a back
-// stack of depth 1, see navigate()); `home` is where back goes when a
-// sub-page was opened by name (the IPC `page` command), and the rail button
-// lit meanwhile. `label` is the English fallback: the panel shows en.json
-// "rail.<key>" for rail pages and "page.<key>" for sub-pages.
-//
-// Phosphor: every page is a tab under the glance (en.json "tab.<key>":
-// PROFILES CPU GPU MEMORY FANS TEST RULES), in this order; RAIL keeps its
-// name for the tab list. A tab that `returns` (Memory, Test) remembers the
-// page that opened it (a profile's "Run test", Home's memory line), and Esc
-// goes back there.
+// Every page is a tab under the glance (en.json "tab.<key>": PROFILES CPU
+// GPU MEMORY FANS TEST RULES), in this order. A tab that `returns` (Memory,
+// Test) remembers the page that opened it (a profile's "Run test", Home's
+// memory line): its header's back link ("‹ Home") and Esc go back there (a
+// back stack of depth 1, see navigate()). `label` is the English fallback of
+// en.json "rail.<key>", the page's name in that link.
 var PAGES = [
-  { key: "home",   icon: "󰕮", label: "Home",   file: "Overview.qml", rail: true },  // 󰕮
-  { key: "cpu",    icon: "󰍛", label: "CPU",    file: "Cpu.qml", rail: true },       // 󰍛
-  { key: "gpu",    icon: "󰢮", label: "GPU",    file: "Gpu.qml", rail: true },       // 󰢮
-  { key: "memory", icon: "󰘚", label: "Memory", file: "Memory.qml", rail: true, returns: true },  // 󰘚
-  { key: "fans",   icon: "󰈐", label: "Fans",   file: "Fans.qml", rail: true },      // 󰈐
-  { key: "test",   icon: "󰙨", label: "Test",   file: "Test.qml", rail: true, returns: true },  // 󰙨
-  { key: "safety", icon: "󰕥", label: "Rules",  file: "Auto.qml", rail: true }       // 󰕥
+  { key: "home",   label: "Home",   file: "Overview.qml" },
+  { key: "cpu",    label: "CPU",    file: "Cpu.qml" },
+  { key: "gpu",    label: "GPU",    file: "Gpu.qml" },
+  { key: "memory", label: "Memory", file: "Memory.qml", returns: true },
+  { key: "fans",   label: "Fans",   file: "Fans.qml" },
+  { key: "test",   label: "Test",   file: "Test.qml", returns: true },
+  { key: "safety", label: "Rules",  file: "Auto.qml" }
 ]
 
 // Older names that still open a page (IPC `page overview`, `page auto`),
 // and the tabs' own words (`page profiles`, `page rules`).
 var PAGE_ALIASES = { overview: "home", profiles: "home", auto: "safety", rules: "safety" }
-
-// The tabs, left to right.
-var RAIL = PAGES.filter(function (p) { return p.rail === true })
 
 // A page name (any case, or an alias) as its key; "" for no such page.
 function pageKeyOrEmpty(name) {
@@ -68,73 +57,35 @@ function pageKey(name) {
   return pageKeyOrEmpty(name) || "home"
 }
 
-// The page's index in PAGES (0, Home, when unknown).
-function pageIndex(key) {
-  var k = pageKeyOrEmpty(key)
-  for (var i = 0; i < PAGES.length; i++) if (PAGES[i].key === k) return i
-  return 0
+function pageEntry(key) {
+  var k = pageKey(key)
+  return PAGES.filter(function(p) { return p.key === k })[0]
 }
 
-function pageEntry(key) { return PAGES[pageIndex(key)] }
+function pageSource(key) { return "pages/" + pageEntry(key).file }
 
-function pageSource(key) {
-  var p = pageEntry(key)
-  return "pages/" + (p.file || "Placeholder.qml")
-}
-
-function isRailPage(key) {
-  var k = pageKeyOrEmpty(key)
-  return k !== "" && pageEntry(k).rail === true
-}
-
-function isSubPage(key) {
-  var k = pageKeyOrEmpty(key)
-  return k !== "" && pageEntry(k).rail !== true
-}
-
-// Where a sub-page's back link goes: the page it was opened from, else its
-// `home`. "" on a rail page (it has no back link).
+// Where a page's back link goes: the page that opened it; "" (no link) on a
+// page opened by its tab, or one that does not return.
 function backTarget(page, from) {
   var k = pageKey(page)
   var f = pageKeyOrEmpty(from)
-  // A rail page that `returns` (Test) goes back to the page that opened
-  // it, and has no back link when the rail did.
-  if (!isSubPage(k)) return pageEntry(k).returns === true && f !== "" && f !== k ? f : ""
-  if (f !== "" && f !== k) return f
-  return pageEntry(k).home || "home"
-}
-
-// The rail button lit for `page` (opened from `from`): a rail page lights
-// itself; a sub-page lights where its back link leads, or when that is
-// another sub-page, that one's rail page.
-function railKey(page, from) {
-  var k = pageKey(page)
-  if (isRailPage(k)) return k
-  var b = backTarget(k, from)
-  if (isRailPage(b)) return b
-  var h = pageEntry(b).home || pageEntry(k).home || "home"
-  return isRailPage(h) ? h : "home"
+  return pageEntry(k).returns === true && f !== "" && f !== k ? f : ""
 }
 
 // The navigation state {page, from} after going to `name`. `how`:
-//   "open"  from a page (a row, an action): a sub-page remembers the page it
-//           was opened from, and its back link returns there
-//   "jump"  the rail, the keyboard or IPC: a sub-page's back link goes to
-//           its `home`
-//   "back"  the back link (or Esc on a sub-page): `name` is ignored
-// A rail page forgets any origin. Going to the page already shown keeps the
-// state (a second "Test" click keeps "‹ CPU").
+//   "open"  from a page (a row, an action): a page that `returns` remembers
+//           the page it was opened from
+//   "jump"  the tabs, the keyboard or IPC: no way back
+//   "back"  the back link (or Esc): `name` is ignored
+// Going to the page already shown keeps the state (a second "Test" click
+// keeps "‹ CPU").
 function navigate(state, name, how) {
   var cur = state && state.page ? pageKey(state.page) : "home"
   var curFrom = state && state.from ? pageKeyOrEmpty(state.from) : ""
-  if (how === "back") {
-    var b = backTarget(cur, curFrom)
-    return b === "" ? { page: cur, from: "" } : { page: b, from: "" }
-  }
+  if (how === "back") return { page: backTarget(cur, curFrom) || cur, from: "" }
   var k = pageKey(name)
   if (k === cur) return { page: cur, from: curFrom }
-  if (!isSubPage(k) && pageEntry(k).returns !== true) return { page: k, from: "" }
-  return { page: k, from: how === "open" ? cur : "" }
+  return { page: k, from: how === "open" && pageEntry(k).returns === true ? cur : "" }
 }
 
 // ---- risk classification (mirrors tune::key_is_risky in the daemon) -------
@@ -2757,9 +2708,9 @@ if (typeof module !== "undefined") {
     pendingKey: pendingKey, KEEP_GUARD_MS: KEEP_GUARD_MS, keepAllowed: keepAllowed,
     barFocusAfter: barFocusAfter, barFocusStep: barFocusStep, barFocusClamp: barFocusClamp,
     pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, mergeKeyErrors: mergeKeyErrors, keepFailedStaged: keepFailedStaged,
-    RETRY_MS: RETRY_MS, PAGES: PAGES, pageIndex: pageIndex, pageSource: pageSource,
-    PAGE_ALIASES: PAGE_ALIASES, RAIL: RAIL, pageKey: pageKey, pageKeyOrEmpty: pageKeyOrEmpty, pageEntry: pageEntry,
-    isRailPage: isRailPage, isSubPage: isSubPage, backTarget: backTarget, railKey: railKey,
+    RETRY_MS: RETRY_MS, PAGES: PAGES, pageSource: pageSource,
+    PAGE_ALIASES: PAGE_ALIASES, pageKey: pageKey, pageKeyOrEmpty: pageKeyOrEmpty, pageEntry: pageEntry,
+    backTarget: backTarget,
     navigate: navigate,
     clears: clears, num: num, sliderNote: sliderNote, rowReadout: rowReadout, stageBarView: stageBarView, stageInPage: stageInPage, STAGE_IN_PAGE: STAGE_IN_PAGE, cpuStrips: cpuStrips, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
