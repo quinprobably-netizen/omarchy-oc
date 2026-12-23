@@ -1576,7 +1576,8 @@ Item {
     function test_39_a_refusal_shows_when_its_page_is_gone() {
       connectWithStatus("custom")
       Oc.Client.socket.deliver(forkStatus("custom", ["custom"]))
-      var refuse = function(cmd) {
+      // The id of the last such request, once its page is gone.
+      var left = function(cmd) {
         var m = sentMessages().filter(function(m) { return m.cmd === cmd }).pop()
         verify(m !== undefined, cmd)
         var gone = false
@@ -1584,7 +1585,10 @@ Item {
         mon1.ipc.page("home")
         tryVerify(function() { return gone }, 2000, "the page is gone")
         wait(0)
-        Oc.Client.socket.deliver({ id: m.id, ok: false, error: "refused " + cmd })
+        return m.id
+      }
+      var refuse = function(cmd) {
+        Oc.Client.socket.deliver({ id: left(cmd), ok: false, error: "refused " + cmd })
         compare(Oc.Client.error, "refused " + cmd)
         Oc.Client.error = ""
         Oc.Client.socket.clearWritten()
@@ -1613,6 +1617,12 @@ Item {
       mon1.ipc.page("test")
       mon1.currentPage.optimize("start")
       refuse("optimize-start")
+
+      // The program list of the rule picker is for that page only.
+      failOnWarning(/Error/)
+      mon1.ipc.page("safety")
+      mon1.currentPage.openAdd()
+      Oc.Client.socket.deliver({ id: left("processes"), ok: true, result: { processes: [] } })
       mon1.close()
     }
 

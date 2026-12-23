@@ -202,6 +202,7 @@ Column {
     procsFailed = false
     procsLoading = true
     root.client.request("processes", null, function(ok, r) {
+      if (!page) return
       page.procsLoading = false
       page.procsFailed = !ok
       page.procs = ok ? r : null
