@@ -1130,6 +1130,47 @@ Item {
       mon1.close()
     }
 
+    // The daemon ends a Keep window at once, the status up to a second
+    // later. A second press in that time (a double click, a held Enter)
+    // brought up "nothing to confirm" over a profile that was kept.
+    function test_30_a_second_keep_is_no_error() {
+      var open = false, answered = 0
+      var openWindow = function() {
+        open = true
+        var s = forkStatus("custom", ["custom"])
+        s.pending = { profile: "custom", previous: "eco", remaining: 9, kind: "keep", stays: [] }
+        Oc.Client.socket.deliver(s)
+      }
+      var answer = function(refusal) {
+        var sent = sentMessages()
+        while (answered < sent.length) {
+          var id = sent[answered++].id
+          if (open && !refusal) Oc.Client.socket.deliver({ id: id, ok: true, result: { profile: "custom" } })
+          else Oc.Client.socket.deliver({ id: id, ok: false, error: refusal || "nothing to confirm" })
+          if (!refusal) open = false
+        }
+      }
+      connectWithStatus("custom")
+      openWindow()
+      Oc.Client.keep()
+      answer()
+      Oc.Client.keep()
+      Oc.Client.revert()
+      answer()
+      compare(Oc.Client.error, "", "kept, then two more presses")
+      compare(sentMessages().length, 1)
+
+      // The next window takes a press again, also after a refused one.
+      openWindow()
+      Oc.Client.revert()
+      answer("only a reboot undoes STAPM")
+      compare(Oc.Client.error, "only a reboot undoes STAPM")
+      Oc.Client.keep()
+      answer()
+      compare(Oc.Client.error, "")
+      compare(sentMessages().map(function(m) { return m.cmd }).join(" "), "confirm revert confirm")
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

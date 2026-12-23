@@ -253,8 +253,21 @@ QtObject {
 
   function discardStaged() { staged = Model.emptyStaged() }
 
-  function keep() { request("confirm", null, wholeDone) }
-  function revert() { request("revert", null, wholeDone) }
+  // The daemon ends the window with its answer; the status shows it open
+  // for up to a second more. A second press in that time (a double click, a
+  // held Enter) would only bring back "nothing to confirm".
+  property var answeredWindow: null
+  function endWindow(cmd) {
+    var open = status ? status.pending : null
+    if (open && open === answeredWindow) return
+    answeredWindow = open
+    request(cmd, null, function(ok, r) {
+      if (!ok) client.answeredWindow = null
+      client.wholeDone(ok, r)
+    })
+  }
+  function keep() { endWindow("confirm") }
+  function revert() { endWindow("revert") }
   function clearAlert() { request("clear-alert", null, wholeDone) }
 
   function applyProfile(name) {
