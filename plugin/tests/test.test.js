@@ -2,6 +2,7 @@ require("./pragma.js")
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const T = require("../lib/test.js")
+const Shared = require("../lib/shared.js")
 
 // Six physical cores (the 8500G: 2× Zen 4 + 4× Zen 4c), as status.cpu.cores.
 const cores = [0, 1, 2, 3, 4, 5].map(c => ({ core: c, tier: c === 0 || c === 4 ? "fast" : "dense", cpu: c }))
@@ -225,27 +226,6 @@ test("pushEvent replaces a repeated CPU phase wherever it was, and caps the list
   assert.equal(ev[ev.length - 1].phase, "phase 499", "the oldest lines go, the latest stays")
 })
 
-test("testHistory lists every recorded result, newest first", () => {
-  const st = {
-    profiles: [
-      { name: "stock", cpu_test: null, gpu_test: null },
-      { name: "custom", cpu_test: { time: 100, seconds: 600.4, passed: true, errors: 0, detail: "avx512, 24000 blocks" },
-        gpu_test: { time: 300, seconds: 120, passed: false, errors: 2, detail: "<b>7.2</b> TFLOPS" } },
-      { name: "max", cpu_test: { time: 200, seconds: 41.9, passed: false, errors: 3, detail: "stopped before the end" }, gpu_test: null },
-    ],
-  }
-  const h = T.testHistory(st)
-  assert.deepEqual(h.map(r => [r.profile, r.kind, r.time]), [["custom", "gpu", 300], ["max", "cpu", 200], ["custom", "cpu", 100]])
-  assert.equal(h[0].label, "custom · GPU 2 min")
-  assert.equal(h[0].detail, "‹b›7.2‹/b› TFLOPS", "markup neutralised")
-  assert.equal(h[0].passed, false)
-  assert.equal(h[0].errors, 2)
-  assert.equal(h[1].label, "max · CPU 42 s")
-  assert.equal(h[2].label, "custom · CPU 10 min")
-  assert.deepEqual(T.testHistory(null), [])
-  assert.deepEqual(T.testHistory({ profiles: [{ name: "x" }] }), [])
-})
-
 test("formatting helpers", () => {
   assert.equal(T.fmtClock(48.6), "0:49")
   assert.equal(T.fmtClock(192), "3:12")
@@ -308,17 +288,6 @@ test("fmtAgo: a relative time from status.time", () => {
   assert.equal(T.fmtAgo(1000, 0), "", "no time recorded")
 })
 
-test("testHistory carries a relative time and the spelled-out detail", () => {
-  const st = { time: 1793939217, profiles: [
-    { name: "co-test", cpu_test: { passed: true, errors: 0, seconds: 120.3, time: 1793937709, detail: "Avx512, 37878 blocks" }, gpu_test: null },
-  ] }
-  const h = T.testHistory(st)
-  assert.equal(h.length, 1)
-  assert.equal(h[0].detail, "AVX-512, 37878 blocks total")
-  assert.equal(h[0].ago, "25 min ago")
-  assert.equal(T.testHistory({ profiles: st.profiles })[0].ago, "", "no status time: no relative time")
-})
-
 test("isShort tags a run under 30 min", () => {
   assert.equal(T.SHORT_SECONDS, 1800)
   assert.equal(T.isShort(120.3), true)
@@ -351,48 +320,32 @@ const resultsStatus = {
   ],
 }
 
-test("profileResults: the profile's CPU then GPU result, tagged short, with the CO hint on an all-core pass", () => {
-  const r = T.profileResults(resultsStatus, "co-test")
-  assert.deepEqual(r.map(x => [x.kind, x.passed, x.length, x.short, x.coHint, x.ago]), [
-    ["cpu", true, "2 min", true, true, "46 min ago"],
-    ["gpu", true, "1 min", true, false, "45 min ago"],
-  ])
-  assert.equal(r[0].detail, "AVX-512, 37878 blocks total")
-  assert.equal(r[1].detail, "8889 GFLOPS, 417 GB/s")
-  assert.deepEqual(T.profileResults(resultsStatus, "stock"), [], "untested")
-  assert.deepEqual(T.profileResults(resultsStatus, "nope"), [])
-  assert.deepEqual(T.profileResults(null, "stock"), [])
-  const max = T.profileResults(resultsStatus, "max")
-  assert.deepEqual(max.map(x => [x.kind, x.passed, x.errors, x.short, x.coHint]), [["cpu", false, 2, false, false]], "30 min is not short; a failure gets no CO hint")
-  const noCo = T.profileResults({ time: 1, profiles: [{ name: "p", tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")
-  assert.equal(noCo[0].coHint, false, "no Curve Optimizer: just the tag")
-  assert.equal(noCo[0].short, true)
-})
-
 test("Results on a CO profile: an all-core pass says 'per-core untested' until a per-core run passed", () => {
-  const [cpu, gpu] = T.profileResults(resultsStatus, "co-test")
+  // The profile's CPU and GPU result as the Results table has them.
+  const results = (st) => { const r = T.resultsTable(st, "co-test").find(x => x.name === "co-test"); return [r.cpu, r.gpu] }
+  const [cpu, gpu] = results(resultsStatus)
   assert.deepEqual([cpu.cell, cpu.coUntested, cpu.coHint], ["2 min", true, true])
   assert.deepEqual([gpu.cell, gpu.coUntested, gpu.coHint], ["1 min", false, false], "a GPU run is just its length")
   const co = resultsStatus.profiles[1]
   const with_ = (p) => ({ ...resultsStatus, profiles: [{ ...co, ...p }] })
   // A long all-core pass is still per-core untested.
-  assert.equal(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0].coHint, true)
+  assert.equal(results(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }))[0].coHint, true)
   // The per-core pass: named, ✓ in okColor, no hint.
   const pc = { ...co.cpu_test, kind: "cpu-per-core", seconds: 1800 }
-  const r = T.profileResults(with_({ cpu_test: pc }), "co-test")[0]
+  const r = results(with_({ cpu_test: pc }))[0]
   assert.deepEqual([r.cell, r.coUntested, r.coHint], ["30 min", false, false])
   // Kept apart under a later all-core pass: the all-core cell is no longer dim.
-  const apart = T.profileResults(with_({ cpu_per_core_test: { ...pc, time: 1 } }), "co-test")[0]
+  const apart = results(with_({ cpu_per_core_test: { ...pc, time: 1 } }))[0]
   assert.deepEqual([apart.cell, apart.coUntested, apart.coHint], ["2 min", false, false])
   // A failed per-core run kept apart: the all-core pass stays dim, no "untested" hint.
-  const bad = T.profileResults(with_({ cpu_per_core_test: { ...pc, passed: false, time: 1 } }), "co-test")[0]
+  const bad = results(with_({ cpu_per_core_test: { ...pc, passed: false, time: 1 } }))[0]
   assert.deepEqual([bad.coUntested, bad.coHint], [true, false])
   // Older records: a per-core run told by its peaks.
-  assert.equal(T.isPerCoreRun({ peaks: { cpu_mhz_series: "cpu_mhz_max" } }), true)
-  assert.equal(T.isPerCoreRun({ peaks: { cpu_mhz_series: "cpu_mhz" } }), false)
-  assert.equal(T.isPerCoreRun({ kind: "cpu", peaks: { cores: [{ core: 1 }] } }), false, "the kind wins")
+  assert.equal(Shared.isPerCoreRun({ peaks: { cpu_mhz_series: "cpu_mhz_max" } }), true)
+  assert.equal(Shared.isPerCoreRun({ peaks: { cpu_mhz_series: "cpu_mhz" } }), false)
+  assert.equal(Shared.isPerCoreRun({ kind: "cpu", peaks: { cores: [{ core: 1 }] } }), false, "the kind wins")
   // No CO: the plain length, never dim.
-  const noCo = T.profileResults({ time: 1, profiles: [{ name: "p", tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")[0]
+  const noCo = T.resultsTable({ time: 1, profiles: [{ name: "p", risky: true, tune: null, cpu_test: { passed: true, seconds: 120, time: 1 } }] }, "p")[0].cpu
   assert.deepEqual([noCo.cell, noCo.coUntested], ["2 min", false])
   // The page wires it through resultCell: every pass its ✓, the limits as visible words.
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
@@ -402,42 +355,8 @@ test("Results on a CO profile: an all-core pass says 'per-core untested' until a
     { glyph: "✓", text: "2 min", note: "short · per-core untested", notes: ["short", "per-core untested"], tone: "ok", tip: "Per-core untested: run the per-core test" },
     "an all-core pass on a CO profile: ✓ as any pass, the words say why it is not enough")
   assert.deepEqual(T.resultCell(r), { glyph: "✓", text: "30 min", note: "", notes: [], tone: "ok", tip: "" })
-  assert.equal(T.resultCell(T.profileResults(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }), "co-test")[0]).note, "per-core untested",
+  assert.equal(T.resultCell(results(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }))[0]).note, "per-core untested",
     "a long all-core pass is still per-core untested")
-})
-
-test("profileVerdict: fail beats pass, nothing recorded is untested", () => {
-  assert.equal(T.profileVerdict(resultsStatus, "co-test"), "pass")
-  assert.equal(T.profileVerdict(resultsStatus, "max"), "fail")
-  assert.equal(T.profileVerdict(resultsStatus, "stock"), "")
-  assert.equal(T.profileVerdict(null, "stock"), "")
-  const mixed = { profiles: [{ name: "m", cpu_test: { passed: true, seconds: 600 }, gpu_test: { passed: false, seconds: 600 } }] }
-  assert.equal(T.profileVerdict(mixed, "m"), "fail")
-})
-
-test("verdictChip: the header chip's verdict and when the newest result was recorded", () => {
-  assert.deepEqual(T.verdictChip(resultsStatus, "co-test"), { state: "pass", ago: "45 min ago" }, "the GPU result is the newer one")
-  assert.deepEqual(T.verdictChip(resultsStatus, "max"), { state: "fail", ago: "58 min ago" })
-  assert.deepEqual(T.verdictChip(resultsStatus, "stock"), { state: "", ago: "" })
-  assert.deepEqual(T.verdictChip(null, "stock"), { state: "", ago: "" })
-  assert.deepEqual(T.verdictChip({ profiles: resultsStatus.profiles }, "co-test"), { state: "pass", ago: "" }, "no status time: no relative time")
-  // The header verdict is plain text: a word for untested (the hollow ring
-  // is the Overview's never-kept mark), a glyph for a result.
-  const strings = require("../i18n/en.json")
-  assert.equal(strings["test.verdict.none"], "untested")
-  assert.equal(strings["test.result.pass"], "✓ passed")
-  assert.equal(strings["test.result.fail"], "✗ failed")
-})
-
-test("verdictLine: the header verdict names its profile, like the other pages' figures", () => {
-  const strings = require("../i18n/en.json")
-  const w = { pass: strings["test.result.pass"], fail: strings["test.result.fail"], none: strings["test.verdict.none"] }
-  assert.deepEqual(T.verdictLine(resultsStatus, "stock", "Stock", w), { text: "Stock · untested", state: "" })
-  assert.deepEqual(T.verdictLine(resultsStatus, "co-test", "co-test", w), { text: "co-test · ✓ passed 45 min ago", state: "pass" })
-  assert.deepEqual(T.verdictLine(resultsStatus, "max", "Max", w), { text: "Max · ✗ failed", state: "fail" })
-  assert.deepEqual(T.verdictLine({ profiles: resultsStatus.profiles }, "co-test", "co-test", w), { text: "co-test · ✓ passed", state: "pass" }, "no status time: no relative time")
-  assert.deepEqual(T.verdictLine(null, "x", "", w), { text: "untested", state: "" })
-  assert.equal(T.verdictLine(null, "x", "<b>", w).text, "‹b› · untested", "a user profile name is neutralised")
 })
 
 test("the default run: 30 min (not short), per core when the profile sets Curve Optimizer", () => {
@@ -580,10 +499,7 @@ test("doneHeadline: an ended run in the Results' verdict form", () => {
   assert.equal(T.historySummary, undefined, "the History summary went with History")
 })
 
-test("testHistory carries the short flag (the Last-result card tags it; history rows say the length in the label)", () => {
-  const h = T.testHistory(resultsStatus)
-  assert.deepEqual(h.map(r => [r.profile, r.kind, r.short]), [["co-test", "gpu", true], ["co-test", "cpu", true], ["max", "cpu", false]])
-  assert.equal(h[1].label, "co-test · CPU 2 min")
+test("the length a run must reach not to be called short", () => {
   const strings = require("../i18n/en.json")
   assert.equal(strings["test.short.word"], undefined, "the Results cell says 'short'; the last-run line no longer repeats it")
   assert.equal(T.fmtLength(T.SHORT_SECONDS), "30 min")
@@ -596,12 +512,9 @@ test("perCoreSeconds splits the length over the cores, never under the minimum",
   assert.equal(T.perCoreSeconds(600, 0), 600, "no cores known: one phase")
   assert.equal(T.perCoreSeconds(null, 6), null)
   assert.equal(T.totalSeconds("cpu-per-core", 600, 6), 600 + 6 * T.perCoreSeconds(600, 6), "the total is built from the same split")
-  assert.equal(T.fmtSpan(T.totalSeconds("cpu-per-core", 600, 6)), "20 min")
-  assert.equal(T.fmtSpan(T.perCoreSeconds(600, 6)), "100 s")
-  assert.equal(T.fmtSpan(T.totalSeconds("cpu-per-core", 3600, 6)), "2 h")
-  assert.equal(T.fmtSpan(T.perCoreSeconds(3600, 6)), "10 min")
-  assert.equal(T.fmtSpan(T.perCoreSeconds(120, 6)), "20 s")
-  assert.equal(T.fmtSpan(null), "")
+  assert.equal(T.totalSeconds("cpu-per-core", 600, 6), 1200)
+  assert.equal(T.totalSeconds("cpu-per-core", 3600, 6), 7200)
+  assert.equal(T.perCoreSeconds(3600, 6), 600)
 })
 
 test("phaseMarks: per-core runs cut the bar at each phase and tint the current one", () => {
@@ -792,17 +705,6 @@ test("resultCoreTiles: a recorded per-core run puts each core's clock and error 
   // An all-core run or an older daemon: no grid.
   assert.deepEqual(T.resultCoreTiles(tiles, { passed: true, peaks: { cpu_mhz_avg: 4700 } }), [])
   assert.deepEqual(T.resultCoreTiles(tiles, null), [])
-})
-
-test("results carry their peaks line; a result recorded without peaks has none", () => {
-  const st = { time: 1000, profiles: [{ name: "p", tune: null,
-    cpu_test: { passed: true, seconds: 1800, time: 900, errors: 0, peaks: { cpu_temp: 88, cpu_w: 112, cpu_mhz_avg: 4710, cpu_mhz_min: 4380 } },
-    gpu_test: { passed: true, seconds: 600, time: 950, errors: 0 } }] }
-  const r = T.profileResults(st, "p")
-  assert.equal(r[0].peaks, "peak 88 °C · 112 W · avg 4710 MHz (min 4380)")
-  assert.equal(r[1].peaks, "")
-  const h = T.testHistory(st)
-  assert.deepEqual(h.map(x => [x.kind, x.peaks !== ""]), [["gpu", false], ["cpu", true]])
 })
 
 test("profileCrashes: boots that went down with the profile live", () => {

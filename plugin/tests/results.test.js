@@ -9,7 +9,7 @@ const strings = require("../i18n/en.json")
 const errorWords = { errors: n => (n === 1 ? strings["test.errors"].one : strings["test.errors"].other) }
 
 test("resultCell: ✓ on every pass with its length; 'short' and 'per-core untested' as visible dim words; failures urgent; 'untested' for none", () => {
-  const row = (r, tune) => T.profileResults({ time: 10, profiles: [{ name: "p", tune: tune || null, cpu_test: { time: 1, ...r } }] }, "p")[0]
+  const row = (r, tune) => T.resultsTable({ time: 10, profiles: [{ name: "p", risky: true, tune: tune || null, cpu_test: { time: 1, ...r } }] }, "p")[0].cpu
   const w = { ...errorWords, short: strings["test.results.short"], shortTip: strings["test.results.short.tip"],
     coUntested: strings["test.results.percore.untested"], percore: strings["test.results.percore"], untested: strings["test.results.untested"] }
   assert.equal(strings["test.results.short"], "short")

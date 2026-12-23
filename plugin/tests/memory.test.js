@@ -157,14 +157,6 @@ test("spdRows: part, type, JEDEC and EXPO/XMP speeds", () => {
   })
 })
 
-test("memNote and memSummary pass the daemon's text through plain()", () => {
-  assert.equal(Mem.memNote(userInfo), userInfo.mem.note)
-  assert.equal(Mem.memNote({ mem: { note: "<x>" } }), "‹x›")
-  assert.equal(Mem.memNote(null), "")
-  assert.equal(Mem.memSummary(userInfo), userInfo.mem.summary)
-  assert.equal(Mem.memSummary(null), "")
-})
-
 test("memCaption: sentence case, from SMBIOS when present: size, type-speed, channels; no slot count, no voltage", () => {
   assert.equal(Mem.memCaption(userInfo), "15.2 GiB", "no SMBIOS without root: the size alone")
   assert.equal(Mem.memCaption(rootInfo), "32 GiB · DDR5-4800 · dual channel")
@@ -270,7 +262,6 @@ test("vramTopText: the program holding the most VRAM", () => {
   assert.equal(Mem.vramTopText({ gpu: {} }), "")
   assert.equal(Mem.vramTopText(null), "")
 })
-
 
 // status.mem.timings as the daemon sends it on this machine: MCLK and the
 // primary timings from the memory controller, UCLK/FCLK unknown (no PM

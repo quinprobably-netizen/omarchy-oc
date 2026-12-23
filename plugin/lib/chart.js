@@ -3,14 +3,11 @@
 // tests/chart.test.js can load this file under node.
 
 // The CPU and GPU pages' live charts share one geometry so a reading looks
-// the same on both: equal bands, the same height (Style.space units), and
-// every band's scale top at LIMIT_RATIO × the limit in force, so the
-// limit's dashed line sits at the same height in every band (Model.js
+// the same on both: every band's scale top at LIMIT_RATIO × the limit in
+// force, so the limit's line sits at the same height in every band (Model.js
 // CPU_CHART_RATIO and lib/gpu.js CHART_RATIO are this figure; those files
 // take no imports, tests/chart.test.js keeps them equal).
 var LIMIT_RATIO = 1.2
-var BAND_WEIGHTS = [1, 1, 1]
-var LIVE_HEIGHT = 184
 
 function finite(v) {
   if (v === null || v === undefined || v === "") return null
@@ -221,37 +218,6 @@ function agoText(seconds, nowText) {
   return "\u2212" + (Math.round(s / 30) / 2) + " min"
 }
 
-// The faint time ticks: one every `every` seconds back from now, as
-// [{index, seconds}] (fractional indices land between samples), oldest
-// last. None without two samples.
-function timeTicks(n, tick, every) {
-  var out = []
-  var count = Math.floor(Number(n) || 0)
-  var t = Number(tick) > 0 ? Number(tick) : 1
-  var step = Number(every) > 0 ? Number(every) : 30
-  if (count < 2) return out
-  for (var s = step; ; s += step) {
-    var i = count - 1 - s / t
-    if (i < 0) break
-    out.push({ index: i, seconds: s })
-  }
-  return out
-}
-
-// The one labelled mark on the axis row: the 30 s tick nearest the
-// middle of the window ("−1 min" at the midpoint of a 2-minute chart,
-// "−90 s" on a 3-minute one). Null when the window is too short to hold
-// one.
-function midMark(n, tick) {
-  var count = Math.floor(Number(n) || 0)
-  var t = Number(tick) > 0 ? Number(tick) : 1
-  if (count < 2) return null
-  var span = (count - 1) * t
-  var s = Math.round(span / 2 / 30) * 30
-  if (s <= 0 || s >= span) return null
-  return { index: count - 1 - s / t, seconds: s, text: agoText(s) }
-}
-
 // Seconds per sample of a pushed history ({t: [epoch s], series}): the
 // mean step of its sample times, 1 s (the daemon's tick) without two.
 function historyTick(history) {
@@ -261,18 +227,6 @@ function historyTick(history) {
   var first = finite(t[0]), last = finite(t[n - 1])
   if (first === null || last === null || !(last > first)) return 1
   return (last - first) / (n - 1)
-}
-
-// A sparkline's hover caption: "−32 s · 3.1 GHz", the sample's age and
-// its value through `format` (a function of the value; the plain number
-// without one). "now · …" for the latest sample, "" with no sample at `i`;
-// a gap reads "—".
-function sampleCaption(vals, i, tick, format, nowText) {
-  var list = vals || []
-  if (!(i >= 0 && i < list.length)) return ""
-  var v = finite(list[i])
-  var text = v === null ? "—" : typeof format === "function" ? String(format(v)) : String(v)
-  return agoText(secondsAgo(i, list.length, tick), nowText) + " · " + text
 }
 
 // A band's header value for sample `i` (the hover readout), in the same
@@ -307,10 +261,10 @@ function extraAt(s, i) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    LIMIT_RATIO: LIMIT_RATIO, BAND_WEIGHTS: BAND_WEIGHTS, LIVE_HEIGHT: LIVE_HEIGHT,
+    LIMIT_RATIO: LIMIT_RATIO,
     scaleOf: scaleOf, sampleCount: sampleCount, segments: segments, bridge: bridge, bandY: bandY, bands: bands,
     lastFinite: lastFinite, holdBlips: holdBlips, limitY: limitY,
-    indexAt: indexAt, xAt: xAt, secondsAgo: secondsAgo, agoText: agoText, timeTicks: timeTicks, midMark: midMark,
-    sampleText: sampleText, extraAt: extraAt, historyTick: historyTick, sampleCaption: sampleCaption
+    indexAt: indexAt, xAt: xAt, secondsAgo: secondsAgo, agoText: agoText,
+    sampleText: sampleText, extraAt: extraAt, historyTick: historyTick
   }
 }

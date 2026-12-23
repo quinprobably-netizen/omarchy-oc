@@ -1,86 +1,28 @@
 .pragma library
-// Interaction and type tokens shared by every surface in the panel. No QML
-// types and no imports, so node can load it; Panel.qml exposes them on
-// root and the components read them here (some get a foreground, not root).
+// Interaction tokens the panel's components share, and its mixed-text
+// parts. No QML types and no imports, so node can load it. Colours and
+// type sizes are on root (Panel.qml).
 //
-// Interaction (root.restFill / root.hoverFill / root.pressScale):
 //   REST_FILL         foreground alpha of a clickable surface at rest
 //   HOVER_FILL        foreground alpha while the pointer is over it
 //   PRESS_SCALE       scale while it is pressed (one press rule)
 //   DISABLED_OPACITY  the one opacity for a disabled control
-//
-// Surfaces (root.wellFill / root.lineColor):
-//   WELL_FILL         foreground alpha of an open Section's well, the one
-//                     box besides the profile tiles
 //   LINE_ALPHA        foreground alpha of the hairline between sections
-//
-// Type (root.sansFamily, root.typeTitle / typeBody / typeSmall): a
-// proportional sans for titles, names, labels and prose; the bar's mono
-// (root.fontFamily) only for numbers, units next to them, and values.
-// Four sizes and no others (20 / 15 / 13 / 11 at the default 12 px base),
-// all derived from the shell's Style.font so `[font] base-size` scales
-// them (typeSizes(body) gives all four):
-//   typeTitle    round(body × TITLE_SCALE)    page title, Home's big figures (20)
-//   typeBody     round(body × BODY_SCALE)     names, rows, tile names        (15)
-//   typeSmall    round(body × SMALL_SCALE)    secondary, dim; button labels  (13)
-//                (= Style.font.subtitle)
-//   typeCaption  round(body × CAPTION_SCALE)  the smallest: marks, chart tags (11)
-//                (= Style.font.bodySmall)
-// No derived sizes (typeBody − 1, typeSmall × 0.85): pick one of the four.
-// The sizes of the approved A+B mockups (scratchpad/mockups/T.js).
-//
-// Buttons (components/ActionButton.qml): one height for both styles,
-// BUTTON_HEIGHT (28 px at the default spacing), label typeSmall, side
-// padding BUTTON_PAD (12), a glyph BUTTON_GAP (5) before the label.
+//   BUTTON_HEIGHT     a segmented strip's height at the default spacing
 
 var REST_FILL = 0.06
 var HOVER_FILL = 0.12
 var PRESS_SCALE = 0.97
 var DISABLED_OPACITY = 0.45
 
-var WELL_FILL = 0.045
 var LINE_ALPHA = 0.11
 
 // One family, the bar's (Omarchy's native panels use the bar font for
 // everything; the owner asked for it). SANS_FAMILY is only the fallback when
 // no bar font is known; root.sansFamily follows root.fontFamily.
 var SANS_FAMILY = "monospace"
-// The native panels' sizes (Style.font): heading / subtitle / body-small /
-// caption = 16 / 13 / 11 / 10 at base 12.
-var TITLE_SCALE = 1.333    // Style.font.heading's
-var BODY_SCALE = 1.083     // Style.font.subtitle's
-var SMALL_SCALE = 0.917    // Style.font.bodySmall's
-var CAPTION_SCALE = 0.833  // Style.font.caption's
-// Home's status block: the running profile's name (20 at base 12).
-var HERO_SCALE = 1.667
-// The attention tone: a to-do, not a fault.
-var ATTENTION = "#E3B25F"
 
 var BUTTON_HEIGHT = 28
-var BUTTON_PAD = 12
-var BUTTON_GAP = 5
-
-// The fill alpha for a surface: hover wins over rest.
-function fillAlpha(hot) { return hot ? HOVER_FILL : REST_FILL }
-
-function typeSize(body, scale) {
-  var b = Number(body)
-  return Math.max(1, Math.round((isFinite(b) && b > 0 ? b : 12) * scale))
-}
-
-// The page title size for a body size (Style.font.body).
-function titleSize(body) { return typeSize(body, TITLE_SCALE) }
-
-// The four sizes for a body size (Style.font.body): {title, body, small,
-// caption}, 20 / 15 / 13 / 11 at 12.
-function typeSizes(body) {
-  return {
-    title: typeSize(body, TITLE_SCALE),
-    body: typeSize(body, BODY_SCALE),
-    small: typeSize(body, SMALL_SCALE),
-    caption: typeSize(body, CAPTION_SCALE)
-  }
-}
 
 // ---- mixed text: words in sans, numbers in mono ---------------------------
 //
@@ -176,11 +118,10 @@ function summaryParts(summary, value, rich) {
 if (typeof module !== "undefined") {
   module.exports = {
     REST_FILL: REST_FILL, HOVER_FILL: HOVER_FILL, PRESS_SCALE: PRESS_SCALE,
-    DISABLED_OPACITY: DISABLED_OPACITY, WELL_FILL: WELL_FILL, LINE_ALPHA: LINE_ALPHA,
-    SANS_FAMILY: SANS_FAMILY, TITLE_SCALE: TITLE_SCALE, BODY_SCALE: BODY_SCALE,
-    SMALL_SCALE: SMALL_SCALE, CAPTION_SCALE: CAPTION_SCALE, HERO_SCALE: HERO_SCALE, ATTENTION: ATTENTION,
-    BUTTON_HEIGHT: BUTTON_HEIGHT, BUTTON_PAD: BUTTON_PAD, BUTTON_GAP: BUTTON_GAP, KINDS: KINDS,
-    fillAlpha: fillAlpha, titleSize: titleSize, typeSizes: typeSizes, isNumber: isNumber, part: part, partMono: partMono,
+    DISABLED_OPACITY: DISABLED_OPACITY, LINE_ALPHA: LINE_ALPHA,
+    SANS_FAMILY: SANS_FAMILY,
+    BUTTON_HEIGHT: BUTTON_HEIGHT, KINDS: KINDS,
+    isNumber: isNumber, part: part, partMono: partMono,
     normalize: normalize, parts: parts, summaryParts: summaryParts
   }
 }

@@ -68,21 +68,12 @@ test("confirm window: 10, 20 and 60 s; anything else selects nothing", () => {
   assert.equal(A.confirmSeconds("nope"), null)
 })
 
-test("watchdogLine describes the trip conditions", () => {
-  assert.equal(A.watchdogLine(status.watchdog, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s or hardware errors")
-  assert.equal(A.watchdogLine({ ...status.watchdog, on_errors: false }, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s")
-  assert.equal(A.watchdogLine({ ...status.watchdog, cpu_max_c: 97.5 }, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° for 5 s or hardware errors")
-  assert.equal(A.watchdogLine(null, "Stock"), "")
-  assert.equal(A.watchdogLine({ ...status.watchdog, fallback: "<b>x</b>" }, M.plain("<b>x</b>")), "→ ‹b›x‹/b› if CPU ≥ 98° / GPU ≥ 100° for 5 s or hardware errors")
-})
-
-test("the VRAM trip: shown only from a daemon that has it, in the line and the stepper", () => {
+test("the VRAM trip: shown only from a daemon that has it", () => {
   assert.equal(A.hasVramTrip(status.watchdog), false, "an older daemon: no stepper")
   assert.equal(A.hasVramTrip(null), false)
   assert.equal(A.hasVramTrip({ ...status.watchdog, vram_max_c: null }), false)
   const wd = { ...status.watchdog, vram_max_c: 95 }
   assert.equal(A.hasVramTrip(wd), true)
-  assert.equal(A.watchdogLine(wd, "Stock"), "→ Stock if CPU ≥ 98° / GPU ≥ 100° / GPU memory ≥ 95° for 5 s or hardware errors")
   assert.equal(A.watchdogShown({}, wd, "vram_max_c"), 95)
   assert.equal(A.watchdogShown({ vram_max_c: 90 }, wd, "vram_max_c"), 90)
   assert.deepEqual(A.watchdogSettled({ vram_max_c: 95 }, wd), {}, "the daemon caught up")
@@ -406,14 +397,6 @@ test("limitsStickOnFallback: true only when the SMU is there but its stock limit
   assert.equal(A.limitsStickOnFallback(null), false)
 })
 
-test("cpuTripMoot: a trip point at or above the throttle point rarely trips", () => {
-  assert.equal(A.cpuTripMoot(98, 95), true)
-  assert.equal(A.cpuTripMoot(95, 95), true)
-  assert.equal(A.cpuTripMoot(90, 95), false)
-  assert.equal(A.cpuTripMoot(NaN, 95), false)
-  assert.equal(A.cpuTripMoot(98, null), false)
-})
-
 // ---- round 11: never-kept marks, picker filter, watchdog record, health ----
 
 test("profileOptions marks never-kept risky profiles: `warn`, and the ring after the label with `mark`", () => {
@@ -491,14 +474,6 @@ test("healthCounts: the kernel's MCE and GPU reset counts, null without a health
   assert.equal(A.healthCounts(null), null)
 })
 
-test("errorCountsShown: zero counts stay out of the On errors row; a count above 0 shows", () => {
-  assert.equal(A.errorCountsShown(null), null)
-  assert.equal(A.errorCountsShown({ mce: 0, gpu: 0 }), null)
-  assert.deepEqual(A.errorCountsShown({ mce: 2, gpu: 0 }), { mce: 2, gpu: 0 })
-  assert.deepEqual(A.errorCountsShown({ mce: 0, gpu: 1 }), { mce: 0, gpu: 1 })
-  assert.deepEqual(A.errorCountsShown(A.healthCounts({ health: { mce: 1, gpu_hangs: 3 } })), { mce: 1, gpu: 3 })
-})
-
 test("round 11 copy: the split trip captions stay one line, the counts pluralise", () => {
   const strings = require("../i18n/en.json")
   // One line in the ~59-character control column (the CPU note is hover
@@ -532,7 +507,6 @@ test("limitsNoteShown: whenever any profile sets SMU power limits and stock is u
   const here = { caps: { smu: true, pm_table: false }, smu: { stock: null }, active: "performance",
     profiles: [{ name: "performance", tune: { cpu: {} } }, { name: "max", tune: { smu: { fast_w: 120, slow_w: 120 } } }] }
   assert.equal(A.limitsNoteShown(here), true, "any profile, not only the active one")
-  assert.equal(A.activeSetsSmuLimits(here), false)
   assert.equal(A.anySetsSmuLimits(here), true)
   assert.equal(A.limitsNoteShown({ ...here, profiles: [here.profiles[0]] }), false, "no profile sets them")
   assert.equal(A.setsSmuLimits({ tune: { smu: { tdc_a: 80 } } }), true, "TDC/EDC/Tctl stick too")

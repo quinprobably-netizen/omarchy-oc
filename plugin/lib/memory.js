@@ -262,9 +262,6 @@ function memCaption(info) {
   return parts.join(" · ")
 }
 
-function memNote(info) { var m = mem(info); return m ? plain(m.note) : "" }
-function memSummary(info) { var m = mem(info); return m ? plain(m.summary) : "" }
-
 // ---- usage ----------------------------------------------------------------
 
 function pct(frac) { return frac === null ? "\u2014" : Math.round(frac * 100) + " %" }
@@ -411,7 +408,7 @@ function timingRows(st, words) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memNote: memNote, memSummary: memSummary, memCaption: memCaption,
+    dimmRows: dimmRows, dimmHint: dimmHint, spdRows: spdRows, memCaption: memCaption,
     usageRows: usageRows, figureSides: figureSides, fmtSize: fmtSize, channelOf: channelOf, slotNames: slotNames, singleChannel: singleChannel,
     ratedFromPart: ratedFromPart, channelText: channelText, shortSlot: shortSlot, shortSlotNames: shortSlotNames,
     speedText: speedText, widestSlot: widestSlot,

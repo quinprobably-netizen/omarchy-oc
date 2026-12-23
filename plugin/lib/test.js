@@ -40,8 +40,7 @@ var CORE_LENGTHS = [
 var DEFAULT_CORE_SECONDS = 600
 var PER_CORE_ALL_SECONDS = 120
 
-// A run under this is tagged "short": shared with Model.SHORT_TEST_SECONDS
-// via lib/shared.js.
+// A run under this is tagged "short".
 var SHORT_SECONDS = Shared.SHORT_TEST_SECONDS
 
 // The length picked by default: the shortest run that is not "short".
@@ -74,17 +73,6 @@ function fmtLength(seconds) {
   if (s >= 3600 && s % 3600 === 0) return (s / 3600) + " h"
   if (s >= 60) return Math.round(s / 60) + " min"
   return Math.round(s) + " s"
-}
-
-// An exact span for the per-core note: "100 s", "10 min", "2 h". Only a
-// whole number of minutes or hours changes unit, so nothing is rounded.
-function fmtSpan(seconds) {
-  var s = num(seconds)
-  if (s === null) return ""
-  s = Math.round(s)
-  if (s >= 3600 && s % 3600 === 0) return (s / 3600) + " h"
-  if (s >= 60 && s % 60 === 0) return (s / 60) + " min"
-  return s + " s"
 }
 
 // The per-core phase length of a `cpu-per-core` run: seconds / cores,
@@ -384,7 +372,6 @@ function isShort(seconds) {
 
 // Shared Curve Optimizer & per-core test rules (lib/shared.js).
 function hasCo(tune) { return Shared.hasCo(tune) }
-function isPerCoreRun(r) { return Shared.isPerCoreRun(r) }
 function perCoreUntested(p) { return Shared.perCoreUntested(p) }
 
 // The test picked by default for a profile: the per-core one when the
@@ -562,82 +549,6 @@ function resultRow(p, kind, r, now, labelFn) {
     // The recorded result itself (resultCoreTiles reads its per-core clocks).
     result: r
   }
-}
-
-// The profile's recorded results (CPU, then GPU): [] when it has none or
-// is unknown. The same rows as testHistory, for the "Last result" card.
-function profileResults(st, name, labelFn) {
-  var profiles = st && st.profiles ? st.profiles : []
-  for (var i = 0; i < profiles.length; i++) {
-    var p = profiles[i]
-    if (!p || String(p.name) !== String(name)) continue
-    var out = []
-    if (p.cpu_test && typeof p.cpu_test === "object") out.push(resultRow(p, "cpu", p.cpu_test, st.time, labelFn))
-    if (p.gpu_test && typeof p.gpu_test === "object") out.push(resultRow(p, "gpu", p.gpu_test, st.time, labelFn))
-    if (p.mem_test && typeof p.mem_test === "object") out.push(resultRow(p, "mem", p.mem_test, st.time, labelFn))
-    return out
-  }
-  return []
-}
-
-// The profile's verdict for the header figure: "fail" when any recorded
-// result failed, "pass" when one passed and none failed, "" when untested.
-function profileVerdict(st, name) {
-  var rows = profileResults(st, name)
-  var pass = false
-  for (var i = 0; i < rows.length; i++) {
-    if (!rows[i].passed) return "fail"
-    pass = true
-  }
-  return pass ? "pass" : ""
-}
-
-// The header's verdict chip: the verdict (profileVerdict) and, for the
-// "✓ passed · 1 h ago" form, when its newest result was recorded ("" when
-// unknown).
-function verdictChip(st, name) {
-  var rows = profileResults(st, name)
-  var newest = null
-  for (var i = 0; i < rows.length; i++) if (newest === null || rows[i].time > newest.time) newest = rows[i]
-  return { state: profileVerdict(st, name), ago: newest !== null ? newest.ago : "" }
-}
-
-// The header's verdict line, labelled with the profile it is about like
-// the other pages' corner figures name their sensor: "Stock · untested",
-// "Stock · ✓ passed 1 h ago", "Max · ✗ failed". `label` is the profile's
-// shown name; `words`: {pass: "✓ passed", fail: "✗ failed", none:
-// "untested"}. `state` is profileVerdict's ("" | "pass" | "fail"): the
-// page draws "" dim, "pass" in okColor, "fail" urgent.
-function verdictLine(st, name, label, words) {
-  var v = verdictChip(st, name)
-  var text = v.state === "pass" ? words.pass + (v.ago !== "" ? " " + v.ago : "")
-    : v.state === "fail" ? words.fail
-    : words.none
-  var l = plain(label)
-  return { text: l !== "" ? l + " · " + text : text, state: v.state }
-}
-
-// Every profile's recorded CPU and GPU result, newest first:
-// [{profile, kind, time, seconds, passed, errors, detail, label, ago,
-// short}]. `ago` is relative to status.time ("2 h ago"; "" when unknown);
-// `short` tags a run under SHORT_SECONDS.
-function testHistory(st, labelFn) {
-  var out = []
-  var profiles = st && st.profiles ? st.profiles : []
-  var now = st ? st.time : null
-  for (var i = 0; i < profiles.length; i++) {
-    var p = profiles[i]
-    var pair = [["cpu", p.cpu_test], ["gpu", p.gpu_test], ["mem", p.mem_test]]
-    for (var j = 0; j < pair.length; j++) {
-      var r = pair[j][1]
-      if (!r || typeof r !== "object") continue
-      var row = resultRow(p, pair[j][0], r, now, labelFn)
-      row.label = row.profile + " · " + row.kind.toUpperCase() + " " + row.length
-      out.push(row)
-    }
-  }
-  out.sort(function(a, b) { return b.time - a.time })
-  return out
 }
 
 // The Results table: one line per risky profile, tested or not, each with
@@ -1047,11 +958,11 @@ if (typeof module !== "undefined") {
   module.exports = {
     KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, CORE_LENGTHS: CORE_LENGTHS, DEFAULT_CORE_SECONDS: DEFAULT_CORE_SECONDS,
     PER_CORE_ALL_SECONDS: PER_CORE_ALL_SECONDS, perCoreTotal: perCoreTotal, phaseSeconds: phaseSeconds, fmtApprox: fmtApprox, coverage: coverage, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
-    DEFAULT_SECONDS: DEFAULT_SECONDS, defaultKind: defaultKind, verdictChip: verdictChip, verdictLine: verdictLine,
-    isShort: isShort, hasCo: hasCo, isPerCoreRun: isPerCoreRun, perCoreUntested: perCoreUntested, profileResults: profileResults, profileVerdict: profileVerdict,
+    DEFAULT_SECONDS: DEFAULT_SECONDS, defaultKind: defaultKind,
+    isShort: isShort, hasCo: hasCo, perCoreUntested: perCoreUntested,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
-    perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo, fmtSpan: fmtSpan,
-    pushEvent: pushEvent, testView: testView, tileStates: tileStates, testHistory: testHistory, coFor: coFor,
+    perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo,
+    pushEvent: pushEvent, testView: testView, tileStates: tileStates, coFor: coFor,
     phaseMarks: phaseMarks, logErrors: logErrors, errorShares: errorShares, errorTips: errorTips, traceBands: traceBands, startsRun: startsRun,
     TRACE_TEMP_FLOOR_C: TRACE_TEMP_FLOOR_C, tracePower: tracePower, doneHeadline: doneHeadline, resultCell: resultCell, memTestPlan: memTestPlan,
     resultsTable: resultsTable, safeCaption: safeCaption, kindArg: kindArg, memTestLine: memTestLine, memVerdict: memVerdict,

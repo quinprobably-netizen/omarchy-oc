@@ -99,24 +99,6 @@ function confirmSeconds(value) {
 
 // ---- watchdog -------------------------------------------------------------
 
-function degrees(v) {
-  var n = Number(v)
-  return isFinite(n) ? Math.round(n) + "°" : "—"
-}
-
-// "→ Stock if CPU ≥ 98° / GPU ≥ 100° / GPU memory ≥ 95° for 5 s or
-// hardware errors" (the GPU memory trip only from a daemon that reports
-// one; "VRAM" means its usage, never its temperature). The fallback label
-// comes in already neutralised by the caller.
-function watchdogLine(wd, fallbackLabel) {
-  if (!wd) return ""
-  var s = "→ " + String(fallbackLabel || "") + " if CPU ≥ " + degrees(wd.cpu_max_c) + " / GPU ≥ " + degrees(wd.gpu_max_c) +
-    (hasVramTrip(wd) ? " / GPU memory ≥ " + degrees(wd.vram_max_c) : "") +
-    " for " + (Number(wd.seconds) || 0) + " s"
-  if (wd.on_errors) s += " or hardware errors"
-  return s
-}
-
 // Whether the daemon has the GPU memory trip (watchdog.vram_max_c, a newer
 // daemon): the Safety page shows its stepper only then.
 function hasVramTrip(wd) {
@@ -153,13 +135,6 @@ function cpuThrottleC(st) {
   return CPU_TJMAX_C
 }
 
-// A CPU trip point at or above the throttle point is one the CPU itself
-// keeps the temperature under, so the watchdog rarely sees it.
-function cpuTripMoot(cpuMaxC, throttleC) {
-  var trip = Number(cpuMaxC), t = Number(throttleC)
-  return isFinite(trip) && isFinite(t) && t > 0 && trip >= t
-}
-
 // The CPU stepper's top: the daemon's bound. The trip belongs ABOVE the
 // throttle point: Zen 4 holds itself at its limit under any sustained
 // all-core load, so a trip at the limit would revert an overclock mid-load;
@@ -175,9 +150,6 @@ function fmtTempC(v) {
   return isFinite(n) ? Math.round(n) + " °C" : "—"
 }
 
-// Shared SMU stock/limit safety rules (lib/shared.js): honors
-// caps.pm_table === false and includes soc_tdc_a / soc_edc_a.
-var SMU_LIMIT_KEYS = Shared.SMU_LIMIT_KEYS
 // Whether a fallback (or a revert) can leave a CPU power limit in force:
 // the PM table is unreadable, or some profile sets a limit the daemon has
 // no stock value to send back for (Shared.restorable).
@@ -188,17 +160,6 @@ function limitsStickOnFallback(st) {
   return false
 }
 function setsSmuLimits(p) { return Shared.raisesSmuLimits(p) }
-
-// Whether the active profile sets any CPU SMU power limit (not just the
-// Curve Optimizer): the only thing a fallback cannot take back.
-function activeSetsSmuLimits(st) {
-  if (!st || !st.profiles || st.profiles.length === undefined) return false
-  for (var i = 0; i < st.profiles.length; i++) {
-    var p = st.profiles[i]
-    if (p && p.name === st.active) return setsSmuLimits(p)
-  }
-  return false
-}
 
 // Whether any profile sets a CPU SMU power limit (Max's PPT): the watchdog
 // may fall back from any of them, so the caption is not the active one's.
@@ -544,25 +505,20 @@ function revertHint(t, st) {
   return out.map(function(f) { return f.replace(/ /g, "\u00a0") }).join("\n")
 }
 
-function errorCountsShown(health) {
-  if (!health || (!(health.mce > 0) && !(health.gpu > 0))) return null
-  return { mce: health.mce > 0 ? health.mce : 0, gpu: health.gpu > 0 ? health.gpu : 0 }
-}
-
 if (typeof module !== "undefined") {
   module.exports = {
     NAME_MAX: NAME_MAX, CONFIRM_OPTIONS: CONFIRM_OPTIONS, WATCHDOG_BOUNDS: WATCHDOG_BOUNDS, BUILTIN_MATCHERS: BUILTIN_MATCHERS,
     ruleLabel: ruleLabel, ruleRows: ruleRows, matcherOptions: matcherOptions, listChanged: listChanged,
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
-    watchdogLine: watchdogLine, hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
-    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMoot: cpuTripMoot, cpuTripMax: cpuTripMax,
-    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, activeSetsSmuLimits: activeSetsSmuLimits, limitsNoteShown: limitsNoteShown,
-    SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, setsSmuLimits: setsSmuLimits, anySetsSmuLimits: anySetsSmuLimits,
+    hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
+    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMax: cpuTripMax,
+    fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, limitsNoteShown: limitsNoteShown,
+    setsSmuLimits: setsSmuLimits, anySetsSmuLimits: anySetsSmuLimits,
     watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, bootProfile: bootProfile, bootRequests: bootRequests, bootHintStyled: bootHintStyled, profileNamed: profileNamed, displayName: displayName,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
     neverKept: neverKept, optionWarn: optionWarn,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,
-    fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts, errorCountsShown: errorCountsShown,
+    fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts,
     errorsLine: errorsLine, revertHint: revertHint
   }
 }

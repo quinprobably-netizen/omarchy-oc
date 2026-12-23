@@ -8,30 +8,15 @@ test("interaction tokens: rest below hover, one press scale, one disabled opacit
   assert.equal(T.HOVER_FILL, 0.12)
   assert.ok(T.PRESS_SCALE < 1 && T.PRESS_SCALE > 0.9)
   assert.equal(T.DISABLED_OPACITY, 0.45)
-  assert.equal(T.fillAlpha(false), T.REST_FILL)
-  assert.equal(T.fillAlpha(true), T.HOVER_FILL)
 })
 
-test("surface tokens: a faint well, a hairline", () => {
-  assert.ok(T.WELL_FILL > 0 && T.WELL_FILL < T.REST_FILL)
+test("the hairline is faint", () => {
   assert.ok(T.LINE_ALPHA > 0 && T.LINE_ALPHA < 0.2)
 })
 
-test("type tokens: the bar's font, Omarchy's native sizes (heading 16 / subtitle 13 / body-small 11 / caption 10)", () => {
-  assert.equal(T.SANS_FAMILY, "monospace", "fallback only; the panel follows the bar font")
-  assert.equal(T.titleSize(12), 16)
-  assert.equal(T.titleSize(undefined), 16)
-  assert.equal(Math.round(12 * T.BODY_SCALE), 13)
-})
-
-test("type scale: exactly four sizes, 16/13/11/10 at the default base, scaled with it", () => {
-  assert.deepEqual(T.typeSizes(12), { title: 16, body: 13, small: 11, caption: 10 })
-  assert.deepEqual(T.typeSizes(undefined), T.typeSizes(12))
-  for (const b of [10, 12, 14, 16]) {
-    const s = T.typeSizes(b)
-    assert.ok(s.title > s.body && s.body > s.small && s.small > s.caption, "ordered at " + b)
-  }
+test("the segmented strip's height, and the font fallback", () => {
   assert.equal(T.BUTTON_HEIGHT, 28)
+  assert.equal(T.SANS_FAMILY, "monospace", "fallback only; the panel follows the bar font")
 })
 
 test("pages owned by Home use only the four type sizes, and the hero for the running profile's name (no derived ones)", () => {

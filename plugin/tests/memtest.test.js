@@ -57,9 +57,6 @@ test("resultsTable: no memory column; the memory's verdict is the machine's, not
   assert.deepEqual(rows.map(r => r.name), ["max"], "a memory run lists no profile; safe ones are not listed")
   assert.ok(rows.every(r => !("mem" in r)), "no memory cell")
   assert.equal(strings["test.results.mem"], undefined, "no Memory column")
-  // The active profile's card still lists it after CPU and GPU (profileResults).
-  assert.deepEqual(T.profileResults(st, "stock").map(r => r.kind), ["cpu", "mem"])
-  assert.ok(T.testHistory(st).some(r => r.label === "eco · MEM 1 h"))
 })
 
 test("memVerdict: the machine's memory verdict, the speed it holds for (Home's Health well)", () => {

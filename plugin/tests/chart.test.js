@@ -191,31 +191,13 @@ test("secondsAgo / agoText: the hover offset on the axis row", () => {
   assert.equal(C.agoText(450), "−7.5 min")
 })
 
-test("timeTicks / midMark: a tick every 30 s back from now; one caption mid-window", () => {
-  assert.deepEqual(C.timeTicks(120, 1, 30), [{ index: 89, seconds: 30 }, { index: 59, seconds: 60 }, { index: 29, seconds: 90 }])
-  assert.deepEqual(C.timeTicks(61, 2, 30).map(t => t.index), [45, 30, 15, 0])
-  assert.deepEqual(C.timeTicks(1, 1, 30), [])
-  // "−1 min" sits at the midpoint of a 2-minute chart.
-  const m = C.midMark(121, 1)
-  assert.deepEqual(m, { index: 60, seconds: 60, text: "−1 min" })
-  assert.equal(C.midMark(181, 1).text, "−90 s")
-  assert.equal(C.midMark(10, 1), null)
-  assert.equal(C.midMark(1, 1), null)
-})
-
-test("sampleText / sampleCaption: a past sample in the live value's shape", () => {
+test("sampleText: a past sample in the live value's shape", () => {
   const s = { values: [0, 700.4, NaN, 2280], unit: " MHz", digits: 0, idle: "idle" }
   assert.equal(C.sampleText(s, 0), "idle")
   assert.equal(C.sampleText(s, 1), "700 MHz")
   assert.equal(C.sampleText(s, 2), "—")
   assert.equal(C.sampleText(s, 9), "—")
   assert.equal(C.sampleText({ values: [56.25], unit: " °C", digits: 1 }, 0), "56.3 °C")
-  const ghz = v => (v / 1000).toFixed(1) + " GHz"
-  assert.equal(C.sampleCaption([3100, 3120, 2954], 0, 16, ghz), "−32 s · 3.1 GHz")
-  assert.equal(C.sampleCaption([3100, 3120, 2954], 2, 1, ghz), "now · 3.0 GHz")
-  assert.equal(C.sampleCaption([3100, NaN, 2954], 1, 1, ghz), "−1 s · —")
-  assert.equal(C.sampleCaption([1, 2], 5, 1, ghz), "")
-  assert.equal(C.sampleCaption([1, 2], -1, 1, ghz), "")
 })
 
 test("sampleText: a band's extra line reads after the main figure", () => {
