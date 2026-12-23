@@ -2093,12 +2093,14 @@ function sameValue(a, b) {
   return String(a) === String(b)
 }
 
-// A new map without the keys the active profile's tune now reflects.
-function settleInflight(inflight, st) {
+// A new map without the keys the active profile's tune now reflects, nor
+// those the daemon answered before `st` (`landed`).
+function settleInflight(inflight, st, landed) {
   var p = profileEntry(st, st ? st.active : null)
   var tune = p && p.tune ? p.tune : null
   var out = {}
   for (var k in inflight || {}) {
+    if (landed && landed[k] === inflight[k]) continue
     var have = tune ? tuneValue(tune, k) : undefined
     if (have === undefined || !sameValue(have, inflight[k])) out[k] = inflight[k]
   }

@@ -1371,6 +1371,40 @@ Item {
       mon1.close()
     }
 
+    // A value sent stays on its slider until a status shows it. One that a
+    // Revert took back in the same second never came: it stayed for good,
+    // and the next step counted from it.
+    function test_43_a_value_taken_back_leaves_its_slider() {
+      var status = function(pending) {
+        var s = forkStatus("custom", ["custom"])
+        s.caps.gpu = true
+        s.gpu.knobs = { power_w: 140, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400 }
+        s.profiles[1].tune.gpu = { power_w: 140 }
+        s.pending = pending ? { profile: "custom", previous: "custom", remaining: 9, kind: "keep", stays: [] } : null
+        return s
+      }
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(status(true))
+      Oc.Client.socket.clearWritten()
+      mon1.ipc.page("gpu")
+      var page = mon1.currentPage
+      var slider = findItem(page, function(i) { return i.stagedFrom === 150 })
+      slider.moved(120)
+      Oc.Client.revert()
+      var asked = function() { return sentMessages().filter(function(m) { return /^(edit|revert)$/.test(m.cmd) }) }
+      Oc.Client.socket.deliver(status(true))
+      compare(slider.shownValue, 120, "a status from before the edit")
+      editReply(asked()[0], "custom")
+      editReply(asked()[1], "custom")
+      compare(slider.shownValue, 120)
+      Oc.Client.socket.deliver(status(false))
+      compare(slider.shownValue, 140)
+      slider.moved(slider.shownValue + 1)
+      Oc.Client.flushLive()
+      compare(asked()[2].changes["gpu.power_w"], 141)
+      mon1.close()
+    }
+
     // Applied values are in the profile with the daemon's answer; a status
     // says so up to a second later. The sliders and the core cells went back
     // to the old values in between, and a step there started from those.

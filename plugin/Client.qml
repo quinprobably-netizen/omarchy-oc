@@ -45,6 +45,9 @@ QtObject {
   // a page that must not contradict a value the daemon is about to hold
   // (the GPU clock pair) reads these between liveChanges and the tune.
   property var inflightChanges: ({})
+  // Those the daemon has answered. The next status has the last word on
+  // them: a Revert or a rule may have taken them back since.
+  property var landedChanges: ({})
   // The staged values an Apply put in the profile, until a status shows
   // them: the pages keep showing these, not the ones from before it.
   property var appliedChanges: ({})
@@ -64,7 +67,8 @@ QtObject {
         client.status = msg
         client.switched = null
         client.appliedChanges = {}
-        client.inflightChanges = Model.settleInflight(client.inflightChanges, msg)
+        client.inflightChanges = Model.settleInflight(client.inflightChanges, msg, client.landedChanges)
+        client.landedChanges = {}
       }
       client.event(msg)
     },
@@ -213,7 +217,8 @@ QtObject {
     inflightChanges = Model.addInflight(inflightChanges, sent)
     request("edit", { profile: target, changes: sent }, function(ok, r) {
       // A refused batch never reaches the tune: forget it now.
-      if (!ok) client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
+      if (ok) client.landedChanges = Model.addInflight(client.landedChanges, sent)
+      else client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
       client.requestDone(ok, r, Object.keys(sent))
     })
   }
