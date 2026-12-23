@@ -1328,6 +1328,43 @@ Item {
       mon1.close()
     }
 
+    // A right click on the bar goes one favourite on from the profile that
+    // runs. The status still names the one before it for up to a second: the
+    // second of two clicks opened the first one's profile again.
+    function test_36_two_right_clicks_on_the_bar_go_two_favourites_on() {
+      connectOnEco(["quiet"])
+      var s = forkStatus("eco", [])
+      s.profiles = ["eco", "balanced", "performance"].map(function(n) { return { name: n, builtin: true, tune: {} } })
+      Oc.Client.socket.deliver(s)
+      var opened = []
+      for (var i = 0; i < 3; i++) {
+        mon1.barPressed(Qt.RightButton)
+        var m = sentMessages()[i]
+        opened.push(m.cmd + " " + m.profile)
+        editReply(m, m.profile)
+      }
+      compare(opened.join(", "), "apply balanced, apply performance, apply eco")
+    }
+
+    // Home too: in that second a second click on the row just opened applied
+    // it again, and one on the row before it, to go back, did nothing.
+    function test_37_home_goes_by_the_profile_that_runs() {
+      connectOnEco(["quiet"])
+      mon1.open()
+      var page = mon1.currentPage
+      var click = function(name) {
+        var row = findItem(page, function(i) { return i.visible && typeof i.clicked === "function" && i.label === name })
+        waitForStill(row)
+        mouseClick(row, 40, row.height / 2)
+        return sentMessages().map(function(m) { return m.cmd + " " + m.profile }).join(", ")
+      }
+      compare(click("quiet"), "apply quiet")
+      editReply(sentMessages()[0], "quiet")
+      compare(click("quiet"), "apply quiet", "it runs already")
+      compare(click("Eco"), "apply quiet, apply eco", "back")
+      mon1.close()
+    }
+
     // The daemon ends a Keep window at once, the status up to a second
     // later. A second press in that time (a double click, a held Enter)
     // brought up "nothing to confirm" over a profile that was kept.

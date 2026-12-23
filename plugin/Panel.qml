@@ -82,6 +82,10 @@ Ui.Panel {
   readonly property var pending: status && status.pending ? status.pending : null
   readonly property string alert: status && status.alert ? String(status.alert) : ""
   readonly property string active: Client.active
+  // The status with the profile that runs now: for up to a second after a
+  // switch it names the one before (Client.target). What a click on a
+  // profile does goes by this.
+  function statusNow() { return status ? Object.assign({}, status, { active: Client.target }) : null }
   readonly property var stockGpuW: Client.stockGpuW
 
   // ---- the glance and the bar (Model.glanceView, Model.barStrip) -----------
@@ -530,7 +534,7 @@ Ui.Panel {
     // applied from the bar: the panel opens on Profiles with that row
     // armed, beside its warning.
     if (b === Qt.RightButton) {
-      var next = Model.barRightClick(root.status, root.favourites)
+      var next = Model.barRightClick(root.statusNow(), root.favourites)
       if (next.action === "apply") root.applyProfile(next.name)
       else if (next.action === "arm") {
         if (!root.opened) root.open()

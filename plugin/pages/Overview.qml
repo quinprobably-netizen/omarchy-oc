@@ -54,7 +54,7 @@ Column {
   // The active row does nothing: applying it again changes nothing, and
   // for a risky profile it would reopen Keep/Revert.
   function applyRow(name) {
-    var action = Model.rowAction(st, name, armed)
+    var action = Model.rowAction(root.statusNow(), name, armed)
     deleting = ""
     if (action === "arm") {
       armed = name
@@ -88,7 +88,7 @@ Column {
   // the second click is made here, beside the warning.
   function armFrom(args) {
     var name = args && args.arm ? String(args.arm) : ""
-    if (name === "" || Model.rowAction(st, name, "") !== "arm") return
+    if (name === "" || Model.rowAction(root.statusNow(), name, "") !== "arm") return
     deleting = ""
     armed = name
     armTimer.restart()
