@@ -32,7 +32,7 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     width: Math.min(implicitWidth, row.width * 0.45)
     text: row.label
-    color: Phos.inkDim
+    color: Phos.secondaryText
   }
 
   SegmentStrip {
@@ -49,6 +49,7 @@ Item {
 
   Txt {
     id: val
+    font.family: Phos.dataFamily
     anchors.left: key.right
     anchors.leftMargin: Commons.Style.spacing.lg
     anchors.right: row.meter ? strip.left : parent.right

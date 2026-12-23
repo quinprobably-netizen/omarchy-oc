@@ -31,8 +31,8 @@ Text {
 
   text: Nav.keyText(keys)
   textFormat: Text.PlainText
-  color: Phos.inkDim
-  font.family: Commons.Style.font.family
+  color: Phos.secondaryText
+  font.family: Phos.dataFamily
   font.pixelSize: Commons.Style.font.caption
   wrapMode: wrap ? Text.Wrap : Text.NoWrap
   elide: Text.ElideRight

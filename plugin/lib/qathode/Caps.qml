@@ -6,8 +6,8 @@ import qs.Commons as Commons
 // "checked 3 s ago", page tabs.
 Text {
   textFormat: Text.PlainText
-  color: Phos.inkDim
-  font.family: Commons.Style.font.family
+  color: Phos.secondaryText
+  font.family: Phos.labelFamily
   font.pixelSize: Commons.Style.font.caption
   font.capitalization: Font.AllUppercase
   font.letterSpacing: Commons.Style.font.caption * 0.12

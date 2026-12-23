@@ -65,3 +65,50 @@ function roles(named, base) {
     deep: n.dark_background || darken(ground, 0.3)
   }
 }
+
+// Text contrast is evaluated once per palette, never per row.
+function luminance(color) {
+  const [r, g, b] = channels(color).map(n => {
+    const x = n / 255
+    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function contrast(a, b) {
+  const x = luminance(a), y = luminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+function opposite(bg) {
+  const black = rgb("000000"), white = rgb("ffffff")
+  return contrast(black, bg) > contrast(white, bg) ? black : white
+}
+
+function readable(fg, bg) {
+  if (contrast(fg, bg) >= 4.5) return fg
+  const end = opposite(bg)
+  for (let i = 1; i < 256; i++) {
+    const color = mix(fg, end, i / 256)
+    if (contrast(color, bg) >= 4.5) return color
+  }
+  return end
+}
+
+// Keep the raw signal colours for art and meters. Text needs a separate
+// contrast check for each opaque background it can actually land on.
+function textRoles(r) {
+  const result = {
+    onAccent: opposite(r.phosphor), okFillText: opposite(r.ok),
+    warnFillText: opposite(r.warn), faultFillText: opposite(r.fault)
+  }
+  const inks = { body: r.ink, secondary: r.inkDim, accent: r.phosphor,
+                 ok: r.ok, warn: r.warn, fault: r.fault }
+  const faces = { "": r.ground, OnSurface: r.surface, OnTrack: r.track }
+  for (const suffix in faces) {
+    for (const name in inks) {
+      result[name + "Text" + suffix] = readable(inks[name], faces[suffix])
+    }
+  }
+  return result
+}

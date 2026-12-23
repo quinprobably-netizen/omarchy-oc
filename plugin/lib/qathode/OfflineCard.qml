@@ -37,6 +37,7 @@ Column {
   }
   Txt {
     id: cmd
+    font.family: Phos.dataFamily
     width: root.width
     text: root.command
     color: Phos.inkDim

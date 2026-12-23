@@ -3,7 +3,7 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "../lib/qathode"
 
-// The panel's one button: the kit's plain-word action, [ Start test ].
+// The panel's one button: the kit's plain-word action, Start test.
 //
 //   primary    (primary: true) the label in phosphor: a page's ONE main
 //              action (Start test, Apply, Keep).
@@ -11,7 +11,7 @@ import "../lib/qathode"
 //              (Stop, Revert, Discard, Cancel).
 //
 // `hasCursor` marks it as the keyboard cursor (lib/focus.js): the label
-// glows and a square 1 px outline (CursorRing) sits around it, so the
+// reverses and a square 1 px outline (CursorRing) sits around it, so the
 // width never changes as the cursor moves; Enter then sends `clicked`.
 // `key` shows the key that fires it beside the label, as the kit does.
 // A glyph before the label (`iconText`, "󰑓") turns while `iconSpinning`.
@@ -59,7 +59,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: action.iconText
-      color: button.labelItem.color
+      color: button.labelInk
       font.family: Commons.Style.font.family
       font.pixelSize: action.labelSize
       RotationAnimation on rotation {
@@ -76,16 +76,11 @@ Item {
       id: button
       text: action.text
       key: action.key
+      labelInk: action.primary ? Phos.accentText : Phos.ink
       focused: action.hasCursor
       actionEnabled: action.enabled
       onClicked: action.clicked()
     }
-  }
-
-  Binding {
-    target: button.labelItem
-    property: "color"
-    value: action.primary ? Phos.phosphor : Phos.ink
   }
 
   LazyTip {

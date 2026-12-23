@@ -91,8 +91,8 @@ Item {
       text: root.message
       visible: text.length > 0
       textFormat: Text.PlainText
-      color: Phos.inkDim
-      font.family: Commons.Style.font.family
+      color: Phos.secondaryText
+      font.family: Phos.labelFamily
       font.pixelSize: Commons.Style.font.body
       wrapMode: Text.Wrap
       width: Math.min(implicitWidth, Math.max(head.implicitWidth, root.width - 2 * Commons.Style.spacing.xxl))

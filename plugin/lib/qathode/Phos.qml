@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import qs.Commons as Commons
 import "theme.js" as Theme
+import "visual.js" as Visual
 
 // Phosphor theme roles, read from the active Omarchy theme at runtime, and
 // the Lite glow settings. One instance per copy of the kit: each plugin
@@ -20,6 +21,16 @@ import "theme.js" as Theme
 // A key the theme lacks is derived from the shell's colours (theme.js).
 QtObject {
   id: phos
+
+  readonly property string labelFamily: Visual.labelFamily
+  readonly property string dataFamily: Visual.dataFamily
+  readonly property int keyStep: Commons.Style.space(Visual.keyStep)
+  readonly property var textRoles: Theme.textRoles(roles)
+  readonly property color onAccent: textRoles.onAccent
+  readonly property color bodyText: textRoles.bodyText
+  readonly property color secondaryText: textRoles.secondaryText
+  readonly property color accentText: textRoles.accentText
+  function icon(name, ink) { return Visual.icon(name, String(ink)) }
 
   // Lite glow: faint copies of the glyphs or segment behind it, no shader.
   // Set false to drop every glow layer in this plugin.
@@ -77,6 +88,7 @@ QtObject {
     function onAccentChanged() { Qt.callLater(phos.reread) }
     function onForegroundChanged() { Qt.callLater(phos.reread) }
     function onBackgroundChanged() { Qt.callLater(phos.reread) }
+    function onWarningChanged() { Qt.callLater(phos.reread) }
     function onUrgentChanged() { Qt.callLater(phos.reread) }
   }
 }
