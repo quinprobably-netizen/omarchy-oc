@@ -36,8 +36,6 @@ import "../lib/qathode"
 //   note     the axis row's left end ("last 2 min"); the row shows while
 //            either end has text
 //   nowText  the axis row's right end ("now")
-//   weights  a share per band ([2, 1, 1]: the first band twice as tall as
-//            the others); empty for equal bands
 //   tick     seconds per sample: the hover offset ("−47 s") is read from
 //            it; the axis row's two ends are the only time marks
 //
@@ -54,7 +52,6 @@ Rectangle {
   property var series: []
   property string note: ""
   property string nowText: ""
-  property var weights: []
   property int minRun: 4
   property int maxGap: 2
   property real tick: 1
@@ -110,7 +107,7 @@ Rectangle {
   readonly property var list: series || []
   readonly property bool showAxis: note !== "" || nowText !== ""
   readonly property real axisHeight: showAxis ? axisMetrics.height + Commons.Style.space(2) : 0
-  readonly property var bandList: ChartLib.bands(list.length, height - axisHeight, 1, weights || [])
+  readonly property var bandList: ChartLib.bands(list.length, height - axisHeight, 1)
   // The plot area of a band: under its header row, a small inset at both
   // sides, a hair of room at the top so a line on its ceiling still
   // shows, and at the bottom so the floor is not the separator.

@@ -602,7 +602,6 @@ Column {
         }
         Segmented {
           id: modeSeg
-          outlined: true
           stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === modeSeg
           options: page.tokenOptions(page.knobs ? page.knobs.pstate_modes : [])
@@ -622,7 +621,6 @@ Column {
         }
         Segmented {
           id: governorSeg
-          outlined: true
           stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === governorSeg
           options: page.tokenOptions(page.knobs ? page.knobs.governors : [])
@@ -641,7 +639,6 @@ Column {
         }
         Segmented {
           id: boostSeg
-          outlined: true
           stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === boostSeg
           options: page.onOff
@@ -674,7 +671,6 @@ Column {
         }
         Segmented {
           id: eppSeg
-          outlined: true
           stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === eppSeg
           options: Model.EPP_OPTIONS
@@ -694,7 +690,6 @@ Column {
         }
         Segmented {
           id: smtSeg
-          outlined: true
           stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === smtSeg
           options: page.onOff
@@ -724,7 +719,6 @@ Column {
         }
         Segmented {
           id: cstateSeg
-          outlined: true
           stripHeight: Commons.Style.space(24)
           hasCursor: page.focused === cstateSeg
           options: page.cstateOptions

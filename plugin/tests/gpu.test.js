@@ -297,7 +297,7 @@ test("isHot / the temperature colour: urgent only when throttling or at 90 °C",
   assert.equal(G.TEMP_MAX_C, 100)
   // The chart's band shares: equal, each no smaller than 40 px of a
   // 184 px chart.
-  const b = C.bands(3, 184 - 13, 1, [1, 1, 1])
+  const b = C.bands(3, 184 - 13, 1)
   assert.ok(Math.max(...b.map(x => x.height)) - Math.min(...b.map(x => x.height)) <= 1, JSON.stringify(b))
   assert.ok(b.every(x => x.height >= 40), JSON.stringify(b))
 })

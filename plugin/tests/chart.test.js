@@ -117,21 +117,6 @@ test("bands: n equal strips with a separator gap between them, filling the heigh
   assert.deepEqual(C.bands(1, 50, 1), [{ top: 0, height: 50 }])
   assert.deepEqual(C.bands(0, 50, 1), [])
   assert.deepEqual(C.bands(2, 21, 1), [{ top: 0, height: 10 }, { top: 11, height: 10 }])
-  // An empty weight list is the equal split.
-  assert.deepEqual(C.bands(3, 110, 1, []), C.bands(3, 110, 1))
-})
-
-test("bands: weights share the height out, the clock band taking half", () => {
-  // 150 px, [2, 1, 1]: 148 px of plot split 74 / 37 / 37.
-  assert.deepEqual(C.bands(3, 150, 1, [2, 1, 1]), [{ top: 0, height: 74 }, { top: 75, height: 37 }, { top: 113, height: 37 }])
-  // Rounding never loses a pixel: the bands plus the gaps fill the height.
-  const b = C.bands(3, 151, 1, [2, 1, 1])
-  assert.equal(b[2].top + b[2].height, 151)
-  assert.equal(b[0].height + b[1].height + b[2].height, 149)
-  // A missing or unusable weight is 1.
-  assert.deepEqual(C.bands(3, 150, 1, [2]), C.bands(3, 150, 1, [2, 1, 1]))
-  assert.deepEqual(C.bands(3, 150, 1, [2, "x", -3]), C.bands(3, 150, 1, [2, 1, 1]))
-  assert.deepEqual(C.bands(3, 150, 1, [0, 0, 0]), C.bands(3, 150, 1))
 })
 
 test("holdBlips: short runs of zeros after a busy sample hold its clock, long runs are idle", () => {

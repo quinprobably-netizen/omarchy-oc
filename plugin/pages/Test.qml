@@ -593,7 +593,6 @@ Column {
           height: Commons.Style.space(130)
           color: "transparent"
           series: T.traceBands(page.traceSeries, page.traceIsGpu, { clock: page.traceColors.clock }, page.strings.t("test.trace.from"))
-          weights: []
           tick: ChartLib.historyTick(page.st ? page.st.history : null)
           // The window, stated at the axis row's left end ("last 2 min").
           note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))

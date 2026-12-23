@@ -42,9 +42,6 @@ Rectangle {
   property real stripHeight: Commons.Style.space(Tokens.BUTTON_HEIGHT)
   property string figureFamily: Commons.Style.font.family
   readonly property real shownHeight: stripHeight > 0 ? stripHeight : Commons.Style.space(Tokens.BUTTON_HEIGHT)
-  // Every strip draws the one look above; kept so callers that still set
-  // it (the CPU and GPU pages) need no change. It changes nothing.
-  property bool outlined: true
 
   signal changed(string value)
 

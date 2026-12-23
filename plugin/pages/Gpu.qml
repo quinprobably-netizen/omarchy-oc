@@ -492,7 +492,6 @@ Column {
       Segmented {
         id: profileSeg
         anchors.verticalCenter: parent.verticalCenter
-        outlined: true
         stripHeight: Commons.Style.space(24)
         hasCursor: page.focused === profileSeg
         options: page.profileOptions

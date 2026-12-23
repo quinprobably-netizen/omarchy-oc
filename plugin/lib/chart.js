@@ -157,24 +157,17 @@ function holdBlips(vals, maxRun) {
 }
 
 // Where the n bands of a stacked chart sit: [{top, height}], `gap` pixels
-// apart (the separator), the last one taking the rounding remainder. The
-// bands are equal unless `weights` gives a share per band ([2, 1, 1]: the
-// first twice the others); a missing or unusable weight counts as 1.
-function bands(n, height, gap, weights) {
+// apart (the separator), all equal, the last one taking the rounding
+// remainder.
+function bands(n, height, gap) {
   var count = Math.max(0, Math.floor(Number(n) || 0))
   var out = []
   if (count === 0) return out
-  var w = [], total = 0
-  for (var i = 0; i < count; i++) {
-    var wi = weights && i < weights.length ? Number(weights[i]) : NaN
-    w.push(isFinite(wi) && wi > 0 ? wi : 1)
-    total += w[i]
-  }
   var inner = height - gap * (count - 1)
   var y = 0
   for (var b = 0; b < count; b++) {
     var top = Math.round(y)
-    y += inner * w[b] / total
+    y += inner / count
     var bottom = b === count - 1 ? height : Math.round(y)
     out.push({ top: top, height: Math.max(0, bottom - top) })
     y += gap
