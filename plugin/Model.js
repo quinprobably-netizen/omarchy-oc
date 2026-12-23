@@ -876,8 +876,9 @@ function cpuTierClocks(st) {
 //   ceiling   the driver's top clock (cpuinfo_max_freq, "max 5273 MHz")
 //   tctl      the Tctl limit in force: the profile's or the PM table's,
 //             else the stock or AMD's spec value, else the part's Tjmax
-//   ppt       the PPT (fast) limit in force, else stock/spec; `pptSpec`
-//             when it is AMD's spec figure, not one the SMU reported
+//   ppt       the PPT (fast) limit in force, else stock/spec; null for
+//             firmware without one (DYNO_NO_LIMIT_W); `pptSpec` when it is
+//             AMD's spec figure, not one the SMU reported
 function cpuChartRefs(st, tune) {
   var k = st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
   // The ceiling now: the max clock in force (scaling_max), else the
@@ -888,6 +889,7 @@ function cpuChartRefs(st, tune) {
   var tctl = t.value !== null ? t.value : t.stock !== null ? t.stock : spec && num(spec.tjmax) !== null ? num(spec.tjmax) : null
   var f = limitView(st, "fast", "smu.fast_w", tune, null)
   var ppt = f.value !== null ? f.value : f.stock
+  if (ppt !== null && ppt >= DYNO_NO_LIMIT_W) ppt = null
   return { ceiling: ceiling, tctl: tctl, ppt: ppt, pptSpec: f.value === null && f.stockSpec }
 }
 

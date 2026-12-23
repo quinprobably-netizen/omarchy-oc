@@ -1417,6 +1417,14 @@ test("cpuChartRefs: limits in force win over stock and spec; hot within 5 °C of
   assert.equal(p[2].limit, "")
   assert.equal(p[2].max, 50)
   assert.equal(p[2].label, "Power · 50 W")
+  // Firmware without a limit reads ~1000 W: no line either, or the trace
+  // would lie flat at the bottom of a 1200 W scale.
+  const free = JSON.parse(JSON.stringify(cpuChartStatus))
+  free.smu = { applied: {}, limits: { fast_limit: 1000, fast_value: 19 }, stock: { fast_limit: 1000 }, needs_reboot: [] }
+  const f = M.cpuChartSeries(free, null, {}, { power: "Power" })[2]
+  assert.deepEqual([f.limit, f.limitAt, f.max, f.label], ["", null, 50, "Power · 50 W"])
+  const strip = M.cpuStrips(free, null, null, {})[2]
+  assert.deepEqual([strip.lim, strip.limitAt, strip.max], [[], null, 50])
   // Hot: 92 °C against a 95 °C limit.
   const hot = JSON.parse(JSON.stringify(cpuChartStatus))
   hot.history.series.cpu_temp = [90, 92]
