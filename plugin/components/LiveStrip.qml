@@ -57,18 +57,6 @@ Item {
   readonly property color mark: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.82)
   readonly property color mark2: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.5)
 
-  // Parts that came through a model ([text, kind] pairs lose their
-  // array-ness on the way) as {text, kind}.
-  function partsOf(list) {
-    var out = []
-    var n = list && typeof list.length === "number" ? list.length : 0
-    for (var i = 0; i < n; i++) {
-      var p = list[i]
-      if (!p) continue
-      out.push(p.text !== undefined ? { text: String(p.text), kind: String(p.kind) } : { text: String(p[0]), kind: String(p[1]) })
-    }
-    return out
-  }
   function valueAt(list, i) {
     var v = list && i >= 0 && i < list.length ? Number(list[i]) : NaN
     return isFinite(v) ? v : null
@@ -221,8 +209,8 @@ Item {
   }
 
   // Measures only: `now` and `lim` as they read at rest.
-  Segments { id: nowMeasure; visible: false; root: strip.root; size: strip.root.typeBody; parts: strip.partsOf(strip.now) }
-  Segments { id: limMeasure; visible: false; root: strip.root; size: strip.root.typeSmall; parts: strip.partsOf(strip.lim) }
+  Segments { id: nowMeasure; visible: false; root: strip.root; size: strip.root.typeBody; parts: strip.now }
+  Segments { id: limMeasure; visible: false; root: strip.root; size: strip.root.typeSmall; parts: strip.lim }
   Segments { id: widestMeasure; visible: false; root: strip.root; size: strip.root.typeBody; parts: strip.widestParts }
 
   // The reading over its limit, right-aligned: two short lines instead of
@@ -236,14 +224,14 @@ Item {
       anchors.right: parent.right
       root: strip.root
       size: strip.root.typeBody
-      parts: strip.cursorIndex >= 0 ? strip.cursorParts : strip.partsOf(strip.now)
+      parts: strip.cursorIndex >= 0 ? strip.cursorParts : strip.now
       numberColor: strip.hot && strip.cursorIndex < 0 ? strip.root.urgent : strip.root.fg
     }
     Segments {
       anchors.right: parent.right
       root: strip.root
       size: strip.root.typeSmall
-      parts: strip.cursorIndex >= 0 ? (strip.ageText !== "" ? [[strip.ageText, "h"]] : []) : strip.partsOf(strip.lim)
+      parts: strip.cursorIndex >= 0 ? (strip.ageText !== "" ? [[strip.ageText, "h"]] : []) : strip.lim
       wordColor: strip.root.dim2
       numberColor: strip.root.dim2
     }
