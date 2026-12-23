@@ -1097,6 +1097,39 @@ Item {
       mon1.close()
     }
 
+    // A GPU power limit up to stock goes out at once, but its slider went by
+    // the last status: the knob jumped back to the old value for up to a
+    // second, and quick wheel notches all counted from there.
+    function test_29_the_gpu_power_slider_stays_where_it_was_put() {
+      connectWithStatus("custom")
+      var status = function(watts) {
+        var s = forkStatus("custom", ["custom"])
+        s.caps.gpu = true
+        s.gpu.knobs = { power_w: watts, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400 }
+        s.profiles[1].tune.gpu = { power_w: watts }
+        return s
+      }
+      Oc.Client.socket.deliver(status(140))
+      Oc.Client.socket.clearWritten()
+      mon1.ipc.page("gpu")
+      var page = mon1.currentPage
+      var slider = findItem(page, function(i) { return i.stagedFrom === 150 })
+      compare(slider.shownValue, 140)
+      slider.moved(120)
+      compare(slider.shownValue, 120, "waiting for the batch")
+      Oc.Client.flushLive()
+      compare(sentMessages().filter(function(m) { return m.cmd === "edit" })[0].changes["gpu.power_w"], 120)
+      compare(slider.shownValue, 120, "sent, not in a status yet")
+      waitForStill(slider)
+      for (var i = 0; i < 3; i++) mouseWheel(slider, slider.labelWidth + 40, slider.height / 2, 0, 120, Qt.NoButton, Qt.ShiftModifier)
+      compare(slider.shownValue, 123, "three notches")
+      // The reset waits for the status: only the daemon knows what it sets.
+      slider.reset()
+      Oc.Client.socket.deliver(status(150))
+      compare(slider.shownValue, 150)
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

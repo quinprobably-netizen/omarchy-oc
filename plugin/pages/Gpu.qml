@@ -118,9 +118,13 @@ Column {
     driverMax: strings.t("cpu.clock.driver_max"), driverDefault: strings.t("cpu.clock.driver_default")
   })
   readonly property var readoutWords: ({ stock: strings.t("cpu.readout.stock"), was: strings.t("cpu.readout.was") })
-  readonly property var powerShown: Model.shownLimit(stagedChanges, "gpu.power_w", gpuTune ? gpuTune.power_w : null, powerRow.value)
+  // The edits no status shows yet: a power limit up to stock on its way to
+  // the daemon, or one above it that waits for Apply.
+  readonly property var powerEdits: Object.assign({}, inflight, liveChanges, stagedChanges)
+  readonly property var powerShown: Model.shownLimit(powerEdits, "gpu.power_w", gpuTune ? gpuTune.power_w : null, powerRow.value)
   readonly property bool powerStaged: Model.stagedHas(stagedChanges, "gpu.power_w")
-  readonly property bool powerSet: powerStaged || !!(gpuTune && Model.num(gpuTune.power_w) !== null)
+  readonly property bool powerSet: Model.num(Model.stagedHas(powerEdits, "gpu.power_w") ? powerEdits["gpu.power_w"]
+    : gpuTune ? gpuTune.power_w : null) !== null
   readonly property bool maxSet: Gpu.clockSet("max", liveChanges, gpuTune, inflight)
   readonly property bool minSet: Gpu.clockSet("min", liveChanges, gpuTune, inflight)
   readonly property var profileOptions: Gpu.profileOptions(knobs, { base: strings.t("gpu.profile.base") })
