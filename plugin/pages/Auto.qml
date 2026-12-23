@@ -123,8 +123,10 @@ Column {
     wdEdits = Auto.watchdogSettled(wdEdits, wd)
     var nextRules = Auto.ruleRows(st)
     if (Auto.listChanged(rules, nextRules)) {
+      // The open picker stays on its rule while only a profile changed.
+      var was = rules[pickingIndex], now = nextRules[pickingIndex]
+      if (!was || !now || was.matcher !== now.matcher) pickingIndex = -1
       rules = nextRules
-      pickingIndex = -1
     }
     var nextProfiles = Auto.profileOptions(st, Model.profileLabel, page.iconGap)
     if (Auto.listChanged(profiles, nextProfiles)) profiles = nextProfiles

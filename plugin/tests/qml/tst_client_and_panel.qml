@@ -1075,6 +1075,25 @@ Item {
       mon1.close()
     }
 
+    // ←/→ on a rule's open picker change its profile one by one. Each went
+    // by the old list, so the second press sent the first one's again.
+    function test_28_the_arrows_step_on_through_a_rules_profiles() {
+      var rules = [{ matcher: "process:a", profile: "eco" }, { matcher: "process:b", profile: "eco" }]
+      var answer = openRules(rules)
+      var page = mon1.currentPage
+      page.cursor = page.focusables.findIndex(function(f) { return f && f.keyAt !== undefined && f.count === 2 })
+      page.activate()
+      compare(page.pickingIndex, 0, "the first rule's picker is open")
+      page.stepFocused(1)
+      answer()
+      compare(rules[0].profile, "custom")
+      page.stepFocused(1)
+      answer()
+      compare(rules[0].profile, "quiet")
+      compare(rules[1].profile, "eco")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
