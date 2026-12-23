@@ -974,9 +974,12 @@ Item {
       return null
     }
     // The panel has unfolded and `item` stands still: it can be clicked.
+    // A row built just now gets its place with the next frame, which can be
+    // late on a busy machine: laid out at once here.
     function waitForStill(item) {
       var last = null
       tryVerify(function() {
+        for (var p = item.parent; p; p = p.parent) if (typeof p.forceLayout === "function") p.forceLayout()
         var top = item.mapToItem(null, 0, 0).y
         var still = top === last && item.mapToItem(null, 0, item.height).y - top > item.height - 0.5
         last = top
