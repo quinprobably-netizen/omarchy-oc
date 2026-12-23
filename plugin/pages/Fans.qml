@@ -238,6 +238,8 @@ Column {
     if (busy || queue.length === 0) return
     var job = queue[0]
     queue = queue.slice(1)
+    // Outlives the page, and shows a refusal that comes after it is gone.
+    var client = root.client
     if (job.edit) {
       var changes = job.edit()
       if (!changes) { pump(); return }
@@ -246,11 +248,9 @@ Column {
       if (changes["fans.curves"]) localCurves = changes["fans.curves"]
       pendingFans = { profile: editProfile, changes: changes }
       pendingTimer.restart()
-      var client = root.client
       client.inTurn(function() {
         client.request("edit", { profile: client.target, changes: changes }, function(ok, r) {
-          // The footer and per-key report, as for any live edit; also when
-          // the page is gone by now.
+          // The footer and per-key report, as for any live edit.
           client.requestDone(ok, r, Object.keys(changes))
           if (!page) return
           page.busy = false
@@ -270,8 +270,8 @@ Column {
       return
     }
     busy = true
-    root.client.request("fans", { req: job.fand }, function(ok, r) {
-      if (!page) return
+    client.request("fans", { req: job.fand }, function(ok, r) {
+      if (!page) { if (!ok) client.requestDone(ok, r); return }
       page.busy = false
       page.fansError = Model.requestError(ok, r)
       page.refresh()

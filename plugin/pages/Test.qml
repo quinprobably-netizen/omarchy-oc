@@ -220,53 +220,41 @@ Column {
     return Model.requestError(ok, r)
   }
 
+  // Hands a refusal to `refused`, and returns it too when it came at once
+  // (e.g. daemon disconnected). The answer can come after the page is gone
+  // (`page` is null then): the client outlives it, and shows a refusal on
+  // the next one.
+  function request(cmd, args, refused, accepted) {
+    var client = root.client
+    var syncError = ""
+    client.request(cmd, args, function(ok, r) {
+      if (!page) { if (!ok) client.requestDone(ok, r); return }
+      if (!ok) refused(syncError = page.requestFailure(ok, r))
+      else if (accepted) accepted()
+    })
+    return syncError
+  }
+
   // The per-core test goes by its length per core (`core_seconds`); the
-  // others by their whole length. Returns a non-empty error string if the
-  // request failed synchronously (e.g. daemon disconnected).
+  // others by their whole length.
   function start(kind) {
     startError = ""
     page.pickedKind = String(kind)
     var req = String(kind) === "cpu-per-core"
       ? { kind: "cpu-per-core", core_seconds: Math.round(Number(coreSeconds)) || T.DEFAULT_CORE_SECONDS }
       : { kind: String(kind), seconds: Math.round(Number(seconds)) || T.DEFAULT_SECONDS }
-    var syncError = ""
-    root.client.request("test-start", req, function(ok, r) {
-      if (!ok) {
-        var err = page.requestFailure(ok, r)
-        page.startError = err
-        syncError = err
-        return
-      }
-      page.events = []
-    })
-    return syncError
+    return request("test-start", req, function(err) { page.startError = err }, function() { page.events = [] })
   }
 
   function stop() {
-    var syncError = ""
-    root.client.request("test-stop", null, function(ok, r) {
-      if (!ok) {
-        var err = page.requestFailure(ok, r)
-        page.startError = err
-        syncError = err
-      }
-    })
-    return syncError
+    return request("test-stop", null, function(err) { page.startError = err })
   }
 
   // The search's requests (optimize-start / -stop / -resume, the daemon's
   // defaults); "Use auto-co" is the normal apply, so Keep/Revert follows.
   function optimize(action) {
     optError = ""
-    var syncError = ""
-    root.client.request("optimize-" + action, null, function(ok, r) {
-      if (!ok) {
-        var err = page.requestFailure(ok, r)
-        page.optError = err
-        syncError = err
-      }
-    })
-    return syncError
+    return request("optimize-" + action, null, function(err) { page.optError = err })
   }
 
   // "Set −15": a Curve Optimizer value is risky, so root.edit stages it.

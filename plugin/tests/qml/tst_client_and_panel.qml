@@ -1577,7 +1577,7 @@ Item {
       connectWithStatus("custom")
       Oc.Client.socket.deliver(forkStatus("custom", ["custom"]))
       var refuse = function(cmd) {
-        var m = sentMessages().filter(function(m) { return m.cmd === cmd })[0]
+        var m = sentMessages().filter(function(m) { return m.cmd === cmd }).pop()
         verify(m !== undefined, cmd)
         var gone = false
         mon1.currentPage.Component.destruction.connect(function() { gone = true })
@@ -1599,6 +1599,20 @@ Item {
       Oc.Client.socket.deliver({ id: sentMessages().filter(function(m) { return m.cmd === "fans" })[0].id, ok: true, result: fandStatus() })
       mon1.currentPage.sendEdit(function() { return { "fans.profile": "cool" } })
       refuse("edit")
+
+      mon1.ipc.page("fans")
+      mon1.currentPage.send({ cmd: "calibrate" })
+      refuse("fans")
+
+      mon1.ipc.page("test")
+      mon1.currentPage.start("cpu")
+      refuse("test-start")
+      mon1.ipc.page("test")
+      mon1.currentPage.stop()
+      refuse("test-stop")
+      mon1.ipc.page("test")
+      mon1.currentPage.optimize("start")
+      refuse("optimize-start")
       mon1.close()
     }
 
