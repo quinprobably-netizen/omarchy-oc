@@ -389,6 +389,9 @@ fn tester_that_cannot_run_pauses_and_restores() {
     let st = tick_until(&mut c, "the pause", |st| st["optimize"]["state"] == json!("paused") && st["active"] == json!("balanced"));
     assert!(st["optimize"]["cores"][0]["trials"].as_array().unwrap().is_empty(), "{}", st["optimize"]);
     assert!(st["optimize"]["message"].as_str().unwrap().contains("could not run"), "{}", st["optimize"]);
+    // Nor does it count as a failed CPU test of the result profile.
+    let auto = st["profiles"].as_array().unwrap().iter().find(|p| p["name"] == "auto-co").unwrap().clone();
+    assert_eq!(auto["cpu_test"], Value::Null, "{auto}");
 }
 
 #[test]

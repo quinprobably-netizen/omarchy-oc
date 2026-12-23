@@ -206,8 +206,9 @@ impl Core {
     /// else stopped before its time, pauses the job; it says nothing about
     /// the offset.
     pub(super) fn opt_verdict(&mut self, r: &Value, rec: Option<&Value>) {
-        if !self.opt.as_ref().is_some_and(|j| j.current.is_some()) {
-            return;
+        let Some(phase) = self.opt.as_ref().and_then(|j| j.current.as_ref()).map(|s| s.phase) else { return };
+        if phase != Phase::Final {
+            self.opt_drop_step_record();
         }
         let res = rec.map(|v| &v["result"]);
         let detail = r["detail"].as_str().unwrap_or("");
@@ -233,10 +234,6 @@ impl Core {
             crashed: false,
             peak,
         };
-        let phase = self.opt.as_ref().and_then(|j| j.current.as_ref()).map(|s| s.phase);
-        if phase != Some(Phase::Final) {
-            self.opt_drop_step_record();
-        }
         let Some(job) = self.opt.as_mut() else { return };
         job.record(&v, now());
         let (state, safe) = (job.state, job.tune_for(None));
