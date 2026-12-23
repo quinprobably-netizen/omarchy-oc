@@ -902,12 +902,13 @@ fn speed_from_tck(tck_ps: u16) -> Option<u32> {
     Some(((mts / 100.0).round() * 100.0) as u32)
 }
 
-/// JEDEC clock-count rounding: ceil(t / tCK) with a 2.6 % guard band.
+/// JEDEC's clock count for DDR5: t / tCK less 0.3 %, rounded up. The SPD
+/// cuts tCK to whole picoseconds, so the plain quotient is a little high.
 fn cycles(t_ps: u16, tck_ps: u16) -> Option<u32> {
     if tck_ps == 0 {
         return None;
     }
-    Some((u32::from(t_ps) * 1000 / u32::from(tck_ps) + 974) / 1000)
+    Some((u32::from(t_ps) * 997 / u32::from(tck_ps) + 1000) / 1000)
 }
 
 /// CRC-16/XMODEM (poly 0x1021, init 0), as used by JEDEC SPD and the XMP/EXPO blocks.
@@ -1373,7 +1374,11 @@ mod tests {
         assert_eq!(speed_from_tck(333), Some(6000));
         assert_eq!(speed_from_tck(312), Some(6400));
         assert_eq!(cycles(36 * 333, 333), Some(36));
-        assert_eq!(cycles(13750, 416), Some(34));
+        // DDR5-4800 is 416.67 ps: 13.75 ns are 33 clocks to the dot.
+        assert_eq!(cycles(13750, 416), Some(33));
+        // A 6000 MT/s kit's 36-38 as its maker writes it: 12 and 12.667 ns.
+        assert_eq!((cycles(12000, 333), cycles(12666, 333)), (Some(36), Some(38)));
+        assert_eq!(cycles(16000, 416), Some(39), "38.4 is not 38");
         assert_eq!(profile_voltage(0x27), 1350);
         assert_eq!(i2c_addr_of(Path::new("/sys/devices/platform/i2c-1/1-0051")), Some(0x51));
         assert_eq!(i2c_addr_of(Path::new("/sys/devices/i2c-1")), None);
