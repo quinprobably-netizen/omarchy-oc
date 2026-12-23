@@ -786,6 +786,93 @@ Item {
       Oc.Client.discardStaged()
     }
 
+    // A profile opened by hand, or gone back to, runs from the daemon's
+    // answer on; a status says so up to a second later. A change in that
+    // time went into the profile before it, and off a built-in its copy
+    // took over from the profile just opened.
+    function test_31_a_change_right_after_a_switch_goes_to_the_new_profile() {
+      var last = function() { var m = sentMessages(); return m[m.length - 1] }
+      var edits = function() { return sentMessages().filter(function(m) { return m.cmd === "edit" }) }
+      connectOnEco(["custom", "mine"])
+      Oc.Client.applyProfile("mine")
+      var opened = last()
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.flushLive()
+      compare(edits().length, 0, "it waits for the switch")
+      editReply(opened, "mine")
+      tryVerify(function() { return edits().length === 1 }, 2000)
+      compare(edits()[0].profile, "mine")
+      editReply(edits()[0], "mine")
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      compare(Oc.Client.staged.profile, "mine", "a staged change too")
+      Oc.Client.discardStaged()
+
+      // Revert goes back to the profile before the window.
+      var s = forkStatus("mine", ["custom", "mine"])
+      s.pending = { profile: "mine", previous: "custom", remaining: 9, kind: "keep", stays: [] }
+      Oc.Client.socket.deliver(s)
+      Oc.Client.revert()
+      editReply(last(), "custom")
+      Oc.Client.liveEdit("cpu.boost", true)
+      Oc.Client.flushLive()
+      compare(edits()[1].profile, "custom")
+      editReply(edits()[1], "custom")
+
+      // Apply on a set that belongs to another profile opens that one.
+      Oc.Client.socket.deliver(forkStatus("mine", ["custom", "mine"]))
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom", "mine"]))
+      Oc.Client.applyStaged()
+      editReply(last(), "mine")
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.flushLive()
+      compare(edits()[3].profile, "mine")
+
+      // A change saved into a profile that is not running opens nothing.
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom", "mine"]))
+      Oc.Client.request("edit", { profile: "mine", changes: { "cpu.boost": true } }, null)
+      Oc.Client.socket.deliver({ id: last().id, ok: true, result: { profile: "mine", pending: false, applied: false,
+        report: { changed: [], errors: [], notes: [] } } })
+      compare(Oc.Client.target, "eco")
+      Oc.Client.discardStaged()
+    }
+
+    // Changes wait 250 ms to go out as one. One made just before a switch
+    // was sent to the profile switched to.
+    function test_32_a_change_right_before_a_switch_stays_on_its_profile() {
+      var asked = function() {
+        return sentMessages().map(function(m) {
+          return m.cmd + (m.args && m.args.profile ? " " + m.args.profile : m.profile ? " " + m.profile : "")
+        }).filter(function(m) { return !/^(info|status)/.test(m) }).join(", ")
+      }
+      connectOnEco(["custom", "mine"])
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom", "mine"]))
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.applyProfile("mine")
+      compare(asked(), "edit custom, apply mine")
+
+      // Revert.
+      connectOnEco(["custom", "mine"])
+      var s = forkStatus("mine", ["custom", "mine"])
+      s.pending = { profile: "mine", previous: "custom", remaining: 9, kind: "keep", stays: [] }
+      Oc.Client.socket.deliver(s)
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.revert()
+      compare(asked(), "edit mine, revert")
+
+      // Apply on a set that belongs to another profile.
+      connectOnEco(["custom", "mine"])
+      Oc.Client.socket.deliver(forkStatus("mine", ["custom", "mine"]))
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom", "mine"]))
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.applyStaged()
+      compare(asked(), "edit eco", "Apply waits for the copy")
+      editReply(sentMessages()[0], "custom-2")
+      compare(asked(), "edit eco, edit mine")
+      Oc.Client.discardStaged()
+    }
+
     // A point dragged up or down on a page that scrolls: the page took the
     // drag over after a few pixels, and the point, neither sent nor put
     // back, then followed the pointer with no button held.

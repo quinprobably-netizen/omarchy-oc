@@ -28,13 +28,14 @@ QtObject {
 
   readonly property bool alive: connected && status !== null
   readonly property string active: Model.activeProfile(status)
-  // Where an edit goes: the running profile. An edit of a built-in makes a
-  // copy of it, which runs from then on; the reply names the copy (`fork`,
-  // {from, to}) up to a second before the next status shows it running. In
-  // that second an edit goes to the copy too: sent to the built-in again it
-  // would make another copy, without the first change.
-  readonly property string target: fork && fork.from === active ? fork.to : active
-  property var fork: null
+  // Where an edit goes: the running profile. After a switch (a profile
+  // opened, a revert, an edit of a built-in, which makes a copy and runs
+  // that) the reply names it, `switched` {from, to}, up to a second before
+  // the next status does. An edit in that second goes there too: sent to
+  // the profile before, it would be lost there, or make a copy of it that
+  // takes over.
+  readonly property string target: switched && switched.from === active ? switched.to : active
+  property var switched: null
   readonly property var stockGpuW: status && status.gpu ? status.gpu.stock_power_w : null
 
   // ---- shared edit plumbing (safe keys live, risky keys staged) ------------
@@ -59,7 +60,7 @@ QtObject {
       client.lastEvent = msg
       if (msg.event === "status") {
         client.status = msg
-        client.fork = null
+        client.switched = null
         client.inflightChanges = Model.settleInflight(client.inflightChanges, msg)
       }
       client.event(msg)
@@ -76,34 +77,32 @@ QtObject {
   // cb(ok, resultOrError). When disconnected, fails immediately through cb
   // with Model.DISCONNECTED instead of queueing across reconnects.
   function request(cmd, args, cb) {
-    if (cmd !== "edit") return router.request(cmd, args, cb)
-    editsOut++
+    if (["edit", "apply", "revert"].indexOf(cmd) < 0) return router.request(cmd, args, cb)
+    switchesOut++
     return router.request(cmd, args, function(ok, r) {
-      client.editsOut--
+      client.switchesOut--
       var held = client.applyHeld
-      if (ok && r && r.profile && r.profile !== args.profile) client.forked(args.profile, r.profile)
+      if (ok && r && r.profile && r.applied !== false) {
+        client.switched = { from: client.active, to: String(r.profile) }
+        // The staged set moves with the profile it was made on (OC-6): only
+        // our own edit making a copy moves it (R22), never the owner or a
+        // rule opening another profile.
+        if (cmd === "edit" && r.profile !== args.profile) client.staged = Model.followFork(client.staged, args.profile, r.profile, client.status)
+      }
       if (cb) cb(ok, r)
-      if (client.editsOut > 0) return
+      if (client.switchesOut > 0) return
       if (held) client.applyStaged()
       if (!client.liveTimer.running) client.flushLive()
     })
   }
 
-  // Edits without a reply yet. The next live edit and Apply wait for it: it
-  // may name the copy they belong in.
-  property int editsOut: 0
+  // Requests without a reply yet that may switch the profile. The next live
+  // edit and Apply wait for it: it names the profile they belong in.
+  property int switchesOut: 0
   // Apply was pressed while one was out. Any change of the staged set since
   // takes the press back: it was for what was staged then.
   property bool applyHeld: false
   onStagedChanged: applyHeld = false
-
-  // The staged set moves with the profile it was made on (OC-6): only our
-  // own edit making a copy moves it (R22, Model.followFork), never the
-  // owner or a rule opening another profile.
-  function forked(from, to) {
-    fork = { from: from, to: to }
-    staged = Model.followFork(staged, from, to, status)
-  }
 
   function send(line) {
     if (!socket.connected) return
@@ -128,7 +127,7 @@ QtObject {
     liveChanges = {}
     inflightChanges = {}
     status = null
-    fork = null
+    switched = null
     applyHeld = false
     router.onDisconnected()
   }
@@ -165,7 +164,8 @@ QtObject {
 
   // Safe keys: coalesce everything changed within 250 ms into one edit.
   // Refused immediately when disconnected so live mutations never queue across
-  // a daemon outage.
+  // a daemon outage. A switch in that time sends them first (flushLive): they
+  // were made on the profile before it.
   function liveEdit(key, value) {
     if (!socket.connected) return false
     var c = {}
@@ -186,7 +186,7 @@ QtObject {
       liveChanges = {}
       return
     }
-    if (editsOut > 0) return
+    if (switchesOut > 0) return
     var t = Model.takeLive(liveChanges, target)
     liveChanges = t.keep
     if (t.send === null) return
@@ -239,7 +239,9 @@ QtObject {
   // edits made while Apply was in flight are never silently dropped.
   function applyStaged() {
     if (Model.stagedCount(staged) === 0) return
-    if (editsOut > 0) { applyHeld = true; return }
+    // A set staged on another profile opens that one.
+    if (staged.profile !== target) flushLive()
+    if (switchesOut > 0) { applyHeld = true; return }
     var req = Model.applyRequest(staged, target)
     var submitted = {}
     for (var k in req.changes) submitted[k] = req.changes[k]
@@ -267,11 +269,15 @@ QtObject {
     })
   }
   function keep() { endWindow("confirm") }
-  function revert() { endWindow("revert") }
+  function revert() {
+    flushLive()
+    endWindow("revert")
+  }
   function clearAlert() { request("clear-alert", null, wholeDone) }
 
   function applyProfile(name) {
     if (!name) return
+    flushLive()
     request("apply", { profile: String(name) }, wholeDone)
   }
 
