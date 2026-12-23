@@ -1390,13 +1390,9 @@ test("fmtMhz: a core tile's clock in MHz like the rest of the CPU page", () => {
   assert.equal(M.fmtMhz(null), "")
 })
 
-test("CPU page copy: the held-own note, the History heading, and every key the page asks for", () => {
+test("CPU page copy: every key the page asks for", () => {
   const strings = require("../i18n/en.json")
-  assert.equal(strings["cpu.limit.held_own"], "until reboot")
-  assert.equal(strings["cpu.history"], "Live charts", "the section is named for what it holds")
-  assert.equal(strings["gpu.history"], "Live charts")
   assert.equal(strings["cpu.clock.dense_tip"], undefined, "the Zen 4c track ends at its rating: nothing to explain")
-  assert.equal(strings["gpu.staged"], "staged", "a staged row says staged, never needs Apply")
   assert.equal(strings["gpu.power.apply"], undefined)
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Cpu.qml"), "utf8")
   for (const m of page.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])

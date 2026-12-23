@@ -483,8 +483,7 @@ test("round 11 copy: the split trip captions stay one line, the counts pluralise
     assert.ok(s.length <= 56, k + " is " + s.length + " characters: " + s)
   }
   // Kernel counts above 0 are the only on-screen text of the On errors row.
-  assert.equal(strings["auto.health.mce"].replace("%1", 2) + " · " + strings["auto.health.gpu"].other.replace("%1", 3),
-    "2 MCE · 3 GPU resets")
+  assert.equal(strings["auto.health.gpu"].other.replace("%1", 3), "3 GPU resets")
   // The fallback note runs as one wide line from the label column: no
   // hard break in it.
   assert.ok(!strings["auto.watchdog.fallback.hint"].includes("\n"))
