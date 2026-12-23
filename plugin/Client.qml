@@ -84,7 +84,6 @@ QtObject {
     switchesOut++
     return router.request(cmd, args, function(ok, r) {
       client.switchesOut--
-      var held = client.applyHeld
       if (ok && r && r.profile && r.applied !== false) {
         client.switched = { from: client.active, to: String(r.profile) }
         // The staged set moves with the profile it was made on (OC-6): only
@@ -93,19 +92,23 @@ QtObject {
         if (cmd === "edit" && r.profile !== args.profile) client.staged = Model.followFork(client.staged, args.profile, r.profile, client.status)
       }
       if (cb) cb(ok, r)
-      if (client.switchesOut > 0) return
-      if (held) client.applyStaged()
-      if (!client.liveTimer.running) client.flushLive()
+      client.nextTurn()
     })
   }
 
-  // Requests without a reply yet that may switch the profile. The next live
-  // edit and Apply wait for it: it names the profile they belong in.
+  // Requests without a reply yet that may switch the profile. The reply
+  // names the profile the next change belongs in, so what comes after one
+  // waits for it, in the order it was asked for (`turns`).
   property int switchesOut: 0
-  // Apply was pressed while one was out. Any change of the staged set since
-  // takes the press back: it was for what was staged then.
-  property bool applyHeld: false
-  onStagedChanged: applyHeld = false
+  property var turns: []
+  function inTurn(send) {
+    turns.push(send)
+    nextTurn()
+  }
+  function nextTurn() {
+    while (switchesOut === 0 && turns.length > 0) turns.shift()()
+    if (switchesOut === 0 && !liveTimer.running) flushLive()
+  }
 
   function send(line) {
     if (!socket.connected) return
@@ -132,7 +135,7 @@ QtObject {
     appliedChanges = {}
     status = null
     switched = null
-    applyHeld = false
+    turns = []
     router.onDisconnected()
   }
 
@@ -169,8 +172,8 @@ QtObject {
 
   // Safe keys: coalesce everything changed within 250 ms into one edit.
   // Refused immediately when disconnected so live mutations never queue across
-  // a daemon outage. A switch in that time sends them first (flushLive): they
-  // were made on the profile before it.
+  // a daemon outage. An Apply or a switch in that time sends them first
+  // (liveFirst): they were made before it.
   function liveEdit(key, value) {
     if (!socket.connected) return false
     var c = {}
@@ -194,10 +197,21 @@ QtObject {
     if (switchesOut > 0) return
     var t = Model.takeLive(liveChanges, target)
     liveChanges = t.keep
-    if (t.send === null) return
-    var sent = t.send
+    if (t.send !== null) sendLive(t.send)
+  }
+
+  // The changes made so far, ahead of what comes next.
+  function liveFirst() {
+    var made = liveChanges
+    if (switchesOut === 0 || Object.keys(made).length === 0) return flushLive()
+    liveChanges = {}
+    inflightChanges = Model.addInflight(inflightChanges, made)
+    inTurn(function() { client.sendLive(made) })
+  }
+
+  function sendLive(sent) {
     inflightChanges = Model.addInflight(inflightChanges, sent)
-    request("edit", { profile: t.profile, changes: sent }, function(ok, r) {
+    request("edit", { profile: target, changes: sent }, function(ok, r) {
       // A refused batch never reaches the tune: forget it now.
       if (!ok) client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
       client.requestDone(ok, r, Object.keys(sent))
@@ -245,20 +259,21 @@ QtObject {
   // edits made while Apply was in flight are never silently dropped.
   function applyStaged() {
     if (Model.stagedCount(staged) === 0) return
-    // A set staged on another profile opens that one.
-    if (staged.profile !== target) flushLive()
-    if (switchesOut > 0) { applyHeld = true; return }
-    var req = Model.applyRequest(staged, target)
-    var submitted = {}
-    for (var k in req.changes) submitted[k] = req.changes[k]
+    var submitted = staged.changes
     var keys = Object.keys(submitted)
-    // To the profile the edits were staged on (a fork's, after one).
-    request("edit", req, function(ok, r) {
-      client.requestDone(ok, r, keys)
-      if (!ok) return
-      var failed = Model.rowErrors(r ? r.report : null)
-      if (r && r.applied !== false) client.appliedChanges = Model.addInflight(client.appliedChanges, Model.clearInflight(submitted, Object.keys(failed)))
-      client.staged = Model.keepFailedStaged(client.staged, failed, submitted)
+    liveFirst()
+    inTurn(function() {
+      // Changed again or discarded while it waited: that takes it back.
+      if (keys.some(function(k) { return client.staged.changes[k] !== submitted[k] })) return
+      // To the profile the edits were staged on (a fork's, after one).
+      var req = Model.applyRequest({ profile: client.staged.profile, changes: submitted }, client.target)
+      client.request("edit", req, function(ok, r) {
+        client.requestDone(ok, r, keys)
+        if (!ok) return
+        var failed = Model.rowErrors(r ? r.report : null)
+        if (r && r.applied !== false) client.appliedChanges = Model.addInflight(client.appliedChanges, Model.clearInflight(submitted, Object.keys(failed)))
+        client.staged = Model.keepFailedStaged(client.staged, failed, submitted)
+      })
     })
   }
 
@@ -272,22 +287,33 @@ QtObject {
     var open = status ? status.pending : null
     if (open && open === answeredWindow) return
     answeredWindow = open
-    request(cmd, null, function(ok, r) {
+    var done = function(ok, r) {
       if (!ok) client.answeredWindow = null
       client.wholeDone(ok, r)
-    })
+    }
+    if (cmd === "revert") switchTo(cmd, null, done)
+    else request(cmd, null, done)
   }
   function keep() { endWindow("confirm") }
-  function revert() {
-    flushLive()
-    endWindow("revert")
-  }
+  function revert() { endWindow("revert") }
   function clearAlert() { request("clear-alert", null, wholeDone) }
 
   function applyProfile(name) {
-    if (!name) return
-    flushLive()
-    request("apply", { profile: String(name) }, wholeDone)
+    if (name) switchTo("apply", { profile: String(name) }, wholeDone)
+  }
+
+  // Opens a profile, or goes back to one. What is staged from here on is
+  // meant for that one; what was staged before stays with its own.
+  function switchTo(cmd, args, cb) {
+    var before = staged.changes
+    liveFirst()
+    inTurn(function() {
+      client.request(cmd, args, function(ok, r) {
+        var now = client.staged.changes, keys = Object.keys(now)
+        if (ok && r && r.profile && keys.length > 0 && !keys.some(function(k) { return k in before })) client.staged = { profile: String(r.profile), changes: now }
+        cb(ok, r)
+      })
+    })
   }
 
   // One of the owner's profiles, gone for good (the daemon refuses the

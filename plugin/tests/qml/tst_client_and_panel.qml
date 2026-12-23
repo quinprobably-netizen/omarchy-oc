@@ -710,14 +710,15 @@ Item {
       msgs = sentMessages()
       compare(msgs.length, 2)
       compare(msgs[1].profile, "custom")
-      compare(msgs[1].apply, true)
-      compare(msgs[1].changes["smu.fast_w"], 90)
+      compare(msgs[1].changes["cpu.boost"], false)
       editReply(msgs[1], "custom")
-      tryVerify(function() { return sentMessages().length === 3 }, 2000, "the live change goes out with its timer")
       msgs = sentMessages()
+      compare(msgs.length, 3)
       compare(msgs[2].profile, "custom")
-      compare(msgs[2].changes["cpu.boost"], false)
+      compare(msgs[2].apply, true)
+      compare(msgs[2].changes["smu.fast_w"], 90)
       editReply(msgs[2], "custom")
+      wait(300)
       compare(sentMessages().length, 3, "each change went out once")
 
       // Staging more takes the press back: it was for what was staged then.
@@ -849,6 +850,8 @@ Item {
       Oc.Client.socket.deliver(forkStatus("custom", ["custom", "mine"]))
       Oc.Client.liveEdit("cpu.boost", false)
       Oc.Client.applyProfile("mine")
+      compare(asked(), "edit custom")
+      editReply(sentMessages()[0], "custom")
       compare(asked(), "edit custom, apply mine")
 
       // Revert.
@@ -858,6 +861,7 @@ Item {
       Oc.Client.socket.deliver(s)
       Oc.Client.liveEdit("cpu.boost", false)
       Oc.Client.revert()
+      editReply(sentMessages()[0], "mine")
       compare(asked(), "edit mine, revert")
 
       // Apply on a set that belongs to another profile.
@@ -870,6 +874,95 @@ Item {
       compare(asked(), "edit eco", "Apply waits for the copy")
       editReply(sentMessages()[0], "custom-2")
       compare(asked(), "edit eco, edit mine")
+      Oc.Client.discardStaged()
+    }
+
+    // The daemon syncs its files before it answers, which takes a while on
+    // a busy disk. A change staged in that time was aimed at the profile
+    // before, and its Apply put that one back on.
+    function test_40_a_change_staged_while_a_profile_opens_goes_into_it() {
+      var last = function() { var m = sentMessages(); return m[m.length - 1] }
+      connectOnEco(["custom", "mine"])
+      Oc.Client.applyProfile("mine")
+      var opened = last()
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.applyStaged()
+      editReply(opened, "mine")
+      compare(last().apply, true)
+      compare(last().profile, "mine")
+      editReply(last(), "mine")
+
+      // The same on the way back.
+      var s = forkStatus("mine", ["custom", "mine"])
+      s.pending = { profile: "mine", previous: "custom", remaining: 9, kind: "keep", stays: [] }
+      Oc.Client.socket.deliver(s)
+      Oc.Client.revert()
+      Oc.Client.stageEdit("smu.fast_w", 95)
+      editReply(last(), "custom")
+      compare(Oc.Client.staged.profile, "custom")
+      Oc.Client.discardStaged()
+
+      // Refused, the change is for what still runs. One staged before the
+      // click stays with its own profile.
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom", "mine"]))
+      Oc.Client.applyProfile("mine")
+      Oc.Client.stageEdit("smu.fast_w", 95)
+      Oc.Client.socket.deliver({ id: last().id, ok: false, error: "stop the test first" })
+      compare(Oc.Client.staged.profile, "custom")
+      Oc.Client.applyProfile("mine")
+      editReply(last(), "mine")
+      compare(Oc.Client.staged.profile, "custom")
+      Oc.Client.discardStaged()
+    }
+
+    // With the daemon still busy with the change before, a change went into
+    // the profile opened after it, and an Apply came after that profile and
+    // took over from it.
+    function test_42_what_waits_for_a_reply_keeps_its_order() {
+      var asked = function() {
+        return sentMessages().map(function(m) { return m.cmd + " " + m.profile + (m.changes ? " " + Object.keys(m.changes) : "") })
+      }
+      connectOnEco(["custom", "mine"])
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom", "mine"]))
+      Oc.Client.liveEdit("gpu.max_mhz", 2000)
+      Oc.Client.flushLive()
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.applyStaged()
+      Oc.Client.applyProfile("mine")
+      Oc.Client.liveEdit("cpu.epp", "power")
+      compare(asked().join(", "), "edit custom gpu.max_mhz")
+      compare(Oc.Client.inflightChanges["cpu.boost"], false, "the pages go on showing what waits")
+      for (var i = 0; i < 4; i++) editReply(sentMessages()[i], i < 3 ? "custom" : "mine")
+      tryVerify(function() { return asked().length === 5 }, 2000)
+      compare(asked().slice(1).join(", "), "edit custom cpu.boost, edit custom smu.fast_w, apply mine, edit mine cpu.epp")
+      compare(sentMessages()[2].apply, true)
+    }
+
+    // Changes that need no Apply wait up to 250 ms to go out as one. Sent
+    // after an Apply pressed in that time, one was inside its Keep window
+    // and a Revert undid it too, or it put an older value of the same
+    // setting over the applied one.
+    function test_41_what_was_changed_before_an_apply_goes_out_before_it() {
+      var edits = function() {
+        return sentMessages().filter(function(m) { return m.cmd === "edit" }).map(function(m) { return (m.apply ? "apply " : "live ") + JSON.stringify(m.changes) })
+      }
+      connectOnEco(["mine"])
+      Oc.Client.socket.deliver(forkStatus("mine", ["mine"]))
+      Oc.Client.edit("smu.fast_w", 90)
+      Oc.Client.edit("cpu.boost", false)
+      Oc.Client.applyStaged()
+      compare(edits()[0], 'live {"cpu.boost":false}')
+      editReply(sentMessages()[0], "mine")
+      compare(edits()[1], 'apply {"smu.fast_w":90}')
+      editReply(sentMessages()[1], "mine")
+
+      Oc.Client.edit("gpu.power_w", 145)
+      Oc.Client.edit("gpu.power_w", 170)
+      Oc.Client.applyStaged()
+      editReply(sentMessages()[2], "mine")
+      wait(300)
+      compare(edits().slice(2).join(", "), 'live {"gpu.power_w":145}, apply {"gpu.power_w":170}')
       Oc.Client.discardStaged()
     }
 
