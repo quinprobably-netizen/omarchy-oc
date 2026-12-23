@@ -1130,6 +1130,38 @@ Item {
       mon1.close()
     }
 
+    // The boot picker asks only for what differs from the settings it
+    // knows. Those were the last status's, up to a second old: a pick taken
+    // back in that time asked for nothing, and the profile picked first
+    // stayed the one boot applies.
+    function test_34_a_boot_pick_taken_back_at_once_counts() {
+      var boot = { base: "stock", boot_apply: false }
+      connectWithStatus("custom")
+      var s = Object.assign(forkStatus("custom", ["custom"]), boot)
+      s.profiles.unshift({ name: "stock", builtin: true, tune: {} })
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("safety")
+      var pick = findItem(mon1.currentPage, function(i) { return i.objectName === "bootPick" })
+      // The daemon's side: carries out what the page asked and replies.
+      var answered = sentMessages().length
+      var step = function(dx) {
+        pick.keyStep(dx)
+        for (var sent = sentMessages(); answered < sent.length; sent = sentMessages()) {
+          var m = sent[answered++]
+          if (m.cmd === "base") boot.base = m.profile
+          else if (m.cmd === "boot") boot.boot_apply = m.enabled
+          else continue
+          Oc.Client.socket.deliver({ id: m.id, ok: true,
+            result: m.cmd === "base" ? { base: boot.base, boot_ready: true } : { boot_apply: boot.boot_apply } })
+        }
+        return boot.base + (boot.boot_apply ? " at boot" : ", nothing at boot")
+      }
+      compare(step(1), "eco at boot")
+      compare(step(-1), "stock, nothing at boot")
+      mon1.close()
+    }
+
     // The Safety page open on `rules` ([{ matcher, profile }], changed in
     // place), and the daemon's side of them: `answer()` carries out what the
     // page asked since the last call and replies with the new list.

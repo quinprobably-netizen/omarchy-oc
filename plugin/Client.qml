@@ -154,9 +154,13 @@ QtObject {
       lastReport = r.report
       keyErrors = Model.mergeKeyErrors(keyErrors, r.report, sent === undefined ? null : sent)
     }
-    // The rules go by their place in the list. The one in the last status
-    // is up to a second old: the next click would hit another rule.
-    if (status && Array.isArray(r.rules)) status = Object.assign({}, status, { rules: r.rules })
+    // The last status is up to a second old, and the next click goes by it:
+    // a rule by its place in the list, the boot picker by what differs. So
+    // what a reply says of these goes in at once.
+    if (!status) return
+    var told = {}
+    for (var key of ["rules", "base", "boot_apply"]) if (r[key] !== undefined) told[key] = r[key]
+    if (Object.keys(told).length > 0) status = Object.assign({}, status, told)
   }
 
   // Whole-profile requests: their report replaces the per-row failures.
