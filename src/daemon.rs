@@ -567,6 +567,12 @@ impl Core {
         let cores = self.physical_cores();
         match &self.smu {
             Some(smu) => {
+                // On record before it is sent: if the daemon is killed in
+                // the middle, `restore` has to know what may be on.
+                let on = t.smu.or(&self.smu_applied);
+                if on != self.smu_applied {
+                    self.write_smu_applied(&on);
+                }
                 let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &cores, self.co_again);
                 self.co_again = rep.co_failed;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
@@ -586,9 +592,7 @@ impl Core {
                 self.smu_done = rep.done;
                 // Failed fields stay recorded so a later stop or restore retries them.
                 self.smu_applied = rep.applied;
-                if let Ok(b) = serde_json::to_vec_pretty(&self.smu_applied) {
-                    let _ = write_atomic(&self.paths.run("smu-applied.json"), &b, 0o644);
-                }
+                self.write_smu_applied(&self.smu_applied);
             }
             None if !t.smu.is_empty() => {
                 r.errors.push(format!("SMU settings skipped: {}", self.smu_error.clone().unwrap_or_default()));
@@ -609,6 +613,12 @@ impl Core {
             }
         }
         r
+    }
+
+    fn write_smu_applied(&self, on: &SmuTune) {
+        if let Ok(b) = serde_json::to_vec_pretty(on) {
+            let _ = write_atomic(&self.paths.run("smu-applied.json"), &b, 0o644);
+        }
     }
 
     pub fn apply_profile(&mut self, name: &str, origin: Origin) -> Result<Value, String> {

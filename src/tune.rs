@@ -71,6 +71,22 @@ impl SmuTune {
     pub fn limit(&self, name: &str) -> Option<u32> {
         self.limits().into_iter().find(|(n, _)| *n == name).and_then(|(_, v)| v)
     }
+
+    /// Everything set here or, where it is not, in `other`.
+    pub fn or(&self, other: &SmuTune) -> SmuTune {
+        SmuTune {
+            stapm_w: self.stapm_w.or(other.stapm_w),
+            fast_w: self.fast_w.or(other.fast_w),
+            slow_w: self.slow_w.or(other.slow_w),
+            tctl_c: self.tctl_c.or(other.tctl_c),
+            tdc_a: self.tdc_a.or(other.tdc_a),
+            edc_a: self.edc_a.or(other.edc_a),
+            soc_tdc_a: self.soc_tdc_a.or(other.soc_tdc_a),
+            soc_edc_a: self.soc_edc_a.or(other.soc_edc_a),
+            co_all: self.co_all.or(other.co_all),
+            co_cores: other.co_cores.iter().chain(&self.co_cores).map(|(core, v)| (*core, *v)).collect(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

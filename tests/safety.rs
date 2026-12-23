@@ -407,7 +407,7 @@ fn watchdog_falls_back_to_stock_when_fallback_became_risky() {
 // ---- SMU restores that fail are not forgotten (I1) ----------------------------
 
 use common::{FakeSmu, stock_limits};
-use omarchy_oc::smu::{self, PmLimits, cmd};
+use omarchy_oc::smu::{self, PmLimits, SmuIo, cmd};
 use omarchy_oc::tune::SmuTune;
 
 #[test]
@@ -515,6 +515,47 @@ fn restore_smu_deletes_record_only_when_all_restored() {
     fake.state().always.clear();
     let out = omarchy_oc::daemon::restore_smu(&fake, &p);
     assert!(!p.run("smu-applied.json").exists(), "{out:?}");
+}
+
+/// A mailbox that notes, as each command goes out, what the record on disk
+/// would have a later `restore` put back.
+struct Witness {
+    smu: FakeSmu,
+    record: std::path::PathBuf,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<SmuTune>>>,
+}
+
+impl SmuIo for Witness {
+    fn mp1_raw(&self, id: u32, arg0: u32) -> u32 {
+        let record = std::fs::read(&self.record).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        self.seen.lock().unwrap().push(record.unwrap_or_default());
+        self.smu.mp1_raw(id, arg0)
+    }
+
+    fn read_table(&self, sys: &omarchy_oc::util::Sys) -> Result<PmLimits, String> {
+        self.smu.read_table(sys)
+    }
+}
+
+#[test]
+fn a_limit_is_on_record_before_the_smu_gets_it() {
+    // The daemon can be killed between the two; `restore` then reads this.
+    let (f, mut c, smu) = core_8500g("record-first");
+    let (record, seen) = (f.paths().run("smu-applied.json"), std::sync::Arc::default());
+    c.set_smu(Box::new(Witness { smu, record, seen: std::sync::Arc::clone(&seen) }), Some(stock_8500g()));
+    save(&mut c, "a", json!({"smu": {"fast_w": 70, "co_cores": {"1": -5}}}));
+    save(&mut c, "b", json!({"smu": {"slow_w": 60, "co_cores": {"0": -5}}}));
+    let a = SmuTune { fast_w: Some(70), co_cores: [(1, -5)].into(), ..Default::default() };
+    apply(&mut c, "a");
+    let at = std::mem::take(&mut *seen.lock().unwrap());
+    assert!(!at.is_empty() && at.iter().all(|on| *on == a), "{at:?}");
+    // From one to the other, both may be on until the last command.
+    apply(&mut c, "b");
+    let at = std::mem::take(&mut *seen.lock().unwrap());
+    let both = SmuTune { slow_w: Some(60), co_cores: [(0, -5), (1, -5)].into(), ..a };
+    assert!(!at.is_empty() && at.iter().all(|on| *on == both), "{at:?}");
+    let left = json!(c.status(1)["smu"]["applied"]);
+    assert_eq!((&left["fast_w"], &left["slow_w"], &left["co_cores"]), (&Value::Null, &json!(60), &json!({"0": -5})));
 }
 
 #[test]
