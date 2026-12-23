@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import Quickshell.Hyprland
 import "../.." as Oc
+import "../../components" as Parts
 
 Item {
   id: stage
@@ -21,6 +22,7 @@ Item {
 
   Oc.Panel { id: mon1; bar: fakeBar; testScreenName: "DP-1" }
   Oc.Panel { id: mon2; bar: fakeBar; testScreenName: "HDMI-A-1" }
+  Component { id: stageBar; Parts.StageBar { root: mon1; inPage: true } }
 
   TestCase {
     name: "ocClientAndPanel"
@@ -665,6 +667,24 @@ Item {
       editReply(sentMessages()[0], "custom-2")
       Oc.Client.socket.deliver(forkStatus("custom-2", ["custom", "custom-2"]))
       compare(Oc.Client.staged.profile, "custom-2")
+      Oc.Client.discardStaged()
+    }
+
+    // Changes staged on an own profile stay on it when a built-in takes
+    // over (OC-6): the Apply tip names that profile, not a copy of the
+    // built-in, which they do not go into.
+    function test_17_the_apply_tip_names_where_the_changes_go() {
+      connectOnEco()
+      var bar = createTemporaryObject(stageBar, stage)
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      verify(/go into Custom/.test(bar.applyTip), bar.applyTip)
+
+      Oc.Client.discardStaged()
+      Oc.Client.socket.deliver(forkStatus("mine", ["mine"]))
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.socket.deliver(forkStatus("eco", ["mine"]))
+      compare(bar.applyText, "Apply to \"mine\"")
+      compare(bar.applyTip, bar.applyText)
       Oc.Client.discardStaged()
     }
 

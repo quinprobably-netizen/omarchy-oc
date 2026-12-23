@@ -64,7 +64,7 @@ Item {
   readonly property bool forks: Model.editNote(root.status) !== ""
   readonly property string applyText: target !== "" ? root.strings.t("stage.apply.to").arg(target)
     : forks ? root.strings.t("stage.apply.custom") : root.strings.t("stage.apply")
-  readonly property string applyTip: forks ? root.strings.t("stage.apply.fork") : profile !== "" ? root.strings.t("stage.apply.to").arg(profile) : ""
+  readonly property string applyTip: target !== "" ? applyText : forks ? root.strings.t("stage.apply.fork") : profile !== "" ? root.strings.t("stage.apply.to").arg(profile) : ""
 
   readonly property alias discardItem: slotDiscard
   readonly property alias applyItem: slotApply
