@@ -12,11 +12,9 @@ import "../lib/qathode"
 //   icon · name · effect (Model.profileRows' `effect`) ····· state words
 //   (`stateParts`, the row's `state`, [{text, kind}]: "active" accent and
 //   bold, "fault" urgent, the rest dim). Every row is one height
-//   (`lineHeight`); only the active row may add a second, fainter line,
-//   `note` (its Keep window counting down, in accent while `noteHot`:
-//   "14 s to keep or revert · PPT stays until reboot"). What applying
-//   another risky row does is its tooltip's first line, shown on hover and
-//   while the keyboard cursor is on it, so the list never moves.
+//   (`lineHeight`). What applying a risky row does is its tooltip's first
+//   line, shown on hover and while the keyboard cursor is on it, so the
+//   list never moves.
 //
 //   active     the profile in force: an accent fill and outline, the icon
 //              in accent, the effect in fg; a click on it does nothing
@@ -26,8 +24,8 @@ import "../lib/qathode"
 //              what the second click does (`armedNote`, urgent)
 //   hasCursor  the page's keyboard cursor is on this row (its tooltip
 //              shows, as under the pointer)
-//   divider    the hairline under the row (not under the active one,
-//              whose box is its own edge)
+// A hairline runs under every row but the active one, whose box is its own
+// edge.
 // All the profile sets and the verdict in full are the tooltip's.
 Item {
   id: row
@@ -37,13 +35,10 @@ Item {
   property string label: ""
   property string effect: ""
   property var stateParts: []
-  property string note: ""
-  property bool noteHot: false
   property string armedNote: ""
   property bool active: false
   property bool armed: false
   property bool hasCursor: false
-  property bool divider: true
   property string tooltipText: ""
   // The icon in accent whatever the row's state (the overclock mark).
   property bool iconAccent: false
@@ -61,8 +56,6 @@ Item {
   signal clicked()
   signal deleteClicked()
 
-  // The fourth type size, for the active row's note.
-  readonly property int typeCaption: Commons.Style.font.caption
   readonly property bool hot: mouse.containsMouse && !active
   readonly property bool showArmed: armed && armedNote !== ""
   // Columns: the icon, the name, what it does.
@@ -71,7 +64,7 @@ Item {
   readonly property real effectX: Commons.Style.space(124)
   readonly property real lineHeight: Commons.Style.space(30)
 
-  implicitHeight: note !== "" ? lineHeight + Commons.Style.space(14) : lineHeight
+  implicitHeight: lineHeight
 
   // The box, square and unfilled: the active row's phosphor outline, the
   // armed row's fault outline, a track outline under the pointer.
@@ -151,23 +144,8 @@ Item {
     }
   }
 
-  // The active row's second line: its Keep window, or the limits it
-  // leaves until reboot.
-  Text {
-    visible: row.note !== ""
-    x: effectText.x
-    y: row.lineHeight - Commons.Style.space(6)
-    width: row.width - x - row.pad
-    elide: Text.ElideRight
-    textFormat: Text.PlainText
-    text: row.note
-    color: row.noteHot ? row.root.accent : row.root.dim2
-    font.family: row.root.sansFamily
-    font.pixelSize: row.typeCaption
-  }
-
   Rectangle {
-    visible: row.divider && !row.active && !row.armed
+    visible: !row.active && !row.armed
     x: row.nameX
     anchors.bottom: parent.bottom
     width: parent.width - x
@@ -182,8 +160,7 @@ Item {
   LazyTip {
     shown: row.tipShown !== "" && (mouse.containsMouse || row.hasCursor)
     delay: 400
-    // Under the row, from the effect's column (the caveat sits where the
-    // active row's note would), inside the row's width.
+    // Under the row, from the effect's column, inside the row's width.
     tipX: function(w) { return Math.max(0, Math.min(row.effectX - Commons.Style.space(8), row.width - w)) }
     tipY: row.height + Commons.Style.space(2)
     text: row.tipShown

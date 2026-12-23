@@ -246,7 +246,7 @@ Column {
       Item {
         anchors.right: parent.right
         width: parent.width * 0.4
-        height: header.topHeight
+        height: header.implicitHeight
         HoverHandler { id: figureHover }
         LazyTip {
           shown: figureHover.hovered && page.throttleTip !== ""
@@ -569,7 +569,6 @@ Column {
       id: testRow
       root: page.root
       visible: page.shown
-      compact: true
       divider: true
       hasCursor: page.focused === testRow
       name: page.strings.t("gpu.test.title")

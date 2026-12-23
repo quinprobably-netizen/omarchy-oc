@@ -2,14 +2,15 @@ import QtQuick
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 
-// A door to another page, one line between hairlines (Home's door line):
-// the name (sans, body size, fg) left; on the right an optional dim state
-// (`summary`, figures mono via Tokens.parts) and the chevron. The CPU
-// page's test lines and the GPU page's "GPU test" line.
+// A door to another page, one line: the name (sans, body size, fg) left;
+// on the right an optional dim state (`summary`, figures mono via
+// Tokens.parts) and the chevron. The CPU page's test lines and the GPU
+// page's "GPU test" line.
 //
 //   root       required: the panel (colours, type, wellBleed)
 //   name       the line's name ("Per-core test")
 //   summary    the state on the right ("Searching · core 3 at −20"), or ""
+//   divider    a hairline above it
 //   hasCursor  the page's keyboard cursor is on it (a focusable:
 //              keyActivate opens it)
 //   opened()   clicked, or Enter on it
@@ -20,15 +21,13 @@ Item {
   property string name: ""
   property string summary: ""
   property bool hasCursor: false
-  // The CPU and GPU pages' link lines: 28 px, no hairline above.
-  property bool compact: false
-  property bool divider: !compact
+  property bool divider: false
   readonly property bool hot: doorMouse.containsMouse || hasCursor
   signal opened()
   function keyActivate() { opened() }
 
   width: parent ? parent.width : 0
-  implicitHeight: Commons.Style.space(compact ? 28 : 44)
+  implicitHeight: Commons.Style.space(28)
 
   Rectangle {
     visible: doorMouse.containsMouse
@@ -68,7 +67,7 @@ Item {
     parts: Tokens.parts(door.summary)
     wordColor: door.hot ? door.root.fg : door.root.dim
   }
-  // 󰅂, Home's door mark (Nerd Font, the bar's mono).
+  // 󰅂 (Nerd Font, the bar's mono).
   Text {
     id: doorChevron
     anchors.right: parent.right

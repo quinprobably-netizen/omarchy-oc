@@ -17,9 +17,8 @@ import "../lib/tokens.js" as Tokens
 // a staged count in the accent; for the owner's own profile the verdict
 // after a "·" (fg with a ✓ when its tests passed, urgent with a ✗ when one
 // failed, dim otherwise). One line always: past the width the verdict
-// elides, then the part's name. PageHeader's `editNote` shows the same
-// strip without a lead. `shown` is false without a status or an active
-// profile the status lists.
+// elides, then the part's name. `shown` is false without a status or an
+// active profile the status lists.
 //
 //   root          required: the panel (colours, type, status, active, strings)
 //   lead          the part ("Ryzen 5 8500G"), first, dim; "" for none

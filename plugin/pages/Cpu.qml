@@ -410,7 +410,6 @@ Column {
     property bool staged: false
     property bool failed: false
     property string mark: ""
-    property bool markFail: false
     property string tip: ""
     readonly property bool picked: page.coPick === key
     implicitHeight: Commons.Style.space(30)
@@ -433,7 +432,7 @@ Column {
         visible: cell.mark !== ""
         textFormat: Text.PlainText
         text: cell.mark
-        color: cell.markFail ? page.urgent : page.dim
+        color: page.dim
         font.family: page.fontFamily
         font.pixelSize: page.noteSize
       }
@@ -1040,7 +1039,6 @@ Column {
       DoorRow {
         id: testRow
         root: page.root
-        compact: true
         width: (parent.width - parent.spacing) / 2
         hasCursor: page.focused === testRow
         name: page.strings.t("cpu.test.title")
@@ -1049,7 +1047,6 @@ Column {
       DoorRow {
         id: searchRow
         root: page.root
-        compact: true
         width: (parent.width - parent.spacing) / 2
         visible: page.optLine !== null && page.smuOk
         hasCursor: page.focused === searchRow

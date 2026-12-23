@@ -9,34 +9,23 @@ import "../lib/tokens.js" as Tokens
 //
 //   title        sans, root.typeTitle, medium weight, fg; only with
 //                showTitle (the tabs name the page)
-//   caption      the first subtitle line: sans, root.typeSmall, dim; wraps
-//                to `captionLines` lines at most (2; 1 under an edit note)
-//   editNote     true on a page whose edits save to a profile (CPU, GPU,
-//                Fans): a second subtitle line says where an edit goes,
-//                "Perf is active · editing saves a copy as Custom" (the
-//                profile names fg), or for the owner's own profile "co-test
-//                is active · edits save to it · ✓ kept and tested 7 h ago"
-//                (EditStrip). One line, under the caption and the figure,
-//                the header's full width; nothing while offline.
+//   caption      the subtitle: sans, root.typeSmall, dim; wraps to 2
+//                lines at most
 //   value        the corner figure ("52 °C"): figures mono in fg, units sans
 //                in dim (Tokens.parts); urgent while `valueUrgent`
 //   valueParts   instead of `value`, rich segments (Segments.qml kinds),
 //                e.g. [["52","n"],["°C","w"],["19","n"],["W","w"]]
 //   valueLabel   a small dim word under the figure ("CPU")
-//   valueLabelParts  instead of `valueLabel`, rich segments in the small
-//                size (the CPU page's "Zen 4 5087 · Zen 4c 3712 MHz")
 //   backText     on a sub-page, a back link ("‹ Home") at the start of the
 //                subtitle row, the caption after it on the same line; the
 //                title never moves. It follows root.backText (Panel.qml sets
 //                it while a sub-page is shown), so a page needs no wiring;
 //                set it to override.
-//   back()       the link was clicked (or activated from the keyboard); by
-//                default this calls root.back(). Set `backToRoot: false` to
-//                handle it yourself.
+//   back()       the link was clicked (or activated from the keyboard):
+//                this calls root.back()
 //   backItem     the link as a focusable (keyActivate), for a page that
 //                lists it in its `focusables`; Esc on a sub-page also goes
 //                back (Panel.escapeKey), so listing it is optional
-//   backCursor   the page's keyboard cursor is on the link
 //   (default)    extra items on the right, before the figure (a switch, a
 //                verdict line), top-aligned with it
 // The figure's first line sits on the title's baseline on every page; the
@@ -50,21 +39,16 @@ Item {
   // the title.
   property bool showTitle: false
   property string caption: ""
-  property bool editNote: false
-  property int captionLines: editNote ? 1 : 2
   property string value: ""
   property var valueParts: []
   property string valueLabel: ""
-  property var valueLabelParts: []
   property bool valueUrgent: false
   property string backText: root && root.backText !== undefined ? String(root.backText) : ""
-  property bool backToRoot: true
-  property bool backCursor: false
   readonly property alias backItem: backLink
   default property alias extra: rightRow.data
 
   signal back()
-  onBack: if (backToRoot && root && typeof root.back === "function") root.back()
+  onBack: if (root && typeof root.back === "function") root.back()
 
   readonly property var figureParts: {
     var p = Tokens.normalize(valueParts)
@@ -73,10 +57,7 @@ Item {
     return p.map(function (x) { return { text: x.text, kind: "u" } })
   }
 
-  // The top block (title and caption beside the figure); the edit note
-  // runs under all of it.
-  readonly property real topHeight: Math.max(labels.implicitHeight, rightRow.y + rightRow.implicitHeight)
-  implicitHeight: noteStrip.visible ? noteStrip.y + noteStrip.implicitHeight : topHeight
+  implicitHeight: Math.max(labels.implicitHeight, rightRow.y + rightRow.implicitHeight)
 
   Column {
     id: labels
@@ -133,18 +114,13 @@ Item {
           cursorShape: Qt.PointingHandCursor
           onClicked: head.back()
         }
-        CursorRing {
-          visible: head.backCursor
-          foreground: head.root.fg
-          accent: head.root.accent
-        }
       }
       Text {
         id: captionText
         x: backLink.visible ? backLink.width + Commons.Style.space(16) : 0
         width: parent.width - x
         wrapMode: Text.Wrap
-        maximumLineCount: head.captionLines
+        maximumLineCount: 2
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: head.caption
@@ -176,15 +152,8 @@ Item {
         parts: head.figureParts
         size: head.root.typeBody
       }
-      Segments {
-        visible: head.valueLabelParts.length > 0
-        anchors.right: parent.right
-        root: head.root
-        parts: head.valueLabelParts
-        size: head.root.typeSmall
-      }
       Text {
-        visible: head.valueLabel !== "" && head.valueLabelParts.length === 0
+        visible: head.valueLabel !== ""
         anchors.right: parent.right
         textFormat: Text.PlainText
         text: head.valueLabel
@@ -193,15 +162,5 @@ Item {
         font.pixelSize: head.root.typeSmall
       }
     }
-  }
-
-  // The second subtitle line: where an edit goes. Under the caption (and
-  // the figure's second line), the caption's spacing below it.
-  EditStrip {
-    id: noteStrip
-    root: head.root
-    visible: head.editNote && shown
-    y: head.topHeight + labels.spacing
-    width: parent.width
   }
 }

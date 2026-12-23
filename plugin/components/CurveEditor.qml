@@ -34,9 +34,6 @@ Item {
   // What the curve is evaluated at: omarchy-fand's smoothed (held)
   // temperature, marked with the dot and the dashed line.
   property real currentTemp: NaN
-  // An optional x axis title drawn top-left in the plot ("GPU temperature
-  // →"); the Fans page names the sensor in the card's heading instead.
-  property string axisLabel: ""
   // Tick labels and the stop-zone word.
   property color labelColor: Qt.darker(foreground, 1.6)
   property string sansFamily: fontFamily
@@ -154,7 +151,6 @@ Item {
   }
   onShownChanged: canvas.requestPaint()
   onCurrentTempChanged: canvas.requestPaint()
-  onAxisLabelChanged: canvas.requestPaint()
   onStopEndChanged: canvas.requestPaint()
   onStopLabelChanged: canvas.requestPaint()
   onForegroundChanged: canvas.requestPaint()
@@ -227,12 +223,6 @@ Item {
 
       // words in the sans
       ctx.font = sansFont
-      // axis title, top-left of the plot (curves start low, so it is free)
-      if (root.axisLabel !== "") {
-        ctx.textAlign = "left"
-        ctx.textBaseline = "top"
-        ctx.fillText(root.axisLabel + " →", root.padL + Commons.Style.space(4), root.padT + Commons.Style.space(3))
-      }
       // what 0 % means, inside the stop zone when it has the room: at its
       // top, as the band's name (the live label takes the bottom of the
       // zone when the curve is read at 0 %, above-left of its dot)

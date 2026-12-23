@@ -1405,7 +1405,6 @@ test("page headers: CPU and GPU say the part, the active profile and where an ed
   for (const f of ["pages/Cpu.qml", "pages/Gpu.qml"]) {
     const page = read(f)
     assert.match(page, /EditStrip \{\n\s+id: noteStrip\n\s+root: page\.root\n\s+visible: shown\n\s+width: parent\.width\n\s+lead: /, f + ": the subtitle line leads with the part")
-    assert.doesNotMatch(page, /editNote: true/, f + ": one subtitle line, not a caption and a note")
     // The page carries its own Apply bar at its foot; the toast stands aside.
     assert.match(page, /StageBar \{\n\s+id: slot\n[^}]*inPage: true/, f)
     assert.match(page, /onToastTextChanged/, f + " drops the toast: the bottom slot says the same")

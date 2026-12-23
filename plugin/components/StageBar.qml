@@ -38,10 +38,8 @@ Item {
 
   // Keyboard cursor: "" or one of the button keys ("discard", "apply").
   property string cursorOn: ""
-  property bool allowed: true
   property bool inPage: false
   property string restText: ""
-  property bool restUrgent: false
   // Words for the bottom slot's bar (Model.stageBarView).
   property var labels: ({})
   property var words: ({})
@@ -54,7 +52,7 @@ Item {
   readonly property var view: inPage ? Model.stageBarView(root.status, root.staged, labels, words) : null
   // The profile the changes go to, by its shown name ("Perf", "Custom").
   readonly property string profile: root.staged && root.staged.profile ? Model.homeLabel(String(root.staged.profile)) : ""
-  readonly property bool shown: count > 0 && allowed && (inPage || !Model.stageInPage(root.page))
+  readonly property bool shown: count > 0 && (inPage || !Model.stageInPage(root.page))
   // The profile the edits go to when it is not the running one (OC-6).
   readonly property string target: Model.stageTarget(root.status, root.staged)
   readonly property color fg: root.fg
@@ -147,7 +145,7 @@ Item {
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: bar.restText
-      color: bar.restUrgent ? bar.root.urgent : bar.root.dim
+      color: bar.root.dim
       font.family: bar.root.sansFamily
       font.pixelSize: bar.root.typeSmall
     }

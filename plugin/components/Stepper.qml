@@ -5,8 +5,8 @@ import "../Model.js" as Model
 import "../lib/tokens.js" as Tokens
 import "../lib/qathode"
 
-// An integer stepper: [label] [− value +] [clear] [hint]. The three middle
-// parts sit in one strip drawn and sized like Segmented (the rest fill, a
+// An integer stepper: [− value +] [clear] [hint]. The first three parts
+// sit in one strip drawn and sized like Segmented (the rest fill, a
 // 2 px inset, cells as tall as a Segmented cell at the same `fontSize`),
 // so a stepper and a pick-one strip on neighbouring rows read as the same
 // kind of control. The step cells carry "−" / "+" drawn as equal bars;
@@ -28,7 +28,6 @@ import "../lib/qathode"
 Item {
   id: stepper
 
-  property string label: ""
   property int value: 0
   property int from: -50
   property int to: 30
@@ -38,15 +37,12 @@ Item {
   property bool warn: false
   property string hint: ""
   property color urgent: Phos.fault
-  // `compact`: bodySmall figures and a narrower value, for several
-  // steppers on one row. `valueWidth` sets the value column (the default
-  // fits "100 °C" compact, "−30" otherwise).
-  property bool compact: false
-  property real valueWidth: compact ? Commons.Style.space(44) : Commons.Style.space(40)
+  // The value column's width; the default fits "−30".
+  property real valueWidth: Commons.Style.space(40)
   // The size of the value and the step glyphs; the strip's height follows
   // it as a Segmented strip's follows its fontSize (root.typeSmall beside
   // a Segmented on an A+B page).
-  property real fontSize: compact ? Commons.Style.font.bodySmall : Commons.Style.font.body
+  property real fontSize: Commons.Style.font.body
   // The strip's height, when set (> 0): the panel's secondary control
   // height (Commons.Style.space(28) on the Safety page, as its pick-one strips
   // and buttons). 0: from `fontSize`, as a Segmented cell's.
@@ -54,7 +50,7 @@ Item {
   property color foreground: Phos.ink
   property color accent: Phos.phosphor
   property string fontFamily: Commons.Style.font.family
-  // The words (label, unit, glyphs, the clear button, the hint) in a sans
+  // The words (unit, glyphs, the clear button, the hint) in a sans
   // of their own (root.sansFamily on an A+B page); the figures stay in the
   // mono.
   property string sansFamily: fontFamily
@@ -155,17 +151,7 @@ Item {
 
   Row {
     id: row
-    spacing: stepper.compact ? Commons.Style.space(4) : Commons.Style.space(8)
-
-    Text {
-      visible: stepper.label !== ""
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: stepper.label
-      color: stepper.dim
-      font.family: stepper.sansFamily
-      font.pixelSize: Math.max(Commons.Style.font.bodySmall, stepper.wordSize)
-    }
+    spacing: Commons.Style.space(8)
 
     // The strip: − value +.
     Rectangle {
