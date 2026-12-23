@@ -1542,3 +1542,26 @@ fn automation_cannot_be_switched_off_under_a_running_test() {
     assert_eq!(c.active, "balanced");
     assert_eq!(c.status(1)["auto_profile"], Value::Null);
 }
+
+// ---- changing the running profile behind the hardware's back ------------------
+
+#[test]
+fn copying_over_the_running_profile_is_refused() {
+    let f = Fake::new("copy-active");
+    let mut c = f.core();
+    save(&mut c, "wild", json!({"gpu": {"power_w": 250.0}}));
+    save(&mut c, "mine", json!({"gpu": {"power_w": 180.0}}));
+    assert_eq!(apply(&mut c, "mine")["pending"], json!(true));
+    let res = call(&mut c, json!({"cmd": "copy", "from": "wild", "to": "mine"}));
+    // Keep is for the 180 W that ran; the resume then applies what was kept.
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    c.sleep_for(60.0);
+    c.tick();
+    assert_eq!(r(&f.root, GPU_PL), "180000000", "250 W were never applied by hand, nor kept");
+    assert_eq!(res.unwrap_err(), "switch to another profile first");
+    assert_eq!(c.cfg.profiles["mine"].gpu.power_w, Some(180.0));
+    // Over a profile that is not running, as before.
+    apply(&mut c, "balanced");
+    call(&mut c, json!({"cmd": "copy", "from": "wild", "to": "mine"})).unwrap();
+    assert_eq!(profile_status(&c, "mine")["confirmed"], json!(false));
+}

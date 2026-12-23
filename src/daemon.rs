@@ -1456,6 +1456,10 @@ impl Core {
                     return Err(format!("\"{to}\" is not a usable profile name"));
                 }
                 let t = self.cfg.profile(&from).ok_or_else(|| format!("no profile named \"{from}\""))?;
+                if self.active == to {
+                    // Not applied, so Keep would vouch for settings that never ran.
+                    return Err("switch to another profile first".into());
+                }
                 self.cfg.profiles.insert(to.clone(), t);
                 self.save_cfg();
                 Ok(json!({"profile": to}))
