@@ -175,7 +175,10 @@ Column {
   // kinds when the daemon has one; it holds the tab while it runs or waits.
   readonly property var optJob: Opt.job(st)
   readonly property bool optActive: Opt.active(st)
+  // As `startError`: a refusal goes when the search moves on.
   property string optError: ""
+  readonly property string optState: optJob ? String(optJob.state || "") : ""
+  onOptStateChanged: optError = ""
   readonly property var tabOptions: optJob === null ? kindOptions
     : kindOptions.concat([{ value: Opt.VIEW, label: strings.t("test.kind." + Opt.VIEW) }])
   // What the pickers show: the search while it runs or waits, the running

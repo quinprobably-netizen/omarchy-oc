@@ -1047,6 +1047,32 @@ Item {
       mon1.close()
     }
 
+    // The second click of a double click is refused, as the first one has
+    // started the search. The refusal stood under it for as long as it ran.
+    function test_33_a_refused_second_click_goes_once_the_search_runs() {
+      var status = function(state) {
+        var s = forkStatus("custom", ["custom"])
+        s.optimize = { state: state, available: true, cores: [], current: null }
+        return s
+      }
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(status("idle"))
+      mon1.open()
+      mon1.openPage("test", { kind: "optimize" })
+      var page = mon1.currentPage
+      var start = findItem(page, function(i) { return i.visible && i.primary === true && i.text === page.strings.t("opt.start") })
+      waitForStill(start)
+      Oc.Client.socket.clearWritten()
+      mouseDoubleClickSequence(start)
+      var asked = sentMessages().filter(function(m) { return m.cmd === "optimize-start" })
+      compare(asked.length, 2)
+      Oc.Client.socket.deliver({ id: asked[0].id, ok: true, result: {} })
+      Oc.Client.socket.deliver({ id: asked[1].id, ok: false, error: "a Curve Optimizer search is already under way (resume or stop it)" })
+      Oc.Client.socket.deliver(status("running"))
+      compare(page.optError, "")
+      mon1.close()
+    }
+
     // The tooltip of `item` (hovered `x` px from its left edge) is still the
     // same one after `status`: a new one shows only after its delay again.
     function tipStays(page, item, x, status) {
