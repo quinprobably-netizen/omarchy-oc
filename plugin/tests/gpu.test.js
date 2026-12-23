@@ -59,12 +59,20 @@ test("fmtVram", () => {
 
 test("powerRow: stock tick, live use, averaging window, 30..1.3×stock (no 250 floor)", () => {
   assert.deepEqual(G.powerRow(status), { value: 150, stock: 150, use: 41.9, min: 30, max: 195, window: 28000 })
-  const big = { gpu: { stock_power_w: 300, knobs: { power_w: 300 }, reading: { power_w: 10 } } }
-  assert.equal(G.powerRow(big).max, 390)
+  const big = { gpu: { stock_power_w: 225, knobs: { power_w: 225 }, reading: { power_w: 10 } } }
+  assert.equal(G.powerRow(big).max, 293)
   assert.equal(G.powerRow(big).window, null)
   // No stock figure: nothing to scale from, so the old 250 W top.
   assert.deepEqual(G.powerRow(null), { value: null, stock: null, use: null, min: 30, max: 250, window: null })
   assert.equal(G.powerRow({ gpu: { knobs: { power_w: 100 } } }).max, 250)
+})
+
+test("powerRow: the slider offers only what the daemon takes", () => {
+  const range = w => { const r = G.powerRow({ gpu: { stock_power_w: w, knobs: { power_w: w } } }); return [r.min, r.max] }
+  // tune::Bounds::GPU_W refuses anything over 300 W.
+  assert.deepEqual(range(300), [30, 300])
+  // A limit that is switched off reads 0: no scale either.
+  assert.deepEqual(range(0), [30, 250])
 })
 
 test("clockRow: rpn..rp0 range, stock ticks at rp0 (max) and rpe (min)", () => {
@@ -237,7 +245,7 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   const nopl = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
   const ns = G.chartSeries(nopl, {})[2]
   // No limit line to name the scale: the tag states it.
-  assert.deepEqual([ns.max, ns.limit, ns.limitAt, ns.label], [390, "", null, "Power · 390 W"])
+  assert.deepEqual([ns.max, ns.limit, ns.limitAt, ns.label], [300, "", null, "Power · 300 W"])
   const empty = G.chartSeries(null, {})
   assert.equal(empty.length, 3)
   assert.deepEqual(empty[0].values, [])

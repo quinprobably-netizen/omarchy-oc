@@ -8,6 +8,7 @@ var POWER_MIN_W = 30
 // The slider's top with no stock figure to scale from.
 var POWER_MAX_W = 250
 var POWER_MAX_RATIO = 1.3
+var POWER_BOUND_W = 300  // tune::Bounds::GPU_W: the daemon refuses more
 // The chart's power band runs to the PL1 itself: the limit's name is in
 // the band's header row, so the line needs no room around it.
 // Every band's scale top over its limit: lib/chart.js LIMIT_RATIO (this
@@ -118,7 +119,8 @@ function clientRows(st, info) {
 
 // PL1: the limit in force, stock as the tick, live draw as the use bar.
 // Range 30 W to 1.3 × stock (the card states no rated maximum, so the
-// slider stops a little past stock), or 250 W with no stock figure.
+// slider stops a little past stock) and never past what the daemon takes,
+// or 250 W with no stock figure (0: the limit is switched off).
 // `window` is the averaging window in ms (xe's power1_max_interval).
 function powerRow(st) {
   var g = gpu(st), k = knobs(st), r = reading(st)
@@ -128,7 +130,7 @@ function powerRow(st) {
     stock: stock,
     use: r ? num(r.power_w) : null,
     min: POWER_MIN_W,
-    max: stock !== null ? Math.round(stock * POWER_MAX_RATIO) : POWER_MAX_W,
+    max: stock > 0 ? Math.min(POWER_BOUND_W, Math.round(stock * POWER_MAX_RATIO)) : POWER_MAX_W,
     window: k ? num(k.power_window_ms) : null
   }
 }
