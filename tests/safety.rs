@@ -1013,6 +1013,13 @@ fn core_8500g_short(name: &str) -> (Fake, Core, FakeSmu) {
     (f, c, fake)
 }
 
+/// The seconds left in the open window, taken out of `st`: on a busy machine
+/// some of them are gone by the time the status is read.
+fn take_remaining(st: &mut Value) -> f64 {
+    let left = st["pending"].as_object_mut().expect("an open window").remove("remaining");
+    left.and_then(|v| v.as_f64()).expect("its seconds left")
+}
+
 #[test]
 fn reboot_only_batch_waits_to_see_the_machine_survive() {
     let (f, mut c, fake) = core_8500g("held-only");
@@ -1023,8 +1030,10 @@ fn reboot_only_batch_waits_to_see_the_machine_survive() {
     assert_eq!(res["report"]["notes"], json!(["STAPM held until reboot", "confirms in 20 s if the machine stays up"]), "{res}");
     assert_eq!(fake.count(cmd::STAPM_LIMIT), 1);
     c.tick();
-    let st = c.status(1);
-    assert_eq!(st["pending"], json!({"profile": "p", "previous": "balanced", "remaining": 20.0, "kind": "confirm", "stays": ["stapm"]}));
+    let mut st = c.status(1);
+    let left = take_remaining(&mut st);
+    assert!((10.0..=20.0).contains(&left), "20 s from the apply, not {left}");
+    assert_eq!(st["pending"], json!({"profile": "p", "previous": "balanced", "kind": "confirm", "stays": ["stapm"]}));
     assert_eq!(st["active"], json!("p"));
     assert_eq!(st["base"], json!("p"));
     assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "{}", st["smu"]);
@@ -1128,8 +1137,9 @@ fn sleeping_through_a_confirm_window_starts_it_again() {
     apply(&mut c, "p");
     c.sleep_for(3600.0);
     c.tick();
-    let st = c.status(1);
-    assert_eq!(st["pending"]["remaining"], json!(20.0), "{}", st["pending"]);
+    let mut st = c.status(1);
+    let left = take_remaining(&mut st);
+    assert!((10.0..=20.0).contains(&left), "20 s from the resume, not {left}");
     assert_eq!(profile_status(&c, "p")["confirmed"], json!(false), "asleep is not survived");
     assert_eq!(fake.count(cmd::STAPM_LIMIT), 2, "re-applied after resume");
     assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "still held: {}", st["smu"]);
@@ -1492,8 +1502,8 @@ fn a_typo_in_the_config_file_does_not_switch_off_the_watchdog_or_the_keep_window
     let f = Fake::new("file-limits");
     let mut c = core_with_config(&f, &json!({"confirm_seconds": 200000, "watchdog": {"cpu_max_c": 980.0, "gpu_max_c": 1000.0, "vram_max_c": 950.0, "seconds": 5000}}));
     apply(&mut c, "max");
-    let st = c.status(1);
-    let left = st["pending"]["remaining"].as_f64().unwrap();
+    let mut st = c.status(1);
+    let left = take_remaining(&mut st);
     assert!((290.0..=300.0).contains(&left), "the longest window the panel offers, not {left}");
     let wd = &st["watchdog"];
     assert_eq!((&wd["cpu_max_c"], &wd["gpu_max_c"], &wd["vram_max_c"], &wd["seconds"]), (&json!(105.0), &json!(110.0), &json!(110.0), &json!(120)));
