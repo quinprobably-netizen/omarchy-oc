@@ -84,6 +84,7 @@ Column {
     cursor = Focus.next(focusables, cursor, direction)
     Focus.enter(Focus.current(focusables, cursor))
   }
+  function stepFocused(dx) { Focus.step(focused, dx) }
   function activate() { Focus.activate(focused) }
 
   // The slot column is as wide as its widest name ("A1", or a long

@@ -1616,6 +1616,26 @@ Item {
       mon1.close()
     }
 
+    // The arrows open and close the section the cursor is on. The Memory
+    // page took them for its Timings and did nothing.
+    function test_46_the_arrows_open_the_memory_timings() {
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(Object.assign(forkStatus("custom", ["custom"]), {
+        mem: { timings: { source: "umc", mclk_mhz: 3200, cl: 40, trcd: 52, trp: 52, tras: 103, trc: 154 } } }))
+      mon1.ipc.page("memory")
+      var page = mon1.currentPage
+      mon1.moveCursor(1)
+      var section = page.focused.parent
+      compare(section.name, "Timings")
+      compare(section.expanded, false)
+      verify(mon1.focusedTakesArrows(), "the arrows go to the page")
+      page.stepFocused(1)
+      compare(section.expanded, true)
+      page.stepFocused(-1)
+      compare(section.expanded, false)
+      mon1.close()
+    }
+
     // The daemon ends a Keep window at once, the status up to a second
     // later. A second press in that time (a double click, a held Enter)
     // brought up "nothing to confirm" over a profile that was kept.
