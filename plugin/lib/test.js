@@ -332,11 +332,11 @@ function testView(events, ctx) {
 
 // Model.coreTiles output with the live states on top: `test` "pass" |
 // "fail" | "run" | null and the error count, for CoreGrid, plus
-// `verdictText`, the word a results-only grid (CoreGrid showClock false)
-// prints in place of the clock: "✓", "3 ✗", or `words.testing` for a core
-// under load and `words.pending` for one not reached yet (the page passes
-// its translations; the English words are the defaults). Test state is
-// words and ✓/✗, never the hollow ring, which marks a never-kept profile.
+// `verdictText`, the word the grid prints: "✓", "3 ✗", or `words.testing`
+// for a core under load and `words.pending` for one not reached yet (the
+// page passes its translations; the English words are the defaults). Test
+// state is words and ✓/✗, never the hollow ring, which marks a never-kept
+// profile.
 // `verdictSub` is the clock of the core a per-core phase runs ("5100
 // MHz", the grid prints it after "testing"), "" on every other tile.
 function tileStates(tiles, view, words) {
@@ -456,7 +456,7 @@ function tierClocks(tiers) {
 }
 
 // A recorded per-core run's results on the Last-result card's core grid
-// (CoreGrid, showClock false): `tiles` from Model.coreTiles, `cpuTest` the
+// (CoreGrid): `tiles` from Model.coreTiles, `cpuTest` the
 // profile's cpu_test. Each tested core's own clock while it ran alone
 // (peaks.cores[].mhz_avg, "5120 MHz") over its error count ("0 err"):
 // from cpu_test.cores[] ({core, errors}) when the daemon keeps them, else

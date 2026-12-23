@@ -625,12 +625,9 @@ Column {
           width: parent.width
           tiles: page.tiles
           hasDense: page.hasDense
-          showClock: false
-          interactive: false
           // A per-core run puts the loaded core's clock under its
           // "testing": every tile keeps the room for it.
           verdictLines: page.perCore ? 2 : 1
-          okColor: page.okColor
           foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
         }
 
@@ -968,10 +965,7 @@ Column {
               width: parent.width
               tiles: resultTiles
               hasDense: page.hasDense
-              showClock: false
-              interactive: false
               verdictLines: 2
-              okColor: page.okColor
               foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
             }
           }

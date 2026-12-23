@@ -178,10 +178,7 @@ Item {
       width: parent.width
       tiles: card.tiles
       hasDense: card.hasDense
-      showClock: false
-      interactive: false
       verdictLines: 2
-      okColor: card.root.okColor
       foreground: card.root.fg; accent: card.root.accent; urgent: card.root.urgent; fontFamily: card.root.fontFamily
       sansFamily: card.root.sansFamily
     }

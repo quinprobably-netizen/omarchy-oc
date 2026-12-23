@@ -1,68 +1,47 @@
 import QtQuick
-import qs.Ui as Ui
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/tokens.js" as Tokens
 import "../lib/qathode"
 
-// One tile per physical core, the tiers apart:
+// One read-only tile per physical core, the tiers apart (the Test page and
+// the Curve Optimizer search):
 //
 //   Zen 4            Zen 4c              a tiny dim caption per tier on a
 //   ┌────┐┌────┐    ┌────┐┌────┐ …       hybrid part (Model.coreGroups:
-//   │C0 ★││C4  │    │C1  ││C2  │         Zen 4 first, then Zen 4c, a small
+//   │C0  ││C4  │    │C1  ││C2  │         Zen 4 first, then Zen 4c, a small
 //   │ −20││ −5 │    │ −5 ││ −5 │         gap between); one plain run of
-//   │4957 MHz ✓│    │ …  ││ …  │         tiles otherwise
+//   │  ✓ ││ …  │    │ …  ││ …  │         tiles otherwise
 //
-//   C0 ★                core number (★: a firmware-preferred core, from
-//                       `best`); on a hybrid part the Zen 4 ids are also
-//                       bold foreground, the Zen 4c ids plain dim, and the
-//                       tile's tooltip names the tier
+//   C0                  core number; on a hybrid part the Zen 4 ids are
+//                       also bold foreground, the Zen 4c ids plain dim, and
+//                       the tile's tooltip names the tier
 //        −20            Curve Optimizer offset, printed (accent: per-core
 //                       override or staged; "±0" dimmed at stock; urgent
 //                       past −30, outside the BIOS range)
-//     4957 MHz ✓        the core's clock now, and a verdict when there is one
-//                       (never elided: a tile too narrow drops the unit,
-//                       "3708 3✗")
+//         ✓             the tile's `verdictText`, the page's word for its
+//                       state, then its `verdictSub`
 //
-// `tiles` is Model.coreTiles() output ({core, tier, co, override, staged,
-// mhz, test, errors}); `mhz` may be null (the clock line is then empty). A
-// verdict comes only from a per-core result: ✓ after the clock for a pass,
-// "3✗" and an urgent strip along the bottom for a failure. A live test
-// (the Test page) sets `test`
-// "run" for a core under load (accent strip, "…") and `errors` for the
-// count on a failed one ("3✗"). Tapping a tile emits `tapped(core)`;
-// `selected` outlines that core in the accent, as a staged or overridden
-// core is; every other tile has a faint foreground outline. `order` is the
-// core ids in the grid's reading order, for a page's ←/→.
+// `tiles` is Model.coreTiles() output ({core, tier, co, override, staged})
+// with the results on top (lib/test.js tileStates and resultCoreTiles,
+// lib/optimize.js tiles): `test` "run" for a core under load (accent strip
+// along the bottom) or "fail" (urgent strip, urgent word). A tile with
+// `reached: false` (the Curve Optimizer search has not got to that core)
+// keeps its figure dim.
 //
 // Up to 8 tiles sit on one line, the tiers side by side; more, and each
 // tier takes its own rows of up to 8.
-//
-// A results-only grid (the Test page while a run shows): `showClock:
-// false` puts the tile's `verdictText` (the page's word for its state) on
-// the third line instead of the clock, and `interactive: false` drops the
-// hover fill, the pointer and the tap. A tile with `reached: false` (the
-// Curve Optimizer search has not got to that core) keeps its figure dim.
 Item {
   id: grid
 
   property var tiles: []
-  property int selected: -1
   property bool hasDense: true
-  property bool showClock: true
-  property bool interactive: true
-  // Core ids the firmware prefers (Model.bestCores): a small ★ after the
-  // core number. Empty: no marks.
-  property var best: []
-  // Core ids whose last write was refused: an urgent outline.
-  property var failed: []
   property color foreground: Phos.ink
   property color accent: Phos.phosphor
   property color urgent: Phos.fault
-  property color okColor: accent
-  // Lines the results-only grid keeps for each tile's verdict: 2 puts a
-  // tile's `verdictSub` (the loaded core's clock) under its word, and
-  // every tile reserves the line.
+  // Lines the grid keeps for each tile's verdict: 2 puts a tile's
+  // `verdictSub` (the loaded core's clock) under its word, and every tile
+  // reserves the line.
   property int verdictLines: 1
   property string fontFamily: Commons.Style.font.family
   // The tier captions' face (root.sansFamily on an A+B page).
@@ -70,18 +49,10 @@ Item {
 
   FontMetrics { id: lineMetrics; font.family: grid.fontFamily; font.pixelSize: Commons.Style.font.caption }
 
-  signal tapped(int core)
-
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property var groups: Model.coreGroups(tiles, hasDense)
   readonly property bool labelled: groups.length > 1
-  readonly property var order: {
-    var out = []
-    for (var g = 0; g < groups.length; g++)
-      for (var i = 0; i < groups[g].tiles.length; i++) out.push(groups[g].tiles[i].core)
-    return out
-  }
-  readonly property int count: order.length
+  readonly property int count: groups.reduce(function(n, g) { return n + g.tiles.length }, 0)
   readonly property bool oneLine: count <= 8
   readonly property int perRow: oneLine ? Math.max(1, count) : 8
   readonly property real columnSpacing: Commons.Style.space(5)
@@ -93,8 +64,6 @@ Item {
     : Math.max(0, width - columnSpacing * (perRow - 1)) / perRow
 
   implicitHeight: layout.implicitHeight
-  // Disabled (no SMU): dimmed like the other controls, not just deaf.
-  opacity: enabled ? 1 : 0.45
 
   Grid {
     id: layout
@@ -132,27 +101,17 @@ Item {
             Rectangle {
               id: tile
               required property var modelData
-              readonly property bool on: modelData.core === grid.selected
               readonly property bool marked: !!modelData.override || !!modelData.staged
               readonly property bool beyond: Model.coBeyondBios(modelData.co)
-              readonly property color verdict: modelData.test === "pass" ? grid.okColor : modelData.test === "run" ? grid.accent : grid.urgent
               readonly property var tier: Model.coreTier(modelData.tier, grid.hasDense)
-              readonly property bool best: !!grid.best && grid.best.indexOf(modelData.core) >= 0
-              readonly property bool refused: !!grid.failed && grid.failed.indexOf(modelData.core) >= 0
 
               width: grid.cell
               implicitHeight: col.implicitHeight + Commons.Style.space(10)
-              color: tile.on ? Commons.Style.selectedFillFor(grid.foreground, grid.accent)
-                : area.containsMouse && grid.interactive ? Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, Tokens.HOVER_FILL)
-                : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, Tokens.REST_FILL)
-              scale: area.pressed ? Tokens.PRESS_SCALE : 1
-              // Every tile has a faint outline. The accent is state: the selected
-              // core in full, a staged or overridden one fainter, so the change
-              // shows at the core before Apply.
+              color: Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, Tokens.REST_FILL)
+              // Every tile has a faint outline; a staged or overridden core's is
+              // the accent, so the change shows at the core before Apply.
               border.width: 1
-              border.color: tile.refused ? grid.urgent
-                : tile.on ? grid.accent
-                : tile.marked ? Qt.rgba(grid.accent.r, grid.accent.g, grid.accent.b, 0.5)
+              border.color: tile.marked ? Qt.rgba(grid.accent.r, grid.accent.g, grid.accent.b, 0.5)
                 : Qt.rgba(grid.foreground.r, grid.foreground.g, grid.foreground.b, 0.12)
               clip: true
 
@@ -173,7 +132,7 @@ Item {
                   width: parent.width
                   elide: Text.ElideRight
                   textFormat: Text.PlainText
-                  text: "C" + tile.modelData.core + (tile.best ? " ★" : "")
+                  text: "C" + tile.modelData.core
                   color: tile.tier.strong ? grid.foreground : grid.dim
                   font.family: grid.fontFamily
                   font.pixelSize: Commons.Style.font.caption
@@ -198,19 +157,18 @@ Item {
                   font.bold: true
                 }
 
-                // The clock (or the verdict word). A results-only grid may
-                // keep a second line for the loaded core's clock
-                // (`verdictLines`): every tile reserves it, so the rows do not
-                // jump as the phases move on. The slot is the reserved
-                // height; the text inside sizes itself (a height bound on a
-                // wrapping Text loops through its own layout). Centred, it
-                // takes the tile's width less 2 px a side (the core id keeps
-                // the column's inset): a ~70 px tile then holds "4957 MHz ✓"
-                // and "failed −15" whole.
+                // The verdict word. The grid may keep a second line for the
+                // loaded core's clock (`verdictLines`): every tile reserves
+                // it, so the rows do not jump as the phases move on. The slot
+                // is the reserved height; the text inside sizes itself (a
+                // height bound on a wrapping Text loops through its own
+                // layout). Centred, it takes the tile's width less 2 px a side
+                // (the core id keeps the column's inset): a ~70 px tile then
+                // holds "4957 MHz ✓" and "failed −15" whole.
                 Item {
                   x: -Commons.Style.space(3)
                   width: parent.width + Commons.Style.space(3) + Commons.Style.space(2)
-                  height: grid.verdictLines > 1 && !grid.showClock
+                  height: grid.verdictLines > 1
                     ? Math.ceil(lineMetrics.lineSpacing * grid.verdictLines) + 2
                     : lineText.implicitHeight
 
@@ -219,25 +177,16 @@ Item {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    maximumLineCount: grid.showClock ? 1 : Math.max(1, grid.verdictLines)
+                    maximumLineCount: Math.max(1, grid.verdictLines)
                     // Two kept lines wrap at their "\n": eliding a one-line layout would
                     // cut the text at the break ("testing…").
-                    wrapMode: !grid.showClock && grid.verdictLines > 1 ? Text.Wrap : Text.NoWrap
+                    wrapMode: grid.verdictLines > 1 ? Text.Wrap : Text.NoWrap
                     textFormat: Text.PlainText
                     text: {
-                      var n = tile.modelData.errors > 0 ? String(tile.modelData.errors) : ""
-                      var v = tile.modelData.test === "pass" ? "✓" : tile.modelData.test === "fail" ? n + "✗" : tile.modelData.test === "run" ? "…" : ""
                       // "testing · 5100 MHz": on two lines when the grid keeps two.
-                      var word = tile.modelData.verdictText !== undefined ? String(tile.modelData.verdictText) : v
-                      var sub = tile.modelData.verdictSub ? String(tile.modelData.verdictSub) : ""
-                      if (!grid.showClock) return sub === "" ? word : word + (grid.verdictLines > 1 ? "\n" : " · ") + sub
-                      var clock = Model.fmtMhz(tile.modelData.mhz)
-                      var full = [clock, v].filter(function(s) { return s !== "" }).join(" ")
-                      // The verdict is never elided: on a tile too narrow
-                      // for "3708 MHz 3✗" the unit goes first ("3708 3✗").
-                      void (lineMetrics.height + width)
-                      if (v === "" || lineMetrics.advanceWidth(full) <= width) return full
-                      return [clock.replace(/\s*MHz$/, ""), v].filter(function(s) { return s !== "" }).join(" ")
+                      var word = String(tile.modelData.verdictText)
+                      var sub = String(tile.modelData.verdictSub)
+                      return sub === "" ? word : word + (grid.verdictLines > 1 ? "\n" : " · ") + sub
                     }
                     color: tile.modelData.test === "fail" ? grid.urgent : grid.dim
                     font.family: grid.fontFamily
@@ -254,18 +203,10 @@ Item {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 height: Math.max(2, Commons.Style.space(2))
-                color: tile.verdict
+                color: tile.modelData.test === "run" ? grid.accent : grid.urgent
               }
 
-              MouseArea {
-                id: area
-                anchors.fill: parent
-                enabled: grid.enabled && grid.interactive
-                hoverEnabled: grid.interactive
-                cursorShape: grid.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: grid.tapped(tile.modelData.core)
-              }
-              // The tier in words ("Zen 4c core"), whatever the grid's mode.
+              // The tier in words ("Zen 4c core").
               HoverHandler { id: tierHover }
               LazyTip {
                 shown: tierHover.hovered && tile.tier.tip !== ""

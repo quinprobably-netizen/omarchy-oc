@@ -101,8 +101,8 @@ function trialText(t, failedAt) {
   return String(failedAt || "failed %1").replace("%1", fmtCo(t.offset))
 }
 
-// Model.coreTiles output with the search on top, for a results-only
-// CoreGrid (showClock false, verdictLines 2): the big figure is the offset
+// Model.coreTiles output with the search on top, for a CoreGrid
+// (verdictLines 2): the big figure is the offset
 // under test or found, `test` "run" (the core under test), "pass" (done),
 // "fail" (failed) or null; `verdictText` the state word ("testing", "✓",
 // "✗", `words.waiting`); `verdictSub` what bounds it: a done core's
