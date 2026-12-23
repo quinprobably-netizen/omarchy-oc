@@ -1241,7 +1241,7 @@ impl Core {
             detail,
             peaks: self.test_peaks(kind, r, &st),
         };
-        let recorded = completed || !passed;
+        let recorded = completed || errors > 0;
         if recorded && let Some(t) = self.cfg.profile(&st.profile) {
             let rec: &mut Stability = self.cfg.stability_mut(&st.profile, &t);
             match kind {
@@ -1323,7 +1323,6 @@ impl Core {
         // "passed" and sets "interrupted". Treat both as cut short.
         let interrupted = fin["interrupted"] == json!(true) || run.stopped() || message.as_deref() == Some("stopped before the end");
         let could_not_run = exit == 2;
-        let completed = !interrupted && !could_not_run;
         // Cut short with no errors: no verdict (record_test then skips it).
         let passed = errors == 0 && !could_not_run && (fin["passed"] == json!(true) || interrupted);
         let detail = message.unwrap_or_else(|| {
@@ -1337,7 +1336,7 @@ impl Core {
         });
         // `exit` and the per-core counts are for the Curve Optimizer search.
         // `mib`: the memory test's buffer, for its coverage.
-        let r = json!({"passed": passed, "errors": errors, "seconds": fin["t"], "detail": detail, "completed": completed,
+        let r = json!({"passed": passed, "errors": errors, "seconds": fin["t"], "detail": detail, "completed": !interrupted,
                        "exit": exit, "cores": fin["cores"], "mib": fin["mib"]});
         self.finish_test(&kind, r, interrupted);
     }

@@ -586,7 +586,7 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
             format!("{} GFLOPS, {} GB/s", f(&last["gflops"], 0), f(&last["vram_gbps"], 0))
         });
         let _ = try_call(json!({"cmd": "stress-end", "kind": "gpu", "passed": passed, "errors": errors,
-                                "seconds": last["t"].as_f64(), "detail": detail, "completed": !STOP.load(Ordering::Relaxed) && status != 2,
+                                "seconds": last["t"].as_f64(), "detail": detail, "completed": !STOP.load(Ordering::Relaxed),
                                 "load": load}));
     }
     (passed, errors)

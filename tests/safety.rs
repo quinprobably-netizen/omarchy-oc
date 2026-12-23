@@ -707,6 +707,27 @@ fn cli_stress_whose_process_runs_stays() {
     assert_eq!(c.status(1)["stress"]["kind"], json!("cpu"));
 }
 
+#[test]
+fn a_cli_test_stopped_early_keeps_the_last_verdict() {
+    let f = Fake::new("stress-stopped");
+    let mut c = f.core();
+    let mut run = |kind: &str, passed: bool, errors: u32, completed: bool| {
+        call(&mut c, json!({"cmd": "stress-begin", "kind": kind})).unwrap();
+        let end = json!({"cmd": "stress-end", "kind": kind, "passed": passed, "errors": errors, "seconds": 9.0, "completed": completed});
+        let recorded = call(&mut c, end).unwrap()["recorded"].clone();
+        (recorded, profile_status(&c, "stock")[format!("{kind}_test")]["passed"].clone())
+    };
+    for kind in ["cpu", "mem", "gpu"] {
+        assert_eq!(run(kind, true, 0, true), (json!(true), json!(true)), "{kind}");
+        // Stopped with Ctrl-C: the CPU and memory testers say "not passed".
+        assert_eq!(run(kind, false, 0, false), (json!(false), json!(true)), "{kind}: neither a pass nor a failure");
+        // Errors before the stop are a verdict, and so is a tester that died.
+        assert_eq!(run(kind, false, 3, false), (json!(true), json!(false)), "{kind}");
+        assert_eq!(run(kind, true, 0, true), (json!(true), json!(true)), "{kind}");
+        assert_eq!(run(kind, false, 0, true), (json!(true), json!(false)), "{kind}");
+    }
+}
+
 // ---- read-only status additions: trip log, test peaks, throttle latch, session peaks ----
 
 const GPU_DEV: &str = "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0";
