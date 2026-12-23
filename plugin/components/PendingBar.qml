@@ -34,8 +34,6 @@ Column {
   readonly property var fraction: Model.pendingFraction(root.status)
   readonly property bool confirming: !!(info && info.confirm)
   readonly property string sentence: Model.pendingLine(info, false, root.strings.t)
-  readonly property alias keepButton: keepAction
-  readonly property alias revertButton: revertAction
 
   visible: shown
   spacing: Commons.Style.spacing.xs

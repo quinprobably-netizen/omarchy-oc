@@ -23,7 +23,6 @@ Item {
   readonly property int columns: cell > 0
     ? Math.max(0, Math.floor((width - label.implicitWidth - readout.implicitWidth - 2 * gap) / cell)) : 0
   readonly property var view: Model.dynoTrace(root.status, columns)
-  readonly property alias traceItem: trace
 
   visible: view.head !== ""
   implicitHeight: visible ? Math.max(label.implicitHeight, trace.implicitHeight) : 0

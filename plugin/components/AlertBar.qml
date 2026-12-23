@@ -19,7 +19,6 @@ Column {
 
   readonly property string text: root.alert
   readonly property bool shown: text !== ""
-  readonly property alias clearButton: clearAction
 
   visible: shown
   spacing: Commons.Style.spacing.xs

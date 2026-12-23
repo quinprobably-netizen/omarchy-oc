@@ -47,7 +47,7 @@ import "components"
 //
 // What pages read here (besides status and the edit plumbing):
 //   type     sansFamily, fontFamily (both the bar's mono), typeTitle /
-//            typeBody / typeSmall / typeHero (the shell's sizes)
+//            typeBody / typeSmall (the shell's sizes)
 //   colour   the Phosphor roles (lib/qathode Phos) under the names pages
 //            already use: fg (ink), dim (inkDim), accent (phosphor),
 //            urgent (fault), attention (warn), dataColor, lineColor
@@ -121,7 +121,6 @@ Ui.Panel {
   readonly property var inflightChanges: Client.inflightChanges
   readonly property var appliedChanges: Client.appliedChanges
   readonly property string error: Client.error
-  readonly property var lastReport: Client.lastReport
   readonly property var keyErrors: Client.keyErrors
 
   // A page's text field has the keyboard (the Rules page's Find field):
@@ -143,7 +142,6 @@ Ui.Panel {
   readonly property int typeTitle: Commons.Style.font.subtitle
   readonly property int typeBody: Commons.Style.font.body
   readonly property int typeSmall: Commons.Style.font.bodySmall
-  readonly property int typeHero: Commons.Style.font.subtitle
 
   readonly property color restFill: "transparent"
   readonly property color hoverFill: Phos.mix(Phos.surface, Phos.ink, 0.07)
@@ -157,7 +155,6 @@ Ui.Panel {
 
   // Data marks: ink mixed toward the ground, opaque.
   readonly property color dataColor: Phos.mix(Phos.ground, Phos.ink, 0.55)
-  readonly property color stockColor: Phos.mix(Phos.ground, Phos.ink, 0.7)
   readonly property color okColor: Phos.ok
 
   // An error stays in the result line under the bars until the next
@@ -171,9 +168,7 @@ Ui.Panel {
   readonly property string toastText: error !== "" ? "" : Model.daemonMessage(status, recentMessage)
   function dropToast() { recentMessage = "" }
 
-  function requestDone(ok, r, sent) { Client.requestDone(ok, r, sent) }
   function liveEdit(key, value) { return Client.liveEdit(key, value) }
-  function flushLive() { Client.flushLive() }
 
   onStatusChanged: {
     if (!status) return
@@ -188,7 +183,6 @@ Ui.Panel {
   function edit(key, value) { return Client.edit(key, value) }
   function applyStaged() { Client.applyStaged() }
   function discardStaged() { Client.discardStaged() }
-  function wholeDone(ok, r) { Client.wholeDone(ok, r) }
   function keep() { Client.keep() }
   function revert() { Client.revert() }
   function clearAlert() { Client.clearAlert() }

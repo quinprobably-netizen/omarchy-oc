@@ -21,11 +21,8 @@ import "../lib/tokens.js" as Tokens
 //                title never moves. It follows root.backText (Panel.qml sets
 //                it while a sub-page is shown), so a page needs no wiring;
 //                set it to override.
-//   back()       the link was clicked (or activated from the keyboard):
-//                this calls root.back()
-//   backItem     the link as a focusable (keyActivate), for a page that
-//                lists it in its `focusables`; Esc on a sub-page also goes
-//                back (Panel.escapeKey), so listing it is optional
+//   back()       the link was clicked: this calls root.back(), as Esc
+//                does (Panel.escapeKey)
 //   (default)    extra items on the right, before the figure (a switch, a
 //                verdict line), top-aligned with it
 // The figure's first line sits on the title's baseline on every page; the
@@ -44,7 +41,6 @@ Item {
   property string valueLabel: ""
   property bool valueUrgent: false
   property string backText: root && root.backText !== undefined ? String(root.backText) : ""
-  readonly property alias backItem: backLink
   default property alias extra: rightRow.data
 
   signal back()
@@ -94,7 +90,6 @@ Item {
         visible: head.backText !== ""
         width: visible ? backLabel.implicitWidth : 0
         height: backLabel.implicitHeight
-        function keyActivate() { head.back() }
         Text {
           id: backLabel
           textFormat: Text.PlainText

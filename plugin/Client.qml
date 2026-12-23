@@ -49,7 +49,6 @@ QtObject {
   // them: the pages keep showing these, not the ones from before it.
   property var appliedChanges: ({})
   property string error: ""
-  property var lastReport: null
   // Per-row failures ("not applied" on a CPU row), keyed like edit keys
   // (Model.rowErrors / Model.mergeKeyErrors).
   property var keyErrors: ({})
@@ -155,10 +154,7 @@ QtObject {
   function requestDone(ok, r, sent) {
     error = Model.requestError(ok, r)
     if (!ok || !r || typeof r !== "object") return
-    if (r.report !== undefined) {
-      lastReport = r.report
-      keyErrors = Model.mergeKeyErrors(keyErrors, r.report, sent === undefined ? null : sent)
-    }
+    if (r.report !== undefined) keyErrors = Model.mergeKeyErrors(keyErrors, r.report, sent === undefined ? null : sent)
     // The last status is up to a second old, and the next click goes by it:
     // a rule by its place in the list, the boot picker by what differs. So
     // what a reply says of these goes in at once.

@@ -8,8 +8,8 @@ import qs.Commons as Commons
 // Apply · holds until reboot", small, faint; accent while `hintHot`: a
 // change in it waits for Apply; "" on a live section: nothing said), and
 // optional items right after the name (a disclosure, the default
-// children). `info` is the section's help, a tooltip on the name.
-// `hairline` draws the line between sections above it.
+// children). `info` is the section's help, a tooltip on the name. The
+// line between sections is drawn above it.
 Item {
   id: sec
 
@@ -19,12 +19,11 @@ Item {
   property var hintParts: []
   property bool hintHot: false
   property string info: ""
-  property bool hairline: true
   default property alias extra: extraRow.data
   readonly property Item hintItem: hintParts.length > 0 ? hintSegments : hintText
 
   width: parent ? parent.width : 0
-  readonly property real lineGap: hairline ? Commons.Style.space(11) : 0
+  readonly property real lineGap: Commons.Style.space(11)
   readonly property real headHeight: Commons.Style.space(22)
   // The hint sits at the right of the title row while it fits beside the
   // title and the extras; else it takes its own line under them, whole
@@ -34,7 +33,6 @@ Item {
   implicitHeight: lineGap + headHeight + (hintItem.visible && !hintBeside ? hintItem.implicitHeight : 0)
 
   Rectangle {
-    visible: sec.hairline
     y: Math.floor(sec.lineGap / 2)
     width: parent.width
     height: 1
