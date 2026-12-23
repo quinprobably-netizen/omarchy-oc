@@ -31,6 +31,22 @@ fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 #[test]
+fn a_boot_profile_picked_during_a_keep_window_survives_the_revert() {
+    let f = Fake::new("base-window");
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    assert_eq!(call(&mut c, json!({"cmd": "apply", "profile": "max"})).unwrap()["pending"], json!(true));
+    call(&mut c, json!({"cmd": "base", "profile": "performance"})).unwrap();
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!((c.active.as_str(), c.cfg.base.as_str()), ("balanced", "performance"));
+    // The profile on trial goes with the revert, picked or not.
+    call(&mut c, json!({"cmd": "apply", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "base", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!((c.active.as_str(), c.cfg.base.as_str()), ("balanced", "performance"));
+}
+
+#[test]
 fn base_sets_boot_profile_without_applying() {
     let f = Fake::new("base-noapply");
     let mut c = f.core();

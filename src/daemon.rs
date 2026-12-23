@@ -726,6 +726,10 @@ impl Core {
         let t = self.cfg.profile(name).ok_or_else(|| format!("no profile named \"{name}\""))?;
         let boot_ready = !self.risky(&t) || self.cfg.stable(name, &t).is_some_and(|s| s.confirmed);
         self.cfg.base = name.to_string();
+        // Revert undoes the profile on trial, not this choice.
+        if let Some(p) = self.pending.as_mut().filter(|p| p.profile != name) {
+            p.previous_base = name.to_string();
+        }
         self.save_cfg();
         self.message = if boot_ready {
             format!("Boot profile: \"{name}\"")
