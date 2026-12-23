@@ -1598,6 +1598,19 @@ fn deleting_the_last_rule_ends_it() {
 }
 
 #[test]
+fn a_revert_goes_back_under_the_rule() {
+    let (f, mut c) = with_max_kept("rule-revert", "mine");
+    on_a_rule(&f, &mut c, "performance");
+    // An overclock tried by hand while the program runs; it ends meanwhile.
+    apply(&mut c, "wild");
+    std::fs::remove_dir_all(f.root.join("proc/700")).unwrap();
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!(c.active, "performance");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "mine", "the program is gone, and so is its rule's profile");
+}
+
+#[test]
 fn automation_cannot_be_switched_off_under_a_running_test() {
     let f = Fake::new("auto-off-test");
     let mut c = f.core();

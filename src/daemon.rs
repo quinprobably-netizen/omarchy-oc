@@ -91,6 +91,9 @@ struct Pending {
     /// it back (the `base` request sets the boot profile apart from the
     /// active one, so it is not always `previous`).
     previous_base: String,
+    /// The rule's profile, when a rule had put `previous` on: a revert goes
+    /// back under that rule, so that it still ends with its program.
+    previous_auto: Option<String>,
     deadline: f64,
     /// The profile's limits that Revert cannot put back (`needs_reboot`
     /// names).
@@ -619,9 +622,9 @@ impl Core {
             ));
         }
         // The safe profile to go back to is the last one that was not pending.
-        let (previous, previous_base, previous_tune) = match &self.pending {
-            Some(p) => (p.previous.clone(), p.previous_base.clone(), p.previous_tune.clone()),
-            None => (self.active.clone(), self.cfg.base.clone(), self.running.clone()),
+        let (previous, previous_base, previous_tune, previous_auto) = match &self.pending {
+            Some(p) => (p.previous.clone(), p.previous_base.clone(), p.previous_tune.clone(), p.previous_auto.clone()),
+            None => (self.active.clone(), self.cfg.base.clone(), self.running.clone(), self.auto_profile.clone()),
         };
         if risky {
             self.set_dirty(name);
@@ -671,7 +674,7 @@ impl Core {
             self.auto_blocked = None;
         }
         let deadline = now() + self.cfg.confirm_seconds as f64;
-        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, deadline, stays }));
+        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, deadline, stays }));
         self.clear_dirty();
         self.save_cfg();
         self.write_running();
@@ -736,6 +739,7 @@ impl Core {
         }
         let r = self.apply_profile(&p.previous, Origin::Revert);
         self.cfg.base = if self.cfg.profile_exists(&p.previous_base) { p.previous_base } else { p.previous.clone() };
+        self.auto_profile = p.previous_auto.filter(|_| !self.base_is_risky());
         self.save_cfg();
         self.message = format!("Reverted to \"{}\" ({why})", p.previous);
         let held = self.hold(&p.stays);
@@ -960,8 +964,7 @@ impl Core {
         }
         // The last rule deleted with its profile on: back to the base, but
         // not to an overclock for that.
-        let over = self.auto_profile.is_some() && !self.cfg.profile(&self.cfg.base).is_some_and(|t| self.risky(&t));
-        if self.cfg.rules.is_empty() && !over {
+        if self.cfg.rules.is_empty() && (self.auto_profile.is_none() || self.base_is_risky()) {
             return;
         }
         let procs = processes(&self.sys, self.cfg.rules.iter().any(|r| r.matcher == "gamemode"));
@@ -986,6 +989,10 @@ impl Core {
             }
         }
         self.auto_profile = want;
+    }
+
+    fn base_is_risky(&self) -> bool {
+        self.cfg.profile(&self.cfg.base).is_some_and(|t| self.risky(&t))
     }
 
     /// Off a rule's profile: to the base, or to stock when the base may not
