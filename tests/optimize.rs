@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 
 /// A tester that takes its verdict from the first line of `$OUT/plan`
 /// (and drops it): `pass`, `fail` (errors blamed on core 1), `wait` (runs
-/// until SIGINT), anything else exits 2 without a done line (could not
-/// run). Each call's arguments are appended to `$OUT/calls`.
+/// until SIGINT), `cut` (someone else stops it), anything else exits 2
+/// without a done line (could not run). Each call's arguments are appended
+/// to `$OUT/calls`.
 ///
 /// The trap comes first: bash drops a SIGINT that lands while it waits for
 /// a foreground child (the `head`) which itself carries on.
@@ -34,6 +35,7 @@ wait)
   echo '{"t":0,"phase":"core 0","blocks":1,"errors":0}'
   sleep 30 >/dev/null 2>&1 & SLP=$!
   wait $SLP ;;
+cut) kill -TERM $$ ;;
 *) exit 2 ;;
 esac
 "#;
@@ -365,6 +367,27 @@ fn tester_that_cannot_run_pauses_and_restores() {
     let st = tick_until(&mut c, "the pause", |st| st["optimize"]["state"] == json!("paused") && st["active"] == json!("balanced"));
     assert!(st["optimize"]["cores"][0]["trials"].as_array().unwrap().is_empty(), "{}", st["optimize"]);
     assert!(st["optimize"]["message"].as_str().unwrap().contains("could not run"), "{}", st["optimize"]);
+}
+
+#[test]
+fn a_step_cut_short_from_outside_is_no_pass() {
+    let (f, mut c, _) = setup("opt-cut");
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    // Something else (a kill, an out-of-memory guard) ends the −5 step.
+    plan(&f, &["pass", "cut", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    let st = tick_until(&mut c, "its end", |st| st["optimize"]["current"]["offset"] != json!(-5) && st["active"] == json!("balanced") || st["optimize"]["current"]["offset"] == json!(-10));
+    let o = &st["optimize"];
+    assert_eq!(trials(o, 0), [(0, true)], "a few seconds at −5 prove nothing: {o}");
+    assert_eq!(o["state"], json!("paused"), "{o}");
+    assert_eq!(o["message"], json!("the tester was cut short (stopped before the end)"));
+    // Resumed: −5 again, not −10.
+    call(&mut c, json!({"cmd": "optimize-resume"})).unwrap();
+    let st = tick_until(&mut c, "the retry", |st| !st["optimize"]["current"].is_null());
+    assert_eq!(st["optimize"]["current"]["offset"], json!(-5));
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    tick_until(&mut c, "the stop", |st| st["stress"].is_null());
 }
 
 #[test]

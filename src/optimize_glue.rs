@@ -202,16 +202,21 @@ impl Core {
 
     /// The step's verdict, from `finish_test`: `r` is the test's own
     /// outcome, `rec` what `record_test` made of it (with kernel-reported
-    /// hardware errors). A tester that could not run pauses the job; it
-    /// says nothing about the offset.
+    /// hardware errors). A tester that could not run, or that something
+    /// else stopped before its time, pauses the job; it says nothing about
+    /// the offset.
     pub(super) fn opt_verdict(&mut self, r: &Value, rec: Option<&Value>) {
         if !self.opt.as_ref().is_some_and(|j| j.current.is_some()) {
             return;
         }
         let res = rec.map(|v| &v["result"]);
+        let detail = r["detail"].as_str().unwrap_or("");
         if r["exit"].as_i64() == Some(2) {
-            let why = format!("the tester could not run ({})", r["detail"].as_str().unwrap_or(""));
-            self.opt_pause(&why, true);
+            self.opt_pause(&format!("the tester could not run ({detail})"), true);
+            return;
+        }
+        if rec.is_some_and(|v| v["recorded"] == json!(false)) {
+            self.opt_pause(&format!("the tester was cut short ({detail})"), true);
             return;
         }
         let pick = |k: &str| res.map(|x| &x[k]).filter(|v| !v.is_null()).unwrap_or(&r[k]);
