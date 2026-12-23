@@ -531,6 +531,143 @@ Item {
       mon1.close()
     }
 
+    // Running `activeProfile`: the built-in "eco", or one of its `copies`.
+    function forkStatus(activeProfile, copies) {
+      return {
+        event: "status",
+        active: activeProfile,
+        confirm_seconds: 20,
+        caps: { smu: true, pm_table: true },
+        cpu: { mhz_avg: 4563, temp: 71, package_w: 65 },
+        gpu: { name: "Arc A580", stock_power_w: 150, reading: { act_mhz: 2400, temp: 52, power_w: 40 } },
+        profiles: [{ name: "eco", builtin: true, tune: {} }]
+          .concat((copies || []).map(function(n) { return { name: n, tune: { cpu: { boost: false } } } }))
+      }
+    }
+    function connectOnEco(copies) {
+      resetOffline()
+      Oc.Client.connect()
+      Oc.Client.socket.deliver(forkStatus("eco", copies))
+      Oc.Client.socket.clearWritten()
+    }
+    // The daemon's reply to an edit, naming the profile it went into.
+    function editReply(msg, profile) {
+      Oc.Client.socket.deliver({ id: msg.id, ok: true, result: { profile: profile, report: { changed: [], errors: [], notes: [] } } })
+    }
+
+    // An edit of a built-in makes a copy, which the next status shows
+    // running up to a second later. A change made in that second goes into
+    // the copy: sent to the built-in it would make a second copy, without
+    // the first change, and run that one.
+    function test_14_a_quick_second_change_goes_into_the_first_ones_copy() {
+      connectOnEco()
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.flushLive()
+      var msgs = sentMessages()
+      compare(msgs.length, 1)
+      compare(msgs[0].profile, "eco")
+      editReply(msgs[0], "custom")
+
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.flushLive()
+      msgs = sentMessages()
+      compare(msgs.length, 2)
+      compare(msgs[1].profile, "custom")
+      editReply(msgs[1], "custom")
+
+      // The same for a staged change and its Apply.
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.applyStaged()
+      msgs = sentMessages()
+      compare(msgs.length, 3)
+      compare(msgs[2].profile, "custom")
+      compare(msgs[2].apply, true)
+
+      // Back on the built-in, an edit of it is a new copy again.
+      editReply(msgs[2], "custom")
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom"]))
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom"]))
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.flushLive()
+      compare(sentMessages()[3].profile, "eco")
+      Oc.Client.discardStaged()
+    }
+
+    // Until the reply is in, nobody knows the copy's name: what is changed
+    // meanwhile waits for it.
+    function test_15_changes_wait_for_the_reply_that_names_the_copy() {
+      connectOnEco()
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.flushLive()
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.flushLive()
+      Oc.Client.applyStaged()
+      var msgs = sentMessages()
+      compare(msgs.length, 1, "nothing goes to the built-in while its copy is being made")
+
+      editReply(msgs[0], "custom")
+      msgs = sentMessages()
+      compare(msgs.length, 2)
+      compare(msgs[1].profile, "custom")
+      compare(msgs[1].apply, true)
+      compare(msgs[1].changes["smu.fast_w"], 90)
+      editReply(msgs[1], "custom")
+      tryVerify(function() { return sentMessages().length === 3 }, 2000, "the live change goes out with its timer")
+      msgs = sentMessages()
+      compare(msgs[2].profile, "custom")
+      compare(msgs[2].changes["cpu.boost"], false)
+      editReply(msgs[2], "custom")
+      compare(sentMessages().length, 3, "each change went out once")
+
+      // Staging more takes the press back: it was for what was staged then.
+      connectOnEco()
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.flushLive()
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.applyStaged()
+      Oc.Client.stageEdit("smu.fast_w", 120)
+      editReply(sentMessages()[0], "custom")
+      compare(sentMessages().length, 1)
+      compare(Oc.Client.staged.changes["smu.fast_w"], 120)
+      Oc.Client.discardStaged()
+
+      // A connection lost meanwhile drops what waited.
+      connectOnEco()
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.flushLive()
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.applyStaged()
+      Oc.Client.disconnect()
+      Oc.Client.socket.clearWritten()
+      Oc.Client.connect()
+      Oc.Client.socket.deliver(forkStatus("eco"))
+      msgs = sentMessages()
+      compare(msgs.length, 1)
+      compare(msgs[0].cmd, "subscribe")
+      Oc.Client.discardStaged()
+    }
+
+    // OC-6: opening a copy the owner already has is a switch, not a fork:
+    // the changes staged on the built-in stay aimed at it.
+    function test_16_opening_an_older_copy_leaves_the_stage_where_it_was_made() {
+      connectOnEco(["custom", "custom-2"])
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.socket.deliver(forkStatus("custom-2", ["custom", "custom-2"]))
+      compare(Oc.Client.staged.profile, "eco")
+      Oc.Client.discardStaged()
+
+      // A live edit that makes a copy takes the stage along.
+      connectOnEco(["custom"])
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.flushLive()
+      editReply(sentMessages()[0], "custom-2")
+      Oc.Client.socket.deliver(forkStatus("custom-2", ["custom", "custom-2"]))
+      compare(Oc.Client.staged.profile, "custom-2")
+      Oc.Client.discardStaged()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

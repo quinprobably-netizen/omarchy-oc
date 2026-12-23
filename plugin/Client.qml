@@ -28,6 +28,13 @@ QtObject {
 
   readonly property bool alive: connected && status !== null
   readonly property string active: Model.activeProfile(status)
+  // Where an edit goes: the running profile. An edit of a built-in makes a
+  // copy of it, which runs from then on; the reply names the copy (`fork`,
+  // {from, to}) up to a second before the next status shows it running. In
+  // that second an edit goes to the copy too: sent to the built-in again it
+  // would make another copy, without the first change.
+  readonly property string target: fork && fork.from === active ? fork.to : active
+  property var fork: null
   readonly property var stockGpuW: status && status.gpu ? status.gpu.stock_power_w : null
 
   // ---- shared edit plumbing (safe keys live, risky keys staged) ------------
@@ -52,6 +59,7 @@ QtObject {
       client.lastEvent = msg
       if (msg.event === "status") {
         client.status = msg
+        client.fork = null
         client.inflightChanges = Model.settleInflight(client.inflightChanges, msg)
       }
       client.event(msg)
@@ -68,7 +76,33 @@ QtObject {
   // cb(ok, resultOrError). When disconnected, fails immediately through cb
   // with Model.DISCONNECTED instead of queueing across reconnects.
   function request(cmd, args, cb) {
-    return router.request(cmd, args, cb)
+    if (cmd !== "edit") return router.request(cmd, args, cb)
+    editsOut++
+    return router.request(cmd, args, function(ok, r) {
+      client.editsOut--
+      var held = client.applyHeld
+      if (ok && r && r.profile && r.profile !== args.profile) client.forked(args.profile, r.profile)
+      if (cb) cb(ok, r)
+      if (client.editsOut > 0) return
+      if (held) client.applyStaged()
+      if (!client.liveTimer.running) client.flushLive()
+    })
+  }
+
+  // Edits without a reply yet. The next live edit and Apply wait for it: it
+  // may name the copy they belong in.
+  property int editsOut: 0
+  // Apply was pressed while one was out. Any change of the staged set since
+  // takes the press back: it was for what was staged then.
+  property bool applyHeld: false
+  onStagedChanged: applyHeld = false
+
+  // The staged set moves with the profile it was made on (OC-6): only our
+  // own edit making a copy moves it (R22, Model.followFork), never the
+  // owner or a rule opening another profile.
+  function forked(from, to) {
+    fork = { from: from, to: to }
+    staged = Model.followFork(staged, from, to, status)
   }
 
   function send(line) {
@@ -94,6 +128,8 @@ QtObject {
     liveChanges = {}
     inflightChanges = {}
     status = null
+    fork = null
+    applyHeld = false
     router.onDisconnected()
   }
 
@@ -146,7 +182,8 @@ QtObject {
       liveChanges = {}
       return
     }
-    var t = Model.takeLive(liveChanges, Model.activeProfile(status))
+    if (editsOut > 0) return
+    var t = Model.takeLive(liveChanges, target)
     liveChanges = t.keep
     if (t.send === null) return
     var sent = t.send
@@ -169,19 +206,9 @@ QtObject {
     flushLive()
   }
 
-  // The staged set stays on the profile its edits were made on (OC-6); a
-  // live edit that forks a built-in into custom carries it to the fork
-  // (R22, Model.followFork). Offline ("") keeps the old target.
-  property string lastActive: ""
-  onActiveChanged: {
-    if (active === "") return
-    staged = Model.followFork(staged, lastActive, active, status)
-    lastActive = active
-  }
-
   // Risky keys wait in `staged` until applyStaged() sends them with apply:true.
   function stageEdit(key, value) {
-    staged = Model.stage(staged, active, key, value)
+    staged = Model.stage(staged, target, key, value)
   }
 
   // A key that goes live instead (Curve Optimizer back to 0, a clear) must
@@ -208,7 +235,8 @@ QtObject {
   // edits made while Apply was in flight are never silently dropped.
   function applyStaged() {
     if (Model.stagedCount(staged) === 0) return
-    var req = Model.applyRequest(staged, active)
+    if (editsOut > 0) { applyHeld = true; return }
+    var req = Model.applyRequest(staged, target)
     var submitted = {}
     for (var k in req.changes) submitted[k] = req.changes[k]
     var keys = Object.keys(submitted)

@@ -105,15 +105,13 @@ Column {
   readonly property string stopText: Fans.stopText(fst, tab)
   readonly property string followsText: Fans.followsText(fst, tab)
   // ---- the curves in the profile system ----
-  // Where an edit goes: the active profile, or the copy the daemon's reply
-  // named after a fork (`forkedTo`) until the status catches up, so a
-  // second edit in that second lands in the copy instead of forking again.
-  property string forkedTo: ""
   // The fan edits sent and not yet in the status ({profile, changes}): the
   // tabs and caption show them at once (Fans.overlayFans).
   property var pendingFans: null
   readonly property string activeName: root.active
-  readonly property string editProfile: forkedTo !== "" ? forkedTo : activeName
+  // Where an edit goes (Client.target): the active profile, or the copy an
+  // edit of it just made.
+  readonly property string editProfile: root.client.target
   readonly property var editEntry: Model.profileEntry(st, editProfile) || Model.profileEntry(st, activeName)
   readonly property var editTune: Fans.overlayFans(editEntry ? editEntry.tune : null,
     pendingFans && pendingFans.profile === editProfile ? pendingFans.changes : null)
@@ -132,10 +130,7 @@ Column {
     return { fork: !!e.builtin, active: CpuLib.profileName(e.name, !!e.builtin, Model.profileLabel),
       target: CpuLib.editTarget(st, editProfile, Model.profileLabel) }
   }
-  onActiveNameChanged: {
-    forkedTo = ""
-    if (pendingFans && pendingFans.profile !== activeName) pendingFans = null
-  }
+  onActiveNameChanged: if (pendingFans && pendingFans.profile !== activeName) pendingFans = null
   onStChanged: {
     if (!pendingFans) return
     var e = Model.profileEntry(st, pendingFans.profile)
@@ -256,9 +251,7 @@ Column {
         if (!page) return
         page.busy = false
         page.editSeq++
-        // The copy a built-in forked into takes the next edits.
         if (ok && r && r.profile) {
-          if (String(r.profile) !== page.activeName) page.forkedTo = String(r.profile)
           if (page.pendingFans) page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
         } else {
           page.pendingFans = null

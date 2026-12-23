@@ -2259,7 +2259,8 @@ function nextFavourite(csv, active) {
   return names[(i + 1) % names.length]
 }
 
-// The profile a live edit goes to: the active one in a fresh status.
+// The profile a fresh status names as running, "" without one (where an
+// edit goes is Client.target).
 function activeProfile(st) {
   return st && st.active ? String(st.active) : ""
 }
