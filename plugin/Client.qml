@@ -150,10 +150,14 @@ QtObject {
   // `sent`: the keys the request carried (null: a whole profile).
   function requestDone(ok, r, sent) {
     error = Model.requestError(ok, r)
-    if (ok && r && typeof r === "object" && r.report !== undefined) {
+    if (!ok || !r || typeof r !== "object") return
+    if (r.report !== undefined) {
       lastReport = r.report
       keyErrors = Model.mergeKeyErrors(keyErrors, r.report, sent === undefined ? null : sent)
     }
+    // The rules go by their place in the list. The one in the last status
+    // is up to a second old: the next click would hit another rule.
+    if (status && Array.isArray(r.rules)) status = Object.assign({}, status, { rules: r.rules })
   }
 
   // Whole-profile requests: their report replaces the per-row failures.

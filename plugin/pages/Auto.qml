@@ -216,14 +216,19 @@ Column {
     adding = false
   }
 
+  // One change of the rules at a time: the next goes by the list its reply
+  // brings (Client.requestDone).
   property bool ruleBusy: false
-  function addRule(matcher) {
+  function ruleRequest(cmd, args, done) {
     if (ruleBusy) return
     ruleBusy = true
-    request("rule-add", { matcher: String(matcher), profile: addProfile }, function(ok) {
+    request(cmd, args, function(ok) {
       page.ruleBusy = false
-      if (ok) page.closeAdd()
+      if (ok && done) done()
     })
+  }
+  function addRule(matcher) {
+    ruleRequest("rule-add", { matcher: String(matcher), profile: addProfile }, closeAdd)
   }
 
   // ---- the picker's filter field ----
@@ -821,7 +826,7 @@ Column {
         var r = page.rules[keyAt]
         if (r && page.pickingIndex === r.index) {
           var p = Focus.optionStep(Focus.optionValues(page.profiles), r.profile, dx)
-          if (p !== null) page.request("rule-set", { index: r.index, profile: p })
+          if (p !== null) page.ruleRequest("rule-set", { index: r.index, profile: p })
           return
         }
         keyIndex = Focus.moveIndex(keyIndex, count, dx)
@@ -853,8 +858,8 @@ Column {
         fontFamily: page.sans; fontSize: page.root.typeBody; glyphFamily: page.fontFamily
         picking: page.pickingIndex === modelData.index
         onToggled: page.togglePick(modelData.index)
-        onPicked: function(p) { page.pickingIndex = -1; page.request("rule-set", { index: modelData.index, profile: p }) }
-        onRemoved: page.request("rule-del", { index: modelData.index })
+        onPicked: function(p) { page.pickingIndex = -1; page.ruleRequest("rule-set", { index: modelData.index, profile: p }) }
+        onRemoved: page.ruleRequest("rule-del", { index: modelData.index })
       }
     }
 

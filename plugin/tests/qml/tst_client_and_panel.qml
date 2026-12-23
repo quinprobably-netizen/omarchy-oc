@@ -1013,6 +1013,68 @@ Item {
       mon1.close()
     }
 
+    // The Safety page open on `rules` ([{ matcher, profile }], changed in
+    // place), and the daemon's side of them: `answer()` carries out what the
+    // page asked since the last call and replies with the new list.
+    function openRules(rules) {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom", "quiet"])
+      s.rules = rules.slice()
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("safety", { section: "automation" })
+      Oc.Client.socket.clearWritten()
+      var answered = 0
+      return function() {
+        var sent = sentMessages()
+        while (answered < sent.length) {
+          var m = sent[answered++]
+          if (m.cmd === "rule-del") rules.splice(m.index, 1)
+          else if (m.cmd === "rule-set") rules[m.index] = { matcher: rules[m.index].matcher, profile: m.profile }
+          else continue
+          Oc.Client.socket.deliver({ id: m.id, ok: true, result: { rules: rules.slice() } })
+        }
+      }
+    }
+
+    // The rules go by their place in the list, and the page showed the old
+    // list until the next status, up to a second: a second click on ✕ in
+    // that time removed another rule.
+    function test_27_a_second_click_never_removes_another_rule() {
+      var rules = ["a", "b", "c", "d"].map(function(n) { return { matcher: "process:" + n, profile: "custom" } })
+      var left = function() { return rules.map(function(r) { return r.matcher.substring(8) }).join(" ") }
+      var answer = openRules(rules)
+      var page = mon1.currentPage
+      var rowOf = function(name) { return findItem(page, function(i) { return i.pillX !== undefined && i.label === name }) }
+      var cross = function(name) {
+        waitForPolish(stage.Window.window)
+        return rowOf(name).mapToItem(page, rowOf(name).width - 8, 16)
+      }
+      wait(300)
+
+      var at = cross("a")
+      mouseClick(page, at.x, at.y)
+      mouseClick(page, at.x, at.y)
+      answer()
+      compare(left(), "b c d", "two clicks before the reply")
+
+      at = cross("c")
+      mouseClick(page, at.x, at.y)
+      answer()
+      compare(left(), "b d", "another rule before the next status")
+
+      // The reply is quicker than a double click: the next rule is then
+      // where the first one was.
+      at = cross("b")
+      var column = rowOf("b").parent
+      var answerAtOnce = function() { answer(); column.forceLayout() }
+      Oc.Client.socket.writtenChanged.connect(answerAtOnce)
+      mouseDoubleClickSequence(page, at.x, at.y)
+      Oc.Client.socket.writtenChanged.disconnect(answerAtOnce)
+      compare(left(), "d", "a double click")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

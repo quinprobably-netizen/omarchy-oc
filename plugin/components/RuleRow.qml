@@ -190,6 +190,9 @@ Column {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: rule.removed()
+        // A double click is one press on this rule: its second click would
+        // remove the next one, which has moved up by then.
+        onDoubleClicked: {}
       }
       LazyTip {
         shown: rule.removeTooltip !== "" && removeArea.containsMouse
