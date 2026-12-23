@@ -955,7 +955,13 @@ impl Core {
     }
 
     fn auto_switch(&mut self) {
-        if !self.cfg.auto_switch || self.cfg.rules.is_empty() || self.pending.is_some() || self.stress.is_some() {
+        if !self.cfg.auto_switch || self.pending.is_some() || self.stress.is_some() {
+            return;
+        }
+        // The last rule deleted with its profile on: back to the base, but
+        // not to an overclock for that.
+        let over = self.auto_profile.is_some() && !self.cfg.profile(&self.cfg.base).is_some_and(|t| self.risky(&t));
+        if self.cfg.rules.is_empty() && !over {
             return;
         }
         let procs = processes(&self.sys, self.cfg.rules.iter().any(|r| r.matcher == "gamemode"));
@@ -974,13 +980,25 @@ impl Core {
                 }
             },
             None => {
-                let base = self.cfg.base.clone();
-                let _ = self.apply_profile(&base, Origin::Rule);
-                self.message = format!("Auto: back to \"{base}\"");
+                let back = self.leave_rule();
+                self.message = format!("Auto: back to {back}");
                 self.auto_blocked = None;
             }
         }
         self.auto_profile = want;
+    }
+
+    /// Off a rule's profile: to the base, or to stock when the base may not
+    /// apply by itself (deleted, never kept). Returns where it went.
+    fn leave_rule(&mut self) -> String {
+        let base = self.cfg.base.clone();
+        match self.apply_profile(&base, Origin::Rule) {
+            Ok(_) => format!("\"{base}\""),
+            Err(e) => {
+                let _ = self.apply_profile("stock", Origin::Rule);
+                format!("\"stock\" ({e})")
+            }
+        }
     }
 
     // ---- output ------------------------------------------------------------
@@ -1506,6 +1524,10 @@ impl Core {
                 self.cfg.profiles.remove(&p).ok_or_else(|| format!("no user profile named \"{p}\""))?;
                 self.cfg.stability.remove(&p);
                 self.cfg.rules.retain(|r| r.profile != p);
+                if self.cfg.base == p {
+                    // As `Config::load` would.
+                    self.cfg.base = "stock".into();
+                }
                 self.save_cfg();
                 Ok(json!({}))
             }
@@ -1526,8 +1548,7 @@ impl Core {
                 }
                 self.cfg.auto_switch = on;
                 if !on && self.auto_profile.take().is_some() {
-                    let base = self.cfg.base.clone();
-                    let _ = self.apply_profile(&base, Origin::Rule);
+                    self.leave_rule();
                 }
                 self.auto_blocked = None;
                 self.save_cfg();

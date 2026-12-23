@@ -1519,8 +1519,82 @@ fn on_a_rule(f: &Fake, c: &mut Core, profile: &str) {
     program(f, "blender");
     call(c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": profile})).unwrap();
     call(c, json!({"cmd": "auto", "enabled": true})).unwrap();
+    for _ in 0..30 {
+        c.tick();
+        if c.active == profile {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("the rule never put \"{profile}\" on: {}", c.status(1)["message"]);
+}
+
+/// The program ends, and the rules look again (every 2 s).
+fn program_ends(f: &Fake, c: &mut Core) {
+    std::fs::remove_dir_all(f.root.join("proc/700")).unwrap();
+    next_rule_check(c);
+}
+
+fn next_rule_check(c: &mut Core) {
+    std::thread::sleep(std::time::Duration::from_millis(2050));
     c.tick();
-    assert_eq!(c.active, profile, "the rule matches");
+}
+
+/// "max" kept, then `base` applied by hand.
+fn with_max_kept(name: &str, base: &str) -> (Fake, Core) {
+    let f = Fake::new(name);
+    let mut c = f.core();
+    apply(&mut c, "max");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    save(&mut c, "mine", json!({"gpu": {"power_w": 100.0}}));
+    save(&mut c, "wild", json!({"gpu": {"power_w": 250.0}}));
+    apply(&mut c, base);
+    (f, c)
+}
+
+#[test]
+fn a_rule_that_ends_goes_to_stock_when_the_base_was_deleted() {
+    let (f, mut c) = with_max_kept("rule-base-gone", "mine");
+    on_a_rule(&f, &mut c, "max");
+    assert_eq!(r(&f.root, GPU_PL), "190000000");
+    call(&mut c, json!({"cmd": "delete", "profile": "mine"})).unwrap();
+    program_ends(&f, &mut c);
+    assert_eq!(r(&f.root, GPU_PL), "150000000", "the overclock was on for the program only");
+    assert_eq!(c.active, "stock");
+    let st = c.status(1);
+    assert_eq!((&st["base"], &st["message"]), (&json!("stock"), &json!("Auto: back to \"stock\"")));
+}
+
+#[test]
+fn a_rule_that_ends_goes_to_stock_when_the_base_was_never_kept() {
+    let (f, mut c) = with_max_kept("rule-base-unkept", "balanced");
+    call(&mut c, json!({"cmd": "base", "profile": "wild"})).unwrap();
+    on_a_rule(&f, &mut c, "max");
+    program_ends(&f, &mut c);
+    assert_eq!(r(&f.root, GPU_PL), "150000000", "neither the rule's 190 W nor the unkept 250 W");
+    assert_eq!(c.active, "stock");
+    let message = c.status(1)["message"].as_str().unwrap().to_string();
+    assert!(message.starts_with("Auto: back to \"stock\" (\"wild\" has unconfirmed overclock settings"), "{message}");
+    // Switching automation off ends a rule the same way.
+    on_a_rule(&f, &mut c, "max");
+    call(&mut c, json!({"cmd": "auto", "enabled": false})).unwrap();
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"));
+}
+
+#[test]
+fn deleting_the_last_rule_ends_it() {
+    let (f, mut c) = with_max_kept("rule-last", "balanced");
+    on_a_rule(&f, &mut c, "max");
+    call(&mut c, json!({"cmd": "rule-del", "index": 0})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("balanced", "150000000"));
+    assert_eq!(c.status(1)["auto_profile"], Value::Null);
+    // It puts no overclock on, not even a kept one.
+    apply(&mut c, "max");
+    on_a_rule(&f, &mut c, "balanced");
+    call(&mut c, json!({"cmd": "rule-del", "index": 0})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "balanced");
 }
 
 #[test]
