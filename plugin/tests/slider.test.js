@@ -37,34 +37,29 @@ const live = {
   }]
 }
 
-const words = {
-  held: "held until reboot", heldUnknown: "unknown", heldOwn: "until reboot", stock: "stock",
-  spec: "%1 spec", boot: "%1 stock", driverMaxTip: "%1 MHz is the driver's maximum; AMD rates %2",
-  driverDefault: "driver default", now: "%1 now", specTip: "%1 is AMD's published figure"
-}
+const words = { held: "held until reboot", heldOwn: "until reboot", stock: "stock", spec: "spec", was: "(%1 %2)" }
 
-// The rows of the live CPU page, each as {readout, note} plus what the
-// slider gets for its reset link.
+// The rows of the live CPU page: the readout's tail, plus what the slider
+// gets for its reset link.
 function cpuRows(st, stagedChanges) {
   const tune = M.profileEntry(st, st.active).tune
   const rows = []
   for (const which of ["max", "max_dense", "min"]) {
     const view = M.cpuClockView(st, which, tune, null, null, stagedChanges)
-    rows.push({ name: which, lines: M.clockReadout(view, words), view: view })
+    rows.push({ name: which, tail: M.rowReadout(view, "MHz", words).tail, view: view })
   }
   for (const [stem, key, unit] of [["fast", "smu.fast_w", " W"], ["slow", "smu.slow_w", " W"],
     ["tctl", "smu.tctl_c", " °C"], ["tdc", "smu.tdc_a", " A"], ["edc", "smu.edc_a", " A"]]) {
     const view = M.limitView(st, stem, key, tune, stagedChanges)
-    rows.push({ name: stem, lines: M.limitReadout(view, unit, words), view: view })
+    rows.push({ name: stem, tail: M.rowReadout(view, unit, words).tail, view: view })
   }
   return rows
 }
 
-test("live status (performance): every CPU row has a second line", () => {
-  const notes = Object.fromEntries(cpuRows(live, null).map((r) => [r.name, r.lines.note]))
-  assert.deepEqual(notes, {
-    max: "5000 MHz spec", max_dense: "stock", min: "driver default",
-    fast: "stock · 24 W now", slow: "stock · 24 W now", tctl: "stock", tdc: "stock", edc: "stock"
+test("live status (performance): every CPU row says where its value stands", () => {
+  assert.deepEqual(Object.fromEntries(cpuRows(live, null).map((r) => [r.name, r.tail])), {
+    max: "stock", max_dense: "stock", min: "stock",
+    fast: "spec", slow: "spec", tctl: "spec", tdc: "spec", edc: "spec"
   })
 })
 
@@ -90,7 +85,7 @@ test("live status: the note row comes back after a stage is cleared", () => {
   const staged = { "smu.fast_w": 100, "smu.slow_w": 100, "smu.tctl_c": 90, "smu.tdc_a": 70,
     "smu.edc_a": 140, "cpu.max_mhz": 5000, "cpu.min_mhz": 2000 }
   const shown = (stagedChanges) => cpuRows(live, stagedChanges).map((r) => {
-    const n = M.sliderNote(!!r.view.staged, r.lines.note, r.view.set ? "reset" : "", r.view.value, true)
+    const n = M.sliderNote(!!r.view.staged, r.tail, r.view.set ? "reset" : "", r.view.value, true)
     return [r.name, n.row]
   })
   assert.ok(shown(null).every(([, row]) => row), "at rest every row shows its note")

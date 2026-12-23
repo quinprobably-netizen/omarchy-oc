@@ -244,26 +244,6 @@ var OC_SHARED = (function () {
     return null
   }
 
-  // Pick the panel copy for a page-specific IPC target (`pageKey`): prefers
-  // the open copy showing `pageKey`, else the focused monitor's copy showing
-  // `pageKey`, else null (caller falls back to its own page instance).
-  function pickIpcPageCopy(copies, focused, pageKey) {
-    var list = copies && copies.length !== undefined ? copies : []
-    var f = String(focused || "")
-    var key = String(pageKey || "")
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].opened === true && String(list[i].page || "") === key && list[i].currentPage)
-        return list[i]
-    }
-    if (f !== "") {
-      for (var j = 0; j < list.length; j++) {
-        if (list[j] && String(list[j].screenName || "") === f && String(list[j].page || "") === key && list[j].currentPage)
-          return list[j]
-      }
-    }
-    return null
-  }
-
   return {
     num: num,
     plain: plain,
@@ -283,8 +263,7 @@ var OC_SHARED = (function () {
     fanName: fanName,
     DISCONNECTED: DISCONNECTED,
     createRequestRouter: createRequestRouter,
-    pickIpcCopy: pickIpcCopy,
-    pickIpcPageCopy: pickIpcPageCopy
+    pickIpcCopy: pickIpcCopy
   }
 })()
 

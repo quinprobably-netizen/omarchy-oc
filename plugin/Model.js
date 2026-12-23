@@ -9,7 +9,6 @@
 
 var Shared = typeof require === "function" ? require("./lib/shared.js") : SharedJs.OC_SHARED
 
-var RISKY_PREFIXES = ["smu."]
 var RETRY_MS = 2000
 
 var PROFILE_ICONS = {
@@ -93,13 +92,6 @@ function isSubPage(key) {
   return k !== "" && pageEntry(k).rail !== true
 }
 
-// The page's index on the rail, −1 for a sub-page.
-function railIndex(key) {
-  var k = pageKeyOrEmpty(key)
-  for (var i = 0; i < RAIL.length; i++) if (RAIL[i].key === k) return i
-  return -1
-}
-
 // Where a sub-page's back link goes: the page it was opened from, else its
 // `home`. "" on a rail page (it has no back link).
 function backTarget(page, from) {
@@ -122,14 +114,6 @@ function railKey(page, from) {
   if (isRailPage(b)) return b
   var h = pageEntry(b).home || pageEntry(k).home || "home"
   return isRailPage(h) ? h : "home"
-}
-
-// ↑/↓: the rail page `delta` buttons on from the one lit, wrapping.
-function railStep(page, from, delta) {
-  var n = RAIL.length
-  var i = railIndex(railKey(page, from))
-  var d = delta < 0 ? -1 : 1
-  return RAIL[((i + d) % n + n) % n].key
 }
 
 // The navigation state {page, from} after going to `name`. `how`:
@@ -304,13 +288,6 @@ function unstage(staged, key) {
   return out
 }
 
-function splitEdit(changes, stockGpuW) {
-  var out = { safe: {}, risky: {} }
-  if (!changes) return out
-  for (var k in changes) (isRisky(k, changes[k], stockGpuW) ? out.risky : out.safe)[k] = changes[k]
-  return out
-}
-
 // ---- text -----------------------------------------------------------------
 
 // For a sink whose text format the plugin cannot set (bar tooltips): the
@@ -332,13 +309,6 @@ function ghz(mhz) {
 function gib(mib) {
   var n = num(mib)
   return n === null ? "—" : (n / 1024).toFixed(1)
-}
-
-// A core that fails under test gets a Curve Optimizer value 5 closer to 0.
-function suggestCo(v) {
-  var n = num(v)
-  if (n === null) return 0
-  return Math.min(0, n + 5)
 }
 
 function profileIcon(name) {
@@ -522,7 +492,6 @@ function profileTests(p) {
 // Shared Curve Optimizer & per-core test rules (lib/shared.js).
 function setsCo(p) { return Shared.setsCo(p) }
 function isPerCoreRun(r) { return Shared.isPerCoreRun(r) }
-function perCoreResult(p) { return Shared.perCoreResult(p) }
 function perCoreUntested(p) { return Shared.perCoreUntested(p) }
 
 // A profile's test-and-keep verdict ({kind, text, tip}; {kind: "", text:
@@ -631,9 +600,6 @@ function homeLabel(name) {
   return s === "custom" ? "Custom" : s
 }
 
-// A passed run shorter than this says little about a profile's margins
-// (shared with lib/test.js SHORT_SECONDS via lib/shared.js).
-var SHORT_TEST_SECONDS = Shared.SHORT_TEST_SECONDS
 var TEST_KIND_WORDS = { cpu: "CPU", gpu: "GPU" }
 // The automation in a few words: "Automation off", "Automation on · 2
 // rules", "Automation on · no rules", "Automation on · 2 rules → Max" (a
@@ -662,7 +628,6 @@ function rowAction(st, name, armed) {
 
 // Shared SMU power/current limit safety rules (lib/shared.js).
 var SMU_LIMIT_KEYS = Shared.SMU_LIMIT_KEYS
-function raisesSmuLimits(p) { return Shared.raisesSmuLimits(p) }
 function stockUnreadable(st) { return Shared.stockUnreadable(st) }
 function restorable(st, key) { return Shared.restorable(st, key) }
 function unrestorableLimits(st, tune) { return Shared.unrestorableLimits(st, tune) }
@@ -809,13 +774,6 @@ function historySpan(st) {
 // The CPU chart's clock band runs 0 to the boost ceiling
 // (cpuinfo_max_freq), or 5000 MHz when the knobs have not been read.
 var CPU_MHZ_FALLBACK = 5000
-
-// The last finite sample of a history series, null without one.
-function lastSample(st, name) {
-  var vals = series(st, name)
-  for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
-  return null
-}
 
 // ---- Home: the live readouts ----------------------------------------------
 //
@@ -980,7 +938,7 @@ function fanList(fans) {
 // (fanCurveState: "Cool curve", "Custom curve" for the Custom profile's own
 // curve, "BIOS control"); `tip` lists the other fans ("Case 1 1112 · GPU
 // 1875"). `curveLabel` is a preset's display name as the Fans page prints
-// it (lib/fans.js profileOptions), else the token's (fanProfileName).
+// it (lib/fans.js profileName), else the token's (fanProfileName).
 function homeFans(st, curveLabel) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
@@ -1107,11 +1065,6 @@ function tilePeaks(st, which) {
   return { tip: "Peaks since the daemon started" + (since !== "" ? " " + since : "") + "\n" + lines.join("\n") }
 }
 
-function offlineHint(socketPath) {
-  return "omarchy-ocd is not running (no daemon at " + socketPath + ").\n" +
-    "Start it with:  " + OCD_START
-}
-
 // The commands the offline cards offer to copy.
 var OCD_START = "sudo systemctl enable --now omarchy-ocd"
 var FAND_START = "sudo systemctl enable --now omarchy-fand"
@@ -1221,25 +1174,11 @@ function coreMhz(core, clocks) {
   return best
 }
 
-// "4.98 GHz" from MHz, "" when unknown.
-function fmtGhz(mhz) {
-  var n = num(mhz)
-  return n === null ? "" : (n / 1000).toFixed(2) + " GHz"
-}
-
 // "2394 MHz" (a core tile's clock: the CPU page reads MHz throughout), ""
 // when unknown.
 function fmtMhz(mhz) {
   var n = num(mhz)
   return n === null ? "" : Math.round(n) + " MHz"
-}
-
-// A core tile's clock bar along its bottom edge: the clock as a share of
-// the driver ceiling (0..1), or null when either is unknown.
-function coreClockShare(mhz, ceilingMhz) {
-  var m = num(mhz), c = num(ceilingMhz)
-  if (m === null || c === null || c <= 0) return null
-  return Math.max(0, Math.min(1, m / c))
 }
 
 // The profile's last CPU test as one line under the core grid:
@@ -1304,35 +1243,6 @@ function cpuModel(st) {
   return plain(c.model || "").replace(/^AMD\s+/, "").replace(/\s+w\/.*$/, "").replace(/\s+\d+-Core Processor$/, "").trim()
 }
 
-// The page header: caption "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c", the
-// temperature as the corner figure ("51 °C") over the panel's one word
-// for it ("CPU", every page's); that it is the Tctl sensor is a tooltip's
-// business (the page's cpu.temp.tip). The package and core power live in
-// the History chart's Power band, not here. `urgent` within 5 °C of Tjmax (95 °C when the
-// part is not in CPU_SPECS). `peak`: the session's peak temperature and
-// clock (cpuPeakLine), "" when the daemon reports none.
-function cpuHeadline(st) {
-  var c = st ? st.cpu : null
-  if (!c) return { caption: "", value: "", valueLabel: "", urgent: false, peak: "" }
-  var model = cpuModel(st)
-  var cores = c.cores || []
-  var fast = 0, dense = 0
-  for (var i = 0; i < cores.length; i++) {
-    if (cores[i].tier === "dense") dense++
-    else fast++
-  }
-  var topo = ""
-  if (c.knobs && c.knobs.has_dense && dense > 0) topo = fast + " " + tierLabel("fast", true) + " + " + dense + " " + tierLabel("dense", true)
-  else if (cores.length > 0) topo = cores.length + " cores"
-  var caption = [model, topo].filter(function(s) { return s !== "" }).join(" · ")
-  var r = c.reading
-  var temp = r ? num(r.temp) : null
-  var spec = cpuSpec(st)
-  var tjmax = spec && spec.tjmax ? spec.tjmax : 95
-  return { caption: caption, value: temp !== null ? fmt(temp, 0, " °C") : "", valueLabel: "CPU", urgent: temp !== null && temp >= tjmax - 5,
-    peak: cpuPeakLine(st) }
-}
-
 // The CPU's core power as the Live chart's Power band prints it after
 // the package figure ("cores 1.3 W"): one decimal under 10 W, since core
 // power idles below 1 W on this chip and must never read "cores 0 W".
@@ -1341,37 +1251,6 @@ function cpuCoreWatts(st) {
   var r = st && st.cpu ? st.cpu.reading : null
   var w = r ? num(r.core_w) : null
   return w === null ? "" : fmt(w, w < 10 ? 1 : 0, " W")
-}
-
-// The session's CPU peaks since the daemon started (status.peaks, a newer
-// daemon only): "peak 88 °C · 5249 MHz", either half alone, "" when the
-// status has neither. A peak is {value, time} (a bare number is taken too).
-function cpuPeakLine(st) {
-  var pk = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
-  if (!pk) return ""
-  var val = function(x) { return x !== null && typeof x === "object" ? num(x.value) : num(x) }
-  var t = val(pk.cpu_temp), m = val(pk.cpu_mhz_max)
-  var parts = []
-  if (t !== null) parts.push(fmt(t, 0, " °C"))
-  if (m !== null && m > 0) parts.push(fmt(m, 0, " MHz"))
-  return parts.length ? "peak " + parts.join(" · ") : ""
-}
-
-// The CPU page's collapsed "Live" row: the newest sample of each chart
-// band, "3386 MHz avg · 57 °C · 20 W" (a missing one is left out; "" with
-// none). Short enough for a section hint.
-function cpuLiveSummary(st) {
-  var last = function(name) {
-    var vals = series(st, name)
-    for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
-    return null
-  }
-  var mhz = last("cpu_mhz"), t = last("cpu_temp"), w = last("cpu_w")
-  var parts = []
-  if (mhz !== null) parts.push(fmt(mhz, 0, " MHz") + " avg")
-  if (t !== null) parts.push(fmt(t, 0, " °C"))
-  if (w !== null) parts.push(fmt(w, 0, " W"))
-  return parts.join(" · ")
 }
 
 // The core voltage from the board's Super I/O (status.platform.reading.
@@ -1387,12 +1266,6 @@ function cpuVcore(st) {
     return { text: "Vcore " + v.toFixed(2) + " V", tip: "Vcore: board sensor (it8689 in0, Gigabyte's usual wiring), not the SMU's own reading" }
   }
   return { text: "", tip: "" }
-}
-
-// The header caption's second line: the core voltage and the session's
-// peaks ("Vcore 1.06 V · peak 88 °C · 5249 MHz"), "" with neither.
-function cpuHeaderLine(st) {
-  return [cpuVcore(st).text, cpuPeakLine(st)].filter(function(s) { return s !== "" }).join(" · ")
 }
 
 // The CPU page's "History" heading. Open, its hint is the one figure the
@@ -1415,16 +1288,6 @@ function cpuLiveHeading(st) {
     vcore: vc.text,
     vcoreTip: vc.tip
   }
-}
-
-// The CPU "Live" section opens by itself while a CPU stress test runs or
-// a profile waits for Keep/Revert (the chart is what to watch then); after
-// that the user's own choice holds again.
-function cpuLiveAuto(st) {
-  if (!st) return false
-  if (st.pending) return true
-  var s = st.stress
-  return !!(s && typeof s === "object" && String(s.kind || "") !== "gpu")
 }
 
 // C-state residency over the daemon's last window (status.cpu.idle, a
@@ -1552,41 +1415,6 @@ function limitView(st, stem, key, tune, stagedChanges) {
   }
 }
 
-// The two readout lines right of a limit slider: {readout, note, tip}.
-// Line 1 is always a number: the value in force with its unit, or the
-// stock figure when nothing is set ("—" when that is unknown too); line 2
-// is state or provenance (state never goes on line 1), with the live draw
-// after it where the row has one ("stock · 21 W now"). `tip` is a tooltip
-// for line 2: that a stock figure is AMD's published one (words.specTip)
-// when the firmware's own could not be read. `words`: {held: "held until
-// reboot", heldUnknown: "unknown", stock: "stock", spec: "%1 spec", boot:
-// "%1 stock", now: "%1 now", specTip}.
-//   unset               "88 W"  / "stock · 21 W now"
-//   untouched at stock  "88 W"  / "stock · 21 W now"
-//   unset, no figure    "—"     / "stock"
-//   set, or moved       "120 W" / "88 W spec" (the reset link follows)
-//   held                "120 W" / "held until reboot" (the page draws it
-//                       urgent in the staged slot)
-//   heldOwn             "120 W" / "until reboot" (the active profile's own
-//                       value: neutral, the note dim; words.heldOwn)
-function limitReadout(view, unit, words) {
-  var v = view ? num(view.value) : null
-  var stock = view ? num(view.stock) : null
-  var origin = stock === null ? "" : (view.stockSpec ? words.spec : words.boot).replace("%1", fmt(stock, 0) + unit)
-  if (view && view.held) return { readout: v !== null ? fmt(v, 0) + unit : words.heldUnknown, note: words.held, tip: "" }
-  if (view && view.heldOwn && v !== null && words.heldOwn) return { readout: fmt(v, 0) + unit, note: words.heldOwn, tip: "" }
-  var now = view ? num(view.now) : null
-  var nowText = now !== null && words.now ? String(words.now).replace("%1", fmt(now, 0) + unit) : ""
-  var atStock = function(figure) {
-    return { readout: figure, note: [words.stock, nowText].filter(function(s) { return s !== "" }).join(" · "),
-      tip: stock !== null && view.stockSpec && words.specTip ? String(words.specTip).replace("%1", fmt(stock, 0) + unit) : "" }
-  }
-  if (v === null) return atStock(stock !== null ? fmt(stock, 0) + unit : "—")
-  var untouched = !view.set && !view.staged && stock !== null && v === stock
-  if (untouched) return atStock(fmt(v, 0) + unit)
-  return { readout: fmt(v, 0) + unit, note: origin, tip: "" }
-}
-
 // A limit slider's reset link: {text, tip}. `set` is whether the profile
 // sets the limit (limitView.set). A reset clears the key, which goes live
 // at once; for a limit the daemon cannot put back (restorable is false)
@@ -1599,42 +1427,6 @@ function limitReset(st, key, set, words) {
   if (!set) return { text: "", tip: "" }
   if (!restorable(st, key)) return { text: "", tip: String(w.afterReboot || "Back to stock after reboot") }
   return { text: String(w.reset || "Back to stock"), tip: "" }
-}
-
-// A CPU clock slider's two readout lines, in limitReadout's shape. Line 1
-// is the clock in force ("5273 MHz"; with none known, the stock clock, or
-// "—"). Line 2 is AMD's rated clock ("5000 MHz spec"), Min untouched
-// "driver default", a part without a spec or a clock sitting on its own
-// rating (Max Zen 4c at 3700 MHz) "stock". At the driver's ceiling `tip`
-// (for a tooltip on line 2) says
-// whose 5273 MHz is ("5273 MHz is the driver's maximum; AMD rates 5000").
-// A set or moved clock keeps the rating, else the stock clock ("2394 MHz
-// stock"), for reference. `view` from cpuClockView; `words`: {stock,
-// spec: "%1 spec", boot: "%1 stock", driverDefault, driverMaxTip: "%1 … %2"}.
-function clockReadout(view, words) {
-  var v = view ? num(view.value) : null
-  var stock = view ? num(view.stock) : null
-  var spec = view ? num(view.spec) : null
-  // One unit per cell: the spec in MHz like the value above it.
-  var specText = spec !== null ? words.spec.replace("%1", fmt(spec, 0) + " MHz") : ""
-  if (v === null) return { readout: stock !== null ? fmt(stock, 0) + " MHz" : "—", note: specText !== "" ? specText : words.stock, tip: "" }
-  var readout = fmt(v, 0) + " MHz"
-  var untouched = !view.set && !view.staged && stock !== null && v === stock
-  if (untouched) {
-    // Min has no rating: the driver's own default floor, named as such
-    // ("driver default", the GPU page's word too). A clock that is the
-    // rating itself (Max Zen 4c at 3700 MHz) is "stock": the number is
-    // not printed twice.
-    if (specText === "" || v === spec) return { readout: readout, note: view.which === "min" && words.driverDefault ? words.driverDefault : words.stock, tip: "" }
-    // Max sits at the driver's ceiling: the note keeps to the rating,
-    // and a tooltip on it says whose the readout is ("5273 MHz is the
-    // driver's maximum; AMD rates 5000").
-    var tip = view.which !== "min" && words.driverMaxTip
-      ? words.driverMaxTip.replace("%1", fmt(v, 0)).replace("%2", fmt(spec, 0)) : ""
-    return { readout: readout, note: specText, tip: tip }
-  }
-  if (specText !== "") return { readout: readout, note: specText, tip: "" }
-  return { readout: readout, note: stock !== null ? words.boot.replace("%1", fmt(stock, 0) + " MHz") : "", tip: "" }
 }
 
 // What a LimitSlider shows under its readout, from the slider's own state:
@@ -1940,26 +1732,6 @@ function smuFieldLabel(name, labels) {
   if (s === "co_all") return labels.co_all || s
   var stem = s.replace(/_(w|a|c)$/, "")
   return Object.prototype.hasOwnProperty.call(labels, stem) ? labels[stem] : s
-}
-
-// A kernel token as a segment label: "passive" -> "Passive". Known
-// governors get their spoken form.
-var GOVERNOR_LABELS = { ondemand: "On demand", schedutil: "Schedutil", powersave: "Powersave", performance: "Performance" }
-function sentenceLabel(token) {
-  var s = plain(token)
-  if (Object.prototype.hasOwnProperty.call(GOVERNOR_LABELS, s)) return GOVERNOR_LABELS[s]
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
-
-// The amd-pstate modes as segments: raw values, sentence-case labels.
-function modeOptions(knobs) {
-  var list = knobs && knobs.pstate_modes ? knobs.pstate_modes : []
-  return list.map(function(m) { return { value: String(m), label: sentenceLabel(m) } })
-}
-
-function governorOptions(knobs) {
-  var list = knobs && knobs.governors ? knobs.governors : []
-  return list.map(function(g) { return { value: String(g), label: sentenceLabel(g) } })
 }
 
 // Which of Governor and EPP the page shows, and why EPP is off when it is.
@@ -2341,7 +2113,6 @@ function settleInflight(inflight, st) {
 var DISCONNECTED = Shared.DISCONNECTED
 function createRequestRouter(hooks) { return Shared.createRequestRouter(hooks) }
 function pickIpcCopy(copies, focused) { return Shared.pickIpcCopy(copies, focused) }
-function pickIpcPageCopy(copies, focused, pageKey) { return Shared.pickIpcPageCopy(copies, focused, pageKey) }
 
 // A request can succeed while some writes in it fail: the apply report
 // lists them under `errors` ("fast_limit: SMU refused"). Those are shown
@@ -2353,10 +2124,6 @@ function requestError(ok, r) {
   }
   if (r === DISCONNECTED) return ""
   return r === null || r === undefined || r === "" ? "request failed" : String(r)
-}
-
-function reconnect(state, nowMs) {
-  return { retryAt: nowMs + RETRY_MS, attempts: (state && state.attempts ? state.attempts : 0) + 1 }
 }
 
 // ---- Home: status first ------------------------------------------------------
@@ -2999,43 +2766,43 @@ if (typeof module !== "undefined") {
     pendingKey: pendingKey, KEEP_GUARD_MS: KEEP_GUARD_MS, keepAllowed: keepAllowed,
     barFocusAfter: barFocusAfter, barFocusStep: barFocusStep, barFocusClamp: barFocusClamp,
     pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, mergeKeyErrors: mergeKeyErrors, keepFailedStaged: keepFailedStaged,
-    RISKY_PREFIXES: RISKY_PREFIXES, RETRY_MS: RETRY_MS, PAGES: PAGES, pageIndex: pageIndex, pageSource: pageSource,
+    RETRY_MS: RETRY_MS, PAGES: PAGES, pageIndex: pageIndex, pageSource: pageSource,
     PAGE_ALIASES: PAGE_ALIASES, RAIL: RAIL, pageKey: pageKey, pageKeyOrEmpty: pageKeyOrEmpty, pageEntry: pageEntry,
-    isRailPage: isRailPage, isSubPage: isSubPage, railIndex: railIndex, backTarget: backTarget, railKey: railKey,
-    railStep: railStep, navigate: navigate,
+    isRailPage: isRailPage, isSubPage: isSubPage, backTarget: backTarget, railKey: railKey,
+    navigate: navigate,
     clears: clears, num: num, sliderNote: sliderNote, rowReadout: rowReadout, stageBarView: stageBarView, stageInPage: stageInPage, STAGE_IN_PAGE: STAGE_IN_PAGE, cpuStrips: cpuStrips, isRisky: isRisky, emptyStaged: emptyStaged, stage: stage, stagedCount: stagedCount,
     stagedLabel: stagedLabel, stagedSummary: stagedSummary,
-    splitEdit: splitEdit, plain: plain, fmt: fmt, ghz: ghz, gib: gib, suggestCo: suggestCo,
-    profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry, 
+    plain: plain, fmt: fmt, ghz: ghz, gib: gib,
+    profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry,
     homeLabel: homeLabel, homeAutomation: homeAutomation, profileEffect: profileEffect,
-    TRIP_RECENT_SECONDS: TRIP_RECENT_SECONDS, daemonMessage: daemonMessage, series: series, 
-    homeFans: homeFans, fanList: fanList, fanCurveState: fanCurveState, fanEffect: fanEffect, hasOwnFanCurves: hasOwnFanCurves, runsOwnFanCurves: runsOwnFanCurves, historySpan: historySpan, offlineHint: offlineHint, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
+    TRIP_RECENT_SECONDS: TRIP_RECENT_SECONDS, daemonMessage: daemonMessage, series: series,
+    homeFans: homeFans, fanList: fanList, fanCurveState: fanCurveState, fanEffect: fanEffect, hasOwnFanCurves: hasOwnFanCurves, runsOwnFanCurves: runsOwnFanCurves, historySpan: historySpan, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
     rowAction: rowAction, ago: ago, tilePeaks: tilePeaks,
-    barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite, reconnect: reconnect,
+    barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
     unstage: unstage, retarget: retarget, followFork: followFork, stageTarget: stageTarget, applyRequest: applyRequest,
     glanceView: glanceView, glanceTemps: glanceTemps, dynoTrace: dynoTrace, dynoLimit: dynoLimit, glanceLevel: glanceLevel, glanceLevelOf: glanceLevelOf, headline: headline, barStrip: barStrip, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
-    coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuHeadline: cpuHeadline, cpuCoreWatts: cpuCoreWatts,
+    coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuCoreWatts: cpuCoreWatts,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice,
-    fmtGhz: fmtGhz, fmtMhz: fmtMhz, cpuPeakLine: cpuPeakLine, cpuLiveSummary: cpuLiveSummary, cpuVcore: cpuVcore, cpuHeaderLine: cpuHeaderLine, cpuLiveHeading: cpuLiveHeading, cpuLiveAuto: cpuLiveAuto, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
-    cpuSpec: cpuSpec, limitView: limitView, limitReadout: limitReadout, clockReadout: clockReadout, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
+    fmtMhz: fmtMhz, cpuVcore: cpuVcore, cpuLiveHeading: cpuLiveHeading, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
+    cpuSpec: cpuSpec, limitView: limitView, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote,
-    limitRange: limitRange, modeOptions: modeOptions, governorOptions: governorOptions, cpuPolicyView: cpuPolicyView,
+    limitRange: limitRange, cpuPolicyView: cpuPolicyView,
     cpuClockView: cpuClockView, clampCpuClock: clampCpuClock, rowErrors: rowErrors, coStageNoop: coStageNoop, bestCores: bestCores,
-    SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, raisesSmuLimits: raisesSmuLimits, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply,
+    SMU_LIMIT_KEYS: SMU_LIMIT_KEYS, stockUnreadable: stockUnreadable, armBeforeApply: armBeforeApply,
     restorable: restorable, unrestorableLimits: unrestorableLimits, limitNames: limitNames, limitReset: limitReset,
     pendingStays: pendingStays, pendingLine: pendingLine, barRightClick: barRightClick,
     cpuChartRefs: cpuChartRefs, cpuChartSeries: cpuChartSeries, CPU_CHART_RATIO: CPU_CHART_RATIO,
-    coreClockShare: coreClockShare, coreGroups: coreGroups,
-    profileTests: profileTests, tileVerdict: tileVerdict, profileTestState: profileTestState, 
+    coreGroups: coreGroups,
+    profileTests: profileTests, tileVerdict: tileVerdict, profileTestState: profileTestState,
     flatTune: flatTune, profileBase: profileBase, profileDescription: profileDescription, isCopy: isCopy, homeRowState: homeRowState,
     builtinSub: builtinSub, homeProfiles: homeProfiles, homeStatus: homeStatus, homeMeters: homeMeters, COPIES_GROUP_MIN: COPIES_GROUP_MIN,
-    readout: readout, cpuTierClocks: cpuTierClocks, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreResult: perCoreResult, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts, lastSample: lastSample,
-    SHORT_TEST_SECONDS: SHORT_TEST_SECONDS, FAN_PROFILE_SHORT: FAN_PROFILE_SHORT,
+    readout: readout, cpuTierClocks: cpuTierClocks, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts,
+    FAN_PROFILE_SHORT: FAN_PROFILE_SHORT,
     createRequestRouter: createRequestRouter,
-    pickIpcCopy: pickIpcCopy, pickIpcPageCopy: pickIpcPageCopy
+    pickIpcCopy: pickIpcCopy
   }
 }

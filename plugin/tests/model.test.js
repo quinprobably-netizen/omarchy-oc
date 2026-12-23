@@ -2,6 +2,7 @@ require("./pragma.js")
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const M = require("../Model.js")
+const Shared = require("../lib/shared.js")
 
 // A trimmed copy of one daemon status event (see src/daemon.rs Core::status).
 const status = {
@@ -94,14 +95,6 @@ test("stage overwrites the same key", () => {
   assert.deepEqual(s.changes, { "smu.co_all": -15 })
 })
 
-test("splitEdit separates safe from risky changes", () => {
-  const r = M.splitEdit({ "cpu.epp": "power", "smu.co_all": -10, "gpu.power_w": 140, "smu.fast_w": 120, "smu.co_cores.2": 0 }, 150)
-  assert.deepEqual(r.safe, { "cpu.epp": "power", "gpu.power_w": 140, "smu.co_cores.2": 0 })
-  assert.deepEqual(r.risky, { "smu.co_all": -10, "smu.fast_w": 120 })
-  assert.deepEqual(M.splitEdit({}, 150), { safe: {}, risky: {} })
-  assert.deepEqual(M.splitEdit(null, 150), { safe: {}, risky: {} })
-})
-
 test("plainNeutralisesMarkup", () => {
   const p = M.plain("<img src=x>")
   assert.equal(p.indexOf("<"), -1)
@@ -121,13 +114,6 @@ test("fmt", () => {
   assert.equal(M.fmt(4563), "4563")
 })
 
-test("suggestCo moves 5 toward zero and never past it", () => {
-  assert.equal(M.suggestCo(-20), -15)
-  assert.equal(M.suggestCo(-3), 0)
-  assert.equal(M.suggestCo(0), 0)
-  assert.equal(M.suggestCo(null), 0)
-})
-
 test("profileIcon", () => {
   assert.equal(M.profileIcon("stock"), "\u{F02DC}")
   assert.equal(M.profileIcon("eco"), "\u{F032A}")
@@ -136,12 +122,6 @@ test("profileIcon", () => {
   assert.equal(M.profileIcon("max"), "\u{F140B}")
   assert.equal(M.profileIcon("custom"), "\u{F0493}")
   assert.equal(M.profileIcon("anything"), "\u{F0493}")
-})
-
-test("reconnect schedules the retry 2 s out", () => {
-  const r = M.reconnect({ retryAt: 0, attempts: 3 }, 10000)
-  assert.equal(r.retryAt, 12000)
-  assert.equal(M.reconnect(null, 500).retryAt, 2500)
 })
 
 test("pendingInfo: what the Keep/Revert bar shows, null when nothing is pending", () => {
@@ -314,9 +294,7 @@ test("coreTiles: a staged per-core change is marked staged", () => {
   assert.equal(t[1].staged, false, "a profile override is not staged")
 })
 
-test("fmtGhz and fmtDuration", () => {
-  assert.equal(M.fmtGhz(4957.046), "4.96 GHz")
-  assert.equal(M.fmtGhz(null), "")
+test("fmtDuration", () => {
   assert.equal(M.fmtDuration(41.9), "42 s")
   assert.equal(M.fmtDuration(600.4), "10 min")
   assert.equal(M.fmtDuration(5400), "1.5 h")
@@ -429,45 +407,16 @@ test("limitView: a value the SMU keeps until reboot is held", () => {
   assert.equal(M.limitView(noTable({ needs_reboot: ["fast"] }), "fast", "smu.fast_w", null, { "smu.fast_w": 90 }).held, false)
 })
 
-test("limitReadout: line 1 is always a number; stock, the live draw and provenance on line 2", () => {
-  const w = { held: "held until reboot", heldUnknown: "unknown", stock: "stock", spec: "%1 spec", boot: "%1 stock", noSpec: "no spec", now: "%1 now", specTip: "%1 is AMD's published limit" }
-  // Set: the number on line 1, provenance on line 2 (never state on line 1).
-  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: true }, " W", w), { readout: "88 W", note: "", tip: "" })
-  assert.deepEqual(M.limitReadout({ value: 120, held: false, set: true, stock: 88, stockSpec: true }, " W", w), { readout: "120 W", note: "88 W spec", tip: "" })
-  assert.deepEqual(M.limitReadout({ value: 60, held: false, set: true, stock: 75 }, " A", w), { readout: "60 A", note: "75 A stock", tip: "" })
-  // Held: the number, then "held until reboot".
-  assert.deepEqual(M.limitReadout({ value: 120, held: true, stock: 88, stockSpec: true }, " W", w), { readout: "120 W", note: "held until reboot", tip: "" })
-  assert.deepEqual(M.limitReadout({ value: null, held: true }, " W", w), { readout: "unknown", note: "held until reboot", tip: "" })
-  // Unset: the stock figure where the number goes, "stock" under it; the
-  // word "stock" never takes the number's line. A spec figure says so in
-  // the tooltip, not on screen.
-  assert.deepEqual(M.limitReadout({ value: null, held: false }, " W", w), { readout: "—", note: "stock", tip: "" })
-  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 88, stockSpec: true }, " W", w), { readout: "88 W", note: "stock", tip: "88 W is AMD's published limit" })
-  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 75, stockSpec: false }, " W", w), { readout: "75 W", note: "stock", tip: "" })
-  assert.deepEqual(M.limitReadout(null, " W", w), { readout: "—", note: "stock", tip: "" })
-  // The live draw the limit caps, after "stock" (the PPT rows).
-  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 88, stockSpec: true, now: 21.4 }, " W", w), { readout: "88 W", note: "stock · 21 W now", tip: "88 W is AMD's published limit" })
-  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: false, stock: 88, now: 21.4 }, " W", w), { readout: "88 W", note: "stock · 21 W now", tip: "" })
-  assert.deepEqual(M.limitReadout({ value: null, held: false, stock: 88, now: 21 }, " W", { ...w, now: undefined }), { readout: "88 W", note: "stock", tip: "" }, "no word for it: left out")
-  assert.deepEqual(M.limitReadout({ value: 120, held: false, set: true, stock: 88, now: 21 }, " W", w), { readout: "120 W", note: "88 W stock", tip: "" }, "off stock: provenance, the draw stays in the chart")
-  // No tick at all (STAPM): nothing to lean on.
-  assert.deepEqual(M.limitReadout({ value: 110, held: false, set: true, stock: null }, " W", w), { readout: "110 W", note: "", tip: "" })
-  // With a PM table the stock value is in force: the number, then "stock".
-  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: false, stock: 88 }, " W", w), { readout: "88 W", note: "stock", tip: "" })
-  assert.deepEqual(M.limitReadout({ value: 88, held: false, set: false, staged: true, stock: 88 }, " W", w), { readout: "88 W", note: "88 W stock", tip: "" }, "staged back to stock: the staged line takes the slot")
-  assert.deepEqual(M.limitReadout({ value: 80, held: false, set: false, staged: false, stock: 88 }, " W", w), { readout: "80 W", note: "88 W stock", tip: "" }, "a value nobody asked for is not stock")
-  // The real thing: the 8500G without a PM table (its RAPL package power
-  // is the PPT rows' live draw).
-  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "fast", "smu.fast_w", null, null), " W", w), { readout: "88 W", note: "stock · 38 W now", tip: "88 W is AMD's published limit" })
-  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "tdc", "smu.tdc_a", null, null), " A", w), { readout: "75 A", note: "stock", tip: "75 A is AMD's published limit" })
-  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "edc", "smu.edc_a", null, null), " A", w), { readout: "150 A", note: "stock", tip: "150 A is AMD's published limit" })
-  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "stapm", "smu.stapm_w", null, null), " W", w), { readout: "—", note: "stock", tip: "" })
-  assert.deepEqual(M.limitReadout(M.limitView(noTable(), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, null), " W", w), { readout: "120 W", note: "88 W spec", tip: "" })
-  // With the PM table, an untouched limit: its number over "stock" and
-  // the table's own live figure.
+test("limitView: the 8500G without a PM table shows AMD's figures and the package power; with one, the table's", () => {
+  const v = (st, stem, key, tune) => { const x = M.limitView(st, stem, key, tune || null, null); return [x.value, x.stock, !!x.stockSpec, x.set, x.now === null ? null : Math.round(x.now)] }
+  assert.deepEqual(v(noTable(), "fast", "smu.fast_w"), [null, 88, true, false, 38])
+  assert.deepEqual(v(noTable(), "tdc", "smu.tdc_a"), [null, 75, true, false, null])
+  assert.deepEqual(v(noTable(), "edc", "smu.edc_a"), [null, 150, true, false, null])
+  assert.deepEqual(v(noTable(), "stapm", "smu.stapm_w"), [null, null, false, false, null])
+  assert.deepEqual(v(noTable(), "fast", "smu.fast_w", { smu: { fast_w: 120 } }), [120, 88, true, true, 38])
   const live = { ...status6, caps: { smu: true, pm_table: true }, smu: { ...smuLive, needs_reboot: [] } }
-  assert.deepEqual(M.limitReadout(M.limitView(live, "slow", "smu.slow_w", null, null), " W", w), { readout: "75 W", note: "stock · 36 W now", tip: "" })
-  assert.deepEqual(M.limitReadout(M.limitView(live, "slow", "smu.slow_w", { smu: { slow_w: 75 } }, null), " W", w), { readout: "75 W", note: "75 W stock", tip: "" }, "set to the stock number is still set")
+  assert.deepEqual(v(live, "slow", "smu.slow_w"), [75, 75, false, false, 36])
+  assert.deepEqual(v(live, "slow", "smu.slow_w", { smu: { slow_w: 75 } }), [75, 75, false, true, 36], "set to the stock number is still set")
 })
 
 test("CPU_SPECS: the 8500G's TDC/EDC are the AM5 65 W socket limits, inside the slider bounds", () => {
@@ -520,19 +469,8 @@ test("limitView: the 8500G's ranges and spec tints; a held value past the track 
   const held = M.limitView(noTable({ applied: { fast_w: 190 } }), "fast", "smu.fast_w", null, null)
   assert.equal(held.value, 190)
   assert.equal(held.max, 176)
-  const w = { held: "held until reboot", heldUnknown: "unknown", stock: "stock", spec: "%1 spec", boot: "%1 stock" }
-  assert.deepEqual(M.limitReadout(held, " W", w), { readout: "190 W", note: "held until reboot", tip: "" })
-  const staged = M.limitView(st, "fast", "smu.fast_w", null, { "smu.fast_w": 200 })
-  assert.equal(M.limitReadout(staged, " W", w).readout, "200 W")
-})
-
-test("mode and governor segments: raw values, sentence-case labels", () => {
-  const k = status6.cpu.knobs
-  assert.deepEqual(M.modeOptions(k), [{ value: "active", label: "Active" }, { value: "passive", label: "Passive" }, { value: "guided", label: "Guided" }])
-  assert.deepEqual(M.governorOptions(k), [{ value: "performance", label: "Performance" }, { value: "powersave", label: "Powersave" }])
-  assert.deepEqual(M.governorOptions({ governors: ["schedutil", "ondemand", "conservative"] }).map(o => o.label), ["Schedutil", "On demand", "Conservative"])
-  assert.deepEqual(M.modeOptions(null), [])
-  assert.deepEqual(M.governorOptions({}), [])
+  assert.equal(held.held, true)
+  assert.equal(M.limitView(st, "fast", "smu.fast_w", null, { "smu.fast_w": 200 }).value, 200)
 })
 
 test("cpuPolicyView: EPP in active mode, the governor in passive/guided", () => {
@@ -583,8 +521,7 @@ test("cpuClockView: the hardware range, the stock floor, and the value's sources
   assert.deepEqual([none.value, none.stock, none.min, none.max], [null, null, 400, 5000])
 })
 
-test("cpuClockView/clockReadout: amd-pstate's 5273 MHz against the 8500G's rated clocks", () => {
-  const w = { stock: "stock", spec: "%1 spec", boot: "%1 stock", driverMaxTip: "%1 MHz is the driver's maximum; AMD rates %2" }
+test("cpuClockView: amd-pstate's 5273 MHz against the 8500G's rated clocks", () => {
   const view = (which, tune, staged) => M.cpuClockView(clockSt, which, tune || null, {}, {}, staged || null)
   // The spec rides on the max rows and moves the tick there.
   assert.equal(M.cpuSpec(clockSt).fmax, 5000)
@@ -592,28 +529,18 @@ test("cpuClockView/clockReadout: amd-pstate's 5273 MHz against the 8500G's rated
   assert.deepEqual([view("max").spec, view("max").tick, view("max").stock], [5000, 5000, 5273])
   assert.deepEqual([view("max_dense").spec, view("max_dense").tick, view("max_dense").stock], [3700, 3700, 3700])
   assert.deepEqual([view("min").spec, view("min").tick], [null, 2394])
-  // Untouched: the clock, then what it is.
-  // The note keeps to the rating; "driver max" moves to its tooltip.
-  assert.deepEqual(M.clockReadout(view("max"), w), { readout: "5273 MHz", note: "5000 MHz spec", tip: "5273 MHz is the driver's maximum; AMD rates 5000" })
-  // Max Zen 4c sits on its own rating: "stock", the number not printed twice.
-  assert.deepEqual(M.clockReadout(view("max_dense"), w), { readout: "3700 MHz", note: "stock", tip: "" })
-  assert.deepEqual(M.clockReadout(view("min"), w), { readout: "2394 MHz", note: "stock", tip: "" })
-  assert.equal(M.clockReadout(view("min"), { ...w, driverDefault: "driver default" }).note, "driver default")
-  assert.equal(M.clockReadout(view("max"), { ...w, driverMaxTip: undefined }).tip, "", "no tip text: no tooltip")
-  // Set: the clock, then the rating (or the stock clock) for reference.
+  assert.deepEqual([view("max").value, view("max_dense").value, view("min").value], [5273, 3700, 2394], "untouched")
   const tune = { cpu: { max_mhz: 4500, min_mhz: 1000 } }
-  assert.deepEqual(M.clockReadout(view("max", tune), w), { readout: "4500 MHz", note: "5000 MHz spec", tip: "" })
-  assert.deepEqual(M.clockReadout(view("max_dense", tune), w), { readout: "3700 MHz", note: "stock", tip: "" }, "following a Max above its ceiling: the ceiling")
-  assert.deepEqual(M.clockReadout(view("max_dense", { cpu: { max_mhz: 3500 } }), w), { readout: "3500 MHz", note: "3700 MHz spec", tip: "" }, "following a Max under it")
-  assert.deepEqual(M.clockReadout(view("max_dense", { cpu: { max_mhz_dense: 3200 } }), w), { readout: "3200 MHz", note: "3700 MHz spec", tip: "" }, "set")
-  assert.deepEqual(M.clockReadout(view("min", tune), w), { readout: "1000 MHz", note: "2394 MHz stock", tip: "" })
+  assert.equal(view("max", tune).value, 4500)
+  assert.equal(view("max_dense", tune).value, 3700, "following a Max above its ceiling: the ceiling")
+  assert.equal(view("max_dense", { cpu: { max_mhz: 3500 } }).value, 3500, "following a Max under it")
+  assert.equal(view("max_dense", { cpu: { max_mhz_dense: 3200 } }).value, 3200, "set")
+  assert.equal(view("min", tune).value, 1000)
   // A part not in CPU_SPECS: no rating, the tick stays on the stock clock.
   const other = { ...clockSt, cpu: { ...clockSt.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" } }
   const o = M.cpuClockView(other, "max", null, {}, {}, null)
   assert.deepEqual([o.spec, o.tick], [null, 5273])
-  assert.deepEqual(M.clockReadout(o, w), { readout: "5273 MHz", note: "stock", tip: "" })
-  // Nothing known at all: a dash where the number goes, never the word.
-  assert.deepEqual(M.clockReadout(M.cpuClockView(null, "max", null, {}, {}, null), w), { readout: "—", note: "stock", tip: "" })
+  assert.equal(M.cpuClockView(null, "max", null, {}, {}, null).value, null, "nothing known at all")
 })
 
 test("clampCpuClock keeps the floor under both ceilings", () => {
@@ -736,27 +663,6 @@ test("idleMax: the deepest enabled C-state, null when all are", () => {
   assert.equal(M.idleMax(c1), "C1")
   assert.equal(M.idleMax({}), null)
   assert.equal(M.idleMax(null), null)
-})
-
-test("cpuHeadline", () => {
-  const h = M.cpuHeadline(status6)
-  assert.equal(h.caption, "Ryzen 5 8500G · 2 Zen 4 + 4 Zen 4c")
-  assert.equal(h.value, "71 °C")
-  assert.equal(h.valueLabel, "CPU", "every page's word for the figure; the Tctl sensor is a tooltip, the power lives in the History chart")
-  assert.equal(h.urgent, false)
-  const noPower = { ...status6, cpu: { ...status6.cpu, reading: { temp: 40.2, package_w: null } } }
-  assert.equal(M.cpuHeadline(noPower).value, "40 °C")
-  assert.equal(M.cpuHeadline(noPower).valueLabel, "CPU")
-  const hot = { ...status6, cpu: { ...status6.cpu, reading: { temp: 91, package_w: 80 } } }
-  assert.equal(M.cpuHeadline(hot).urgent, true, "within 5 °C of the 8500G's Tjmax")
-  const noTemp = { ...status6, cpu: { ...status6.cpu, reading: { temp: null, package_w: 20 } } }
-  assert.equal(M.cpuHeadline(noTemp).value, "")
-  assert.equal(M.cpuHeadline(noTemp).valueLabel, "CPU")
-  const plain = { ...status6, cpu: { ...status6.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor", knobs: { has_dense: false },
-    cores: [{ core: 0, tier: "fast" }, { core: 1, tier: "fast" }] } }
-  assert.equal(M.cpuHeadline(plain).caption, "Ryzen 7 7800X3D · 2 cores")
-  assert.deepEqual(M.cpuHeadline(null), { caption: "", value: "", valueLabel: "", urgent: false, peak: "" })
-  assert.equal(M.cpuHeadline({ cpu: { model: "<b>x</b>" } }).caption.indexOf("<"), -1, "model is neutralised")
 })
 
 test("tierLabel", () => {
@@ -947,13 +853,13 @@ test("a profile that sets SMU limits needs a second click while the stock table 
   const max = { name: "max", builtin: true, tune: { smu: { fast_w: 120, slow_w: 110, stapm_w: 110 }, gpu: { power_w: 190 } } }
   const co = { name: "co", builtin: false, tune: { smu: { co_all: -10, co_cores: { 2: -5 } } } }
   const eco = { name: "eco", builtin: true, tune: { smu: {}, cpu: { boost: false }, gpu: { power_w: 100 } } }
-  assert.equal(M.raisesSmuLimits(max), true)
-  assert.equal(M.raisesSmuLimits({ name: "t", tune: { smu: { tctl_c: 85 } } }), true, "Tctl lives in the PM table too")
-  assert.equal(M.raisesSmuLimits({ name: "t", tune: { smu: { soc_edc_a: 30 } } }), true)
-  assert.equal(M.raisesSmuLimits(co), false, "Curve Optimizer reverts; it is not a limit")
-  assert.equal(M.raisesSmuLimits(eco), false, "GPU power reverts too")
-  assert.equal(M.raisesSmuLimits({ name: "x" }), false)
-  assert.equal(M.raisesSmuLimits(null), false)
+  assert.equal(Shared.raisesSmuLimits(max), true)
+  assert.equal(Shared.raisesSmuLimits({ name: "t", tune: { smu: { tctl_c: 85 } } }), true, "Tctl lives in the PM table too")
+  assert.equal(Shared.raisesSmuLimits({ name: "t", tune: { smu: { soc_edc_a: 30 } } }), true)
+  assert.equal(Shared.raisesSmuLimits(co), false, "Curve Optimizer reverts; it is not a limit")
+  assert.equal(Shared.raisesSmuLimits(eco), false, "GPU power reverts too")
+  assert.equal(Shared.raisesSmuLimits({ name: "x" }), false)
+  assert.equal(Shared.raisesSmuLimits(null), false)
 
   const noTable = { ...status, active: "stock", caps: { smu: true, pm_table: false }, smu: { limits: null, stock: null, applied: {}, needs_reboot: [] },
     profiles: [{ name: "stock", builtin: true, tune: { smu: {} } }, max, co, eco] }
@@ -990,12 +896,6 @@ test("limits held until reboot: readable names, the bar mark and the tooltip lin
   assert.ok(M.tooltip(status, true).indexOf("held") < 0)
 })
 
-test("offline hint names the socket", () => {
-  const h = M.offlineHint("/run/omarchy-oc/control.sock")
-  assert.ok(h.indexOf("systemctl") >= 0)
-  assert.ok(h.indexOf("/run/omarchy-oc/control.sock") >= 0)
-})
-
 test("pages", () => {
   assert.deepEqual(M.PAGES.map(p => p.key), ["home", "cpu", "gpu", "memory", "fans", "test", "safety"])
   assert.equal(M.pageIndex("gpu"), 2)
@@ -1014,10 +914,6 @@ test("pages", () => {
 
 test("the tabs: Profiles, CPU, GPU, Memory, Fans, Test, Rules (Phosphor; Memory was a sub-page)", () => {
   assert.deepEqual(M.RAIL.map(p => p.key), ["home", "cpu", "gpu", "memory", "fans", "test", "safety"])
-  assert.equal(M.railIndex("home"), 0)
-  assert.equal(M.railIndex("safety"), 6)
-  assert.equal(M.railIndex("auto"), 6, "an alias")
-  assert.equal(M.railIndex("memory"), 3)
   assert.equal(M.isRailPage("fans"), true)
   assert.equal(M.isRailPage("test"), true)
   assert.equal(M.isSubPage("test"), false)
@@ -1064,18 +960,6 @@ test("back target and lit rail button of a sub-page", () => {
   assert.equal(M.railKey("memory", "test"), "memory", "Memory is a tab: it lights itself")
   assert.equal(M.railKey("overview", ""), "home")
   assert.equal(M.railKey("auto", ""), "safety")
-})
-
-test("↑/↓ step along the rail order and wrap", () => {
-  assert.equal(M.railStep("home", "", 1), "cpu")
-  assert.equal(M.railStep("fans", "", 1), "test")
-  assert.equal(M.railStep("test", "", 1), "safety")
-  assert.equal(M.railStep("safety", "", 1), "home")
-  assert.equal(M.railStep("home", "", -1), "safety")
-  assert.equal(M.railStep("memory", "", 1), "fans")
-  assert.equal(M.railStep("gpu", "", 1), "memory")
-  assert.equal(M.railStep("test", "cpu", 1), "safety")
-  assert.equal(M.railStep("test", "cpu", -1), "fans")
 })
 
 test("navigate: a back stack of depth 1", () => {
@@ -1342,7 +1226,7 @@ test("cpuChartSeries: the fastest core's clock is the Clock band's extra line", 
   assert.equal(M.cpuChartSeries(cpuChartStatus, null, {}, {})[0].extra, null)
 })
 
-test("cpuVcore / cpuHeaderLine: Vcore from the it8689's in0 only, beside the session peaks", () => {
+test("cpuVcore: Vcore from the it8689's in0 only", () => {
   const volts = [
     { chip: "Motherboard", id: "it8689_90030506/in0", sensor: "in0", volts: 1.0634 },
     { chip: "Motherboard", id: "it8689_90030506/in1", sensor: "in1", volts: 2.052 },
@@ -1353,9 +1237,6 @@ test("cpuVcore / cpuHeaderLine: Vcore from the it8689's in0 only, beside the ses
   // Another chip's in0, or none: nothing.
   assert.deepEqual(M.cpuVcore({ platform: { reading: { volts: [{ id: "nct6798/in0", volts: 1.1 }] } } }), { text: "", tip: "" })
   assert.deepEqual(M.cpuVcore(null), { text: "", tip: "" })
-  assert.equal(M.cpuHeaderLine(st), "Vcore 1.06 V")
-  assert.equal(M.cpuHeaderLine({ ...st, peaks: { cpu_temp: { value: 88, time: 1 } } }), "Vcore 1.06 V · peak 88 °C")
-  assert.equal(M.cpuHeaderLine({}), "")
 })
 
 test("cpuLiveHeading: the open History heading carries the session peak, the collapsed bar the Vcore", () => {
@@ -1377,15 +1258,6 @@ test("cpuLiveHeading: the open History heading carries the session peak, the col
   assert.deepEqual(M.cpuLiveHeading({ history: st.history }), { text: "", tip: "", vcore: "", vcoreTip: "" })
   assert.equal(M.cpuLiveHeading({ ...st, peaks: { cpu_mhz_max: 5000 } }).text, "session peak 5000 MHz", "a bare number")
   assert.deepEqual(M.cpuLiveHeading(null), { text: "", tip: "", vcore: "", vcoreTip: "" })
-})
-
-test("cpuLiveAuto: the Live chart opens itself during a CPU test or a Keep/Revert window", () => {
-  assert.equal(M.cpuLiveAuto(null), false)
-  assert.equal(M.cpuLiveAuto({ stress: null, pending: null }), false)
-  assert.equal(M.cpuLiveAuto({ stress: { kind: "cpu" } }), true)
-  assert.equal(M.cpuLiveAuto({ stress: { kind: "cpu-per-core" } }), true)
-  assert.equal(M.cpuLiveAuto({ stress: { kind: "gpu" } }), false, "a GPU test is watched on the GPU page")
-  assert.equal(M.cpuLiveAuto({ pending: { profile: "max" } }), true)
 })
 
 test("cpuIdleView: the deepest enabled C-state's share, every state in the tooltip", () => {
@@ -1431,15 +1303,6 @@ test("cpuChartRefs: limits in force win over stock and spec; hot within 5 °C of
   const h = M.cpuChartSeries(hot, null, { temp: "t", tempHot: "h" }, {})
   assert.equal(h[1].hot, true)
   assert.equal(h[1].color, "h")
-})
-
-test("coreClockShare: a core's clock as a share of the ceiling", () => {
-  assert.equal(M.coreClockShare(2636.5, 5273), 0.5)
-  assert.equal(M.coreClockShare(6000, 5273), 1)
-  assert.equal(M.coreClockShare(null, 5273), null)
-  assert.equal(M.coreClockShare(3000, null), null)
-  assert.equal(M.coreClockShare(3000, 0), null)
-  assert.equal(M.coBar, undefined, "the core tile prints its offset: no bar under it")
 })
 
 test("coreGroups: the core grid's tiers, Zen 4 first, each in core order", () => {
@@ -1512,42 +1375,14 @@ test("limitView: the active profile's own value that only a reboot undoes is hel
   assert.equal(M.limitView(smuNo({ applied: { fast_w: 120 } }), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, { "smu.fast_w": 100 }).heldOwn, false)
 })
 
-test("limitReadout: heldOwn reads as the number over a plain \"until reboot\"", () => {
-  const w = { held: "held until reboot", heldOwn: "until reboot", heldUnknown: "unknown", stock: "stock", spec: "%1 spec", boot: "%1 stock", noSpec: "no spec" }
-  assert.deepEqual(M.limitReadout({ value: 120, held: false, heldOwn: true, set: true, stock: 88, stockSpec: true }, " W", w), { readout: "120 W", note: "until reboot", tip: "" })
-  // The fault keeps its own words.
-  assert.deepEqual(M.limitReadout({ value: 120, held: true, heldOwn: false, stock: 88, stockSpec: true }, " W", w), { readout: "120 W", note: "held until reboot", tip: "" })
-  // Without the word (an old caller), the set row's usual provenance.
-  const old = { ...w }
-  delete old.heldOwn
-  assert.deepEqual(M.limitReadout({ value: 120, held: false, heldOwn: true, set: true, stock: 88, stockSpec: true }, " W", old), { readout: "120 W", note: "88 W spec", tip: "" })
-})
-
-test("cpuHeadline / cpuCoreWatts: the session peak when the daemon has one; core power for the chart", () => {
+test("cpuCoreWatts: core power for the chart", () => {
   const r = { ...status6.cpu.reading, temp: 52.9, package_w: 20.2, core_w: 9.4 }
   const st = { ...status6, cpu: { ...status6.cpu, reading: r } }
-  assert.equal(M.cpuHeadline(st).valueLabel, "CPU")
   assert.equal(M.cpuCoreWatts(st), "9.4 W", "one decimal under 10 W")
   assert.equal(M.cpuCoreWatts({ cpu: { reading: { core_w: 0.72 } } }), "0.7 W")
   assert.equal(M.cpuCoreWatts({ cpu: { reading: { core_w: 24.6 } } }), "25 W")
   assert.equal(M.cpuCoreWatts(status6), "", "no reading")
   assert.equal(M.cpuCoreWatts(null), "")
-  assert.equal(M.cpuHeadline(st).peak, "", "an older daemon: no peaks")
-  const pk = { ...st, peaks: { since: 1, cpu_temp: { value: 88.4, time: 5 }, cpu_mhz_max: { value: 5249.0, time: 6 }, gpu_temp: null } }
-  assert.equal(M.cpuHeadline(pk).peak, "peak 88 °C · 5249 MHz")
-  assert.equal(M.cpuPeakLine({ peaks: { cpu_temp: null, cpu_mhz_max: { value: 4800, time: 1 } } }), "peak 4800 MHz")
-  assert.equal(M.cpuPeakLine({ peaks: { cpu_temp: { value: 61, time: 1 }, cpu_mhz_max: null } }), "peak 61 °C")
-  assert.equal(M.cpuPeakLine({ peaks: { since: 1 } }), "")
-  assert.equal(M.cpuPeakLine(null), "")
-})
-
-test("cpuLiveSummary: the collapsed Live row reads the newest sample of each band", () => {
-  const h = (s) => ({ history: { series: s } })
-  assert.equal(M.cpuLiveSummary(h({ cpu_mhz: [3000, 3386.4], cpu_temp: [55, 57.2], cpu_w: [18, 20.4] })), "3386 MHz avg · 57 °C · 20 W")
-  assert.equal(M.cpuLiveSummary(h({ cpu_mhz: [3386, null], cpu_temp: [57] })), "3386 MHz avg · 57 °C", "a gap at the end: the last real sample; no power series: left out")
-  assert.ok(M.cpuLiveSummary(h({ cpu_mhz: [3386], cpu_temp: [57], cpu_w: [20] })).length <= 30, "short enough for a section hint")
-  assert.equal(M.cpuLiveSummary(h({})), "")
-  assert.equal(M.cpuLiveSummary(null), "")
 })
 
 test("fmtMhz: a core tile's clock in MHz like the rest of the CPU page", () => {

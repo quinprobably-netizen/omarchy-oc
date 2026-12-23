@@ -14,15 +14,13 @@ const pluginDir = path.join(__dirname, "..")
 
 // ---- F7: deduplicated safety rules & constants -----------------------------
 
-test("SMU_LIMIT_KEYS is shared across Shared, Model, and Auto and includes soc_tdc_a/soc_edc_a", () => {
+test("SMU_LIMIT_KEYS is shared across Shared and Model and includes soc_tdc_a/soc_edc_a", () => {
   assert.strictEqual(M.SMU_LIMIT_KEYS, Shared.SMU_LIMIT_KEYS)
-  assert.strictEqual(A.SMU_LIMIT_KEYS, Shared.SMU_LIMIT_KEYS)
   assert.deepEqual(Shared.SMU_LIMIT_KEYS, [
     "fast_w", "slow_w", "stapm_w", "tctl_c", "tdc_a", "edc_a", "soc_tdc_a", "soc_edc_a",
   ])
   for (const key of ["soc_tdc_a", "soc_edc_a"]) {
     const profile = { name: "soc-tuned", tune: { smu: { [key]: 55 } } }
-    assert.equal(M.raisesSmuLimits(profile), true, `Model.raisesSmuLimits detects ${key}`)
     assert.equal(A.setsSmuLimits(profile), true, `Auto.setsSmuLimits detects ${key}`)
   }
 })
@@ -65,13 +63,11 @@ test("stockUnreadable and limitsStickOnFallback both honor caps.pm_table === fal
 })
 
 test("shared constants and helpers stay identical across Model, Fans, and Test", () => {
-  assert.equal(M.SHORT_TEST_SECONDS, 1800)
-  assert.strictEqual(M.SHORT_TEST_SECONDS, T.SHORT_SECONDS)
-  assert.strictEqual(M.SHORT_TEST_SECONDS, Shared.SHORT_TEST_SECONDS)
+  assert.equal(Shared.SHORT_TEST_SECONDS, 1800)
+  assert.strictEqual(T.SHORT_SECONDS, Shared.SHORT_TEST_SECONDS)
 
   assert.strictEqual(M.FAN_PROFILE_SHORT, Shared.FAN_PROFILE_SHORT)
   assert.strictEqual(F.PROFILE_NAMES, Shared.FAN_PROFILE_SHORT)
-  assert.strictEqual(F.PROFILE_SHORT, Shared.FAN_PROFILE_SHORT)
 
   for (const fan of [
     { label: "System fan 1", role: "case" },
@@ -288,26 +284,18 @@ test("createRequestRouter fails all disconnected requests immediately and never 
 
 // ---- F23 & F12: multi-monitor IPC routing, singleton wiring, dead components
 
-test("pickIpcCopy and pickIpcPageCopy route IPC to the open or focused monitor copy", () => {
+test("pickIpcCopy routes IPC to the open or focused monitor copy", () => {
   const page1 = { id: "page1" }
   const page2 = { id: "page2" }
   const m1 = { screenName: "DP-1", opened: false, page: "test", currentPage: page1 }
   const m2 = { screenName: "DP-2", opened: true, page: "test", currentPage: page2 }
-  const m2Home = { screenName: "DP-2", opened: true, page: "home", currentPage: page2 }
 
   // Open copy beats focused monitor.
   assert.strictEqual(M.pickIpcCopy([m1, m2], "DP-1"), m2)
-  assert.strictEqual(M.pickIpcPageCopy([m1, m2], "DP-1", "test"), m2)
 
   // With nothing open, focused monitor wins.
   const m2Closed = { ...m2, opened: false }
   assert.strictEqual(M.pickIpcCopy([m1, m2Closed], "DP-2"), m2Closed)
-  assert.strictEqual(M.pickIpcPageCopy([m1, m2Closed], "DP-2", "test"), m2Closed)
-
-  // If the open copy is on a different page, pickIpcPageCopy does not return
-  // the wrong page; it falls through to a focused match or null (caller fallback).
-  assert.strictEqual(M.pickIpcPageCopy([m1, m2Home], "DP-2", "test"), null)
-  assert.strictEqual(M.pickIpcPageCopy([m1, m2Home], "DP-1", "test"), m1)
 
   // Missing focused monitor or empty copies cleanly returns null.
   assert.strictEqual(M.pickIpcCopy([m1, m2Closed], ""), null)
