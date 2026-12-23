@@ -330,6 +330,9 @@ impl Core {
         if let Some(p) = &mut self.pending {
             p.deadline -= secs;
         }
+        if let Some(since) = &mut self.risky_since {
+            *since -= secs;
+        }
     }
 
     fn stock_gpu_w(&self) -> Option<f64> {
@@ -857,8 +860,13 @@ impl Core {
         // Resume from suspend: boot-time clock jumps ahead of monotonic.
         let (mono, boot) = crate::util::clocks();
         let gap = boot - mono;
-        if gap - self.last_gap > 2.0 {
+        let slept = gap - self.last_gap;
+        if slept > 2.0 {
             self.last_gap = gap;
+            // Time asleep is not time survived.
+            if let Some(since) = &mut self.risky_since {
+                *since += slept;
+            }
             self.smu_applied = SmuTune::default();
             if let Some(tn) = self.cfg.profile(&self.active.clone()) {
                 let r = self.apply_tune(&tn);

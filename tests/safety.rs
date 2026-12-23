@@ -1244,6 +1244,30 @@ fn sleeping_through_a_confirm_window_starts_it_again() {
 }
 
 #[test]
+fn time_asleep_does_not_clear_the_crash_count() {
+    let f = Fake::new("crash-count-sleep");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    // The machine dies with it on, and the next boot applies it again.
+    drop(c);
+    f.reboot();
+    let mut c = f.core();
+    assert_eq!(c.active, "mine");
+    assert_eq!(profile_status(&c, "mine")["crashes"], json!(1));
+    // Half an hour of running clears the count; a night asleep does not.
+    c.sleep_for(8.0 * 3600.0);
+    c.tick();
+    assert_eq!(profile_status(&c, "mine")["crashes"], json!(1));
+    // It dies again: the second in a row turns apply-at-boot off.
+    drop(c);
+    f.reboot();
+    w(&f.root, "/proc/sys/kernel/random/boot_id", "boot-3");
+    let c = f.core();
+    assert_eq!(c.active, "stock");
+    assert!(!c.cfg.boot_apply);
+}
+
+#[test]
 fn a_limit_the_smu_refused_gets_no_confirm_window() {
     // Surviving says nothing about a value that never went on.
     let (f, mut c, fake) = core_8500g_short("held-failed");
