@@ -615,6 +615,29 @@ fn a_core_with_a_milder_offset_never_gets_the_all_core_one() {
     assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({}));
 }
 
+#[test]
+fn a_core_that_would_take_the_all_core_offset_needs_apply() {
+    // Core 1 is held at 0: it is not stable at the −20 the others run at.
+    let (_f, mut c, fake) = core_8500g("co-clear");
+    save(&mut c, "p", json!({"smu": {"co_all": -20, "co_cores": {"1": 0}}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    fake.state().sent.clear();
+    // Without its own value it takes the −20.
+    let clear = json!({"smu.co_cores.1": null});
+    let err = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": clear})).unwrap_err();
+    assert_eq!(err, "risky changes need Apply: smu.co_cores.1");
+    assert!(fake.state().sent.is_empty(), "{:x?}", fake.state().sent);
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": clear, "apply": true})).unwrap();
+    assert_eq!((&res["pending"], &res["kind"]), (&json!(true), &json!("keep")), "{res}");
+    // Under an all-core value at stock a clear goes to stock: safe, live.
+    save(&mut c, "q", json!({"smu": {"co_cores": {"1": -5}}}));
+    apply(&mut c, "q");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "q", "changes": clear})).unwrap();
+    assert_eq!(res["pending"], json!(false), "{res}");
+}
+
 // ---- detect is passive: no SMU access at all (I2) ------------------------------
 
 #[test]

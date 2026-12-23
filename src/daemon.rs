@@ -355,10 +355,17 @@ impl Core {
         }
     }
 
-    /// The keys of a live-edit batch that need Apply (see `key_is_risky`).
-    fn risky_keys(&self, changes: &serde_json::Map<String, Value>) -> Vec<String> {
+    /// The keys of a live-edit batch that need Apply (see `key_is_risky`),
+    /// `before` and `after` being the SMU settings around it. Clearing a
+    /// core's own offset is one when the core then takes an all-core one.
+    fn risky_keys(&self, changes: &serde_json::Map<String, Value>, before: &SmuTune, after: &SmuTune) -> Vec<String> {
         let stock = self.stock_gpu_w();
-        changes.iter().filter(|(k, v)| key_is_risky(k, v, stock)).map(|(k, _)| k.clone()).collect()
+        let all = after.co_all.unwrap_or(0);
+        let takes_all = |k: &str| {
+            let core = k.strip_prefix("smu.co_cores.").and_then(|c| c.parse().ok());
+            core.is_some_and(|c: u32| all != 0 && !after.co_cores.contains_key(&c) && before.co_cores.get(&c).is_some_and(|own| *own != all))
+        };
+        changes.iter().filter(|(k, v)| key_is_risky(k, v, stock) || takes_all(k)).map(|(k, _)| k.clone()).collect()
     }
 
     /// The limits set in `t` that only a reboot can undo.
@@ -1463,7 +1470,7 @@ impl Core {
                 for (k, v) in changes {
                     t.set_key(k, &value_text(v))?;
                 }
-                let risky = self.risky_keys(changes);
+                let risky = self.risky_keys(changes, &before.smu, &t.smu);
                 if !risky.is_empty() && !apply {
                     return Err(format!("risky changes need Apply: {}", risky.join(", ")));
                 }
