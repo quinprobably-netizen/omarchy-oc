@@ -568,14 +568,17 @@ Column {
               width: parent.width
               spacing: Commons.Style.space(18)
 
+              // The model is a count: the columns carry live rpm, and a
+              // list would rebuild them with every status, in the middle
+              // of a click too.
               Repeater {
                 id: fanRepeater
-                model: page.fansAlive ? page.columns : []
+                model: page.fansAlive ? page.columns.length : 0
 
                 Item {
                   id: fanCol
-                  required property var modelData
                   required property int index
+                  readonly property var modelData: page.columns[index] || { id: "", name: "" }
                   readonly property bool isPicked: index === page.pickedIndex
                   readonly property bool deaf: Fans.ignoresPwm(modelData)
                   readonly property bool retesting: Fans.retestRunning(page.fst, modelData.id)
@@ -670,8 +673,8 @@ Column {
           }
 
           // The re-test buttons of the fans that ignored PWM, one keyboard
-          // stop (←/→ between them, Enter re-tests). The columns are
-          // rebuilt with every status, so the stop keeps fan ids, not
+          // stop (←/→ between them, Enter re-tests). The columns come
+          // and go with the fans, so the stop keeps fan ids, not
           // delegates.
           QtObject {
             id: retestStop

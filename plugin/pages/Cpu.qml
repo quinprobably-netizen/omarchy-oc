@@ -933,22 +933,27 @@ Column {
             tip: page.strings.t("cpu.co.cell.tip").arg(page.strings.t("cpu.co.all"))
           }
         }
+        // The models are counts: the tiles carry live clocks, and a list
+        // would rebuild the cells with every status, in the middle of a
+        // click too.
         Repeater {
-          model: coreBox.groups
+          model: coreBox.groups.length
           Column {
             id: tier
-            required property var modelData
+            required property int index
+            readonly property var group: coreBox.groups[index] || { tier: "", tiles: [] }
             spacing: Commons.Style.space(3)
             SegCaption {
-              text: tier.modelData.tier === "fast" ? page.strings.t("cpu.co.tier.fast")
-                : tier.modelData.tier === "dense" ? page.strings.t("cpu.co.tier.dense") : page.strings.t("cpu.co.per_core").arg("").trim()
+              text: tier.group.tier === "fast" ? page.strings.t("cpu.co.tier.fast")
+                : tier.group.tier === "dense" ? page.strings.t("cpu.co.tier.dense") : page.strings.t("cpu.co.per_core").arg("").trim()
             }
             Row {
               spacing: coreBox.cellGap
               Repeater {
-                model: tier.modelData.tiles
+                model: tier.group.tiles.length
                 CoCell {
-                  required property var modelData
+                  required property int index
+                  readonly property var modelData: tier.group.tiles[index] || { core: "", tier: "", co: 0, override: false, staged: false, mhz: null }
                   width: coreBox.cellWidth
                   key: String(modelData.core)
                   name: "C" + modelData.core

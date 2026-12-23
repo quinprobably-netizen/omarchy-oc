@@ -875,6 +875,61 @@ Item {
       mon1.close()
     }
 
+    // The first item under `item` for which `test` holds.
+    function findItem(item, test) {
+      if (!item) return null
+      if (test(item)) return item
+      var kids = item.children ? Array.prototype.slice.call(item.children) : []
+      for (var i = 0; i < kids.length; i++) {
+        var hit = findItem(kids[i], test)
+        if (hit) return hit
+      }
+      return null
+    }
+    // A click that a new status lands in the middle of: `item` pressed,
+    // `status` delivered, the button released at the same place on `page`.
+    function clickAcross(page, item, status) {
+      tryVerify(function() {
+        return item.mapToItem(null, 0, item.height).y - item.mapToItem(null, 0, 0).y > item.height - 1
+      }, 2000, "the panel has unfolded")
+      waitForPolish(stage.Window.window)
+      var at = item.mapToItem(page, item.width / 2, item.height / 2)
+      mousePress(page, at.x, at.y)
+      Oc.Client.socket.deliver(status)
+      wait(0)
+      mouseRelease(page, at.x, at.y)
+    }
+
+    // Every status carries new clocks and fan speeds. The rows showing them
+    // were rebuilt for each, so a click with a status in the middle of it
+    // was lost.
+    function test_24_a_status_in_the_middle_of_a_click_does_not_lose_it() {
+      var status = function(mhz, rpm) {
+        var s = forkStatus("custom", ["custom"])
+        s.cpu = { cores: [{ core: 0, cpu: 0, tier: "fast" }, { core: 1, cpu: 1, tier: "fast" }],
+          knobs: { hw_max_mhz: 5000, max_mhz: 5000 },
+          reading: { temp: 50, package_w: 30, threads: [{ cpu: 0, mhz: mhz }, { cpu: 1, mhz: mhz }] } }
+        s.fans = { available: true, fans: [{ id: "cpu", rpm: rpm, percent: 40 }, { id: "gpu", rpm: rpm, percent: 40 }] }
+        return s
+      }
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(status(4000, 900))
+      mon1.ipc.page("cpu")
+      var page = mon1.currentPage
+      clickAcross(page, findItem(page, function(i) { return i.key === "1" && i.picked !== undefined }), status(4100, 910))
+      compare(page.coPick, "1", "the Curve Optimizer cell")
+
+      Oc.Client.socket.clearWritten()
+      mon1.ipc.page("fans")
+      page = mon1.currentPage
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "fans" })[0] }
+      tryVerify(function() { return asked() !== undefined }, 2000, "the page asks omarchy-fand")
+      Oc.Client.socket.deliver({ id: asked().id, ok: true, result: fandStatus() })
+      clickAcross(page, findItem(page, function(i) { return i.isPicked === false && i.index === 1 }), status(4200, 920))
+      compare(page.pickedId, "gpu", "the fan picker")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
