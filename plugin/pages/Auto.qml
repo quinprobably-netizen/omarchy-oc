@@ -172,10 +172,13 @@ Column {
     return false
   }
 
+  // The answer can come after the page is gone (`page` is null then): the
+  // client outlives it, and shows a refusal on the next one.
   function request(cmd, args, cb) {
-    root.client.request(cmd, args, function(ok, r) {
-      root.requestDone(ok, r)
-      if (cb) cb(ok, r)
+    var client = root.client
+    client.request(cmd, args, function(ok, r) {
+      client.requestDone(ok, r)
+      if (cb && page) cb(ok, r)
     })
   }
 
@@ -261,7 +264,10 @@ Column {
     if (focused === filterField) { if (!filterField.activeFocus) focusFilter() }
     else releaseFilter()
   }
-  Component.onDestruction: releaseFilter()
+  Component.onDestruction: {
+    if (wdTimer.running) sendWatchdog()
+    releaseFilter()
+  }
 
   function stepWatchdog(key, v) {
     var e = wdEdits
@@ -269,18 +275,16 @@ Column {
     wdEdits = e
     wdTimer.restart()
   }
-
-  Timer {
-    id: wdTimer
-    interval: 250
-    onTriggered: {
-      var args = {}
-      var any = false
-      for (var k in page.wdEdits) { args[k] = page.wdEdits[k]; any = true }
-      if (!any) return
-      page.request("watchdog", args, function(ok) { if (!ok) page.wdEdits = {} })
-    }
+  // Steps in quick succession go out as one request, also when the page
+  // goes before the timer fires.
+  function sendWatchdog() {
+    var args = {}
+    var any = false
+    for (var k in wdEdits) { args[k] = wdEdits[k]; any = true }
+    if (!any) return
+    request("watchdog", args, function(ok) { if (!ok) page.wdEdits = {} })
   }
+  Timer { id: wdTimer; interval: 250; onTriggered: page.sendWatchdog() }
 
   spacing: 0
 

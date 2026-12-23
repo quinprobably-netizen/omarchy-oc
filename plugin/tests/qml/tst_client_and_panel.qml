@@ -1368,6 +1368,55 @@ Item {
       mon1.close()
     }
 
+    // Steps on the watchdog wait 250 ms to go out as one. One made just
+    // before another page was opened never went out.
+    function test_38_a_watchdog_step_counts_when_the_page_goes() {
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(Object.assign(forkStatus("custom", ["custom"]),
+        { watchdog: { enabled: true, cpu_max_c: 95, gpu_max_c: 95, seconds: 5, on_errors: true, fallback: "stock" } }))
+      mon1.ipc.page("safety")
+      Oc.Client.socket.clearWritten()
+      mon1.currentPage.stepWatchdog("cpu_max_c", 90)
+      mon1.ipc.page("cpu")
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "watchdog" }) }
+      tryVerify(function() { return asked().length === 1 }, 2000, "the step goes out")
+      compare(asked()[0].cpu_max_c, 90)
+      wait(300)
+      compare(asked().length, 1, "once")
+      mon1.close()
+    }
+
+    // An answer can come after its page is gone. A refusal then showed
+    // nowhere, so the change looked made.
+    function test_39_a_refusal_shows_when_its_page_is_gone() {
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom"]))
+      var refuse = function(cmd) {
+        var m = sentMessages().filter(function(m) { return m.cmd === cmd })[0]
+        verify(m !== undefined, cmd)
+        var gone = false
+        mon1.currentPage.Component.destruction.connect(function() { gone = true })
+        mon1.ipc.page("home")
+        tryVerify(function() { return gone }, 2000, "the page is gone")
+        wait(0)
+        Oc.Client.socket.deliver({ id: m.id, ok: false, error: "refused " + cmd })
+        compare(Oc.Client.error, "refused " + cmd)
+        Oc.Client.error = ""
+        Oc.Client.socket.clearWritten()
+      }
+      mon1.ipc.page("safety")
+      Oc.Client.socket.clearWritten()
+      mon1.currentPage.request("auto", { enabled: false })
+      refuse("auto")
+
+      mon1.ipc.page("fans")
+      tryVerify(function() { return sentMessages().some(function(m) { return m.cmd === "fans" }) }, 2000)
+      Oc.Client.socket.deliver({ id: sentMessages().filter(function(m) { return m.cmd === "fans" })[0].id, ok: true, result: fandStatus() })
+      mon1.currentPage.sendEdit(function() { return { "fans.profile": "cool" } })
+      refuse("edit")
+      mon1.close()
+    }
+
     // The daemon ends a Keep window at once, the status up to a second
     // later. A second press in that time (a double click, a held Enter)
     // brought up "nothing to confirm" over a profile that was kept.

@@ -247,7 +247,11 @@ Column {
       if (changes["fans.curves"]) localCurves = changes["fans.curves"]
       pendingFans = { profile: target, changes: changes }
       pendingTimer.restart()
-      root.client.request("edit", { profile: target, changes: changes }, function(ok, r) {
+      var client = root.client
+      client.request("edit", { profile: target, changes: changes }, function(ok, r) {
+        // The footer and per-key report, as for any live edit; also when
+        // the page is gone by now.
+        client.requestDone(ok, r, Object.keys(changes))
         if (!page) return
         page.busy = false
         page.editSeq++
@@ -259,8 +263,6 @@ Column {
           page.localTuning = null
         }
         page.fansError = ""
-        // The footer and per-key report, as for any live edit.
-        page.root.requestDone(ok, r, Object.keys(changes))
         page.refresh()
         page.pump()
       })
