@@ -867,18 +867,18 @@ fn jedec_vendor(b0: Option<u8>, b1: Option<u8>) -> (String, String) {
     let bank = (b0 & 0x7F) + 1;
     let code = b1 & 0x7F;
     const VENDORS: [(u8, u8, &str); 12] = [
-        (1, 0x0B, "Nanya"),
         (1, 0x2C, "Micron"),
         (1, 0x2D, "SK hynix"),
         (1, 0x4E, "Samsung"),
         (2, 0x18, "Kingston"),
         (3, 0x1E, "Corsair"),
+        (4, 0x0B, "Nanya"),
         (5, 0x4B, "ADATA"),
         (5, 0x4D, "G.Skill"),
         (5, 0x6F, "TeamGroup"),
         (6, 0x02, "Patriot"),
         (6, 0x1B, "Crucial"),
-        (9, 0x3C, "CXMT"),
+        (11, 0x11, "CXMT"),
     ];
     let name = VENDORS
         .iter()
@@ -1384,6 +1384,8 @@ mod tests {
         assert_eq!(slot_for_addr("spd5118", 0x20), None);
         assert_eq!(jedec_vendor(Some(0x80), Some(0xCE)).0, "Samsung");
         assert_eq!(jedec_vendor(Some(0x04), Some(0xCD)).0, "G.Skill");
+        assert_eq!(jedec_vendor(Some(0x83), Some(0x0B)).0, "Nanya");
+        assert_eq!(jedec_vendor(Some(0x8A), Some(0x91)).0, "CXMT");
         assert_eq!(jedec_vendor(Some(0x7F), Some(0x01)).0, "0x7F01");
         let mi = parse_meminfo("MemTotal:  16384000 kB\nMemAvailable: 8192000 kB\nCached: 1024 kB\nSwapTotal: 2048 kB\nSwapFree: 1024 kB\n");
         assert_eq!(mi.total_kib, 16384000);
