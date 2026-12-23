@@ -252,6 +252,31 @@ fn stop_restores_the_pre_job_profile_and_guards_hold_while_running() {
 }
 
 #[test]
+fn automation_cannot_be_switched_off_under_a_step() {
+    let (f, mut c, smu) = setup("opt-auto-off");
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    common::w(&f.root, "/proc/700/comm", "blender");
+    common::w(&f.root, "/proc/700/cmdline", "/usr/bin/blender\0");
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": "performance"})).unwrap();
+    call(&mut c, json!({"cmd": "auto", "enabled": true})).unwrap();
+    c.tick();
+    assert_eq!(c.active, "performance");
+    plan(&f, &["pass", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    // Off means back to "balanced", at offset 0: a pass there would be
+    // counted for −5.
+    let sent = smu.state().sent.len();
+    let res = call(&mut c, json!({"cmd": "auto", "enabled": false}));
+    let now = smu.state().sent.clone();
+    assert_eq!(now.len(), sent, "the step's offset stays on: {:x?}", &now[sent..]);
+    assert_eq!(res.unwrap_err(), "stop the Curve Optimizer search first");
+    assert_eq!(c.active, "auto-co");
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    tick_until(&mut c, "the stop", |st| st["stress"].is_null());
+}
+
+#[test]
 fn stop_goes_to_stock_when_the_pre_job_profile_cannot_be_applied() {
     let (f, mut c, _) = setup("opt-stop-refused");
     call(&mut c, json!({"cmd": "save", "profile": "mine", "tune": {}})).unwrap();

@@ -1506,8 +1506,13 @@ impl Core {
                 Ok(json!({"boot_apply": self.cfg.boot_apply}))
             }
             "auto" => {
-                self.cfg.auto_switch = b("enabled").ok_or("missing \"enabled\"")?;
-                if !self.cfg.auto_switch && self.auto_profile.take().is_some() {
+                let on = b("enabled").ok_or("missing \"enabled\"")?;
+                if !on && self.auto_profile.is_some() {
+                    // It switches the profile below.
+                    self.no_test_running()?;
+                }
+                self.cfg.auto_switch = on;
+                if !on && self.auto_profile.take().is_some() {
                     let base = self.cfg.base.clone();
                     let _ = self.apply_profile(&base, Origin::Rule);
                 }

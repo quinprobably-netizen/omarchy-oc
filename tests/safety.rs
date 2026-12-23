@@ -1505,3 +1505,40 @@ fn a_typo_in_the_config_file_does_not_switch_off_the_watchdog_or_the_keep_window
     let c = core_with_config(&f, &json!({"confirm_seconds": 3, "watchdog": {"gpu_max_c": 50.0}}));
     assert_eq!((c.cfg.confirm_seconds, c.cfg.watchdog.gpu_max_c), (3, 50.0));
 }
+
+// ---- automation: what a rule puts on, and what comes after it ----------------
+
+/// A running program for the rules to match.
+fn program(f: &Fake, name: &str) {
+    w(&f.root, "/proc/700/comm", name);
+    w(&f.root, "/proc/700/cmdline", &format!("/usr/bin/{name}\0"));
+}
+
+/// A rule's profile on: `blender` runs, and the rules put `profile` on for it.
+fn on_a_rule(f: &Fake, c: &mut Core, profile: &str) {
+    program(f, "blender");
+    call(c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": profile})).unwrap();
+    call(c, json!({"cmd": "auto", "enabled": true})).unwrap();
+    c.tick();
+    assert_eq!(c.active, profile, "the rule matches");
+}
+
+#[test]
+fn automation_cannot_be_switched_off_under_a_running_test() {
+    let f = Fake::new("auto-off-test");
+    let mut c = f.core();
+    apply(&mut c, "balanced");
+    save(&mut c, "mine", json!({"gpu": {"power_w": 100.0}}));
+    on_a_rule(&f, &mut c, "mine");
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+    // Off means back to "balanced": the test would go on at 150 W and its
+    // pass be filed under "mine".
+    let res = call(&mut c, json!({"cmd": "auto", "enabled": false}));
+    assert_eq!(r(&f.root, GPU_PL), "100000000", "the settings under test stay on");
+    assert_eq!(res.unwrap_err(), "stop the test first (a gpu stability test is running)");
+    assert_eq!(c.status(1)["auto_switch"], json!(true));
+    call(&mut c, json!({"cmd": "stress-end", "kind": "gpu", "passed": true, "errors": 0, "seconds": 5.0})).unwrap();
+    call(&mut c, json!({"cmd": "auto", "enabled": false})).unwrap();
+    assert_eq!(c.active, "balanced");
+    assert_eq!(c.status(1)["auto_profile"], Value::Null);
+}
