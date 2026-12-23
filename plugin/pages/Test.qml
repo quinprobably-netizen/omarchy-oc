@@ -99,10 +99,12 @@ Column {
   }
   property var run: null
   // The run's tab stays lit once it ends, over its verdict (also for a run
-  // the page did not start: a memory test opened from the Memory page).
+  // the page did not start: a memory test opened from the Memory page). The
+  // tests of a search belong to the search's tab.
   onLiveRunChanged: if (liveRun !== null) {
     run = liveRun
-    if (T.KINDS.indexOf(liveRun.kind) >= 0) pickedKind = liveRun.kind
+    if (Opt.active(st)) pickedKind = Opt.VIEW
+    else if (T.KINDS.indexOf(liveRun.kind) >= 0) pickedKind = liveRun.kind
   }
 
   // The current test's lines, one per phase (T.pushEvent). A new test

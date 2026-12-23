@@ -930,6 +930,29 @@ Item {
       mon1.close()
     }
 
+    // The search runs one test after another; its own tab, with the result
+    // and "Use auto-co", stays open when the last one ends.
+    function test_25_a_finished_search_stays_on_its_tab() {
+      var status = function(search, stress) {
+        var s = forkStatus("custom", ["custom"])
+        s.optimize = search
+        s.stress = stress
+        return s
+      }
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(status({ state: "idle" }, null))
+      mon1.open()
+      mon1.openPage("test", { kind: "optimize" })
+      var page = mon1.currentPage
+      compare(page.shownKind, "optimize")
+      Oc.Client.socket.deliver(status({ state: "running", cores: [], current: { phase: "final", seconds: 600, elapsed: 9 } },
+        { kind: "cpu", profile: "auto-co", started: 990, seconds: 600 }))
+      compare(page.shownKind, "optimize", "while it runs")
+      Oc.Client.socket.deliver(status({ state: "done", profile: "auto-co", cores: [], current: null, result: { "0": -20 } }, null))
+      compare(page.shownKind, "optimize", "once it is done")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
