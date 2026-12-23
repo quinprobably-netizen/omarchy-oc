@@ -50,7 +50,8 @@ Column {
   readonly property string caption: Mem.memCaption(info)
   // The VRAM row's tooltip: who holds the most of it.
   readonly property string vramTop: Mem.vramTopText(st, strings.t("memory.vram.top"))
-  readonly property bool singleChannel: Mem.singleChannel(dimms)
+  // From SMBIOS's own entries: the rows do not carry the channel.
+  readonly property bool singleChannel: Mem.singleChannel(info && info.mem ? info.mem.dimms : null)
   // Each populated module's sensor reading ("43 °C"), "" without one.
   readonly property var dimmTemps: Mem.dimmTemps(st, populated.length)
 

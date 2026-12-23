@@ -595,6 +595,20 @@ Item {
       mon1.close()
     }
 
+    // One module: the Memory page says what a single channel costs.
+    function test_22_the_memory_page_says_one_channel_is_half_the_bandwidth() {
+      connectWithStatus("custom")
+      mon1.ipc.page("memory")
+      var asks = sentMessages().filter(function(m) { return m.cmd === "info" })
+      var ask = asks[asks.length - 1]
+      var dimm = { populated: true, locator: "DIMM 1", bank_locator: "P0 CHANNEL A", size_mib: 16384, memory_type: "DDR5",
+        speed_mts: 6400, configured_speed_mts: 6400, manufacturer: "G Skill", part_number: "F5-6400" }
+      Oc.Client.socket.deliver({ id: ask.id, ok: true, result: { mem: { smbios_available: true, total_installed_mib: 16384, dimms: [dimm] } } })
+      compare(mon1.currentPage.caption, "16 GiB · DDR5-6400 · single channel")
+      compare(shownTexts(mon1.bodyItem, mon1.t("memory.timings") + " " + mon1.t("memory.single") + ".").length, 1, "the note under the table")
+      mon1.close()
+    }
+
     // Running `activeProfile`: the built-in "eco", or one of its `copies`.
     function forkStatus(activeProfile, copies) {
       return {
