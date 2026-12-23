@@ -163,8 +163,9 @@ impl Gpu {
         let bar2 = bars.get(2).filter(|(a, b)| *b > *a).map(|(a, b)| b - a + 1).unwrap_or(0);
         let bar2_gib = bar2 as f64 / (1u64 << 30) as f64;
         // The card sits behind its own PCIe switch; the slot link is the
-        // ancestor directly under the root port.
-        let ancestors: Vec<PathBuf> = d.ancestors().skip(1).take_while(|p| p.file_name().is_some_and(|n| n.to_string_lossy().contains(':'))).map(Path::to_path_buf).collect();
+        // ancestor directly under the root port ("0000:00:01.1", in turn
+        // under "pci0000:00", which is no device).
+        let ancestors: Vec<PathBuf> = d.ancestors().skip(1).take_while(|p| p.file_name().is_some_and(|n| n.to_string_lossy().matches(':').count() == 2)).map(Path::to_path_buf).collect();
         let slot = ancestors.iter().rev().nth(1).cloned().unwrap_or_else(|| d.clone());
         let link = |p: &Path| {
             json!({
@@ -460,8 +461,28 @@ fn parse_mem(v: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::ThrottleLatch;
+    use super::{Gpu, ThrottleLatch};
     use serde_json::json;
+
+    #[test]
+    fn the_slot_link_is_the_cards_not_the_root_ports() {
+        let root = std::env::temp_dir().join(format!("oc-gpu-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // A ×16 card in a ×4 slot: the root port, the card's own switch
+        // (its slot side, its GPU side) and the GPU.
+        let mut dev = root.join("sys/devices/pci0000:00");
+        for (name, width) in [("0000:00:01.1", "4"), ("0000:01:00.0", "16"), ("0000:02:01.0", "1"), ("0000:03:00.0", "1")] {
+            dev = dev.join(name);
+            std::fs::create_dir_all(&dev).unwrap();
+            std::fs::write(dev.join("max_link_width"), width).unwrap();
+        }
+        let xe = root.join("sys/bus/pci/drivers/xe");
+        std::fs::create_dir_all(&xe).unwrap();
+        std::os::unix::fs::symlink(&dev, xe.join("0000:03:00.0")).unwrap();
+        let g = Gpu::detect(&crate::util::Sys::new(&root));
+        assert_eq!(g[0].ident["pcie_link"]["max_width"], json!(16), "{}", g[0].ident);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn throttle_latch() {
