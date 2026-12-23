@@ -886,13 +886,20 @@ Item {
       }
       return null
     }
+    // The panel has unfolded and `item` stands still: it can be clicked.
+    function waitForStill(item) {
+      var last = null
+      tryVerify(function() {
+        var top = item.mapToItem(null, 0, 0).y
+        var still = top === last && item.mapToItem(null, 0, item.height).y - top > item.height - 0.5
+        last = top
+        return still
+      }, 5000, "the panel has unfolded")
+    }
     // A click that a new status lands in the middle of: `item` pressed,
     // `status` delivered, the button released at the same place on `page`.
     function clickAcross(page, item, status) {
-      tryVerify(function() {
-        return item.mapToItem(null, 0, item.height).y - item.mapToItem(null, 0, 0).y > item.height - 1
-      }, 2000, "the panel has unfolded")
-      waitForPolish(stage.Window.window)
+      waitForStill(item)
       var at = item.mapToItem(page, item.width / 2, item.height / 2)
       mousePress(page, at.x, at.y)
       Oc.Client.socket.deliver(status)
@@ -957,19 +964,16 @@ Item {
     // same one after `status`: a new one shows only after its delay again.
     function tipStays(page, item, x, status) {
       var open = function() { return findItem(page, function(i) { return i.wanted === true && !!i.popup }) }
+      waitForStill(item)
       var scroller = item.parent
       while (scroller && scroller.contentY === undefined) scroller = scroller.parent
-      // Until the panel has unfolded and the row has settled in view.
-      var nudge = 0
-      tryVerify(function() {
-        if (scroller && scroller.contentHeight > scroller.height)
-          scroller.contentY = Math.max(0, Math.min(scroller.contentHeight - scroller.height,
-            item.mapToItem(scroller.contentItem, 0, 0).y - scroller.height / 2))
-        nudge = 1 - nudge
-        var at = item.mapToItem(page, x + nudge, item.height / 2)
-        mouseMove(page, at.x, at.y)
-        return open() !== null
-      }, 2000, "it has a tooltip")
+      if (scroller && scroller.contentHeight > scroller.height)
+        scroller.contentY = Math.max(0, Math.min(scroller.contentHeight - scroller.height,
+          item.mapToItem(scroller.contentItem, 0, 0).y - scroller.height / 2))
+      waitForStill(item)
+      var at = item.mapToItem(page, x, item.height / 2)
+      mouseMove(page, at.x, at.y)
+      tryVerify(function() { return open() !== null }, 2000, "it has a tooltip")
       var popup = open().popup
       Oc.Client.socket.deliver(status)
       wait(0)
@@ -1047,10 +1051,9 @@ Item {
       var page = mon1.currentPage
       var rowOf = function(name) { return findItem(page, function(i) { return i.pillX !== undefined && i.label === name }) }
       var cross = function(name) {
-        waitForPolish(stage.Window.window)
+        waitForStill(rowOf(name))
         return rowOf(name).mapToItem(page, rowOf(name).width - 8, 16)
       }
-      wait(300)
 
       var at = cross("a")
       mouseClick(page, at.x, at.y)
