@@ -51,21 +51,6 @@ const info = {
   },
 }
 
-test("gpuClients: top 6 by busy then VRAM, zero/zero dropped, names neutralised", () => {
-  const c = G.gpuClients(status)
-  assert.equal(c.length, 6)
-  assert.deepEqual(c.map(x => x.name), ["‹img src=x›", "Hyprland", "claude-desktop", "c", "b", "a"])
-  assert.deepEqual(c[1], { name: "Hyprland", vram: 351, busy: 2.5 })
-  assert.ok(!c.some(x => x.name === "idle-thing"))
-})
-
-test("gpuClients: VRAM breaks ties at zero busy; empty without procs", () => {
-  const st = { gpu: { procs: status.gpu.procs.slice(2, 6) } }
-  assert.deepEqual(G.gpuClients(st).map(x => x.name), ["llama-server", "quickshell", "chromium"])
-  assert.deepEqual(G.gpuClients(null), [])
-  assert.deepEqual(G.gpuClients({ gpu: {} }), [])
-})
-
 test("fmtVram", () => {
   assert.equal(G.fmtVram(6855), "6.7 GiB")
   assert.equal(G.fmtVram(351), "351 MiB")
@@ -171,27 +156,20 @@ test("clock band: the requested clock beside the actual when they differ", () =>
   assert.equal(G.chartSeries(at(700, 2400), {}, {})[0].value, "700 · req 2400 MHz · 0.63 V", "default word")
 })
 
-test("throttle: reasons in the panel's words, the last one latched, counts in the tooltip", () => {
+test("throttle: reasons in the panel's words, counts in the tooltip", () => {
   assert.equal(G.reasonLabel("reason_pl1"), "PL1")
   assert.equal(G.reasonLabel("reason_thermal"), "thermal")
   assert.equal(G.reasonLabel("reason_vr_thermalert"), "VR thermal")
   assert.equal(G.reasonLabel("reason_new_thing"), "new thing")
   assert.equal(G.reasonLabel("<x>"), "‹x›")
   assert.equal(G.throttleText({ gpu: { reading: { throttled: true, throttle_reasons: ["reason_pl1", "reason_thermal"] } } }), "PL1 · thermal")
-  const st = { time: 1000, gpu: { ...status.gpu, throttle_last: { time: 1000 - 250, reasons: ["reason_pl1"] },
-    throttle_counts: { reason_pl1: 2, reason_thermal: 1 }, throttle_seconds: { reason_pl1: 37, reason_thermal: 300 } } }
-  assert.equal(G.throttleLast(st), "PL1 · 4 min ago")
-  assert.equal(G.throttleLast({ ...st, gpu: { ...st.gpu, throttle_last: null } }), "", "never throttled")
-  assert.equal(G.throttleLast(status), "", "an older daemon")
-  assert.equal(G.throttleLast({ time: 1000, gpu: { throttle_last: { time: 999, reasons: [] } } }), "throttled · just now")
+  const st = { time: 1000, gpu: { ...status.gpu, throttle_counts: { reason_pl1: 2, reason_thermal: 1 }, throttle_seconds: { reason_pl1: 37, reason_thermal: 300 } } }
   assert.equal(G.throttleTip(st), "Since the daemon started:\nthermal · 1× · 5 min\nPL1 · 2× · 37 s", "most time first")
   assert.equal(G.throttleTip({ gpu: { throttle_counts: {}, throttle_seconds: {} } }), "No throttling since the daemon started")
   assert.equal(G.throttleTip(status), "", "an older daemon: no tooltip")
   assert.equal(G.fmtSeconds(37), "37 s")
   assert.equal(G.fmtSeconds(600), "10 min")
   assert.equal(G.fmtSeconds(9000), "2.5 h")
-  assert.equal(G.ago(1000 - 3 * 3600, 1000), "3 h ago")
-  assert.equal(G.ago(null, 1000), "")
 })
 
 test("chartSeries: the VRAM temperature is in the Temp band's value only, never a second line; no voltage, no suffix", () => {
@@ -311,8 +289,7 @@ test("isHot / the temperature colour: urgent only when throttling or at 90 °C",
   assert.equal(G.TEMP_MAX_C, 100)
   // The chart's band shares: equal, each no smaller than 40 px of a
   // 184 px chart.
-  assert.deepEqual(G.CHART_WEIGHTS, [1, 1, 1])
-  const b = C.bands(3, 184 - 13, 1, G.CHART_WEIGHTS)
+  const b = C.bands(3, 184 - 13, 1, [1, 1, 1])
   assert.ok(Math.max(...b.map(x => x.height)) - Math.min(...b.map(x => x.height)) <= 1, JSON.stringify(b))
   assert.ok(b.every(x => x.height >= 40), JSON.stringify(b))
 })
@@ -334,26 +311,7 @@ test("windowText: the note comes from the pushed sample count and tick, not a co
   assert.equal(G.windowText(null), "")
 })
 
-test("powerNote / offStock / heldNote: one readout grammar, the number on line 1 and its provenance under it", () => {
-  const texts = { stock: "stock", stockValue: "%1 stock", now: "%1 now" }
-  // On stock: "stock · 42 W now" (the live draw is the use strip's legend).
-  assert.equal(G.powerNote(41.9, 150, 150, texts), "stock · 42 W now")
-  assert.equal(G.powerNote(41.9, 150, 150), "stock · 42 W now", "English defaults")
-  assert.equal(G.powerNote(null, 150, 150, texts), "stock")
-  // Off stock: the stock value, the reset link follows it.
-  assert.equal(G.powerNote(41.9, 120, 150, texts), "150 W stock")
-  assert.equal(G.powerNote(null, 180, 150), "150 W stock")
-  // Nothing to compare with: the live draw alone.
-  assert.equal(G.powerNote(41.9, null, 150, texts), "42 W now")
-  assert.equal(G.powerNote(41.9, 150, null, texts), "42 W now")
-  assert.equal(G.powerNote(null, null, null, texts), "")
-  // State is never on line 1: the old "150 W · stock" readout is gone.
-  assert.equal(G.powerReadout, undefined)
-  assert.equal(G.offStock(120, 150), true)
-  assert.equal(G.offStock(150, 150), false)
-  assert.equal(G.offStock(null, 150), false)
-  // Stock unknown: any value is something to reset.
-  assert.equal(G.offStock(150, null), true)
+test("heldNote: the PL1 the profile asked for and the driver did not take", () => {
   // The profile asked for 190 W and xe kept 150: "held at 150 W". Agreeing
   // (to the watt), or nothing set, says nothing.
   assert.equal(G.heldNote(190, 150, "held at %1"), "held at 150 W")
@@ -449,21 +407,13 @@ test("clientRows: the bar is each program's share of the card's VRAM, rows by VR
   assert.deepEqual(G.clientRows(null, null), [])
 })
 
-test("vramTotal / clientsCaption: the card's total names the share; in use or nothing, said so", () => {
-  const w = { vram: "VRAM", share: "share", of: "share of %1", ofUsed: "share of %1 in use" }
+test("vramTotalInfo: the card's total, else the VRAM in use, else nothing", () => {
   // A newer daemon's own total wins over the BAR size.
   const fresh = { gpu: { reading: { vram_used_mib: 7733, vram_total_mib: 8128 } } }
   assert.deepEqual(G.vramTotalInfo(fresh, info), { mib: 8128, card: true })
-  assert.equal(G.clientsCaption(fresh, null, w), "VRAM · share of 8 GiB", "an 8 GB card less its reserved memory")
-  assert.equal(G.fmtVramTotal(7900), "7.7 GiB")
-  assert.equal(G.clientsCaption(status, info, w), "VRAM · share of 8 GiB")
-  assert.equal(G.clientsCaption(status, null, w), "VRAM · share of 7.6 GiB in use")
-  assert.equal(G.clientsCaption(null, null, w), "VRAM · share")
-  assert.equal(G.shareOf(status, info, w), "share of 8 GiB")
-  assert.equal(G.shareOf(null, null, w), "share")
-  assert.equal(G.fmtVramTotal(8192), "8 GiB")
-  assert.equal(G.fmtVramTotal(512), "512 MiB")
-  assert.equal(G.fmtVramTotal(null), "")
+  assert.deepEqual(G.vramTotalInfo(status, info), { mib: 8192, card: true })
+  assert.deepEqual(G.vramTotalInfo(status, null), { mib: status.gpu.reading.vram_used_mib, card: false }, "in use")
+  assert.deepEqual(G.vramTotalInfo(null, null), { mib: null, card: false })
 })
 
 test("chartSeries: every band says how to print one of its samples (the hover readout)", () => {
@@ -487,83 +437,23 @@ test("no header figure: the temperature and power are the chart's readouts; thro
   assert.deepEqual(G.throttleHeader("", "throttling: %1"), [])
 })
 
-test("limitsSummary: PL1 and the clock range; values off stock in accent, stock while none is", () => {
-  const w = { stock: "stock" }
-  assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 600 }, w),
-    [["PL1", "w"], ["150", "n"], ["W", "w"], ["·", "w"], ["600–2400", "n"], ["MHz", "w"], ["·", "w"], ["stock", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 150, max: 2400, min: 1000, minOff: true }, w),
-    [["PL1", "w"], ["150", "n"], ["W", "w"], ["·", "w"], ["1000–2400", "a"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 120, powerOff: true, max: 2000, maxOff: true, min: 1000, minOff: true }, w),
-    [["PL1", "w"], ["120", "a"], ["W", "w"], ["·", "w"], ["1000–2000", "a"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 190, powerOff: true, max: 2400 }, w),
-    [["PL1", "w"], ["190", "a"], ["W", "w"], ["·", "w"], ["2400", "n"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({ power: 150 }, w), [["PL1", "w"], ["150", "n"], ["W", "w"], ["·", "w"], ["stock", "w"]])
-  assert.deepEqual(G.limitsSummary({ max: 2400, maxOff: true }, w), [["2400", "a"], ["MHz", "w"]])
-  assert.deepEqual(G.limitsSummary({}, w), [])
-  // One value off stock: what it was right after it, while it fits.
-  const s = { powerStock: 150, maxStock: 2400, minStock: 700 }
-  const words = (x) => x.map((q) => q[0]).join(" ")
-  assert.equal(words(G.limitsSummary({ ...s, power: 190, powerOff: true, max: 2400, min: 700 }, w)), "PL1 190 W (stock 150) · 700–2400 MHz")
-  assert.equal(words(G.limitsSummary({ ...s, power: 150, max: 2400, min: 1000, minOff: true }, { ...w, budget: 44 })), "PL1 150 W · 1000–2400 MHz (stock 700–2400)",
-    "the short name leaves the page more room")
-  assert.equal(words(G.limitsSummary({ ...s, power: 190, powerOff: true, max: 2400, min: 1000, minOff: true }, w)), "PL1 190 W · 1000–2400 MHz",
-    "two off: the tooltip says both")
-  assert.equal(words(G.limitsSummary({ ...s, power: 150, max: 2400, min: 1000, minOff: true }, { ...w, budget: 30 })), "PL1 150 W · 1000–2400 MHz",
-    "past the room: the tooltip alone")
-  // Off stock: set by the profile and not at the stock figure. Perf's min
-  // 1000 against a 700 stock is; a min left to the firmware is not.
-  assert.equal(G.limitOff(true, 1000, 700), true)
-  assert.equal(G.limitOff(true, 700, 700), false)
-  assert.equal(G.limitOff(false, 1000, 700), false)
-  assert.equal(G.limitOff(true, 150, null), true, "no stock figure: a set value counts")
-  assert.equal(G.limitsChanged({ powerOff: false, maxOff: false, minOff: true }), true)
-  assert.equal(G.limitsChanged({}), false)
-  assert.equal(G.limitsStockText(150, 2400, 700), "PL1 150 W · 700–2400 MHz")
-  assert.equal(G.limitsStockText(null, null, null), "")
-})
-
-test("stock knobs: the clocks and profile the card booted with (gpu.stock), else rp0 / rpe / base", () => {
+test("stock knobs: the clocks the card booted with (gpu.stock), else rp0 / rpe", () => {
   const booted = { ...status, gpu: { ...status.gpu, stock: { min_mhz: 700, max_mhz: 2400, power_profile: "base" } } }
   assert.equal(G.clockRow(booted, "min").stock, 700)
   assert.equal(G.clockRow(booted, "max").stock, 2400)
   assert.equal(G.clockRow(status, "min").stock, 600, "an older daemon: rpe")
-  assert.equal(G.stockProfile(booted), "base")
-  assert.equal(G.stockProfile({ gpu: { stock: { power_profile: "power_saving" } } }), "power_saving")
-  assert.equal(G.stockProfile(null), "base", "xe's default")
-  // "Default" is stock on this card: the Perf profile setting it marks nothing.
-  assert.equal(G.profileChanged("base", G.stockProfile(booted)), false)
-  assert.equal(G.profileChanged("power_saving", "base"), true)
-  assert.equal(G.profileChanged("", "base"), false)
 })
 
-test("historySummary: the clock and core voltage (in volts) now; idle at 0 MHz", () => {
-  assert.deepEqual(G.historySummary(status, "idle"), [["600", "n"], ["MHz", "w"], ["·", "w"], ["0.63", "n"], ["V", "w"]])
-  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 0 } } }, "idle"), [["idle", "w"]])
-  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 1000, voltage_mv: 653 } } }, "idle"), [["1000", "n"], ["MHz", "w"], ["·", "w"], ["0.65", "n"], ["V", "w"]])
-  assert.deepEqual(G.historySummary({ gpu: { reading: { act_mhz: 0, voltage_mv: 640 } } }, "idle"), [["idle", "w"], ["·", "w"], ["0.64", "n"], ["V", "w"]])
-  assert.deepEqual(G.historySummary(null, "idle"), [])
+test("fmtVolts: volts from millivolts, nothing at 0", () => {
   assert.equal(G.fmtVolts(653), "0.65 V")
   assert.equal(G.fmtVolts(653, false), "0.65")
   assert.equal(G.fmtVolts(0), "")
   assert.equal(G.fmtVolts(null), "")
 })
 
-test("clientsSummary: the program holding the most VRAM, then a count", () => {
-  const rows = G.clientRows(status, info)
-  assert.deepEqual(G.clientsSummary(rows, { none: "nothing", more: "+%1 more" }), [["llama-server", "w"], ["6.7", "n"], ["GiB", "w"], ["+5 more", "h"]])
-  assert.deepEqual(G.clientsSummary(rows, { none: "nothing" })[3], ["+5 more", "h"], "default word")
-  assert.deepEqual(G.clientsSummary(rows.slice(0, 1), {}), [["llama-server", "w"], ["6.7", "n"], ["GiB", "w"]])
-  assert.deepEqual(G.clientsSummary([], { none: "nothing" }), [["nothing", "w"]])
-})
-
-test("profileSummary: the profile alone; a throttle is the header's, only while it lasts", () => {
+test("the power profile's label; a throttle is the header's, only while it lasts", () => {
   const opts = G.profileOptions(status.gpu.knobs, { base: "Default" })
-  assert.deepEqual(G.profileSummary(opts, "base"), [["Default", "w"]], "no 'no throttling'")
-  assert.deepEqual(G.profileSummary(opts, "power_saving", true), [["Power saving", "a"]])
-  assert.deepEqual(G.profileSummary(opts, "power_saving", true, "Default"), [["Power saving", "a"], ["(stock Default)", "h"]])
-  assert.deepEqual(G.profileSummary(opts, "base", false, "Default"), [["Default", "w"]])
   assert.equal(G.profileLabel(opts, "base"), "Default")
-  assert.deepEqual(G.profileSummary([], ""), [])
   assert.deepEqual(G.throttleHeader("", "throttling: %1"), [], "nothing said while the GPU does not throttle")
   assert.deepEqual(G.throttleHeader("PL1 · thermal", "throttling: %1"), [["throttling: PL1 · thermal", "u"]])
   assert.deepEqual(G.throttleHeader("PL1"), [["throttling: PL1", "u"]])

@@ -75,13 +75,6 @@ function clientList(st) {
   return out
 }
 
-// Busiest first, then by VRAM; at most CLIENTS_MAX.
-function gpuClients(st) {
-  var out = clientList(st)
-  out.sort(function(a, b) { return b.busy - a.busy || b.vram - a.vram })
-  return out.slice(0, CLIENTS_MAX)
-}
-
 function fmtVram(mib) {
   var n = num(mib)
   if (n === null) return "—"
@@ -104,31 +97,6 @@ function vramTotalInfo(st, info) {
   return { mib: used !== null && used > 0 ? used : null, card: false }
 }
 function vramTotal(st, info) { return vramTotalInfo(st, info).mib }
-
-// A VRAM size in whole GiB within 0.1 GiB of one ("8 GiB" for the 8128 MiB
-// an 8 GB card reports after its reserved memory), else fmtVram's.
-function fmtVramTotal(mib) {
-  var n = num(mib)
-  if (n === null) return ""
-  return n >= 1024 && Math.abs(n / 1024 - Math.round(n / 1024)) <= 0.1 ? Math.round(n / 1024) + " GiB" : fmtVram(n)
-}
-
-// The clients' one column caption over the VRAM figures and their bars:
-// "VRAM · share of 8 GiB" (the card's total), "VRAM · share of 7.6 GiB in
-// use" (only the resident VRAM is known), "VRAM · share" (neither).
-// `words`: {vram, share: "share", of: "share of %1", ofUsed: "share of %1 in use"}.
-function clientsCaption(st, info, words) {
-  var w = words || {}
-  return (w.vram || "VRAM") + " · " + shareOf(st, info, w)
-}
-
-// The share phrase alone ("share of 8 GiB"), for the section's help text.
-function shareOf(st, info, words) {
-  var w = words || {}
-  var t = vramTotalInfo(st, info)
-  return t.mib === null ? (w.share || "share")
-    : String(t.card ? (w.of || "share of %1") : (w.ofUsed || "share of %1 in use")).replace("%1", fmtVramTotal(t.mib))
-}
 
 // The client rows: name | share bar | "VRAM · engine %". The bar is the
 // program's VRAM as a share of the card's (vramTotal; llama-server's
@@ -431,11 +399,6 @@ function chartSeries(st, colors, labels, hold) {
   ]
 }
 
-// The share of the chart each band gets: equal, so no strip claims more
-// importance than the others (lib/chart.js BAND_WEIGHTS, as on the CPU
-// page).
-var CHART_WEIGHTS = [1, 1, 1]
-
 // The chart's time window from the pushed history itself: n samples at
 // the daemon's tick (from the sample times when there are two or more,
 // else 1 s). "last 2 min" / "last 45 s"; "" with nothing to show.
@@ -463,29 +426,6 @@ function windowText(st, lastText) {
 }
 
 // ---- limits ---------------------------------------------------------------
-
-// A limit is off stock when it has a value and that value is not the
-// stock one (or stock is unknown): the slider then offers "reset".
-function offStock(value, stock) {
-  var v = num(value), s = num(stock)
-  return v !== null && (s === null || v !== s)
-}
-
-// The PL1 readout's second line (line 1 is the plain number, "150 W"):
-// "stock · 43 W now" while the limit in force is the stock one; "150 W
-// stock" while it is off stock (the reset link follows it; the live draw
-// stays in the chart's band); just "43 W now" with no stock figure or no
-// value to compare. `texts` = {stock: "stock", stockValue: "%1 stock",
-// now: "%1 now"}.
-function powerNote(use, value, stock, texts) {
-  var t = texts || {}
-  var u = num(use), v = num(value), s = num(stock)
-  if (s !== null && v !== null && v !== s) return String(t.stockValue || "%1 stock").replace("%1", fmt(s, 0, " W"))
-  var parts = []
-  if (s !== null && v !== null) parts.push(t.stock || "stock")
-  if (u !== null) parts.push(String(t.now || "%1 now").replace("%1", fmt(u, 0, " W")))
-  return parts.join(" · ")
-}
 
 // "held at 150 W" when the profile sets a PL1 the driver did not take
 // (xe clamps a write past what the card allows and reports what it kept):
@@ -542,20 +482,6 @@ function throttleText(st) {
   return reasons.length > 0 ? reasons.join(" · ") : "throttled"
 }
 
-// How long before `now` (the status's own clock) unix time `t` was:
-// "just now", "45 s ago", "4 min ago", "2 h ago", "3 d ago"; "" unknown.
-// The same words as Model.ago (this file stays free of imports).
-function ago(t, now) {
-  var a = num(t), b = num(now)
-  if (a === null || b === null) return ""
-  var s = Math.max(0, b - a)
-  if (s < 10) return "just now"
-  if (s < 60) return Math.floor(s) + " s ago"
-  if (s < 3600) return Math.floor(s / 60) + " min ago"
-  if (s < 86400) return Math.floor(s / 3600) + " h ago"
-  return Math.floor(s / 86400) + " d ago"
-}
-
 // The PL1 slider's note when another power limit is what holds the card:
 // with the PL1 in force above stock, the other power limits the card was
 // throttled by since the daemon started, longest first ("PL2 · PL4"); ""
@@ -574,26 +500,6 @@ function powerCap(st) {
     if (t > 0) held[r] = Math.max(held[r] || 0, t)
   })
   return Object.keys(held).sort(function(a, b) { return held[b] - held[a] || (a < b ? -1 : 1) }).map(reasonLabel).join(" · ")
-}
-
-// The last throttle the daemon latched (gpu.throttle_last), for the
-// "Throttle: none" line: "PL1 · 4 min ago"; "" when none or unknown.
-function throttleLast(st) {
-  var g = gpu(st)
-  var tl = g && g.throttle_last && typeof g.throttle_last === "object" ? g.throttle_last : null
-  if (!tl) return ""
-  var reasons = reasonList(tl.reasons)
-  var when = ago(tl.time, st.time)
-  if (reasons.length === 0 && when === "") return ""
-  return (reasons.length > 0 ? reasons.join(" · ") : "throttled") + (when !== "" ? " · " + when : "")
-}
-
-// Just when, for the one-line "Throttle: none · last 4 min ago" (the
-// reasons are in the tooltip); "" when none.
-function throttleLastWhen(st) {
-  var g = gpu(st)
-  var tl = g && g.throttle_last && typeof g.throttle_last === "object" ? g.throttle_last : null
-  return tl ? ago(tl.time, st.time) : ""
 }
 
 function fmtSeconds(sec) {
@@ -619,132 +525,9 @@ function throttleTip(st) {
   }).join("\n")
 }
 
-// ---- the A+B page: header figure and Section summaries ----------------------
+// ---- the page's header figure, chart strips and slider readouts -------------
 // Parts for components/Segments.qml: [text, kind], kinds w word, f word
-// in fg, n figure, h hint, u urgent, a accent: a value off stock (the
-// Section shows the stock one in its tooltip).
-
-// A changed value says what it was, right after it while the summary
-// stays short (lib/cpu.js fitWas, the same rule: this file has no
-// imports): "PL1 190 W (stock 150)"; past `budget` characters the
-// Section's tooltip says it instead.
-var SUMMARY_CHARS = 40
-function wasPart(text, words) {
-  return [String((words && words.was) || "(stock %1)").replace("%1", text), "h"]
-}
-function fitWas(build, words) {
-  var withNote = build(true)
-  var n = 0
-  for (var i = 0; i < withNote.length; i++) n += String(withNote[i][0]).length + (i > 0 ? 1 : 0)
-  var budget = num(words && words.budget)
-  return n <= (budget !== null ? budget : SUMMARY_CHARS) ? withNote : build(false)
-}
-
-// Limits: the PL1 and the clock range, "PL1 150 W · 1000–2400 MHz"; a
-// figure off stock in accent (the range as one figure when either end
-// is) with its stock after it when only one is off and it fits ("PL1 190
-// W (stock 150)", "1000–2400 MHz (stock 700–2400)"), "· stock" after it
-// while none is. `v`: {power, powerOff, powerStock, max, maxOff,
-// maxStock, min, minOff, minStock} (limitsOff's); `words`: {stock, was,
-// budget}. [] with no figure at all.
-function limitsSummary(v, words) {
-  var x = v || {}
-  var w = words || {}
-  var p = num(x.power)
-  var hi = num(x.max), lo = num(x.min)
-  var rangeOff = !!(x.maxOff || x.minOff)
-  var onlyPower = !!x.powerOff && !rangeOff, onlyRange = rangeOff && !x.powerOff
-  var range = function(a, b) { return b === null ? fmt(a, 0) : a === null ? fmt(b, 0) : fmt(a, 0) + "–" + fmt(b, 0) }
-  return fitWas(function(note) {
-    var out = []
-    if (p !== null) {
-      out.push(["PL1", "w"], [fmt(p, 0), x.powerOff ? "a" : "n"], ["W", "w"])
-      if (note && onlyPower && num(x.powerStock) !== null) out.push(wasPart(fmt(x.powerStock, 0), w))
-    }
-    if (hi !== null || lo !== null) {
-      if (out.length) out.push(["·", "w"])
-      out.push([range(lo, hi), rangeOff ? "a" : "n"], ["MHz", "w"])
-      var slo = num(x.minStock), shi = num(x.maxStock)
-      if (note && onlyRange && (slo !== null || shi !== null))
-        out.push(wasPart(range(lo !== null ? slo : null, hi !== null ? shi : null), w))
-    }
-    if (out.length && !limitsChanged(x))
-      out.push(["·", "w"], [w.stock || "stock", "w"])
-    return out
-  }, w)
-}
-
-// A limit off stock: the profile sets it (or an edit is on its way into
-// it: `set`) to something other than its stock figure (offStock). A
-// clock the profile leaves to the firmware is not a change, wherever xe
-// moved it.
-function limitOff(set, value, stock) {
-  return !!set && offStock(value, stock)
-}
-
-function limitsChanged(v) {
-  var x = v || {}
-  return !!(x.powerOff || x.maxOff || x.minOff)
-}
-
-// The limits at stock, "PL1 150 W · 700–2400 MHz" (powerRow / clockRow
-// stock figures); "" with none.
-function limitsStockText(power, max, min) {
-  var out = []
-  var p = num(power), hi = num(max), lo = num(min)
-  if (p !== null) out.push("PL1 " + fmt(p, 0, " W"))
-  if (hi !== null && lo !== null) out.push(fmt(lo, 0) + "–" + fmt(hi, 0, " MHz"))
-  else if (hi !== null || lo !== null) out.push(fmt(hi !== null ? hi : lo, 0, " MHz"))
-  return out.join(" · ")
-}
-
-// History while closed: the clock now and the core voltage, "700 MHz ·
-// 0.64 V"; `idleText` ("idle") for a 0 MHz (rc6) clock. [] with neither.
-function historySummary(st, idleText) {
-  var r = reading(st)
-  if (!r) return []
-  var out = []
-  var mhz = num(r.act_mhz)
-  var volts = fmtVolts(r.voltage_mv, false)
-  if (mhz !== null) {
-    if (mhz <= 0) out.push([idleText || "idle", "w"])
-    else out.push([fmt(mhz, 0), "n"], ["MHz", "w"])
-  }
-  if (volts !== "") {
-    if (out.length) out.push(["·", "w"])
-    out.push([volts, "n"], ["V", "w"])
-  }
-  return out
-}
-
-// Using the GPU: the program holding the most VRAM and how much,
-// "llama-server 6.7 GiB", then "+2 more" for the rest. `rows` from
-// clientRows (sorted by VRAM); `words`: {none, more ("+%1 more")}.
-function clientsSummary(rows, words) {
-  var w = words || {}
-  var list = rows || []
-  if (list.length === 0) return [[w.none || "none", "w"]]
-  var top = list[0]
-  var out = [[plain(top.name), "w"]]
-  var vram = fmtVram(top.vram).split(" ")
-  if (vram.length === 2) out.push([vram[0], "n"], [vram[1], "w"])
-  if (list.length > 1) out.push([String(w.more || "+%1 more").replace("%1", list.length - 1), "h"])
-  return out
-}
-
-// The profile xe boots with: the status' gpu.stock.power_profile, else
-// "base" (the driver's default).
-var STOCK_PROFILE = "base"
-function stockProfile(st) {
-  var sk = stockKnobs(st)
-  return sk && sk.power_profile ? String(sk.power_profile) : STOCK_PROFILE
-}
-
-// Whether the profile in force (`value`, the knob) differs from `stock`
-// (stockProfile). Nothing to compare: no change.
-function profileChanged(value, stock) {
-  return !!value && !!stock && String(value) !== String(stock)
-}
+// in fg, n figure, h hint, u urgent, a accent: a value off stock.
 
 // A profile value's label among `options` (profileOptions), else the
 // value in words ("Power saving").
@@ -752,21 +535,6 @@ function profileLabel(options, value) {
   var list = options || []
   for (var i = 0; i < list.length; i++) if (String(list[i].value) === String(value)) return String(list[i].label)
   return value ? sentence(String(value).replace(/_/g, " ")) : ""
-}
-
-// Power profile: the profile in force, "Default"; in accent while
-// `changed` (profileChanged), what it was after it ("Power saving (stock
-// Default)", `stockLabel`; `words` {was, budget}). `options` from
-// profileOptions, `value` the knob. A throttle is not here: the page
-// header says it while it lasts (throttleHeader).
-function profileSummary(options, value, changed, stockLabel, words) {
-  var label = profileLabel(options, value)
-  if (label === "") return []
-  return fitWas(function(note) {
-    var out = [[label, changed ? "a" : "w"]]
-    if (note && changed && stockLabel) out.push(wasPart(String(stockLabel), words))
-    return out
-  }, words)
 }
 
 // The page header's line under the figure while the GPU throttles,
@@ -885,18 +653,17 @@ function stripExtra(st, awakeWord) {
 if (typeof module !== "undefined") {
   module.exports = {
     strips: strips, stripExtra: stripExtra, readout: readout, clientsHint: clientsHint,
-    SUMMARY_CHARS: SUMMARY_CHARS, wasPart: wasPart, fitWas: fitWas,
-    limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary, throttleHeader: throttleHeader,
-    limitOff: limitOff, limitsChanged: limitsChanged, limitsStockText: limitsStockText, stockKnobs: stockKnobs,
-    STOCK_PROFILE: STOCK_PROFILE, stockProfile: stockProfile, profileChanged: profileChanged, profileLabel: profileLabel,
-    CLIENTS_MAX: CLIENTS_MAX, clientList: clientList, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, shareOf: shareOf, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
+    throttleHeader: throttleHeader,
+    stockKnobs: stockKnobs,
+    profileLabel: profileLabel,
+    CLIENTS_MAX: CLIENTS_MAX, clientList: clientList, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, clockSet: clockSet, clockNote: clockNote,
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,
-    isHot: isHot, tripC: tripC, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,
+    isHot: isHot, tripC: tripC, chartSeries: chartSeries, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,
     BLIP_RUN: BLIP_RUN, CHART_RATIO: CHART_RATIO,
     windowSeconds: windowSeconds, windowText: windowText,
-    offStock: offStock, powerNote: powerNote, heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText,
-    cpuGpuLanes: cpuGpuLanes, pcieNote: pcieNote, reasonLabel: reasonLabel, ago: ago, throttleLast: throttleLast, throttleLastWhen: throttleLastWhen,
+    heldNote: heldNote, profileOptions: profileOptions, throttleText: throttleText,
+    cpuGpuLanes: cpuGpuLanes, pcieNote: pcieNote, reasonLabel: reasonLabel,
     fmtSeconds: fmtSeconds, throttleTip: throttleTip, fmtVolts: fmtVolts, powerCap: powerCap
   }
 }
