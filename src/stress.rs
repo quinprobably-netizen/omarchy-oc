@@ -567,8 +567,10 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
     p.errors = p.cores.iter().map(|c| c.errors).sum();
     p.blocks_per_s = last.blocks_per_s;
     p.done = true;
-    p.passed = Some(p.errors == 0 && !stop.load(Ordering::Relaxed));
-    if stop.load(Ordering::Relaxed) {
+    // Too short a run tests nothing, which is no pass either.
+    let cut = stop.load(Ordering::Relaxed) || (p.blocks == 0 && p.errors == 0);
+    p.passed = Some(p.errors == 0 && !cut);
+    if cut {
         p.message = Some("stopped before the end".into());
     } else if p.errors > 0 {
         let bad: Vec<String> = p.cores.iter().filter(|c| c.errors > 0).map(|c| format!("core {}", c.core)).collect();
@@ -673,6 +675,16 @@ mod tests {
         assert!("medium".parse::<LoadMode>().unwrap_err().contains("heavy or light"));
         assert_eq!(LoadMode::default(), LoadMode::Light);
         assert_eq!(serde_json::to_value(LoadMode::Heavy).unwrap(), serde_json::json!("heavy"));
+    }
+
+    #[test]
+    fn a_run_that_tested_nothing_is_no_pass() {
+        // No phase has any length, so nothing is loaded.
+        let plan = Plan { cores: vec![(0, vec![0])], seconds: 0.0, per_core: false, per_core_seconds: 0.0, inject_fault: false, core_load: LoadMode::Light };
+        let r = run(&plan, Arc::new(AtomicBool::new(false)), |_| {});
+        assert_eq!((r.blocks, r.passed), (0, Some(false)));
+        // What the CLI and the daemon take for "no verdict".
+        assert_eq!(r.message.as_deref(), Some("stopped before the end"));
     }
 
     fn single_core(core_load: LoadMode, inject_fault: bool) -> (Progress, Vec<Progress>) {

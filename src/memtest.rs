@@ -650,7 +650,8 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
     let mut p = snapshot("done", crate::util::now(), avg);
     drop(region);
     p.done = true;
-    let stopped = stop.load(Ordering::Relaxed);
+    // Under one whole pass, not every pattern has been over all of it.
+    let stopped = stop.load(Ordering::Relaxed) || (p.passes == 0 && p.errors == 0);
     p.interrupted = stopped || low_memory.is_some();
     p.passed = Some(p.errors == 0 && !p.interrupted);
     if p.errors > 0 {
@@ -1007,6 +1008,14 @@ mod tests {
         let s = serde_json::to_value(key(40, "2T")).unwrap();
         assert_eq!(s["cmd_rate"], "2T");
         assert_eq!(serde_json::from_value::<TimingKey>(s).unwrap(), key(40, "2T"));
+    }
+
+    #[test]
+    fn a_run_without_a_whole_pass_is_no_pass() {
+        let plan = Plan { cpus: vec![None], mib: 64, seconds: 0.0, inject_fault: false, floor_mib: 0 };
+        let r = run(&plan, Arc::new(AtomicBool::new(false)), |_| {});
+        // (On a machine fast enough for one within the first report, a pass.)
+        assert_eq!((r.passed, r.interrupted), (Some(r.passes > 0), r.passes == 0), "{r:?}");
     }
 
     #[test]
