@@ -59,20 +59,25 @@ function reading(st) { var g = gpu(st); return g && g.reading ? g.reading : null
 
 // ---- clients --------------------------------------------------------------
 
-// The programs on the GPU: busiest first, then by VRAM; idle entries with
-// nothing resident are dropped; at most CLIENTS_MAX. Names come from
-// /proc and go through plain().
-function gpuClients(st) {
+// Every program on the GPU the daemon reports, [{name, vram, busy}]; idle
+// entries with nothing resident are dropped. Names come from /proc and go
+// through plain().
+function clientList(st) {
   var g = gpu(st)
   var procs = g && g.procs ? g.procs : []
   var out = []
   for (var i = 0; i < procs.length; i++) {
-    var p = procs[i]
-    var busy = num(p.busy) || 0
-    var vram = num(p.vram_mib) || 0
+    var busy = num(procs[i].busy) || 0
+    var vram = num(procs[i].vram_mib) || 0
     if (busy <= 0 && vram <= 0) continue
-    out.push({ name: plain(p.name), vram: vram, busy: busy })
+    out.push({ name: plain(procs[i].name), vram: vram, busy: busy })
   }
+  return out
+}
+
+// Busiest first, then by VRAM; at most CLIENTS_MAX.
+function gpuClients(st) {
+  var out = clientList(st)
   out.sort(function(a, b) { return b.busy - a.busy || b.vram - a.vram })
   return out.slice(0, CLIENTS_MAX)
 }
@@ -132,15 +137,7 @@ function shareOf(st, info, words) {
 // server that is idle still shows). [{name, vram, busy, share, text}],
 // `share` 0..1, `text` the value column ("6.7 GiB · 3 %").
 function clientRows(st, info) {
-  var g = gpu(st)
-  var procs = g && g.procs ? g.procs : []
-  var list = []
-  for (var i = 0; i < procs.length; i++) {
-    var busy = num(procs[i].busy) || 0
-    var vram = num(procs[i].vram_mib) || 0
-    if (busy <= 0 && vram <= 0) continue
-    list.push({ name: plain(procs[i].name), vram: vram, busy: busy })
-  }
+  var list = clientList(st)
   var total = vramTotal(st, info)
   if (total === null) for (var j = 0; j < list.length; j++) total = (total || 0) + list[j].vram
   list.sort(function(a, b) { return b.vram - a.vram || b.busy - a.busy })
@@ -892,7 +889,7 @@ if (typeof module !== "undefined") {
     limitsSummary: limitsSummary, historySummary: historySummary, clientsSummary: clientsSummary, profileSummary: profileSummary, throttleHeader: throttleHeader,
     limitOff: limitOff, limitsChanged: limitsChanged, limitsStockText: limitsStockText, stockKnobs: stockKnobs,
     STOCK_PROFILE: STOCK_PROFILE, stockProfile: stockProfile, profileChanged: profileChanged, profileLabel: profileLabel,
-    CLIENTS_MAX: CLIENTS_MAX, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, shareOf: shareOf, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
+    CLIENTS_MAX: CLIENTS_MAX, clientList: clientList, gpuClients: gpuClients, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVramTotal: fmtVramTotal, clientsCaption: clientsCaption, shareOf: shareOf, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, clockSet: clockSet, clockNote: clockNote,
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,
     isHot: isHot, tripC: tripC, chartSeries: chartSeries, CHART_WEIGHTS: CHART_WEIGHTS, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,

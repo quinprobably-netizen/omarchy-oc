@@ -575,6 +575,26 @@ Item {
       mon1.close()
     }
 
+    // The GPU page lists four programs and counts the rest: nine use the
+    // card here.
+    function test_21_the_gpu_page_counts_every_program() {
+      connectWithStatus("custom")
+      var procs = []
+      for (var i = 0; i < 9; i++) procs.push({ pid: 100 + i, name: "app" + i, vram_mib: 100 - i, busy: 0 })
+      Oc.Client.socket.deliver({
+        event: "status", active: "custom", confirm_seconds: 20, caps: { smu: true, pm_table: true, gpu: true },
+        cpu: { mhz_avg: 4563, temp: 71, package_w: 65 },
+        gpu: { name: "Arc A580", stock_power_w: 150, procs: procs, reading: { act_mhz: 2400, temp: 52, power_w: 40, vram_used_mib: 864 },
+          knobs: { max_mhz: 1800, min_mhz: 600, power_profile: "base", power_profiles: ["base"], power_w: 100, rp0_mhz: 2400, rpe_mhz: 700, rpn_mhz: 300 } },
+        profiles: [{ name: "stock", tune: {} }, { name: "custom", tune: {} }]
+      })
+      mon1.ipc.page("gpu")
+      tryVerify(function() { return shownTexts(mon1.bodyItem, "app3").length === 1 }, 2000, "the fourth is listed")
+      compare(shownTexts(mon1.bodyItem, "app4").length, 0)
+      compare(shownTexts(mon1.bodyItem, "+5 more").length, 1)
+      mon1.close()
+    }
+
     // Running `activeProfile`: the built-in "eco", or one of its `copies`.
     function forkStatus(activeProfile, copies) {
       return {

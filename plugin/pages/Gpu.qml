@@ -82,6 +82,8 @@ Column {
   readonly property var shownMin: Gpu.shownClock("min", liveChanges, gpuTune, knobs, inflight)
   readonly property var clients: Gpu.clientRows(st, info)
   readonly property int clientsShown: 4
+  // Every program, not only the rows clientRows keeps.
+  readonly property int clientCount: Gpu.clientList(st).length
   readonly property string throttle: Gpu.throttleText(st)
   readonly property string throttleTip: Gpu.throttleTip(st)
   readonly property var strips: Gpu.strips(st, ChartLib.holdBlips, {
@@ -510,7 +512,7 @@ Column {
       visible: page.shown
       root: page.root
       title: page.strings.t("gpu.clients")
-      hintParts: Gpu.clientsHint(page.st, page.info, page.clients.length, {
+      hintParts: Gpu.clientsHint(page.st, page.info, page.clientCount, {
         vram: page.strings.t("gpu.clients.hint"),
         apps: function(n) { return page.strings.tn("gpu.clients.apps", n).arg(n) } })
       info: page.strings.t("gpu.clients.info")
@@ -553,9 +555,9 @@ Column {
       }
     }
     Text {
-      visible: page.shown && page.clients.length > page.clientsShown
+      visible: page.shown && page.clientCount > page.clientsShown
       textFormat: Text.PlainText
-      text: page.strings.t("gpu.clients.more").arg(page.clients.length - page.clientsShown)
+      text: page.strings.t("gpu.clients.more").arg(page.clientCount - page.clientsShown)
       color: page.root.dim2
       font.family: page.sans
       font.pixelSize: page.noteSize
