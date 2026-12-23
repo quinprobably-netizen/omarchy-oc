@@ -60,7 +60,8 @@ Column {
   readonly property var knobs: st && st.cpu && st.cpu.knobs ? st.cpu.knobs : null
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var tune: profile && profile.tune ? profile.tune : null
-  readonly property var stagedChanges: root.staged ? root.staged.changes : null
+  // What waits for Apply, and what it just applied (Client.appliedChanges).
+  readonly property var stagedChanges: Object.assign({}, root.appliedChanges, root.staged ? root.staged.changes : null)
   readonly property string smuReason: Model.smuDisabledReason(st)
   readonly property bool smuOk: smuReason === ""
   readonly property string limitsHint: Model.limitsHint(st)
@@ -198,9 +199,9 @@ Column {
   }
   // Curve Optimizer goes through the stage both ways, a reset and a step
   // back to 0 included; an edit that lands on what the profile already
-  // has drops the staged key.
+  // has drops the staged key. A key just applied is not in `tune` yet.
   function coEdit(key, value) {
-    if (Model.coStageNoop(tune, key, value)) root.unstageEdit(key)
+    if (!Model.stagedHas(root.appliedChanges, key) && Model.coStageNoop(tune, key, value)) root.unstageEdit(key)
     else root.stageEdit(key, value)
   }
   function applyStaged() {

@@ -77,7 +77,8 @@ Column {
   readonly property real elapsed: running && st ? Math.max(0, (Number(st.time) || 0) - stressStarted) : 0
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var tune: profile && profile.tune ? profile.tune : null
-  readonly property var stagedChanges: root.staged ? root.staged.changes : null
+  // What waits for Apply, and what it just applied (Client.appliedChanges).
+  readonly property var stagedChanges: Object.assign({}, root.appliedChanges, root.staged ? root.staged.changes : null)
   readonly property var coreList: st && st.cpu && st.cpu.cores ? st.cpu.cores : []
   readonly property bool hasDense: !!(st && st.cpu && st.cpu.knobs && st.cpu.knobs.has_dense)
 

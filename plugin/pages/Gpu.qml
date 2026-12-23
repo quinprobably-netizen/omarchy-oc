@@ -65,7 +65,8 @@ Column {
   readonly property bool shown: alive && hasGpu
   readonly property var profile: Model.profileEntry(st, root.active)
   readonly property var gpuTune: profile && profile.tune && profile.tune.gpu ? profile.tune.gpu : null
-  readonly property var stagedChanges: root.staged ? root.staged.changes : null
+  // What waits for Apply, and what it just applied (Client.appliedChanges).
+  readonly property var stagedChanges: Object.assign({}, root.appliedChanges, root.staged ? root.staged.changes : null)
   readonly property var head: Gpu.gpuHeadline(st, info)
   readonly property var powerRow: Gpu.powerRow(st)
   // The PL1 the profile sets against the one the driver kept.

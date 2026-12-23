@@ -115,6 +115,7 @@ Ui.Panel {
   readonly property var staged: Client.staged
   readonly property var liveChanges: Client.liveChanges
   readonly property var inflightChanges: Client.inflightChanges
+  readonly property var appliedChanges: Client.appliedChanges
   readonly property string error: Client.error
   readonly property var lastReport: Client.lastReport
   readonly property var keyErrors: Client.keyErrors

@@ -45,6 +45,9 @@ QtObject {
   // a page that must not contradict a value the daemon is about to hold
   // (the GPU clock pair) reads these between liveChanges and the tune.
   property var inflightChanges: ({})
+  // The staged values an Apply put in the profile, until a status shows
+  // them: the pages keep showing these, not the ones from before it.
+  property var appliedChanges: ({})
   property string error: ""
   property var lastReport: null
   // Per-row failures ("not applied" on a CPU row), keyed like edit keys
@@ -61,6 +64,7 @@ QtObject {
       if (msg.event === "status") {
         client.status = msg
         client.switched = null
+        client.appliedChanges = {}
         client.inflightChanges = Model.settleInflight(client.inflightChanges, msg)
       }
       client.event(msg)
@@ -126,6 +130,7 @@ QtObject {
     liveTimer.stop()
     liveChanges = {}
     inflightChanges = {}
+    appliedChanges = {}
     status = null
     switched = null
     applyHeld = false
@@ -222,6 +227,7 @@ QtObject {
   // A key that goes live instead (Curve Optimizer back to 0, a clear) must
   // not also be applied from the stage.
   function unstageEdit(key) {
+    appliedChanges = Model.clearInflight(appliedChanges, [key])
     if (Model.stagedHas(staged.changes, key)) staged = Model.unstage(staged, key)
   }
 
@@ -253,7 +259,10 @@ QtObject {
     // To the profile the edits were staged on (a fork's, after one).
     request("edit", req, function(ok, r) {
       client.requestDone(ok, r, keys)
-      if (ok) client.staged = Model.keepFailedStaged(client.staged, Model.rowErrors(r ? r.report : null), submitted)
+      if (!ok) return
+      var failed = Model.rowErrors(r ? r.report : null)
+      if (r && r.applied !== false) client.appliedChanges = Model.addInflight(client.appliedChanges, Model.clearInflight(submitted, Object.keys(failed)))
+      client.staged = Model.keepFailedStaged(client.staged, failed, submitted)
     })
   }
 

@@ -1275,6 +1275,59 @@ Item {
       mon1.close()
     }
 
+    // Applied values are in the profile with the daemon's answer; a status
+    // says so up to a second later. The sliders and the core cells went back
+    // to the old values in between, and a step there started from those.
+    function test_35_applied_values_stay_until_a_status_shows_them() {
+      var status = function(fast, co, watts) {
+        var s = forkStatus("custom", ["custom"])
+        s.caps.gpu = true
+        s.cpu = { cores: [{ core: 0, cpu: 0, tier: "fast" }, { core: 1, cpu: 1, tier: "fast" }],
+          knobs: { hw_max_mhz: 5000, max_mhz: 5000 }, reading: { temp: 50, package_w: 30 } }
+        s.gpu.knobs = { power_w: watts, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400 }
+        s.profiles[1].tune = { smu: { fast_w: fast, co_cores: { "1": co } }, gpu: { power_w: watts } }
+        return s
+      }
+      var apply = function(page) {
+        Oc.Client.socket.clearWritten()
+        page.applyStaged()
+        var sent = sentMessages().filter(function(m) { return m.cmd === "edit" })
+        compare(sent.length, 1)
+        editReply(sent[0], "custom")
+        compare(Object.keys(Oc.Client.staged.changes).length, 0)
+      }
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(status(65, 0, 150))
+      mon1.ipc.page("cpu")
+      var page = mon1.currentPage
+      var limit = findItem(page, function(i) { return i.stagedFrom !== undefined && i.label === page.strings.t("cpu.ppt_fast") })
+      var cell = findItem(page, function(i) { return i.key === "1" && i.picked !== undefined })
+      page.coPick = "1"
+      limit.moved(88)
+      page.coEdit("smu.co_cores.1", -5)
+      compare(limit.shownValue + " " + cell.value, "88 -5", "waiting for Apply")
+      apply(page)
+      compare(limit.shownValue + " " + cell.value, "88 -5", "applied, not in a status yet")
+      // A step from there, and back to where it was before Apply.
+      page.coEdit("smu.co_cores.1", cell.value - 1)
+      compare(cell.value, -6)
+      page.coEdit("smu.co_cores.1", 0)
+      compare(cell.value, 0)
+      Oc.Client.discardStaged()
+      Oc.Client.socket.deliver(status(88, -5, 150))
+      compare(limit.shownValue + " " + cell.value, "88 -5")
+
+      mon1.ipc.page("gpu")
+      page = mon1.currentPage
+      var power = findItem(page, function(i) { return i.stagedFrom === 150 })
+      power.moved(180)
+      apply(page)
+      compare(power.shownValue, 180, "the GPU power limit too")
+      Oc.Client.socket.deliver(status(88, -5, 170))
+      compare(power.shownValue, 170, "a status has the last word")
+      mon1.close()
+    }
+
     // The daemon ends a Keep window at once, the status up to a second
     // later. A second press in that time (a double click, a held Enter)
     // brought up "nothing to confirm" over a profile that was kept.
