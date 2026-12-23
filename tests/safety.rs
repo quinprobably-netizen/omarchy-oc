@@ -539,6 +539,41 @@ fn a_refused_curve_optimizer_is_sent_again_with_the_next_apply() {
     }
 }
 
+/// What core `core` was set to after each Curve Optimizer command.
+fn offsets_of(fake: &FakeSmu, core: u32) -> Vec<i32> {
+    let value = |arg: u32| ((arg << 12) as i32) >> 12;
+    let sent = fake.state().sent.clone();
+    sent.iter().filter(|(id, arg)| *id == cmd::CO_ALL || *id == cmd::CO_PER_CORE && arg >> 20 == core).map(|(_, arg)| value(*arg)).collect()
+}
+
+#[test]
+fn a_core_with_a_milder_offset_never_gets_the_all_core_one() {
+    // Core 1 is not stable at the −20 the others run at.
+    let (_f, mut c, fake) = core_8500g("co-milder");
+    save(&mut c, "p", json!({"smu": {"co_all": -20, "co_cores": {"1": -5}}}));
+    apply(&mut c, "p");
+    assert_eq!((offsets_of(&fake, 0), offsets_of(&fake, 1)), (vec![-20], vec![-5]), "straight there");
+    assert_eq!(c.status(1)["smu"]["applied"]["co_all"], json!(-20));
+    // Another core edited: core 1 stays where it is.
+    fake.state().sent.clear();
+    call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"smu.co_cores.0": -25}, "apply": true})).unwrap();
+    assert_eq!(offsets_of(&fake, 0).last(), Some(&-25));
+    assert!(offsets_of(&fake, 1).iter().all(|v| *v == -5), "{:?}", offsets_of(&fake, 1));
+    // The SMU refuses core 1's own command: it keeps what it had.
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    apply(&mut c, "balanced");
+    fake.state().sent.clear();
+    fake.state().script.insert(cmd::CO_PER_CORE, [1, 0xFF].into());
+    let res = apply(&mut c, "p");
+    assert_eq!(res["report"]["errors"].as_array().unwrap().len(), 1, "{res}");
+    assert!(!offsets_of(&fake, 1).contains(&-20), "{:?}", offsets_of(&fake, 1));
+    // Back to stock: one command for every core, as before.
+    fake.state().sent.clear();
+    apply(&mut c, "balanced");
+    assert_eq!(fake.state().sent.first(), Some(&(cmd::CO_ALL, 0)));
+    assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({}));
+}
+
 // ---- detect is passive: no SMU access at all (I2) ------------------------------
 
 #[test]

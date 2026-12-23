@@ -346,7 +346,8 @@ impl Core {
     /// profile edited in the config file gets here unchecked.
     fn check_tune(&self, t: &Tune) -> Result<(), String> {
         t.validate()?;
-        match t.smu.co_cores.keys().find(|c| !self.cpu.threads.iter().any(|th| th.core == **c)) {
+        let cores = self.physical_cores();
+        match t.smu.co_cores.keys().find(|c| !cores.contains(c)) {
             Some(c) => Err(format!("smu.co_cores: this CPU has no core {c}")),
             None => Ok(()),
         }
@@ -563,9 +564,10 @@ impl Core {
         writes.extend(self.platform.plan(&t.platform));
         let mut r = self.applier.execute(&writes);
         self.smu_done.clear();
+        let cores = self.physical_cores();
         match &self.smu {
             Some(smu) => {
-                let rep = crate::smu::apply_again(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), self.co_again);
+                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &cores, self.co_again);
                 self.co_again = rep.co_failed;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);
@@ -1706,7 +1708,7 @@ impl Core {
                     return Err("a test is already running".into());
                 }
                 self.no_pending()?;
-                let cores = self.cpu.threads.iter().map(|t| t.core).collect::<std::collections::BTreeSet<_>>().len();
+                let cores = self.physical_cores().len();
                 let (seconds, run) = match core_seconds {
                     Some(cs) => (testrun::PER_CORE_ALL_SECONDS, TestRun::spawn(&kind, testrun::per_core_command(cs, &self.paths.bin_dir))),
                     None => (seconds, TestRun::start(&kind, seconds, cores, &self.paths.bin_dir)),

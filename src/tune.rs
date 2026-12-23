@@ -43,7 +43,7 @@ pub struct SmuTune {
     pub soc_edc_a: Option<u32>,
     /// Curve Optimizer, all cores (negative = undervolt).
     pub co_all: Option<i32>,
-    /// Curve Optimizer per physical core, applied after co_all.
+    /// Curve Optimizer per physical core, in place of co_all.
     pub co_cores: BTreeMap<u32, i32>,
 }
 

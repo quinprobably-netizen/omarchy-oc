@@ -36,7 +36,7 @@ impl Core {
         }
     }
 
-    fn physical_cores(&self) -> Vec<u32> {
+    pub(super) fn physical_cores(&self) -> Vec<u32> {
         self.cpu.threads.iter().map(|t| t.core).collect::<BTreeSet<_>>().into_iter().collect()
     }
 

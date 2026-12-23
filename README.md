@@ -66,7 +66,7 @@ The CPU's power-management firmware, not the kernel. The daemon talks to the SMU
 - `tctl_c`: temperature target, 60–100 °C
 - `tdc_a`, `edc_a`, `soc_tdc_a`, `soc_edc_a`: core and SoC VRM thermal and peak currents, 10–250 A
 - `co_all`: Curve Optimizer for every core, −50…30 (negative is an undervolt)
-- `co_cores.<n>`: Curve Optimizer per physical core, applied after `co_all`
+- `co_cores.<n>`: Curve Optimizer per physical core, in place of `co_all`
 
 Everything set here is volatile: the SMU forgets it on reboot and on suspend (the daemon re-applies after resume). If the SMU is unavailable (no root, lockdown, unsupported CPU) the panel disables these controls and shows why. A limit whose stock value the PM table could not supply can only be restored by a reboot; the daemon says so (`needs_reboot`), the CPU page warns before you move a slider, and clearing such a limit from the active profile is refused. The Curve Optimizer always goes back to 0.
 

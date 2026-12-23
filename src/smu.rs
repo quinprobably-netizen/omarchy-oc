@@ -292,12 +292,13 @@ pub struct SmuReport {
 /// unset now, send the stock value from `stock` (or 0 for the Curve
 /// Optimizer).
 pub fn apply(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>) -> SmuReport {
-    apply_again(dev, t, prev, stock, false)
+    apply_on(dev, t, prev, stock, &[], false)
 }
 
-/// [`apply`]. The Curve Optimizer is sent only when it differs from `prev`,
-/// or with `co_again`: when what `prev` says may never have gone on.
-pub fn apply_again(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>, co_again: bool) -> SmuReport {
+/// [`apply`] on a CPU with these physical `cores` (empty: unknown). The
+/// Curve Optimizer is sent only when it differs from `prev`, or with
+/// `co_again`: when what `prev` says may never have gone on.
+pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>, cores: &[u32], co_again: bool) -> SmuReport {
     let mut rep = SmuReport::default();
     let st = |f: fn(&PmLimits) -> Option<f32>| stock.and_then(f);
     let lim = |rep: &mut SmuReport, name: &str, id: u32, want: Option<u32>, was: Option<u32>, stockv: Option<f32>, scale: f32| -> Option<u32> {
@@ -340,28 +341,37 @@ pub fn apply_again(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&
 
     // Curve Optimizer: all-core first, then per-core overrides. Any core
     // that had a per-core value and no longer does falls back to co_all.
+    // The all-core command reaches the cores with a value of their own too,
+    // until theirs follows, or for good when that is refused. Where it is
+    // deeper than such a core's old and new value, each core is set by
+    // itself instead.
     rep.applied.co_all = t.co_all;
     rep.applied.co_cores = t.co_cores.clone();
     let co_changed = t.co_all != prev.co_all || t.co_cores != prev.co_cores;
     let limit_errors = rep.errors.len();
     if co_changed || (co_again && (t.co_all.is_some() || !t.co_cores.is_empty())) {
         let all = t.co_all.unwrap_or(0);
-        match mp1(dev, cmd::CO_ALL, co_arg(all)) {
-            Ok(()) => {
-                rep.sent.push(format!("co_all={all}"));
-                rep.done.push("co_all".into());
-            }
-            Err(e) => {
-                rep.errors.push(format!("co_all: {e}"));
-                rep.applied.co_all = t.co_all.or(prev.co_all);
-                if t.co_all.is_none() && prev.co_all.is_some() {
-                    rep.needs_reboot.push("co_all".into());
+        let old = |core: &u32| prev.co_cores.get(core).copied().or(prev.co_all).unwrap_or(0);
+        let one_by_one = !cores.is_empty() && t.co_all.is_some() && t.co_cores.iter().any(|(core, v)| all < old(core).min(*v));
+        let mut cores = cores.to_vec();
+        if !one_by_one {
+            match mp1(dev, cmd::CO_ALL, co_arg(all)) {
+                Ok(()) => {
+                    rep.sent.push(format!("co_all={all}"));
+                    rep.done.push("co_all".into());
+                }
+                Err(e) => {
+                    rep.errors.push(format!("co_all: {e}"));
+                    rep.applied.co_all = t.co_all.or(prev.co_all);
+                    if t.co_all.is_none() && prev.co_all.is_some() {
+                        rep.needs_reboot.push("co_all".into());
+                    }
                 }
             }
+            cores = t.co_cores.keys().chain(prev.co_cores.keys()).copied().collect();
+            cores.sort();
+            cores.dedup();
         }
-        let mut cores: Vec<u32> = t.co_cores.keys().chain(prev.co_cores.keys()).copied().collect();
-        cores.sort();
-        cores.dedup();
         for core in cores {
             let v = t.co_cores.get(&core).copied().unwrap_or(all);
             let name = format!("co[{core}]");
@@ -380,6 +390,9 @@ pub fn apply_again(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&
                     }
                 }
             }
+        }
+        if one_by_one && rep.errors.len() == limit_errors {
+            rep.done.push("co_all".into());
         }
     }
     rep.co_failed = rep.errors.len() > limit_errors;
