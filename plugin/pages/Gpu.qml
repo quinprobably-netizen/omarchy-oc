@@ -311,11 +311,13 @@ Column {
       Column {
         id: chartColumn
         width: parent.width
+        // A count again: the strip under the pointer outlives the status.
         Repeater {
           id: stripRepeater
-          model: page.strips
+          model: page.strips.length
           LiveStrip {
-            required property var modelData
+            required property int index
+            readonly property var modelData: page.strips[index]
             width: chartColumn.width
             height: Commons.Style.space(44)
             root: page.root

@@ -1626,6 +1626,43 @@ Item {
       mon1.close()
     }
 
+    // The GPU chart's strips were rebuilt with every status, once a second.
+    // One that came up under a resting pointer did not notice it leave, so
+    // the chart stayed on that old sample.
+    function test_47_a_past_sample_is_read_while_the_pointer_is_on_it_data() {
+      return [{ tag: "cpu", page: "cpu" }, { tag: "gpu", page: "gpu" }]
+    }
+    function test_47_a_past_sample_is_read_while_the_pointer_is_on_it(data) {
+      var status = function(n) {
+        var s = forkStatus("custom", ["custom"])
+        s.cpu.reading = { temp: 50 + n, package_w: 30, threads: [] }
+        s.caps.gpu = true
+        s.gpu.knobs = { power_w: 140, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400 }
+        var t = [], temp = []
+        for (var i = 0; i < 60; i++) { t.push(1000 + n + i); temp.push(40 + (i + n) % 7) }
+        s.history = { t: t, series: { cpu_temp: temp, gpu_temp: temp } }
+        return s
+      }
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(status(1))
+      mon1.ipc.page(data.page)
+      var page = mon1.currentPage
+      var strip = findItem(page, function(i) { return i.cursorIndex !== undefined && i.values && i.values.length === 60 })
+      verify(strip !== null)
+      waitForStill(strip)
+      var at = strip.mapToItem(page, strip.labelWidth + 60, strip.height / 2)
+      mouseMove(page, at.x, at.y)
+      tryVerify(function() { return page.chartCursor > 0 }, 2000, "a sample is read")
+      var read = page.chartCursor
+      Oc.Client.socket.deliver(status(2))
+      wait(50)
+      compare(page.chartCursor, read)
+      mouseMove(page, 0, 0)
+      wait(50)
+      compare(page.chartCursor, -1, "back to now")
+      mon1.close()
+    }
+
     // The arrows open and close the section the cursor is on. The Memory
     // page took them for its Timings and did nothing.
     function test_46_the_arrows_open_the_memory_timings() {
