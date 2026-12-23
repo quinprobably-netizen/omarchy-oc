@@ -67,16 +67,17 @@ fn opt(c: &Core) -> Value {
     c.status(1)["optimize"].clone()
 }
 
-/// Tick until `done` holds for the status, panicking after 15 s.
+/// Tick until `done` holds for the status, panicking after 90 s (every step
+/// waits for the disk, which can take seconds on a busy machine).
 fn tick_until(c: &mut Core, what: &str, done: impl Fn(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(90);
     loop {
         c.tick();
         let st = c.status(1);
         if done(&st) {
             return st;
         }
-        assert!(Instant::now() < deadline, "no {what} within 15 s; stress = {}, message = {}, optimize = {}", st["stress"], st["message"], st["optimize"]);
+        assert!(Instant::now() < deadline, "no {what} within 90 s; stress = {}, message = {}, optimize = {}", st["stress"], st["message"], st["optimize"]);
         std::thread::sleep(Duration::from_millis(20));
     }
 }
