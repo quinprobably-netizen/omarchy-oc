@@ -410,6 +410,8 @@ Item {
     anchors.fill: parent
     enabled: root.editable
     hoverEnabled: true
+    // A page that scrolls would take a point's drag for a flick.
+    preventStealing: root.dragIndex >= 0
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     cursorShape: root.dragIndex >= 0 ? Qt.ClosedHandCursor : (root.hoverIndex >= 0 ? Qt.OpenHandCursor : Qt.CrossCursor)
 
@@ -451,6 +453,7 @@ Item {
         root.draft = null
       }
     }
+    onCanceled: { root.dragIndex = -1; root.draft = null }
     onDoubleClicked: function(mouse) {
       if (root.hit(mouse.x, mouse.y) >= 0 || root.shown.length >= 8) return
       var t = root.tOf(mouse.x)

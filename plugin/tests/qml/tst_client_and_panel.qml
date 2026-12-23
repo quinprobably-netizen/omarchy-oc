@@ -23,6 +23,48 @@ Item {
   Oc.Panel { id: mon1; bar: fakeBar; testScreenName: "DP-1" }
   Oc.Panel { id: mon2; bar: fakeBar; testScreenName: "HDMI-A-1" }
   Component { id: stageBar; Parts.StageBar { root: mon1; inPage: true } }
+  Component {
+    id: sliderOnPage
+    Flickable {
+      id: sliderScroller
+      property alias slider: slider
+      property var sent: []
+      width: 500
+      height: 240
+      contentWidth: width
+      contentHeight: 700
+      Parts.LimitSlider {
+        id: slider
+        y: 100
+        width: 500
+        from: 0
+        to: 100
+        value: 50
+        stock: 50
+        onMoved: function(v) { sliderScroller.sent = sliderScroller.sent.concat([v]) }
+      }
+    }
+  }
+  // The fan curve's editor on a page taller than the panel, which scrolls.
+  Component {
+    id: curveOnPage
+    Flickable {
+      id: scroller
+      property alias editor: editor
+      property var sent: []
+      width: 400
+      height: 240
+      contentWidth: width
+      contentHeight: 700
+      Parts.CurveEditor {
+        id: editor
+        width: 400
+        height: 228
+        points: [[40, 20], [60, 50], [80, 100]]
+        onEdited: function(points) { scroller.sent = scroller.sent.concat([points]) }
+      }
+    }
+  }
 
   TestCase {
     name: "ocClientAndPanel"
@@ -686,6 +728,49 @@ Item {
       compare(bar.applyText, "Apply to \"mine\"")
       compare(bar.applyTip, bar.applyText)
       Oc.Client.discardStaged()
+    }
+
+    // A point dragged up or down on a page that scrolls: the page took the
+    // drag over after a few pixels, and the point, neither sent nor put
+    // back, then followed the pointer with no button held.
+    function test_18_a_curve_point_dragged_up_moves_and_the_page_does_not() {
+      var page = createTemporaryObject(curveOnPage, stage)
+      var ed = page.editor
+      var x = ed.xOf(60), y = ed.yOf(50)
+      mousePress(ed, x, y)
+      for (var i = 1; i <= 10; i++) mouseMove(ed, x, y - 4 * i, 10, Qt.LeftButton)
+      mouseRelease(ed, x, y - 40)
+      compare(page.contentY, 0, "the page stays")
+      compare(ed.dragIndex, -1, "the drag is over")
+      compare(page.sent.length, 1, "the new curve went out once")
+      verify(page.sent[0][1][1] > 60, JSON.stringify(page.sent))
+
+      // A drag cut short (the page hides the editor while omarchy-fand is
+      // away) puts the point back and sends nothing.
+      ed.draft = null
+      mousePress(ed, x, y)
+      mouseMove(ed, x, y - 40, 10, Qt.LeftButton)
+      verify(ed.shown[1][1] > 60)
+      ed.visible = false
+      compare(ed.dragIndex, -1)
+      compare(ed.shown[1][1], 50)
+      mouseRelease(page, x, y - 40)
+      compare(page.sent.length, 1)
+    }
+
+    // The same for a slider: a drag that drifted off its row let go of the
+    // knob half-way.
+    function test_19_a_slider_drag_that_drifts_stays_on_the_slider() {
+      var page = createTemporaryObject(sliderOnPage, stage)
+      var bar = page.slider
+      mousePress(bar, 150, 12)
+      var before = page.sent[0]
+      for (var i = 1; i <= 20; i++) mouseMove(bar, 150 + 4 * i, 12 - 2 * i, 10, Qt.LeftButton)
+      verify(bar.dragging, "still on the knob")
+      mouseRelease(bar, 230, -28)
+      verify(!bar.dragging)
+      compare(page.contentY, 0, "the page stays")
+      verify(page.sent[page.sent.length - 1] - before > 30, JSON.stringify(page.sent))
     }
 
     function test_9_closing_returns_to_the_glance_and_profiles() {

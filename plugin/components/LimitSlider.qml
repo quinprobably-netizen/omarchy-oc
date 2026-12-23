@@ -228,6 +228,9 @@ Item {
       anchors.fill: parent
       enabled: slider.active
       hoverEnabled: true
+      // A page that scrolls would take a drag that drifts up or down for a
+      // flick, and leave the value where it was then.
+      preventStealing: true
       cursorShape: Qt.PointingHandCursor
 
       function valueFromX(x) {
