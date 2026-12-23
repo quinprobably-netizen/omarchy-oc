@@ -6,7 +6,6 @@ import "../lib/gpu.js" as Gpu
 import "../lib/cpu.js" as CpuLib
 import "../lib/chart.js" as ChartLib
 import "../lib/focus.js" as Focus
-import "../lib/live.js" as Live
 import "../lib/tokens.js" as Tokens
 import "../components"
 
@@ -33,7 +32,7 @@ import "../components"
 // header; while the GPU throttles the header says so on the title's line
 // in urgent ("throttling: PL1"), nothing while it does not. The memory
 // temperature is in the Temp readout only (no second line). The bottom
-// slot is the CPU page's (StageBar inPage).
+// slot is the CPU page's (PageFoot).
 Column {
   id: page
 
@@ -135,56 +134,14 @@ Column {
   // (lib/cpu.js editHint).
   readonly property var hintWords: ({
     staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
-  readonly property string editTarget: CpuLib.editTarget(st, root.active, Model.profileLabel)
   readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
 
-  // ---- the bottom slot ----
-  property var lastEdit: Live.edit()
-  readonly property string restText: CpuLib.slotText(lastEdit, st ? st.message : "")
   readonly property var editLabels: ({
     "gpu.power_w": strings.t("gpu.power"), "gpu.max_mhz": strings.t("gpu.max_clock"), "gpu.min_mhz": strings.t("gpu.min_clock"),
     "gpu.power_profile": strings.t("gpu.profile") })
-  readonly property var stageLabels: ({
-    "smu.fast_w": strings.t("cpu.ppt_fast"), "smu.slow_w": strings.t("cpu.ppt_slow"), "smu.stapm_w": strings.t("cpu.stapm"),
-    "smu.tctl_c": strings.t("cpu.tctl"), "smu.tdc_a": strings.t("cpu.tdc"), "smu.edc_a": strings.t("cpu.edc"),
-    "smu.soc_tdc_a": strings.t("cpu.soc_tdc"), "smu.soc_edc_a": strings.t("cpu.soc_edc"),
-    "gpu.power_w": strings.t("gpu.power"),
-    co_core: strings.t("stage.label.co_core"), co_all: strings.t("stage.label.co_all") })
-  readonly property var stageWords: ({
-    holds: strings.t("stage.does.holds"), keep: strings.t("stage.does.keep"), both: strings.t("stage.does.both"),
-    stock: strings.t("stage.event.stock") })
-
-  // Every control goes through root.edit: safe values live, risky staged.
-  // A live one is the slot's last event ("Max clock → 2200 MHz · saved to
-  // Custom").
-  function edit(key, value, shown) {
-    if (!Model.isRisky(key, value, root.stockGpuW)) {
-      var unit = key.indexOf("_mhz") > 0 ? " MHz" : key === "gpu.power_w" ? " W" : ""
-      var echo = "Applied \"" + (profile && profile.builtin ? CpuLib.forkName(st) : root.active) + "\""
-      Live.setEdit(CpuLib.editEvent(editLabels[key] || key, shown !== undefined ? shown : value, unit, editTarget,
-        { saved: strings.t("stage.event.saved"), stock: strings.t("stage.event.stock") }), st ? st.message : "", echo)
-      lastEdit = Live.edit()
-    }
-    root.edit(key, value)
-  }
-  function applyStaged() {
-    Live.setEdit(null)
-    lastEdit = null
-    applying = true
-    root.applyStaged()
-  }
-
-  // ---- filling the panel: the bottom slot sits at its foot ----
-  readonly property Item flick: {
-    var p = page.parent
-    while (p && !("contentY" in p)) p = p.parent
-    return p
-  }
-  readonly property real viewHeight: flick ? flick.height : 0
-  readonly property real topInView: page.parent ? page.parent.y : 0
-  // The key legend Panel.qml pins over the foot while a keyboard cursor
-  // is in use: the slot moves up out of its way.
-  readonly property real legendRoom: root.textEditing || cursor >= 0 || root.barCursor >= 0 || root.cursorActive ? Commons.Style.space(18) : 0
+  // Every control goes through here: a safe value applies live, a risky one
+  // waits for Apply.
+  function edit(key, value, shown) { slot.edit(key, value, shown) }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   property int cursor: -1
@@ -206,19 +163,6 @@ Column {
   Component.onCompleted: fetchInfo()
 
   spacing: 0
-
-  // The panel's toast at the foot would cover the bottom slot while it
-  // speaks (the page's own edit, or the Apply bar); otherwise the daemon's
-  // message toasts as on every page, an Apply's own result included.
-  property bool applying: false
-  Connections {
-    target: page.root
-    function onToastTextChanged() {
-      if (page.root.toastText !== "" && (page.restText !== "" || (Model.stagedCount(page.root.staged) > 0 && !page.applying)))
-        Qt.callLater(page.root.dropToast)
-    }
-    function onStagedChanged() { page.applying = false }
-  }
 
   component SegCaption: Text {
     textFormat: Text.PlainText
@@ -583,22 +527,11 @@ Column {
     }
   }
 
-  // ---- the bottom slot: the last event, or the Apply bar ----
-  Item {
-    width: 1
-    height: Math.max(Commons.Style.space(12), page.viewHeight - page.topInView - body.height - slot.height - Commons.Style.space(2) - page.legendRoom)
-  }
-  StageBar {
+  PageFoot {
     id: slot
-    visible: page.alive
-    root: page.root
     width: parent.width
-    inPage: true
-    restText: page.restText
-    labels: page.stageLabels
-    words: page.stageWords
-    cursorOn: page.focused === slot.discardItem ? "discard" : page.focused === slot.applyItem ? "apply" : ""
-    onApply: page.applyStaged()
-    onDiscard: page.root.discardStaged()
+    host: page
+    above: body
+    labels: page.editLabels
   }
 }

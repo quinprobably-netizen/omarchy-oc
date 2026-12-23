@@ -842,14 +842,15 @@ Item {
       Oc.Client.socket.deliver(Object.assign(forkStatus("eco", ["custom"]), { message: "Applied \"eco\" by request" }))
       mon1.ipc.page(data.tag)
       var page = mon1.currentPage
+      var line = (data.tag === "cpu" ? page.strings.t("cpu.clock.max") : page.strings.t("gpu.max_clock")) + " → 2200 MHz · saved to custom-2"
       page.edit(data.tag + ".max_mhz", 2200)
-      verify(/2200 MHz · saved to custom-2$/.test(page.restText), page.restText)
+      compare(shownTexts(page, line).length, 1)
       Oc.Client.flushLive()
       editReply(sentMessages().filter(function(m) { return m.cmd === "edit" })[0], "custom-2")
       Oc.Client.socket.deliver(Object.assign(forkStatus("custom-2", ["custom", "custom-2"]), { message: "Applied \"custom-2\"" }))
-      verify(/2200 MHz · saved to custom-2$/.test(page.restText), "still there: " + page.restText)
+      compare(shownTexts(page, line).length, 1, "still there")
       Oc.Client.socket.deliver(Object.assign(forkStatus("eco", ["custom", "custom-2"]), { message: "Applied \"eco\"" }))
-      compare(page.restText, "")
+      compare(shownTexts(page, line).length, 0)
       mon1.close()
     }
 
@@ -1506,7 +1507,7 @@ Item {
       }
       var apply = function(page) {
         Oc.Client.socket.clearWritten()
-        page.applyStaged()
+        findItem(page, function(i) { return i.applyStaged !== undefined }).applyStaged()
         var sent = sentMessages().filter(function(m) { return m.cmd === "edit" })
         compare(sent.length, 1)
         editReply(sent[0], "custom")

@@ -37,8 +37,8 @@ import "../components"
 // stock is accent with "(stock N)" after its value (a click on that
 // resets it). Rarely touched settings (SMT, C-states, EPP; TDC, EDC,
 // STAPM) sit behind a disclosure on their section's line, open by
-// themselves while any of them is off stock. The bottom slot (StageBar
-// inPage) sits at the foot of the panel: no box at rest, the Apply bar
+// themselves while any of them is off stock. The bottom slot (PageFoot)
+// sits at the foot of the panel: no box at rest, the Apply bar
 // while changes wait.
 Column {
   id: page
@@ -103,7 +103,6 @@ Column {
   function wasTail(word, value) { return readoutWords.was.arg(word).arg(Model.fmt(value, 0)) }
   // What a staged change does, said on its section's line (lib/cpu.js
   // editHint); a live section says nothing: an edit there just applies.
-  readonly property string editTarget: CpuLib.editTarget(st, root.active, Model.profileLabel)
   readonly property var hintWords: ({
     staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
   readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
@@ -164,51 +163,20 @@ Column {
   property int chartCursor: -1
   readonly property real chartTick: ChartLib.historyTick(st ? st.history : null)
 
-  // ---- the bottom slot ----
-  property var lastEdit: Live.edit()
-  readonly property string restText: CpuLib.slotText(lastEdit, st ? st.message : "")
   readonly property var editLabels: ({
     "cpu.max_mhz": hasDense ? strings.t("cpu.clock.max_fast") : strings.t("cpu.clock.max"),
     "cpu.max_mhz_dense": strings.t("cpu.clock.max_dense"), "cpu.min_mhz": strings.t("cpu.clock.min"),
     "cpu.pstate_mode": strings.t("cpu.mode"), "cpu.governor": strings.t("cpu.governor"), "cpu.epp": strings.t("cpu.epp"),
     "cpu.boost": strings.t("cpu.boost"), "cpu.smt": strings.t("cpu.smt"), "cpu.idle_max": strings.t("cpu.cstates") })
-  readonly property var stageLabels: ({
-    "smu.fast_w": strings.t("cpu.ppt_fast"), "smu.slow_w": strings.t("cpu.ppt_slow"), "smu.stapm_w": strings.t("cpu.stapm"),
-    "smu.tctl_c": strings.t("cpu.tctl"), "smu.tdc_a": strings.t("cpu.tdc"), "smu.edc_a": strings.t("cpu.edc"),
-    "smu.soc_tdc_a": strings.t("cpu.soc_tdc"), "smu.soc_edc_a": strings.t("cpu.soc_edc"),
-    "gpu.power_w": strings.t("gpu.power"),
-    co_core: strings.t("stage.label.co_core"), co_all: strings.t("stage.label.co_all") })
-  readonly property var stageWords: ({
-    holds: strings.t("stage.does.holds"), keep: strings.t("stage.does.keep"), both: strings.t("stage.does.both"),
-    stock: strings.t("stage.event.stock") })
-
-  // Every control goes through root.edit: safe values live, risky staged.
-  // A live one is the slot's last event ("Max Zen 4 → 4800 MHz · saved to
-  // Custom").
-  function edit(key, value, shown) {
-    if (!Model.isRisky(key, value, root.stockGpuW)) {
-      var label = editLabels[key] || key
-      var unit = key.indexOf("_mhz") > 0 ? " MHz" : ""
-      var target = editTarget
-      var echo = "Applied \"" + (profile && profile.builtin ? CpuLib.forkName(st) : root.active) + "\""
-      Live.setEdit(CpuLib.editEvent(label, shown !== undefined ? shown : value, unit, target,
-        { saved: strings.t("stage.event.saved"), stock: strings.t("stage.event.stock") }), st ? st.message : "", echo)
-      lastEdit = Live.edit()
-    }
-    root.edit(key, value)
-  }
+  // Every control goes through here: a safe value applies live, a risky one
+  // waits for Apply.
+  function edit(key, value, shown) { slot.edit(key, value, shown) }
   // Curve Optimizer goes through the stage both ways, a reset and a step
   // back to 0 included; an edit that lands on what the profile already
   // has drops the staged key. A key just applied is not in `tune` yet.
   function coEdit(key, value) {
     if (!Model.stagedHas(root.appliedChanges, key) && Model.coStageNoop(tune, key, value)) root.unstageEdit(key)
     else root.stageEdit(key, value)
-  }
-  function applyStaged() {
-    Live.setEdit(null)
-    lastEdit = null
-    applying = true
-    root.applyStaged()
   }
 
   // ---- Curve Optimizer selection: "" none, "all", or a core id ----
@@ -279,32 +247,7 @@ Column {
     { value: "all", label: strings.t("cpu.cstates.all") }, { value: "C2", label: "≤C2" }, { value: "C1", label: "≤C1" }
   ]
 
-  // ---- filling the panel: the bottom slot sits at its foot ----
-  readonly property Item flick: {
-    var p = page.parent
-    while (p && !("contentY" in p)) p = p.parent
-    return p
-  }
-  readonly property real viewHeight: flick ? flick.height : 0
-  readonly property real topInView: page.parent ? page.parent.y : 0
-  // The key legend Panel.qml pins over the foot while a keyboard cursor
-  // is in use: the slot moves up out of its way.
-  readonly property real legendRoom: root.textEditing || cursor >= 0 || root.barCursor >= 0 || root.cursorActive ? Commons.Style.space(18) : 0
-
   spacing: 0
-
-  // The panel's toast at the foot would cover the bottom slot while it
-  // speaks (the page's own edit, or the Apply bar); otherwise the daemon's
-  // message toasts as on every page, an Apply's own result included.
-  property bool applying: false
-  Connections {
-    target: page.root
-    function onToastTextChanged() {
-      if (page.root.toastText !== "" && (page.restText !== "" || (Model.stagedCount(page.root.staged) > 0 && !page.applying)))
-        Qt.callLater(page.root.dropToast)
-    }
-    function onStagedChanged() { page.applying = false }
-  }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   // Top to bottom as drawn: the chart, the power state, the clocks, the
@@ -1054,22 +997,11 @@ Column {
     }
   }
 
-  // ---- the bottom slot: the last event, or the Apply bar ----
-  Item {
-    width: 1
-    height: Math.max(Commons.Style.space(12), page.viewHeight - page.topInView - body.height - slot.height - Commons.Style.space(2) - page.legendRoom)
-  }
-  StageBar {
+  PageFoot {
     id: slot
-    visible: page.alive
-    root: page.root
     width: parent.width
-    inPage: true
-    restText: page.restText
-    labels: page.stageLabels
-    words: page.stageWords
-    cursorOn: page.focused === slot.discardItem ? "discard" : page.focused === slot.applyItem ? "apply" : ""
-    onApply: page.applyStaged()
-    onDiscard: page.root.discardStaged()
+    host: page
+    above: body
+    labels: page.editLabels
   }
 }

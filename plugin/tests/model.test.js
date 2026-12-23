@@ -1405,11 +1405,14 @@ test("page headers: CPU and GPU say the part, the active profile and where an ed
   for (const f of ["pages/Cpu.qml", "pages/Gpu.qml"]) {
     const page = read(f)
     assert.match(page, /EditStrip \{\n\s+id: noteStrip\n\s+root: page\.root\n\s+visible: shown\n\s+width: parent\.width\n\s+lead: /, f + ": the subtitle line leads with the part")
-    // The page carries its own Apply bar at its foot; the toast stands aside.
-    assert.match(page, /StageBar \{\n\s+id: slot\n[^}]*inPage: true/, f)
-    assert.match(page, /onToastTextChanged/, f + " drops the toast: the bottom slot says the same")
+    assert.match(page, /PageFoot \{\n\s+id: slot\n/, f)
     for (const m of page.matchAll(/strings\.tn?\("([a-z0-9_.-]*[a-z0-9_-])"/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
   }
+  // The page carries its own Apply bar at its foot; the toast stands aside.
+  const foot = read("components/PageFoot.qml")
+  assert.match(foot, /StageBar \{\n\s+id: bar\n[^}]*inPage: true/)
+  assert.match(foot, /onToastTextChanged/, "the foot drops the toast: the bottom slot says the same")
+  for (const m of foot.matchAll(/strings\.tn?\("([a-z0-9_.-]*[a-z0-9_-])"/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
   assert.ok(M.stageInPage("cpu") && M.stageInPage("gpu") && !M.stageInPage("home"), "the bar above the page stands aside on CPU and GPU only")
   const gpu = read("pages/Gpu.qml")
   assert.match(gpu, /openPage\("test", \{ kind: "gpu" \}\)/, "the GPU test line opens the Test page on its GPU tab")
