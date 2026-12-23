@@ -1486,3 +1486,22 @@ fn the_watchdog_goes_to_stock_when_its_fallback_cannot_be_applied() {
     assert_eq!(c.active, "stock");
     assert_eq!(r(&f.root, GPU_PL), "150000000", "off the overclock, and not at 1 W");
 }
+
+#[test]
+fn a_typo_in_the_config_file_does_not_switch_off_the_watchdog_or_the_keep_window() {
+    let f = Fake::new("file-limits");
+    let mut c = core_with_config(&f, &json!({"confirm_seconds": 200000, "watchdog": {"cpu_max_c": 980.0, "gpu_max_c": 1000.0, "vram_max_c": 950.0, "seconds": 5000}}));
+    apply(&mut c, "max");
+    let st = c.status(1);
+    let left = st["pending"]["remaining"].as_f64().unwrap();
+    assert!((290.0..=300.0).contains(&left), "the longest window the panel offers, not {left}");
+    let wd = &st["watchdog"];
+    assert_eq!((&wd["cpu_max_c"], &wd["gpu_max_c"], &wd["vram_max_c"], &wd["seconds"]), (&json!(105.0), &json!(110.0), &json!(110.0), &json!(120)));
+    c.cfg.watchdog.seconds = 1;
+    w(&f.root, &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input"), "111000");
+    c.tick();
+    assert_eq!(c.active, "stock", "111 °C trips");
+    // A stricter limit than the panel offers is the owner's choice.
+    let c = core_with_config(&f, &json!({"confirm_seconds": 3, "watchdog": {"gpu_max_c": 50.0}}));
+    assert_eq!((c.cfg.confirm_seconds, c.cfg.watchdog.gpu_max_c), (3, 50.0));
+}

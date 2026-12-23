@@ -12,6 +12,7 @@
 //! * settings are re-applied after suspend (the SMU forgets them).
 
 use crate::apply::{Applier, Report};
+use crate::config::{CONFIRM_SECONDS_MAX, CPU_TRIP_MAX_C, GPU_TRIP_MAX_C, TRIP_SECONDS_MAX};
 use crate::config::{Config, CorePeak, MemTestRecord, Rule, Stability, TestPeaks, TestResult, TierPeak, Trip, glob, valid_name};
 use crate::cpu::Cpu;
 use crate::fans::Fans;
@@ -1574,16 +1575,16 @@ impl Core {
                     w.on_errors = v;
                 }
                 if let Some(v) = req.get("cpu_max_c").and_then(Value::as_f64) {
-                    w.cpu_max_c = v.clamp(60.0, 105.0);
+                    w.cpu_max_c = v.clamp(60.0, CPU_TRIP_MAX_C);
                 }
                 if let Some(v) = req.get("gpu_max_c").and_then(Value::as_f64) {
-                    w.gpu_max_c = v.clamp(60.0, 110.0);
+                    w.gpu_max_c = v.clamp(60.0, GPU_TRIP_MAX_C);
                 }
                 if let Some(v) = req.get("vram_max_c").and_then(Value::as_f64) {
-                    w.vram_max_c = v.clamp(60.0, 110.0);
+                    w.vram_max_c = v.clamp(60.0, GPU_TRIP_MAX_C);
                 }
                 if let Some(v) = req.get("seconds").and_then(Value::as_u64) {
-                    w.seconds = (v as u32).clamp(1, 120);
+                    w.seconds = (v as u32).clamp(1, TRIP_SECONDS_MAX);
                 }
                 if let Some(v) = s("fallback") {
                     self.cfg.watchdog.fallback = v.to_string();
@@ -1609,7 +1610,7 @@ impl Core {
             }
             "confirm-seconds" => {
                 let v = req.get("seconds").and_then(Value::as_u64).ok_or("missing \"seconds\"")?;
-                self.cfg.confirm_seconds = (v as u32).clamp(5, 300);
+                self.cfg.confirm_seconds = (v as u32).clamp(5, CONFIRM_SECONDS_MAX);
                 self.save_cfg();
                 Ok(json!({"confirm_seconds": self.cfg.confirm_seconds}))
             }

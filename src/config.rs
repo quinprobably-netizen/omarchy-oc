@@ -49,6 +49,15 @@ impl Default for Watchdog {
     }
 }
 
+/// The upper ends of the Keep/Revert window and of the watchdog's limits:
+/// what the socket accepts, and what [`Config::load`] holds a hand-edited
+/// file to, so that a typo there cannot switch either off.
+pub const CONFIRM_SECONDS_MAX: u32 = 300;
+pub const CPU_TRIP_MAX_C: f64 = 105.0;
+/// The GPU's core and its VRAM.
+pub const GPU_TRIP_MAX_C: f64 = 110.0;
+pub const TRIP_SECONDS_MAX: u32 = 120;
+
 /// One watchdog intervention.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
@@ -268,6 +277,12 @@ impl Config {
         if !c.profile_exists(&c.base) {
             c.base = "stock".into();
         }
+        c.confirm_seconds = c.confirm_seconds.min(CONFIRM_SECONDS_MAX);
+        let w = &mut c.watchdog;
+        w.cpu_max_c = w.cpu_max_c.min(CPU_TRIP_MAX_C);
+        w.gpu_max_c = w.gpu_max_c.min(GPU_TRIP_MAX_C);
+        w.vram_max_c = w.vram_max_c.min(GPU_TRIP_MAX_C);
+        w.seconds = w.seconds.min(TRIP_SECONDS_MAX);
         c
     }
 
