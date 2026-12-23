@@ -36,8 +36,11 @@ impl Core {
         }
     }
 
+    /// The cores that can be tested, or set one by one. A CPU that is
+    /// offline tells no core number, so its thread carries a made-up one.
     pub(super) fn physical_cores(&self) -> Vec<u32> {
-        self.cpu.threads.iter().map(|t| t.core).collect::<BTreeSet<_>>().into_iter().collect()
+        let known = |cpu: u32| self.sys.exists(format!("/sys/devices/system/cpu/cpu{cpu}/topology/core_id"));
+        self.cpu.threads.iter().filter(|t| known(t.cpu)).map(|t| t.core).collect::<BTreeSet<_>>().into_iter().collect()
     }
 
     /// The job runs: nothing else may change the hardware.

@@ -349,8 +349,7 @@ impl Core {
     /// profile edited in the config file gets here unchecked.
     fn check_tune(&self, t: &Tune) -> Result<(), String> {
         t.validate()?;
-        let cores = self.physical_cores();
-        match t.smu.co_cores.keys().find(|c| !cores.contains(c)) {
+        match t.smu.co_cores.keys().find(|c| !self.cpu.threads.iter().any(|th| th.core == **c)) {
             Some(c) => Err(format!("smu.co_cores: this CPU has no core {c}")),
             None => Ok(()),
         }
