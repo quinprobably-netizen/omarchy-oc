@@ -15,10 +15,8 @@ var Shared = typeof require === "function" ? require("./shared.js") : SharedJs.O
 // A role's fans by the name their rows carry (fanName): the CPU fan, the
 // case fans (omarchy-fand's "System fan N" headers), the GPU fan.
 var ROLE_SHORT = { cpu: "CPU", case: "Case", gpu: "GPU" }
-var PROFILE_ICONS = { silent: "\uDB82\uDD04", balanced: "\uDB83\uDF85", performance: "\uDB81\uDCC5", full: "\uDB80\uDE10", custom: "\uDB81\uDC93" }
 // Shared with Model.FAN_PROFILE_SHORT via lib/shared.js.
 var PROFILE_NAMES = Shared.FAN_PROFILE_SHORT
-var PROFILE_SHORT = PROFILE_NAMES
 
 function profileName(id, label) {
   var key = String(id)
@@ -39,48 +37,12 @@ function sensor(st, id) {
   return null
 }
 
-function sensorTemp(st, id) {
-  var s = sensor(st, id)
-  return s && s.temp !== null && s.temp !== undefined ? Number(s.temp) : NaN
-}
-
 function formatTemp(value) {
   return isFinite(value) ? Math.round(value) + " °C" : "—"
 }
 
-// The sensor row under the header: every sensor omarchy-fand watches but
-// `skipId` (the one the header corner already shows), with its reading
-// and whether it is lost or at its critical temperature.
-function sensorRows(st, skipId) {
-  if (!st || !st.sensors) return []
-  return st.sensors.filter(function(s) { return s.id !== skipId }).map(function(s) {
-    var lost = s.ok === false
-    var temp = s.temp === null || s.temp === undefined ? NaN : Number(s.temp)
-    return {
-      id: String(s.id),
-      label: plain(s.label || s.id),
-      text: lost ? "lost" : formatTemp(temp),
-      urgent: lost || (isFinite(temp) && temp >= Number(s.critical))
-    }
-  })
-}
-
 // Shared with Model.fanName via lib/shared.js.
 function fanName(f) { return Shared.fanName(f) }
-
-// The largest calibrated maximum among the connected fans (the Overview
-// sparkline's ceiling, shared with the Fans page bars), or null when none
-// is calibrated. With a `role`, only that role's fans count.
-function maxRpm(st, role) {
-  var fans = connectedFans(st)
-  var best = null
-  for (var i = 0; i < fans.length; i++) {
-    if (role && fans[i].role !== role) continue
-    var m = Number(fans[i].max_rpm)
-    if (isFinite(m) && m > 0 && (best === null || m > best)) best = m
-  }
-  return best
-}
 
 function connectedFans(st) {
   if (!st || !st.fans) return []
@@ -180,23 +142,6 @@ function removePoint(points, index) {
   return pts
 }
 
-// "40:10,60:30", the omarchy-fans CLI's spelling of a curve.
-function pointsArg(points) {
-  return points.map(function(p) { return p[0] + ":" + p[1] }).join(",")
-}
-
-// The inner request the `fans` proxy forwards: omarchy-fand takes the
-// points as JSON pairs, and integers are what the editor produces.
-function curveRequest(tab, points) {
-  if (!tab) return null
-  return {
-    cmd: "curve",
-    role: tab.role,
-    sensor: tab.sensor,
-    points: clonePoints(points).map(function(p) { return [Math.round(p[0]), Math.round(p[1])] })
-  }
-}
-
 // A connected fan whose speed ignored PWM at calibration: the BIOS drives it.
 function ignoresPwm(f) {
   return !!f && f.connected === true && f.responsive === false
@@ -206,15 +151,6 @@ function ignoresPwm(f) {
 function hasMax(f) {
   var max = f ? Number(f.max_rpm) : NaN
   return isFinite(max) && max > 0
-}
-
-// Why a fan's meter has no scale, for its tooltip: the BIOS drives a
-// PWM-deaf fan; an uncalibrated one has no maximum to measure against. A
-// GPU fan reports no ceiling by design, which fanTip says in its own words.
-function fanTag(f) {
-  if (ignoresPwm(f)) return "ignores PWM"
-  if (f && f.kind === "gpu") return ""
-  return f && f.connected && !f.calibrated ? "uncalibrated" : ""
 }
 
 // How to make a PWM-deaf fan controllable. A 3-pin fan has no PWM wire, so
@@ -248,21 +184,6 @@ function profileLabel(st) {
 function profileShort(st) {
   if (!st) return ""
   return PROFILE_NAMES[st.profile] || profileLabel(st)
-}
-
-// {value, label} per omarchy-fand profile, for the Segmented control.
-function profileOptions(st) {
-  if (!st || !st.profiles) return []
-  return st.profiles.map(function(p) {
-    return { value: String(p.id), label: profileName(p.id, p.label) }
-  })
-}
-
-// "Four fans", "One fan": the caption's count, a word up to twelve.
-var COUNT_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
-function fanCount(n) {
-  var k = Math.max(0, Math.round(Number(n) || 0))
-  return (k < COUNT_WORDS.length ? COUNT_WORDS[k] : String(k)) + (k === 1 ? " fan" : " fans")
 }
 
 // Under the title, one line in the CPU and GPU pages' words: the curve
@@ -460,15 +381,6 @@ function axisLabel(st, tab) {
 // A point on the curve, as the editor's readout prints it: "57 °C → 12 %".
 function readoutText(t, p) {
   return Math.round(Number(t)) + " °C → " + Math.round(Number(p)) + " %"
-}
-
-// The live readout: omarchy-fand feeds its curves a smoothed temperature
-// (with hysteresis), which trails the sensor, so the readout says which
-// one it reads and what the curve commands there: "smoothed 65 °C → 20 %
-// PWM". The sensor's own reading is not repeated (the chart marks only
-// the smoothed one).
-function liveReadoutText(held, p) {
-  return "smoothed " + readoutText(held, p) + " PWM"
 }
 
 // ---- keyboard on the curve (CurveEditor's "Points" stop) ------------------
@@ -690,54 +602,6 @@ function fanTip(f) {
   return lines.filter(function(l) { return l !== "" }).join("\n")
 }
 
-function clamp01(s) {
-  return Math.max(0, Math.min(1, isFinite(s) ? s : 0))
-}
-
-// The one rpm scale all the fan bars (and the Overview sparkline) share, so
-// lengths compare across fans: 0 to the largest calibrated maximum or rpm
-// seen among `fans`, rounded up to 500 (at least 500).
-function rpmScale(fans) {
-  var top = 0
-  var list = fans || []
-  for (var i = 0; i < list.length; i++) {
-    var m = Number(list[i].max_rpm), r = Number(list[i].rpm)
-    if (isFinite(m) && m > top) top = m
-    if (list[i].rpm !== null && list[i].rpm !== undefined && isFinite(r) && r > top) top = r
-  }
-  return Math.max(500, Math.ceil(top / 500) * 500)
-}
-
-// Fill of the speed bar: the fan's rpm as a share of the shared `scale`
-// (rpmScale), so the GPU fan, which reports no maximum, gets a bar too.
-function speedShare(f, scale) {
-  var sc = Number(scale)
-  if (!f || f.rpm === null || f.rpm === undefined || !isFinite(sc) || sc <= 0) return 0
-  return clamp01(Number(f.rpm) / sc)
-}
-
-// The commanded duty as a share; 0 when omarchy-fand is not commanding
-// (BIOS mode: percent is null).
-function commandShare(f) {
-  if (!f || f.percent === null || f.percent === undefined) return 0
-  return clamp01(Number(f.percent) / 100)
-}
-
-function hasStall(st) {
-  return connectedFans(st).some(function(f) { return f.stalled })
-}
-
-function hasCritical(st) {
-  if (!st || !st.sensors) return false
-  return st.sensors.some(function(s) { return s.temp !== null && s.temp >= s.critical })
-}
-
-function cpuFanRpm(st) {
-  var fans = connectedFans(st)
-  for (var i = 0; i < fans.length; i++) if (fans[i].role === "cpu" && fans[i].rpm !== null) return fans[i].rpm
-  return fans.length > 0 && fans[0].rpm !== null ? fans[0].rpm : NaN
-}
-
 // ---- the A+B page: fan picker, curve card, Sensors section ---------------
 
 // The curves of one role, in curveTabs order (CPU first).
@@ -764,14 +628,6 @@ function roleTab(tabs, role, remembered) {
   var mine = roleTabs(tabs, role)
   for (var i = 0; i < mine.length; i++) if (mine[i].key === remembered) return mine[i]
   return mine.length > 0 ? mine[0] : null
-}
-
-// The curve card's heading for a role: "CPU fan", "GPU fan"; the case
-// curves drive every case fan, so "Case fans" with more than one.
-function curveOwner(st, role) {
-  var n = roleFans(st, role).length
-  if (role === "case") return n > 1 ? "Case fans" : "Case fan"
-  return (ROLE_SHORT[role] || plain(role)) + " fan"
 }
 
 // The curve's live operating point, labelled beside its dot on the chart
@@ -1042,22 +898,21 @@ function rpmParts(f) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    ROLE_SHORT: ROLE_SHORT, PROFILE_ICONS: PROFILE_ICONS, PROFILE_SHORT: PROFILE_SHORT, PROFILE_NAMES: PROFILE_NAMES, profileName: profileName, rpmScale: rpmScale, T_MIN: T_MIN, T_MAX: T_MAX,
-    plain: plain, sensor: sensor, sensorTemp: sensorTemp, formatTemp: formatTemp, connectedFans: connectedFans,
+    ROLE_SHORT: ROLE_SHORT, PROFILE_NAMES: PROFILE_NAMES, profileName: profileName, T_MIN: T_MIN, T_MAX: T_MAX,
+    plain: plain, sensor: sensor, formatTemp: formatTemp, connectedFans: connectedFans,
     curveTabs: curveTabs, findTab: findTab, interp: interp, clonePoints: clonePoints, movePoint: movePoint,
-    addPoint: addPoint, removePoint: removePoint, pointsArg: pointsArg, curveRequest: curveRequest,
-    ignoresPwm: ignoresPwm, hasMax: hasMax, fanTag: fanTag, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
-    profileLabel: profileLabel, profileShort: profileShort, profileOptions: profileOptions, caption: caption, calibrationText: calibrationText,
+    addPoint: addPoint, removePoint: removePoint,
+    ignoresPwm: ignoresPwm, hasMax: hasMax, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
+    profileLabel: profileLabel, profileShort: profileShort, caption: caption, calibrationText: calibrationText,
     curveOptions: curveOptions, curveValue: curveValue, curveChoice: curveChoice, curveEdit: curveEdit, overlayFans: overlayFans, fansSettled: fansSettled,
-    fanRows: fanRows, rpmText: rpmText, percentText: percentText, speedShare: speedShare, hasStall: hasStall,
-    hasCritical: hasCritical, cpuFanRpm: cpuFanRpm,
-    sensorRows: sensorRows, fanName: fanName, maxRpm: maxRpm, axisLabel: axisLabel,
+    fanRows: fanRows, rpmText: rpmText, percentText: percentText,
+    fanName: fanName, axisLabel: axisLabel,
     stopZoneEnd: stopZoneEnd, stopMeaning: stopMeaning, stopZoneLabel: stopZoneLabel, stopText: stopText,
-    followsText: followsText, commandShare: commandShare, commandText: commandText,
-    readoutText: readoutText, liveReadoutText: liveReadoutText, meterText: meterText, fanTip: fanTip, boardSensors: boardSensors,
+    followsText: followsText, commandText: commandText,
+    readoutText: readoutText, meterText: meterText, fanTip: fanTip, boardSensors: boardSensors,
     KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
     nudgePoint: nudgePoint, keyReadoutText: keyReadoutText,
-    fanCount: fanCount, roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, curveOwner: curveOwner, headingAxis: headingAxis, curveHelp: curveHelp,
+    roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, headingAxis: headingAxis, curveHelp: curveHelp,
     liveParts: liveParts, liveTip: liveTip, sensorOptions: sensorOptions, sensorList: sensorList, sensorSummary: sensorSummary, rpmParts: rpmParts,
     CAPTION_WORDS: CAPTION_WORDS, editNotice: editNotice, liveLabelPos: liveLabelPos, pickerParts: pickerParts,
     TUNING_BOUNDS: TUNING_BOUNDS, TUNING_KEYS: TUNING_KEYS, SMOOTH_SECONDS: SMOOTH_SECONDS, smoothSeconds: smoothSeconds, smoothRate: smoothRate,
