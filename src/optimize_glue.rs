@@ -174,14 +174,14 @@ impl Core {
     }
 
     /// Back to the profile that was active when the job started: never an
-    /// unkept overclock (that needs Keep/Revert) and never the job's own
-    /// profile; stock then.
+    /// unkept overclock (that needs Keep/Revert), one that would be refused
+    /// or the job's own profile; stock then.
     fn opt_restore(&mut self) {
         let Some(job) = self.opt.as_mut() else { return };
         job.restore = false;
         let from = job.from.clone();
         let target = match self.cfg.profile(&from) {
-            Some(t) if from != PROFILE && (!self.risky(&t) || self.cfg.stable(&from, &t).is_some_and(|s| s.confirmed)) => from,
+            Some(t) if from != PROFILE && self.check_tune(&t).is_ok() && (!self.risky(&t) || self.cfg.stable(&from, &t).is_some_and(|s| s.confirmed)) => from,
             _ => "stock".to_string(),
         };
         if self.active != target {

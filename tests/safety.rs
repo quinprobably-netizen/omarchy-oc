@@ -1391,3 +1391,98 @@ fn clearing_what_can_come_back_or_is_not_in_the_firmware_is_allowed() {
     call(&mut c, json!({"cmd": "set", "profile": "p", "key": "smu.co_all", "value": "stock"})).unwrap();
     assert_eq!(c.cfg.profiles["p"].smu, SmuTune::default());
 }
+
+// ---- every apply checks the values, wherever the profile came from -----------
+
+/// The daemon started on a config file edited by hand.
+fn core_with_config(f: &Fake, config: &Value) -> Core {
+    let state = f.paths().state_dir;
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("config.json"), config.to_string()).unwrap();
+    f.core()
+}
+
+#[test]
+fn a_value_out_of_bounds_in_the_config_file_never_reaches_the_hardware() {
+    let f = Fake::new("file-bounds");
+    // 1 W is no overclock, so nothing else would stop it at boot.
+    let mut c = core_with_config(&f, &json!({"base": "low", "profiles": {
+        "wild": {"smu": {"fast_w": 5000}, "gpu": {"power_w": 5000.0}}, "low": {"gpu": {"power_w": 1.0}}}}));
+    assert_eq!(r(&f.root, GPU_PL), "150000000", "not at boot");
+    assert_eq!(c.active, "stock");
+    let fake = FakeSmu::with_table(stock_limits());
+    c.set_smu(Box::new(fake.clone()), Some(stock_limits()));
+    let res = call(&mut c, json!({"cmd": "apply", "profile": "wild"}));
+    assert!(fake.state().sent.is_empty(), "not to the SMU: {:?}", fake.state().sent);
+    assert_eq!(r(&f.root, GPU_PL), "150000000", "not to the GPU");
+    assert_eq!(res.unwrap_err(), "\"wild\" is not applied: smu.fast_w 5000 is outside 10..200");
+    assert_eq!(c.active, "stock");
+    assert!(!f.dir.join("state/dirty").exists());
+}
+
+#[test]
+fn a_restart_does_not_resume_a_profile_edited_out_of_bounds() {
+    let f = Fake::new("file-resume");
+    {
+        let mut c = f.core();
+        save(&mut c, "mine", json!({"gpu": {"power_w": 100.0}}));
+        apply(&mut c, "mine");
+        // The daemon dies here and starts again on the same boot.
+    }
+    let mut config: Value = serde_json::from_slice(&std::fs::read(f.dir.join("state/config.json")).unwrap()).unwrap();
+    config["profiles"]["mine"]["gpu"]["power_w"] = json!(1.0);
+    let c = core_with_config(&f, &config);
+    assert_eq!(c.active, "stock");
+    assert_eq!(r(&f.root, GPU_PL), "150000000", "back to stock, not left at the old value");
+    let alert = c.status(1)["alert"].as_str().unwrap_or("").to_string();
+    assert!(alert.contains("\"mine\" was active, but gpu.power_w 1 is outside 30..300"), "{alert}");
+}
+
+#[test]
+fn an_offset_for_a_core_this_cpu_does_not_have_is_never_sent() {
+    // The fake CPU has cores 0 and 1.
+    let (_f, mut c, fake) = core_8500g("no-such-core");
+    save(&mut c, "p", json!({"smu": {"co_all": -10}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let (tune, sent) = (c.cfg.profiles["p"].clone(), fake.state().sent.len());
+    for req in [
+        json!({"cmd": "set", "profile": "p", "key": "smu.co_cores.5", "value": "-20"}),
+        json!({"cmd": "edit", "profile": "p", "changes": {"smu.co_cores.5": -20}, "apply": true}),
+        json!({"cmd": "save", "profile": "p", "tune": {"smu": {"co_all": -10, "co_cores": {"5": -20}}}}),
+    ] {
+        assert_eq!(call(&mut c, req.clone()).unwrap_err(), "smu.co_cores: this CPU has no core 5", "{req}");
+        assert_eq!(c.cfg.profiles["p"], tune, "nothing saved: {req}");
+    }
+    // Saved while another profile runs (it may be another PC's): refused
+    // when it would be applied.
+    save(&mut c, "q", json!({"smu": {"co_cores": {"5": -20}}}));
+    assert!(call(&mut c, json!({"cmd": "apply", "profile": "q"})).is_err());
+    assert_eq!(fake.state().sent.len(), sent, "nothing sent");
+    assert_eq!(c.active, "p");
+}
+
+#[test]
+fn an_offset_for_core_2048_in_the_config_file_never_reaches_core_0() {
+    // The mailbox's core field wraps there.
+    let f = Fake::new("core-wrap");
+    let mut c = core_with_config(&f, &json!({"profiles": {"q": {"smu": {"co_cores": {"2048": -30}}}}}));
+    let fake = FakeSmu::with_table(stock_limits());
+    c.set_smu(Box::new(fake.clone()), Some(stock_limits()));
+    let res = call(&mut c, json!({"cmd": "apply", "profile": "q"}));
+    let sent = fake.state().sent.clone();
+    assert!(!sent.contains(&(cmd::CO_PER_CORE, smu::co_core_arg(0, -30))), "{sent:x?}");
+    assert!(res.is_err() && sent.is_empty(), "{res:?} {sent:x?}");
+}
+
+#[test]
+fn the_watchdog_goes_to_stock_when_its_fallback_cannot_be_applied() {
+    let f = Fake::new("wd-bad-fallback");
+    let mut c = core_with_config(&f, &json!({"watchdog": {"fallback": "low", "gpu_max_c": 60.0, "seconds": 1}, "profiles": {"low": {"gpu": {"power_w": 1.0}}}}));
+    apply(&mut c, "max");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    w(&f.root, &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input"), "70000");
+    c.tick();
+    assert_eq!(c.active, "stock");
+    assert_eq!(r(&f.root, GPU_PL), "150000000", "off the overclock, and not at 1 W");
+}

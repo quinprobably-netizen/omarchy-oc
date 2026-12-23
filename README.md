@@ -45,7 +45,7 @@ The control socket is `/run/omarchy-oc/control.sock`, mode 0660 `root:wheel`, so
 
 ## What you can control on this machine
 
-Every setting lives in a profile. Built-ins (read-only): **stock** (empty: everything as the hardware booted), **eco**, **balanced**, **performance**, **max**. The first edit while a built-in is active copies it into **custom** and switches to it. `omarchy-oc keys` lists every key with its range; `omarchy-oc set <profile> <key> <value|stock>` sets one. Values outside the bounds are rejected, never clamped.
+Every setting lives in a profile. Built-ins (read-only): **stock** (empty: everything as the hardware booted), **eco**, **balanced**, **performance**, **max**. The first edit while a built-in is active copies it into **custom** and switches to it. `omarchy-oc keys` lists every key with its range; `omarchy-oc set <profile> <key> <value|stock>` sets one. Values outside the bounds are rejected, never clamped. A profile is checked again each time it is applied, so a value edited into `config.json` by hand is refused too.
 
 ### CPU (`cpu.*`, kernel side, safe to edit live)
 

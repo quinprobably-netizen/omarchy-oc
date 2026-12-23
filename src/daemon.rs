@@ -331,6 +331,18 @@ impl Core {
         t.risky(self.stock_gpu_w())
     }
 
+    /// Whether `t` may be sent to the hardware: every value within its
+    /// bounds, and Curve Optimizer values only for cores this CPU has (the
+    /// mailbox's core field wraps, so core 2048 would reach core 0). A
+    /// profile edited in the config file gets here unchecked.
+    fn check_tune(&self, t: &Tune) -> Result<(), String> {
+        t.validate()?;
+        match t.smu.co_cores.keys().find(|c| !self.cpu.threads.iter().any(|th| th.core == **c)) {
+            Some(c) => Err(format!("smu.co_cores: this CPU has no core {c}")),
+            None => Ok(()),
+        }
+    }
+
     /// The keys of a live-edit batch that need Apply (see `key_is_risky`).
     fn risky_keys(&self, changes: &serde_json::Map<String, Value>) -> Vec<String> {
         let stock = self.stock_gpu_w();
@@ -495,9 +507,11 @@ impl Core {
                     // Still on the hardware if `restore` did not run.
                     let _ = self.apply_tune(&Tune::default());
                     self.message = e;
-                    self.set_alert(format!(
-                        "omarchy-ocd restarted while \"{p}\" was active but never kept. Started at stock settings."
-                    ));
+                    let why = match self.cfg.profile(&p).map(|t| self.check_tune(&t)) {
+                        Some(Err(e)) => format!("was active, but {e}"),
+                        _ => "was active but never kept".into(),
+                    };
+                    self.set_alert(format!("omarchy-ocd restarted while \"{p}\" {why}. Started at stock settings."));
                 }
                 Err(e) => self.message = e,
             }
@@ -590,6 +604,7 @@ impl Core {
         // click on the bar widget and a rule look the same otherwise).
         eprintln!("omarchy-ocd: apply \"{name}\" ({origin:?})");
         let t = self.cfg.profile(name).ok_or_else(|| format!("no profile named \"{name}\""))?;
+        self.check_tune(&t).map_err(|e| format!("\"{name}\" is not applied: {e}"))?;
         let risky = self.risky(&t);
         let confirmed = self.cfg.stable(name, &t).is_some_and(|s| s.confirmed);
         if risky && !confirmed && matches!(origin, Origin::Boot | Origin::Rule | Origin::Resume) {
@@ -733,13 +748,13 @@ impl Core {
         Ok(r)
     }
 
-    /// Where the watchdog goes: the configured fallback while it exists and
-    /// is safe, else stock (a fallback edited into an overclock later is
-    /// no refuge).
+    /// Where the watchdog goes: the configured fallback while it exists, can
+    /// be applied and is safe, else stock (a fallback edited into an
+    /// overclock later is no refuge).
     fn fallback_profile(&self) -> String {
         let fb = &self.cfg.watchdog.fallback;
         match self.cfg.profile(fb) {
-            Some(t) if !self.risky(&t) => fb.clone(),
+            Some(t) if !self.risky(&t) && self.check_tune(&t).is_ok() => fb.clone(),
             _ => "stock".into(),
         }
     }
@@ -1365,6 +1380,7 @@ impl Core {
                 let before = t.clone();
                 t.set_key(&key, &val)?;
                 if self.active == p {
+                    self.check_tune(&t)?;
                     self.check_clears(&before, &t)?;
                     self.no_test_running()?;
                 }
@@ -1396,6 +1412,7 @@ impl Core {
                 let target = if forked { self.fork_name() } else { p };
                 let applies = forked || !risky.is_empty() || self.active == target;
                 if applies {
+                    self.check_tune(&t)?;
                     self.check_clears(&before, &t)?;
                 }
                 if apply || applies {
@@ -1423,6 +1440,7 @@ impl Core {
                 let t: Tune = serde_json::from_value(req.get("tune").cloned().unwrap_or_default()).map_err(|e| format!("tune: {e}"))?;
                 t.validate()?;
                 if self.active == p {
+                    self.check_tune(&t)?;
                     self.check_clears(&self.cfg.profile(&p).unwrap_or_default(), &t)?;
                     self.no_test_running()?;
                 }

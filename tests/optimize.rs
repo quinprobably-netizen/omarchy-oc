@@ -252,6 +252,21 @@ fn stop_restores_the_pre_job_profile_and_guards_hold_while_running() {
 }
 
 #[test]
+fn stop_goes_to_stock_when_the_pre_job_profile_cannot_be_applied() {
+    let (f, mut c, _) = setup("opt-stop-refused");
+    call(&mut c, json!({"cmd": "save", "profile": "mine", "tune": {}})).unwrap();
+    call(&mut c, json!({"cmd": "apply", "profile": "mine"})).unwrap();
+    plan(&f, &["pass", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    // Saved meanwhile: an offset for a core this CPU does not have.
+    call(&mut c, json!({"cmd": "set", "profile": "mine", "key": "smu.co_cores.7", "value": "0"})).unwrap();
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    let st = tick_until(&mut c, "the restore", |st| st["stress"].is_null() && st["active"] != json!("auto-co"));
+    assert_eq!(st["active"], json!("stock"), "never left on the step's offset");
+}
+
+#[test]
 fn machine_check_fails_the_step_and_the_search_goes_on() {
     let (f, mut c, _) = setup("opt-mce");
     plan(&f, &["pass", "wait", "wait"]);
