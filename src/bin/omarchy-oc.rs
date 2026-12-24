@@ -5,7 +5,7 @@ use omarchy_oc::stress;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -97,11 +97,16 @@ fn call(req: Value) -> Value {
     try_call(req).unwrap_or_else(|e| die(&e))
 }
 
+/// A file the daemon writes every second. It stays when the daemon stops
+/// (RuntimeDirectoryPreserve), and then its readings are not live.
+fn live_file(dir: &Path, name: &str) -> Option<Vec<u8>> {
+    let file = dir.join(name);
+    let age = std::fs::metadata(&file).ok()?.modified().ok()?.elapsed().unwrap_or_default();
+    if age < Duration::from_secs(10) { std::fs::read(&file).ok() } else { None }
+}
+
 fn read_status() -> Value {
-    std::fs::read(run_dir().join("status.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_else(|| call(json!({"cmd": "status"})))
+    live_file(&run_dir(), "status.json").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| call(json!({"cmd": "status"})))
 }
 
 /// status `mem.timings` as the CLI prints it (umc.rs); nothing from a
@@ -859,7 +864,8 @@ fn main() {
         }
         "metrics" => {
             if rest.first().map(String::as_str) == Some("print") {
-                print!("{}", std::fs::read_to_string(run_dir().join("metrics.prom")).unwrap_or_else(|e| die(&e.to_string())));
+                let live = live_file(&run_dir(), "metrics.prom").unwrap_or_else(|| die("no live metrics (systemctl status omarchy-ocd)"));
+                print!("{}", String::from_utf8_lossy(&live));
             } else {
                 let mut req = json!({"cmd": "metrics"});
                 if let Some(v) = flag(rest, "--http") {
@@ -917,6 +923,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("omarchy-oc-cli-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    // The file outlives the daemon: `status` and `watch` showed the last
+    // readings, and the last profile, as if they were live.
+    #[test]
+    fn a_status_left_by_a_stopped_daemon_is_not_shown() {
+        let d = dir("status");
+        let f = std::fs::File::create(d.join("status.json")).unwrap();
+        assert!(live_file(&d, "status.json").is_some());
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60)).unwrap();
+        assert_eq!(live_file(&d, "status.json"), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     // gpustress calls a stopped run without errors passed: Ctrl-C in the
     // first seconds printed PASSED and the command succeeded.
