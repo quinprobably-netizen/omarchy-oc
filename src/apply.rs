@@ -164,7 +164,7 @@ impl Applier {
             .iter()
             .map(|k| {
                 let mut w = Write::new(k.clone(), None).global(global(k));
-                if k.ends_with("scaling_min_freq") || k.ends_with("min_freq") {
+                if k.ends_with("min_freq") {
                     w.pair = Some(k.replace("min_freq", "max_freq"));
                 } else if k.ends_with("max_freq") {
                     w.pair = Some(k.replace("max_freq", "min_freq"));

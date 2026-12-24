@@ -617,12 +617,9 @@ impl Core {
         let mut writes = self.cpu.plan(&t.cpu);
         if let Some(g) = &self.gpu {
             writes.extend(g.plan(&t.gpu));
-        } else if t.gpu != Default::default() {
-            // nothing to do
         }
         writes.extend(self.platform.plan(&t.platform));
         let mut r = self.applier.execute(&writes);
-        self.smu_done.clear();
         let cores = self.physical_cores();
         match &self.smu {
             Some(smu) => {
@@ -956,7 +953,6 @@ impl Core {
         // Resume from suspend: boot-time clock jumps ahead of monotonic.
         let gap = boot - mono;
         if gap - self.last_gap > 2.0 {
-            self.last_gap = gap;
             self.smu_applied = SmuTune::default();
             if let Some(tn) = self.cfg.profile(&self.active.clone()) {
                 let mut r = self.apply_tune(&tn);
