@@ -78,20 +78,6 @@ Page {
     clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
     max: strings.t("gpu.chart.max"), trip: strings.t("gpu.chart.trip"), pl1: strings.t("gpu.chart.pl1"), idle: strings.t("gpu.idle"),
     mem: strings.t("gpu.vram") })
-  // Every strip's readout as wide as the widest one's: the plots share one
-  // width and one time axis.
-  readonly property real chartReadout: {
-    void stripRepeater.count
-    var w = 0
-    for (var i = 0; i < stripRepeater.count; i++) {
-      var s = stripRepeater.itemAt(i)
-      if (s) w = Math.max(w, s.readoutNeed)
-    }
-    return Math.max(Commons.Style.space(120), Math.ceil(w) + Commons.Style.space(12))
-  }
-  property int chartCursor: -1
-  readonly property int sampleCount: st && st.history && st.history.t ? st.history.t.length : 0
-  readonly property real chartTick: ChartLib.historyTick(st ? st.history : null)
   // The sliders' value column (components/LimitSlider.qml): figures
   // right-aligned in the widest, the column as wide as the widest row
   // needs, so the tracks run up to it and end together.
@@ -216,74 +202,16 @@ Page {
       font.pixelSize: page.small
     }
 
-    // ---- the live chart ----
-    Item {
+    // ---- the live chart; the core voltage and how much of the time the
+    // GPU is awake under it ----
+    LiveChart {
       id: chartBox
       visible: page.shown
       width: parent.width
-      implicitHeight: chartColumn.implicitHeight
-      function keyStep(dx) {
-        var n = page.sampleCount
-        if (n < 2) return
-        var i = page.chartCursor < 0 ? n - 1 : page.chartCursor
-        i = Math.max(0, Math.min(n - 1, i + dx * 5))
-        page.chartCursor = i >= n - 1 && dx > 0 ? -1 : i
-      }
-      function keyActivate() { page.chartCursor = -1 }
-      CursorRing { visible: page.focused === chartBox; foreground: page.fg; accent: page.accent }
-      Column {
-        id: chartColumn
-        width: parent.width
-        // A count again: the strip under the pointer outlives the status.
-        Repeater {
-          id: stripRepeater
-          model: page.strips.length
-          LiveStrip {
-            required property int index
-            readonly property var modelData: page.strips[index]
-            width: chartColumn.width
-            height: Commons.Style.space(44)
-            root: page.root
-            label: modelData.label
-            values: modelData.values
-            values2: modelData.values2
-            line2: modelData.line2 !== false
-            names: modelData.names || []
-            unitEach: !!modelData.unitEach
-            max: modelData.max
-            limitAt: modelData.limitAt
-            now: modelData.now
-            lim: modelData.lim
-            hot: modelData.hot
-            unit: modelData.unit
-            readoutWidth: page.chartReadout
-            cursorIndex: page.chartCursor
-            ageText: page.chartCursor >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(page.chartCursor, page.sampleCount, page.chartTick), "") : ""
-            onHovered: function(i) { page.chartCursor = i >= page.sampleCount - 1 ? -1 : i }
-          }
-        }
-        Item {
-          width: parent.width
-          implicitHeight: Commons.Style.space(16)
-          // The window the plots cover; the core voltage and how much of
-          // the time the GPU is awake on the right.
-          SegCaption {
-            readonly property string span: Model.historySpan(page.st)
-            x: Commons.Style.space(56)
-            anchors.verticalCenter: parent.verticalCenter
-            visible: text !== ""
-            text: span !== "" ? page.strings.t("cpu.chart.window").arg(span) : ""
-          }
-          Segments {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            root: page.root
-            size: page.noteSize
-            parts: Gpu.stripExtra(page.st, page.strings.t("gpu.chart.awake"))
-            wordColor: page.root.dim2
-          }
-        }
-      }
+      host: page
+      strips: page.strips
+      stripHeight: Commons.Style.space(44)
+      extra: Gpu.stripExtra(page.st, page.strings.t("gpu.chart.awake"))
     }
 
     // ---- Limits: live, but for a PL1 above stock ----

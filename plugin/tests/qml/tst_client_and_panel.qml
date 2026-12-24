@@ -1681,14 +1681,14 @@ Item {
       waitForStill(strip)
       var at = strip.mapToItem(page, strip.labelWidth + 60, strip.height / 2)
       mouseMove(page, at.x, at.y)
-      tryVerify(function() { return page.chartCursor > 0 }, 2000, "a sample is read")
-      var read = page.chartCursor
+      tryVerify(function() { return strip.cursorIndex > 0 }, 2000, "a sample is read")
+      var read = strip.cursorIndex
       Oc.Client.socket.deliver(status(2))
       wait(50)
-      compare(page.chartCursor, read)
+      compare(strip.cursorIndex, read)
       mouseMove(page, 0, 0)
       wait(50)
-      compare(page.chartCursor, -1, "back to now")
+      compare(strip.cursorIndex, -1, "back to now")
       mon1.close()
     }
 

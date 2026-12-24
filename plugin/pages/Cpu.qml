@@ -3,7 +3,6 @@ import qs.Ui as Ui
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/focus.js" as Focus
-import "../lib/chart.js" as ChartLib
 import "../lib/cpu.js" as CpuLib
 import "../lib/live.js" as Live
 import "../lib/optimize.js" as OptLib
@@ -30,7 +29,7 @@ import "../components"
 //   Per-core test ›                     CO search ›
 //   the bottom slot: the page's last live edit (dim text), or the Apply bar
 //
-// The live chart is always open (LiveStrip; the tier clocks are recorded
+// The live chart is always open (LiveChart; the tier clocks are recorded
 // here per status, lib/live.js); hover or the keyboard cursor on it reads
 // a past sample. A live section says nothing on its line (an edit just
 // applies); a staged one says exactly what Apply leads to. A slider off
@@ -137,20 +136,6 @@ Page {
     limit: strings.t("cpu.chart.limit"), ppt: strings.t("cpu.chart.ppt"), max: strings.t("gpu.chart.max"),
     fast: strings.t("cpu.chart.fast"), dense: strings.t("cpu.chart.dense"), pkg: strings.t("cpu.chart.pkg"),
     spec: strings.t("cpu.readout.spec") })
-  // Every strip's readout as wide as the widest one's: the plots share one
-  // width and one time axis.
-  readonly property real chartReadout: {
-    void stripRepeater.count
-    var w = 0
-    for (var i = 0; i < stripRepeater.count; i++) {
-      var s = stripRepeater.itemAt(i)
-      if (s) w = Math.max(w, s.readoutNeed)
-    }
-    return Math.max(Commons.Style.space(120), Math.ceil(w) + Commons.Style.space(12))
-  }
-  // The sample being read (hover or the keyboard), −1 for now.
-  property int chartCursor: -1
-  readonly property real chartTick: ChartLib.historyTick(st ? st.history : null)
 
   readonly property var editLabels: ({
     "cpu.max_mhz": hasDense ? strings.t("cpu.clock.max_fast") : strings.t("cpu.clock.max"),
@@ -416,83 +401,18 @@ Page {
 
     Item { visible: page.alive; width: 1; height: Commons.Style.space(8) }
 
-    // ---- the live chart ----
-    Item {
+    // ---- the live chart; the board's Vcore under it ----
+    LiveChart {
       id: chartBox
+      readonly property var vcore: Model.cpuVcore(page.st)
       visible: page.alive
       width: parent.width
-      implicitHeight: chartColumn.implicitHeight
-      readonly property int count: page.historyTimes.length
-      function keyStep(dx) {
-        if (count < 2) return
-        var i = page.chartCursor < 0 ? count - 1 : page.chartCursor
-        i = Math.max(0, Math.min(count - 1, i + dx * 5))
-        page.chartCursor = i >= count - 1 && dx > 0 ? -1 : i
-      }
-      function keyActivate() { page.chartCursor = -1 }
-      CursorRing { visible: page.focused === chartBox; foreground: page.fg; accent: page.accent }
-      Column {
-        id: chartColumn
-        width: parent.width
-        // A count again: the strip's tooltip outlives the status.
-        Repeater {
-          id: stripRepeater
-          model: page.strips.length
-          LiveStrip {
-            required property int index
-            readonly property var modelData: page.strips[index]
-            width: chartColumn.width
-            root: page.root
-            label: modelData.label
-            // Which sensor the temperature is (Tctl).
-            tip: modelData.key === "temp" ? page.strings.t("cpu.temp.tip") : ""
-            values: modelData.values
-            values2: modelData.values2
-            names: modelData.names || []
-            suffix: modelData.suffix || ""
-            dash2: !!modelData.dash2
-            max: modelData.max
-            limitAt: modelData.limitAt
-            now: modelData.now
-            lim: modelData.lim
-            hot: modelData.hot
-            unit: modelData.unit
-            readoutWidth: page.chartReadout
-            cursorIndex: page.chartCursor
-            ageText: page.chartCursor >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(page.chartCursor, chartBox.count, page.chartTick), "") : ""
-            onHovered: function(i) { page.chartCursor = i >= chartBox.count - 1 ? -1 : i }
-          }
-        }
-        // Under the plots: the window they cover; the board's Vcore on the
-        // right. (The readouts name each line: no swatch legend.)
-        Item {
-          width: parent.width
-          implicitHeight: Commons.Style.space(16)
-          SegCaption {
-            x: Commons.Style.space(56)
-            anchors.verticalCenter: parent.verticalCenter
-            visible: text !== ""
-            text: Model.historySpan(page.st) !== "" ? page.strings.t("cpu.chart.window").arg(Model.historySpan(page.st)) : ""
-          }
-          Segments {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            root: page.root
-            size: page.noteSize
-            parts: Tokens.parts(Model.cpuLiveHeading(page.st).vcore)
-            wordColor: page.root.dim2
-            HoverHandler { id: vcoreHover }
-            LazyTip {
-              shown: vcoreHover.hovered && Model.cpuLiveHeading(page.st).vcoreTip !== ""
-              delay: 400
-              text: Model.cpuLiveHeading(page.st).vcoreTip
-              maxWidth: Commons.Style.space(320)
-            }
-          }
-        }
-      }
+      host: page
+      strips: page.strips
+      tempTip: page.strings.t("cpu.temp.tip")
+      extra: Tokens.parts(vcore.text)
+      extraTip: vcore.tip
     }
-
 
     // ---- Power state (live) ----
     SectionLine {
