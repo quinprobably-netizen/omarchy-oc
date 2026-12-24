@@ -264,17 +264,13 @@ impl Cpu {
                 .filter(|p| p.join("energy_uj").exists())
                 .find(|p| read_trim(&p.join("name")).as_deref() == Some(name))
         };
-        let tctl = crate::util::hwmon_by_name(sys, "k10temp")
-            .or_else(|| crate::util::hwmon_by_name(sys, "zenpower"))
-            .or_else(|| crate::util::hwmon_by_name(sys, "coretemp"))
-            .map(|h| h.join("temp1_input"));
         Cpu {
             sys: sys.clone(),
             ident,
             threads,
             rapl_pkg: rapl("package-0"),
             rapl_core: rapl("core"),
-            tctl,
+            tctl: None,
             last_stat: BTreeMap::new(),
             last_energy: None,
             reading: CpuReading::default(),
@@ -289,10 +285,13 @@ impl Cpu {
 
     pub fn sample(&mut self, t: f64) {
         let sys = &self.sys;
-        let mut r = CpuReading {
-            temp: self.tctl.as_ref().and_then(|p| read_num::<f64>(p)).map(|m| m / 1000.0),
-            ..Default::default()
-        };
+        // The watchdog goes by it: looked for again while it does not read
+        // (its driver may load after the daemon starts, or a second time).
+        let temp = self.tctl.as_ref().and_then(|p| read_num::<f64>(p)).or_else(|| {
+            let h = ["k10temp", "zenpower", "coretemp"].iter().find_map(|n| crate::util::hwmon_by_name(sys, n))?;
+            read_num(self.tctl.insert(h.join("temp1_input")))
+        });
+        let mut r = CpuReading { temp: temp.map(|m| m / 1000.0), ..Default::default() };
         // Utilisation from /proc/stat deltas.
         let stat = proc_stat(sys);
         let mut utils: BTreeMap<u32, f64> = BTreeMap::new();

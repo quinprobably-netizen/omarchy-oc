@@ -1777,6 +1777,26 @@ fn the_watchdog_goes_to_stock_when_its_fallback_cannot_be_applied() {
 }
 
 #[test]
+fn the_watchdog_sees_a_cpu_sensor_that_came_up_after_the_daemon() {
+    let f = Fake::new("late-sensor");
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "watchdog", "seconds": 1})).unwrap();
+    apply(&mut c, "performance");
+    let sensor = |n: u32, temp: &str| {
+        w(&f.root, &format!("/sys/class/hwmon/hwmon{n}/name"), "k10temp");
+        w(&f.root, &format!("/sys/class/hwmon/hwmon{n}/temp1_input"), temp);
+    };
+    sensor(5, "60000");
+    c.tick();
+    assert_eq!(c.status(1)["cpu"]["reading"]["temp"], json!(60.0));
+    // Its driver loaded again: another number.
+    std::fs::remove_dir_all(f.root.join("sys/class/hwmon/hwmon5")).unwrap();
+    sensor(6, "99000");
+    c.tick();
+    assert_eq!(c.active, "stock", "{}", c.status(1)["cpu"]["reading"]);
+}
+
+#[test]
 fn a_typo_in_the_config_file_does_not_switch_off_the_watchdog_or_the_keep_window() {
     let f = Fake::new("file-limits");
     let mut c = core_with_config(&f, &json!({"confirm_seconds": 200000, "watchdog": {"cpu_max_c": 980.0, "gpu_max_c": 1000.0, "vram_max_c": 950.0, "seconds": 5000}}));
