@@ -120,7 +120,6 @@ impl Applier {
         let mut r = Report::default();
         let paths: Vec<String> = writes.iter().map(|w| w.path.clone()).collect();
         self.snapshot(&paths);
-        let policies: Vec<String> = paths.into_iter().filter(|p| per_driver(p)).collect();
         let mut changed: BTreeMap<String, usize> = BTreeMap::new();
         let mut errs: BTreeMap<String, (String, usize)> = BTreeMap::new();
         let mut notes = BTreeSet::new();
@@ -130,8 +129,9 @@ impl Applier {
             for w in list {
                 match self.try_write(w) {
                     Ok(Some(v)) => {
+                        // Another driver, or threads that came online.
                         if w.global {
-                            self.snapshot(&policies);
+                            self.snapshot(&paths);
                         }
                         *changed.entry(format!("{}={v}", short(&w.path))).or_insert(0) += 1;
                     }
@@ -300,6 +300,47 @@ mod tests {
             let got = [run(None, None), run(Some("guided"), None), run(Some("guided"), Some("performance")), run(Some("guided"), None), run(None, None)];
             over.store(true, Ordering::Relaxed);
             assert_eq!(got, ["powersave", "schedutil", "performance", "schedutil", "powersave"]);
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// On a machine started with `nosmt` the second threads come online when
+    /// a profile turns SMT on: what they start with is their stock, which
+    /// the next profile without a clock limit puts back.
+    #[test]
+    fn a_thread_that_came_online_gets_its_stock_clock_back() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = std::env::temp_dir().join(format!("oc-smt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cpu = dir.join("sys/devices/system/cpu");
+        let smt = cpu.join("smt/control");
+        let max = |n: u32| cpu.join(format!("cpu{n}/cpufreq/scaling_max_freq"));
+        std::fs::create_dir_all(cpu.join("smt")).unwrap();
+        std::fs::create_dir_all(max(0).parent().unwrap()).unwrap();
+        for (p, v) in [(&cpu.join("possible"), "0-1"), (&smt, "off"), (&max(0), "5000000")] {
+            std::fs::write(p, v).unwrap();
+        }
+        let over = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while !over.load(Ordering::Relaxed) {
+                    if !max(1).exists() && std::fs::read_to_string(&smt).unwrap() == "on" {
+                        std::fs::create_dir_all(max(1).parent().unwrap()).unwrap();
+                        std::fs::write(max(1), "5000000").unwrap();
+                    }
+                    std::thread::sleep(std::time::Duration::from_micros(500));
+                }
+            });
+            let sys = Sys::new(&dir);
+            let c = crate::cpu::Cpu::detect(&sys);
+            let mut a = Applier::load(&sys, dir.join("orig.json"));
+            let mut run = |max_mhz| {
+                a.execute(&c.plan(&crate::tune::CpuTune { smt: Some(true), max_mhz, ..Default::default() }));
+                [0, 1].map(|n| std::fs::read_to_string(max(n)).unwrap_or_default())
+            };
+            let got = [run(Some(3000)), run(None)];
+            over.store(true, Ordering::Relaxed);
+            assert_eq!(got, [["3000000"; 2], ["5000000"; 2]]);
         });
         let _ = std::fs::remove_dir_all(&dir);
     }
