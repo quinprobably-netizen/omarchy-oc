@@ -1556,6 +1556,12 @@ fn the_stock_limits_are_known_once_the_table_reads() {
     assert_eq!(apply(&mut c, "p")["kind"], json!("confirm"));
     c.tick();
     assert_eq!(c.status(1)["smu"]["stock"], Value::Null);
+    // Nor one read after a suspend, which may have left that limit on.
+    apply(&mut c, "stock");
+    c.sleep_for(3600.0);
+    c.tick();
+    c.tick();
+    assert_eq!((&c.status(1)["smu"]["stock"], &c.status(1)["smu"]["needs_reboot"]), (&Value::Null, &json!(["fast"])));
 }
 
 /// The SMU refuses a command now and then (another program in its mailbox).

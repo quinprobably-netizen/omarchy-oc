@@ -312,10 +312,11 @@ impl Core {
         core
     }
 
-    /// The limits in the first table read with none of ours on are the
-    /// stock ones.
+    /// The limits in the first table read with none of ours on, held ones
+    /// included, are the stock ones.
     fn note_stock(&mut self) {
-        if self.smu_stock.is_none() && self.smu_applied.is_empty() && let Some(t) = &self.pm {
+        let ours = !self.smu_applied.is_empty() || !self.needs_reboot.is_empty();
+        if self.smu_stock.is_none() && !ours && let Some(t) = &self.pm {
             if let Ok(b) = serde_json::to_vec_pretty(t) {
                 let _ = write_atomic(&self.paths.run("smu-stock.json"), &b, 0o644);
             }
