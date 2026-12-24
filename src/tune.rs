@@ -148,7 +148,7 @@ pub struct FanTune {
 impl FanTune {
     /// Whether applying this tune runs its own curves.
     pub fn runs_own_curves(&self) -> bool {
-        self.profile.as_deref() == Some("custom") && self.curves.as_ref().is_some_and(|c| !c.is_empty())
+        self.profile.as_deref() == Some("custom") && self.curves.iter().flat_map(|c| c.values()).any(|s| !s.is_empty())
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -639,6 +639,8 @@ mod tests {
         let mut t = Tune::default();
         t.set_key("fans.profile", "custom").unwrap();
         assert!(!t.fans.runs_own_curves(), "custom without curves is omarchy-fand's own slot");
+        t.set_key("fans.curves", r#"{"cpu": {}}"#).unwrap();
+        assert!(!t.fans.runs_own_curves(), "nor does a role without a curve make any");
     }
 
     #[test]
