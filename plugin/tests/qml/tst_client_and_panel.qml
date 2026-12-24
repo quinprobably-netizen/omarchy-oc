@@ -2771,6 +2771,30 @@ Item {
       answer()
       compare(Oc.Client.error, "")
       compare(sentMessages().map(function(m) { return m.cmd }).join(" "), "confirm revert confirm")
+
+      // The daemon's next status can come before its answer.
+      openWindow()
+      Oc.Client.keep()
+      openWindow()
+      Oc.Client.keep()
+      answer()
+      Oc.Client.keep()
+      answer()
+      compare(Oc.Client.error, "")
+      compare(sentMessages().length, 4)
+
+      // One that waits behind an edit goes with the connection; the next
+      // counts again.
+      openWindow()
+      Oc.Client.liveEdit("cpu.boost", true)
+      Oc.Client.flushLive()
+      Oc.Client.revert()
+      Oc.Client.disconnect()
+      Oc.Client.connect()
+      Oc.Client.socket.clearWritten()
+      openWindow()
+      Oc.Client.revert()
+      compare(sentMessages().map(function(m) { return m.cmd }).join(" "), "revert")
     }
 
     // The dim "(stock 88)" after a limit the profile sets is the way back:

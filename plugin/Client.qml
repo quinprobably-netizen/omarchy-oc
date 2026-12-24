@@ -167,6 +167,7 @@ QtObject {
     switched = null
     opening = ""
     turns = []
+    answering = false
     router.onDisconnected()
   }
 
@@ -328,12 +329,14 @@ QtObject {
   // for up to a second more. A second press in that time (a double click, a
   // held Enter) would only bring back "nothing to confirm".
   property var answeredWindow: null
+  property bool answering: false
   function endWindow(cmd) {
     var open = status ? status.pending : null
-    if (open && open === answeredWindow) return
-    answeredWindow = open
+    if (answering || open && open === answeredWindow) return
+    answering = true
     var done = function(ok, r) {
-      if (!ok) client.answeredWindow = null
+      client.answering = false
+      client.answeredWindow = ok && client.status ? client.status.pending : null
       client.requestDone(ok, r)
     }
     if (cmd === "revert") switchTo(cmd, null, String(open && open.previous || target), done)
