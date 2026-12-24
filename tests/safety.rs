@@ -2634,10 +2634,12 @@ fn the_end_of_a_rule_does_not_bring_back_what_the_watchdog_left() {
 fn after_the_watchdog_a_rules_profile_waits_for_the_next_match() {
     let (f, mut c) = with_max_kept("trip-rule-only", "mine");
     on_a_rule(&f, &mut c, "max");
+    assert_eq!(c.status(1)["auto_profile"], json!("max"));
     c.health_note("mce: [Hardware Error]: Machine check events logged");
     c.tick();
     next_rule_check(&mut c);
     assert_eq!(c.active, "stock", "while its program runs");
+    assert_eq!(c.status(1)["auto_profile"], Value::Null, "the rule's profile is off");
     program_ends(&f, &mut c);
     assert_eq!(c.active, "mine");
     program(&f, "blender");

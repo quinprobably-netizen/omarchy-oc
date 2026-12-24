@@ -619,10 +619,16 @@ impl Core {
         self.opt_load();
     }
 
+    /// The active profile when a rule put it on. `auto_profile` stays when
+    /// the watchdog or a search leaves it, for the end of the rule.
+    fn on_by_rule(&self) -> Option<&String> {
+        self.auto_profile.as_ref().filter(|p| **p == self.active)
+    }
+
     fn write_running(&self) {
         // With a third line when a rule put it on: it still ends with its
         // program if the daemon dies and comes back.
-        let by_rule = if self.auto_profile.as_ref() == Some(&self.active) { "rule\n" } else { "" };
+        let by_rule = if self.on_by_rule().is_some() { "rule\n" } else { "" };
         let body = format!("{}\n{}\n{by_rule}", self.active, self.boot_id);
         let _ = write_atomic(&self.paths.state("running"), body.as_bytes(), 0o644);
         let _ = write_atomic(&self.paths.run("active"), body.as_bytes(), 0o644);
@@ -1251,7 +1257,7 @@ impl Core {
             "version": VERSION,
             "active": self.active,
             "base": self.cfg.base,
-            "auto_profile": self.auto_profile,
+            "auto_profile": self.on_by_rule(),
             "boot_apply": self.cfg.boot_apply,
             "auto_switch": self.cfg.auto_switch,
             "pending": self.pending_json(),
