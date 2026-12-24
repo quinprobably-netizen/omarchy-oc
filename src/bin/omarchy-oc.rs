@@ -553,6 +553,19 @@ fn gpustress_bin() -> PathBuf {
     PathBuf::from("omarchy-oc-gpustress")
 }
 
+/// After a stop, SIGINT for a gpustress that does not end by itself. Ctrl-C
+/// in a terminal has reached it as well, and it exits on a second signal
+/// without its verdict.
+fn pass_on_stop(stop: &AtomicBool, ended: &AtomicBool, pid: i32) {
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    if !ended.load(Ordering::Relaxed) {
+        unsafe { libc::kill(pid, libc::SIGINT) };
+    }
+}
+
 fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
     let seconds: f64 = number(args, "--seconds").unwrap_or(120.0);
     let mut cmd = std::process::Command::new(gpustress_bin());
@@ -573,13 +586,9 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
             die(&format!("omarchy-oc-gpustress: {e}"))
         }
     };
-    let pid = child.id() as i32;
-    std::thread::spawn(move || {
-        while !STOP.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        unsafe { libc::kill(pid, libc::SIGINT) };
-    });
+    let (pid, ended) = (child.id() as i32, Arc::new(AtomicBool::new(false)));
+    let e2 = ended.clone();
+    std::thread::spawn(move || pass_on_stop(&STOP, &e2, pid));
     let word = |v: &Value| verdict(v["passed"] == json!(true), v["errors"].as_u64().unwrap_or(0), v["interrupted"] == json!(true));
     let mut last = Value::Null;
     let mut load = omarchy_oc::testrun::LoadWindow::default();
@@ -614,6 +623,7 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
         }
     }
     let status = child.wait().ok().and_then(|s| s.code()).unwrap_or(2);
+    ended.store(true, Ordering::Relaxed);
     let passed = status == 0 && word(&last) == "PASSED";
     let errors = last["errors"].as_u64().unwrap_or(0);
     if tracked.is_ok() {
@@ -1004,6 +1014,25 @@ mod tests {
         assert_eq!(verdict(false, 0, true), "STOPPED");
         assert_eq!(verdict(false, 3, true), "FAILED");
         assert_eq!(verdict(false, 0, false), "FAILED");
+    }
+
+    // Ctrl-C in a terminal reaches gpustress too; the signal passed on at
+    // once was its second, on which it exits without its last line.
+    #[test]
+    fn a_tester_that_is_stopping_gets_no_second_signal() {
+        use std::os::unix::process::ExitStatusExt;
+        let stopped = |seconds: &str| {
+            let mut c = std::process::Command::new("env").args(["--default-signal=INT", "sleep", seconds]).spawn().unwrap();
+            let (pid, ended) = (c.id() as i32, Arc::new(AtomicBool::new(false)));
+            let e2 = ended.clone();
+            let t = std::thread::spawn(move || pass_on_stop(&AtomicBool::new(true), &e2, pid));
+            let status = c.wait().unwrap();
+            ended.store(true, Ordering::Relaxed);
+            t.join().unwrap();
+            status
+        };
+        assert!(stopped("0.3").success());
+        assert_eq!(stopped("30").signal(), Some(libc::SIGINT));
     }
 
     #[test]
