@@ -1465,6 +1465,66 @@ Item {
       mon1.close()
     }
 
+    // Every item under `item` that passes `test`.
+    function findItems(item, test, out) {
+      out = out || []
+      var kids = item.children ? Array.prototype.slice.call(item.children) : []
+      for (var i = 0; i < kids.length; i++) {
+        if (test(kids[i])) out.push(kids[i])
+        findItems(kids[i], test, out)
+      }
+      return out
+    }
+
+    // The Safety page's pickers list every profile. They were one line
+    // however many there are: with a dozen copies most lay past the page's
+    // edge, where no click reaches them.
+    function test_49_every_profile_can_be_picked_data() {
+      return [{ tag: "boot" }, { tag: "fallback" }, { tag: "rule" }, { tag: "new rule" }]
+    }
+    function test_49_every_profile_can_be_picked(data) {
+      var copies = ["custom"]
+      for (var n = 2; n <= 15; n++) copies.push("custom-" + n)
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(Object.assign(forkStatus("custom", copies), {
+        base: "custom-3", boot_apply: true, rules: [{ matcher: "process:a", profile: "custom-3" }],
+        watchdog: { enabled: true, cpu_max_c: 95, gpu_max_c: 90, seconds: 5, on_errors: true, fallback: "custom-3" }
+      }))
+      mon1.open()
+      mon1.openPage("safety", { section: "automation" })
+      var page = mon1.currentPage
+      var picker = findItem(page, function(i) { return i.stripOptions !== undefined && (i.objectName === "bootPick") === (data.tag === "boot") })
+      var openPicker = function() {
+        if (data.tag === "rule") page.togglePick(0)
+        else if (data.tag === "new rule") page.openAdd()
+        else picker.picking = true
+      }
+      var picked = function() {
+        if (data.tag === "new rule") return page.addProfile
+        var m = sentMessages().pop()
+        Oc.Client.socket.deliver({ id: m.id, ok: true, result: {} })
+        return m.cmd === "watchdog" ? m.fallback : m.profile
+      }
+      ;["custom-15", "eco"].forEach(function(name) {
+        openPicker()
+        var strip = findItem(page, function(i) { return i.shownValue !== undefined && i.options.length === 16 && i.visible })
+        var cells = findItems(strip, function(i) { return i.warned !== undefined })
+        compare(cells.length, 16)
+        tryVerify(function() { return strip.parent.height >= strip.y + strip.height }, 2000, "unfolded")
+        var cell = cells.filter(function(c) { return c.v === name })[0]
+        mon1.ensureVisible(cell)
+        waitForStill(cell)
+        cells.forEach(function(c) {
+          var left = c.mapToItem(page, 0, 0).x
+          verify(left >= 0 && left + c.width <= page.width, c.v + " at " + left)
+        })
+        var at = cell.mapToItem(page, cell.width / 2, cell.height / 2)
+        mouseClick(page, at.x, at.y)
+        compare(picked(), name)
+      })
+      mon1.close()
+    }
+
     // A GPU power limit up to stock goes out at once, but its slider went by
     // the last status: the knob jumped back to the old value for up to a
     // second, and quick wheel notches all counted from there.

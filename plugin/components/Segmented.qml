@@ -41,6 +41,9 @@ Rectangle {
   // draws each label whole in `fontFamily`.
   property real stripHeight: Commons.Style.space(Tokens.BUTTON_HEIGHT)
   property string figureFamily: Commons.Style.font.family
+  // The most room it may take (0: whatever one line needs); options past
+  // it go on further lines.
+  property real maxWidth: 0
   readonly property real shownHeight: stripHeight > 0 ? stripHeight : Commons.Style.space(Tokens.BUTTON_HEIGHT)
 
   signal changed(string value)
@@ -81,10 +84,11 @@ Rectangle {
 
   CursorRing { visible: seg.hasCursor; foreground: seg.foreground; accent: seg.accent }
 
-  Row {
+  Flow {
     id: row
     x: seg.pad
     y: seg.pad
+    width: seg.maxWidth > 0 ? seg.maxWidth - 2 * seg.pad : undefined
     spacing: seg.pad
 
     Repeater {

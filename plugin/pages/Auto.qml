@@ -320,13 +320,18 @@ Page {
       text: sentence.tooltipText
       maxWidth: Commons.Style.space(320)
     }
-    implicitHeight: Math.max(page.rowPitch, Math.max(words.implicitHeight, slot.childrenRect.height) + 2 * padding)
+    // A control that does not fit beside the words (a picker open on many
+    // profiles) takes its own line under them.
+    readonly property bool below: slot.height > page.rowPitch || slot.width > width - Commons.Style.space(12) - Math.min(sentenceText.implicitWidth, width / 2)
+    readonly property real lineHeight: Math.max(page.rowPitch, Math.max(words.implicitHeight, below ? 0 : slot.height) + 2 * padding)
+    implicitHeight: lineHeight + (below ? slot.height + Commons.Style.space(10) : 0)
     Column {
       id: words
       anchors.left: parent.left
-      anchors.right: slot.left
-      anchors.rightMargin: Commons.Style.space(12)
+      anchors.right: sentence.below ? parent.right : slot.left
+      anchors.rightMargin: Commons.Style.space(sentence.below ? 0 : 12)
       anchors.verticalCenter: parent.verticalCenter
+      anchors.verticalCenterOffset: (sentence.lineHeight - sentence.height) / 2
       spacing: Commons.Style.space(2)
       Text {
         id: sentenceText
@@ -353,6 +358,7 @@ Page {
       id: slot
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
+      anchors.verticalCenterOffset: sentence.below ? sentence.lineHeight + (height - sentence.height) / 2 : 0
       width: childrenRect.width
       height: childrenRect.height
     }
@@ -641,6 +647,7 @@ Page {
             fontFamily: page.sans; fontSize: page.root.typeSmall; glyphFamily: page.fontFamily
             pressScale: page.root.pressScale
             stripHeight: page.controlHeight
+            maxWidth: fallbackRow.width
             onPicked: function(v) { page.request("watchdog", { fallback: v }) }
           }
         }
@@ -704,7 +711,7 @@ Page {
     // open strip of seven names may not fit beside the words: then it
     // takes its own line under them, still at the right edge.
     readonly property real pickRoom: width - bootWords.width - gap
-    readonly property bool pickBelow: bootPick.picking && bootPick.width > pickRoom
+    readonly property bool pickBelow: bootPick.picking && (bootPick.width > pickRoom || bootPick.height > page.controlHeight)
     readonly property real lineHeight: Math.max(page.rowPitch, bootWords.implicitHeight + Commons.Style.space(10))
     implicitHeight: lineHeight + (pickBelow ? bootPick.height + gap : 0)
 
@@ -766,6 +773,7 @@ Page {
       fontFamily: page.sans; fontSize: page.root.typeSmall; glyphFamily: page.fontFamily
       pressScale: page.root.pressScale
       stripHeight: page.controlHeight
+      maxWidth: bootRow.width
       // Sets what boot applies only (Auto.bootRequests): the active
       // profile and the hardware stay as they are.
       onPicked: function(v) { page.pickBoot(v) }
@@ -942,6 +950,7 @@ Page {
           warnMarks: true
           urgent: page.dim
           stripHeight: page.controlHeight
+          maxWidth: parent.width
           value: page.addProfile
           foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.root.typeSmall
           onChanged: function(v) { page.addProfile = v }

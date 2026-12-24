@@ -43,6 +43,8 @@ Item {
   // The pill's and the open strip's height when set (> 0): the panel's
   // secondary control height (Commons.Style.space(28) on the Safety page).
   property real stripHeight: 0
+  // The most room the open strip may take (Segmented `maxWidth`).
+  property real maxWidth: 0
 
   signal picked(string value)
 
@@ -53,7 +55,7 @@ Item {
   readonly property color dim: Qt.darker(foreground, 1.4)
 
   implicitWidth: picking ? strip.implicitWidth : pill.implicitWidth
-  implicitHeight: Math.max(pill.implicitHeight, strip.implicitHeight)
+  implicitHeight: picking ? strip.implicitHeight : pill.implicitHeight
   width: implicitWidth
   height: implicitHeight
 
@@ -130,6 +132,7 @@ Item {
     warnMarks: pick.warnMarks
     urgent: pick.urgent
     stripHeight: pick.stripHeight
+    maxWidth: pick.maxWidth
     foreground: pick.foreground; accent: pick.accent; fontFamily: pick.fontFamily; fontSize: pick.fontSize
     onChanged: function(v) { pick.choose(v) }
   }

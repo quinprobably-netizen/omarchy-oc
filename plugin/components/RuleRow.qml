@@ -219,6 +219,7 @@ Column {
       warnMarks: true
       urgent: rule.dim
       stripHeight: rule.stripHeight
+      maxWidth: parent.width
       value: rule.profile
       enabled: rule.enabled
       opacity: rule.picking ? 1 : 0
