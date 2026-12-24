@@ -162,3 +162,11 @@ test("the Test page's doors: per-core test and the CO search, plain rows ending 
   assert.doesNotMatch(sec, /changedBar/)
   assert.equal(strings["section.stock"], "stock: %1")
 })
+
+// The daemon names the copy: "custom", or the first free "custom-N" once
+// that holds edits (forkName). The lines on the page name it; a help text
+// reads the same whichever it is.
+test("no help text names the copy an edit on a built-in makes", () => {
+  const strings = require("../i18n/en.json")
+  for (const k of ["cpu.strip.tip", "fans.tabs.tip", "fans.smooth.info"]) assert.doesNotMatch(strings[k], /Custom/, k)
+})
