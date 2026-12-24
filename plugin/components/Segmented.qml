@@ -170,6 +170,9 @@ Rectangle {
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           onClicked: if (!cell.on) seg.request(cell.v)
+          // The second half of a double click picks nothing: its first half
+          // may have gone to the pill this strip has just replaced.
+          onDoubleClicked: {}
         }
       }
     }

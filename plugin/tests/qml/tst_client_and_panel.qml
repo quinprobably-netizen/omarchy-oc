@@ -2753,6 +2753,71 @@ Item {
       mon1.close()
     }
 
+    // A rule that goes makes the page shorter: scrolled to its end, the
+    // switch above the rules comes under the pointer, and the second half
+    // of a double click on the first rule's ✕ switched the automation.
+    function test_82_a_double_click_on_a_rule_leaves_the_switch_alone() {
+      var rules = "abcdefghijkl".split("").map(function(n) { return { matcher: "process:" + n, profile: "custom" } })
+      var answer = openRules(rules)
+      var page = mon1.currentPage, view = mon1.scroller
+      var row = findItem(page, function(i) { return i.pillX !== undefined && i.label === "a" })
+      waitForStill(row)
+      view.contentY = view.contentHeight - view.height
+      var at = row.mapToItem(stage, row.width - 8, 16)
+      var layOut = function(item) {
+        for (var i = 0; i < item.children.length; i++) layOut(item.children[i])
+        if (typeof item.forceLayout === "function") item.forceLayout()
+      }
+      // The page slides to its new end before the second press comes.
+      var answerAtOnce = function() { answer(); layOut(mon1.bodyItem); view.contentY = view.contentHeight - view.height }
+      var asked = function() { return sentMessages().map(function(m) { return m.cmd + (m.enabled === undefined ? "" : " " + m.enabled) }).join(", ") }
+      Oc.Client.socket.writtenChanged.connect(answerAtOnce)
+      mouseDoubleClickSequence(stage, at.x, at.y)
+      Oc.Client.socket.writtenChanged.disconnect(answerAtOnce)
+      compare(asked(), "rule-del")
+      // One on the switch itself still is two clicks.
+      Oc.Client.socket.clearWritten()
+      mouseDoubleClickSequence(findItems(page, function(i) { return i.shownChecked !== undefined }).pop())
+      compare(asked(), "auto true, auto false")
+      mon1.close()
+    }
+
+    // With few names the picker's strip opens in the place of the pill just
+    // clicked: the second half of a double click picked the name that came
+    // under the pointer.
+    function test_83_a_double_click_on_a_picker_picks_nothing_data() {
+      return [{ tag: "boot" }, { tag: "fallback" }]
+    }
+    function test_83_a_double_click_on_a_picker_picks_nothing(data) {
+      resetOffline()
+      Oc.Client.connect()
+      var s = forkStatus("balanced", [])
+      s.profiles = ["stock", "eco", "balanced", "performance", "max"].map(function(n) { return { name: n, builtin: true, risky: n === "max", tune: {} } })
+      s.base = "balanced"
+      s.boot_apply = true
+      s.watchdog = { enabled: true, cpu_max_c: 98, gpu_max_c: 100, seconds: 5, on_errors: true, fallback: "balanced" }
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("safety")
+      var page = mon1.currentPage
+      var pick = data.tag === "boot" ? findNamed(page, "bootPick")
+        : findItem(page, function(i) { return i.closedWidth !== undefined && i.objectName !== "bootPick" })
+      waitForStill(pick)
+      Oc.Client.socket.clearWritten()
+      var layOut = function(item) {
+        for (var i = 0; i < item.children.length; i++) layOut(item.children[i])
+        if (typeof item.forceLayout === "function") item.forceLayout()
+      }
+      var opened = function() { layOut(page) }
+      var at = pick.mapToItem(stage, pick.width / 2, pick.height / 2)
+      pick.pickingChanged.connect(opened)
+      mouseDoubleClickSequence(stage, at.x, at.y)
+      pick.pickingChanged.disconnect(opened)
+      compare(sentMessages().map(function(m) { return m.cmd }).join(", "), "")
+      verify(pick.picking, "the names are open")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

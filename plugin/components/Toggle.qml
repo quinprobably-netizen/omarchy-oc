@@ -96,5 +96,9 @@ Item {
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onClicked: toggle.request(!toggle.shownChecked)
+    // The second half of a double click counts when the first was made here
+    // too. It may have gone to a rule's ✕: the page is shorter then, and
+    // this switch has come under the pointer.
+    onDoubleClicked: if (requestTimer.running) toggle.request(!toggle.shownChecked)
   }
 }
