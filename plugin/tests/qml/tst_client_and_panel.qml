@@ -1099,6 +1099,12 @@ Item {
       Oc.Client.discardStaged()
     }
 
+    function dragPoint(ed, x, y, toX, toY) {
+      mousePress(ed, x, y)
+      for (var i = 1; i <= 10; i++) mouseMove(ed, x + (toX - x) * i / 10, y + (toY - y) * i / 10, 10, Qt.LeftButton)
+      mouseRelease(ed, toX, toY)
+    }
+
     // A point dragged up or down on a page that scrolls: the page took the
     // drag over after a few pixels, and the point, neither sent nor put
     // back, then followed the pointer with no button held.
@@ -3138,6 +3144,25 @@ Item {
       ;["1h", "-5", "0"].forEach(function(m) { compare(start("cpu", m), "error: the minutes must be a number above 0 ") })
       compare(start("foo", "2"), "error: the test must be cpu, cpu-per-core, gpu or mem ")
       mon1.close()
+    }
+
+    // A point outside the chart's 20 to 100 °C is drawn at its edge: the one
+    // of the "Full" curve is at 0 °C, and a point can be dragged up to 110.
+    // It was looked for where it is not drawn, so nothing took hold of it.
+    function test_97_a_point_is_taken_where_it_is_drawn_data() {
+      return [
+        { tag: "Full", points: [[0, 100]], index: 0 },
+        { tag: "past the right edge", points: [[40, 20], [110, 100]], index: 1 },
+      ]
+    }
+    function test_97_a_point_is_taken_where_it_is_drawn(d) {
+      var page = createTemporaryObject(curveOnPage, stage)
+      var ed = page.editor
+      ed.points = d.points
+      var dot = findItems(ed, function(i) { return i.keyed !== undefined && i.pt !== undefined })[d.index]
+      var at = dot.mapToItem(ed, dot.width / 2, dot.height / 2)
+      dragPoint(ed, at.x, at.y, ed.xOf(70), ed.yOf(80))
+      compare(JSON.stringify(page.sent), JSON.stringify([d.points.slice(0, d.index).concat([[70, 80]])]))
     }
 
     function test_9_closing_returns_to_the_glance_and_profiles() {

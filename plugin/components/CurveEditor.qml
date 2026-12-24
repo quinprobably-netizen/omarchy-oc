@@ -129,6 +129,9 @@ Item {
   readonly property real handle: Commons.Style.space(12)
 
   function xOf(t) { return padL + (t - Fans.T_MIN) / (Fans.T_MAX - Fans.T_MIN) * plotW }
+  // Where a point or the live dot is drawn: at the chart's edge when it is
+  // outside.
+  function markX(t) { return xOf(Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, t))) }
   function yOf(p) { return padT + (1 - p / 100) * plotH }
   function tOf(x) { return Fans.T_MIN + (x - padL) / plotW * (Fans.T_MAX - Fans.T_MIN) }
   function pOf(y) { return (1 - (y - padT) / plotH) * 100 }
@@ -136,7 +139,7 @@ Item {
   function hit(mx, my) {
     var best = -1, bestD = handle * 1.6
     for (var i = 0; i < shown.length; i++) {
-      var d = Math.hypot(xOf(shown[i][0]) - mx, yOf(shown[i][1]) - my)
+      var d = Math.hypot(markX(shown[i][0]) - mx, yOf(shown[i][1]) - my)
       if (d < bestD) { best = i; bestD = d }
     }
     return best
@@ -258,7 +261,7 @@ Item {
       // live operating point: the held temperature, where the curve is
       // read; the dashed line here, the dot over the handles (liveDot)
       if (isFinite(root.currentTemp)) {
-        var cx = root.xOf(Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp)))
+        var cx = root.markX(root.currentTemp)
         ctx.setLineDash([3, 3])
         ctx.lineWidth = 1
         ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, 0.45)
@@ -277,7 +280,7 @@ Item {
       // The keyboard's point: ringed while selected, filled while moving.
       readonly property bool keyed: root.hasCursor && index === root.keyPoint
       readonly property bool hot: index === root.dragIndex || index === root.hoverIndex || (keyed && root.keyMode !== "select")
-      x: root.xOf(Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, pt[0]))) - width / 2
+      x: root.markX(pt[0]) - width / 2
       y: root.yOf(pt[1]) - height / 2
       width: hot ? root.handle * 1.4 : root.handle
       height: width
@@ -306,8 +309,7 @@ Item {
   // or next to a point. Under the readout, and it takes no input.
   Rectangle {
     id: liveDot
-    readonly property real at: Math.max(Fans.T_MIN, Math.min(Fans.T_MAX, root.currentTemp))
-    readonly property real cx: root.xOf(at)
+    readonly property real cx: root.markX(root.currentTemp)
     readonly property real cy: root.yOf(visible ? Fans.interp(root.shown, root.currentTemp) : 0)
     visible: isFinite(root.currentTemp) && root.shown.length > 0
     width: Commons.Style.space(7)
