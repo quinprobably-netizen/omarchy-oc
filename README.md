@@ -211,7 +211,7 @@ node --test plugin/tests/*.test.js                  # panel model tests
 omarchy-ocd detect                                  # one read-only status snapshot, any user
 ```
 
-Socket protocol: one JSON object per line. `{"id":7,"cmd":"status"}` → `{"id":7,"ok":true,"result":{...}}`; a request without `id` is answered once and the connection closes (the CLI). `{"cmd":"subscribe"}` pushes a `status` event every tick (with the last 120 history samples) and `pending`, `alert`, `test-progress` and `test-done` events as they happen. Fan commands (`{"cmd":"fans","req":{...}}`) run on their own thread.
+Socket protocol: one JSON object per line. `{"id":7,"cmd":"status"}` → `{"id":7,"ok":true,"result":{...}}`; a request without `id` is answered once and the connection closes (the CLI). `{"cmd":"subscribe"}` pushes a `status` event every tick and right after a request that switched the profile (with the last 120 history samples) and `pending`, `alert`, `test-progress` and `test-done` events as they happen. Fan commands (`{"cmd":"fans","req":{...}}`) run on their own thread.
 
 ## License
 

@@ -153,18 +153,37 @@ fn pending_events_are_pushed() {
     c.recv().unwrap(); // immediate status
     c.send(json!({"id": 2, "cmd": "apply", "profile": "max"}));
     assert_eq!(c.recv_ok()["result"]["pending"], json!(true));
-    server::tick_and_publish(&d.core, &d.hub);
     let ev = c.recv().unwrap();
     assert_eq!(ev["event"], json!("pending"), "{ev}");
     assert_eq!(ev["pending"]["profile"], json!("max"));
     assert_eq!(c.recv().unwrap()["event"], json!("status"));
     c.send(json!({"id": 3, "cmd": "revert"}));
     c.recv_ok();
-    server::tick_and_publish(&d.core, &d.hub);
     let ev = c.recv().unwrap();
     assert_eq!(ev["event"], json!("pending"), "{ev}");
     assert_eq!(ev["pending"], Value::Null);
     assert_eq!(c.recv().unwrap()["event"], json!("status"));
+}
+
+// A client goes by the last status: until it hears of a switch, what is
+// changed there goes into the profile before.
+#[test]
+fn a_switch_is_pushed_at_once() {
+    let d = Daemon::start("switch");
+    let (mut panel, mut other) = (d.connect(), d.connect());
+    panel.send(json!({"id": 1, "cmd": "subscribe"}));
+    panel.recv_ok();
+    panel.recv().unwrap(); // immediate status
+    other.send(json!({"id": 1, "cmd": "apply", "profile": "eco"}));
+    other.recv_ok();
+    // No tick has passed.
+    let ev = panel.recv().unwrap();
+    assert_eq!((&ev["event"], &ev["active"]), (&json!("status"), &json!("eco")));
+    // Nothing else is in a hurry.
+    other.send(json!({"id": 2, "cmd": "boot", "enabled": true}));
+    other.recv_ok();
+    d.hub.publish("{\"event\":\"end\"}".into());
+    assert_eq!(panel.recv().unwrap()["event"], json!("end"));
 }
 
 #[test]
@@ -433,6 +452,9 @@ fn test_start_refused_when_pending_or_running() {
 
     c.send(json!({"id": 6, "cmd": "apply", "profile": "max"}));
     assert_eq!(c.recv_ok()["result"]["pending"], json!(true));
+    for ev in ["pending", "status"] {
+        assert_eq!(c.recv().unwrap()["event"], json!(ev));
+    }
     c.send(json!({"id": 7, "cmd": "test-start", "kind": "cpu", "seconds": 5}));
     let r = c.recv().unwrap();
     assert_eq!(r["ok"], json!(false), "{r}");

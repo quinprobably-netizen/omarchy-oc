@@ -7,7 +7,8 @@
 //! * A request without `id` is answered without `id` and the connection
 //!   then closes: the CLI's one-shot protocol.
 //! * `{"cmd":"subscribe"}` gets an immediate `{"event":"status",...}` and
-//!   then a status event every tick, plus queued `pending`/`alert` events.
+//!   then a status event every tick and right after a request that switched
+//!   the profile, plus queued `pending`/`alert` events.
 //!
 //! Each connection has a reader thread and a writer thread; every line the
 //! connection emits goes through one channel, so replies and pushed events
@@ -197,8 +198,17 @@ impl Conn {
                 });
             }
             _ => {
-                let r = lock(&self.core).handle(&req);
+                let mut core = lock(&self.core);
+                let was = core.active.clone();
+                let r = core.handle(&req);
+                let switched = core.active != was;
+                drop(core); // the client may be slow to take its reply
                 self.send(reply(id, r));
+                if switched {
+                    // Not with the next tick: until a client hears of it,
+                    // what is changed there goes into the profile before.
+                    publish(&mut lock(&self.core), &self.hub);
+                }
             }
         }
         if keep { Flow::Keep } else { Flow::Close }
@@ -260,17 +270,20 @@ fn status_event(core: &Core) -> Value {
     st
 }
 
-/// One daemon tick: sample, then push queued events and the status.
-pub fn tick_and_publish(core: &Arc<Mutex<Core>>, hub: &Hub) {
-    let (events, status) = {
-        let mut c = lock(core);
-        c.tick();
-        (c.take_events(), status_event(&c))
-    };
-    for ev in events {
+/// Push the queued events and the status. The core stays locked, so no
+/// status is pushed after a newer one.
+fn publish(core: &mut Core, hub: &Hub) {
+    for ev in core.take_events() {
         hub.publish(ev.to_string());
     }
-    hub.publish(status.to_string());
+    hub.publish(status_event(core).to_string());
+}
+
+/// One daemon tick: sample, then push queued events and the status.
+pub fn tick_and_publish(core: &Arc<Mutex<Core>>, hub: &Hub) {
+    let mut c = lock(core);
+    c.tick();
+    publish(&mut c, hub);
 }
 
 /// The daemon main loop: serve the socket, tick once a second until a
