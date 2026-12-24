@@ -3002,6 +3002,32 @@ Item {
       compare(seen.join(", "), data.helps.join(", "))
       mon1.close()
     }
+
+    // A touchpad and a fine wheel send a notch in small parts, and each part
+    // counted as a notch: one turn of the wheel by one click moved the GPU's
+    // power limit by eight watts instead of one.
+    function test_91_a_notch_in_parts_is_one_step() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.caps.gpu = true
+      s.gpu.knobs = { power_w: 140, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400 }
+      s.profiles[1].tune.gpu = { power_w: 140 }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("gpu")
+      var slider = findItem(mon1.currentPage, function(i) { return i.stagedFrom === 150 })
+      waitForStill(slider)
+      var turn = function(parts, times) {
+        for (var i = 0; i < times; i++) mouseWheel(slider, slider.labelWidth + 40, slider.height / 2, 0, parts, Qt.NoButton, Qt.ShiftModifier)
+        return slider.shownValue
+      }
+      compare(turn(15, 8), 141, "one notch in eighths")
+      compare(turn(15, 4), 141, "half a notch")
+      compare(turn(-15, 7), 141, "the other way: the half does not count")
+      compare(turn(-15, 1), 140)
+      compare(turn(120, 1), 141, "a whole one")
+      compare(turn(360, 1), 142, "one event is one step at most")
+      mon1.close()
+    }
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

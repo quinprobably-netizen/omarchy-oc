@@ -264,11 +264,16 @@ Item {
       }
       onReleased: slider.dragging = false
       onCanceled: slider.dragging = false
+      // The part of a notch (120) turned so far: a touchpad and a fine wheel
+      // send one in many small events. An event is one step at most.
+      property real notch: 0
       onWheel: function(w) {
         var stepKey = (w.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
         if (slider.wheelScrolls && !stepKey) { w.accepted = false; slider.wheelPassed(); return }
         var d = w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x
-        if (d === 0) return
+        notch = notch * d < 0 ? d : notch + d
+        if (Math.abs(notch) < 120) return
+        notch = 0
         var base = slider.baseValue()
         var v = slider.snap(base + (d > 0 ? slider.step : -slider.step))
         if (v !== base) slider.moved(v)
