@@ -1314,25 +1314,6 @@ test("ago: relative times from the status clock", () => {
   assert.equal(M.ago(900, undefined), "")
 })
 
-test("session peaks: a tile's tooltip only, nothing on the tile", () => {
-  const st = { ...status, time: 1000, peaks: {
-    since: 1000 - 3 * 3600,
-    cpu_temp: { value: 71.4, time: 1000 - 240 }, cpu_mhz_max: { value: 5249, time: 1000 - 7200 }, cpu_w: null,
-    gpu_temp: null, gpu_w: { value: 150.3, time: 995 }, gpu_mhz: { value: 2400, time: 400 },
-    fan_cpu_rpm: { value: 1203, time: 1000 - 60 },
-  } }
-  assert.deepEqual(M.tilePeaks(st, "cpu"),
-    { tip: "Peaks since the daemon started 3 h ago\nTemp 71 °C · 4 min ago\nClock 5249 MHz · 2 h ago" })
-  assert.deepEqual(M.tilePeaks(st, "gpu"),
-    { tip: "Peaks since the daemon started 3 h ago\nClock 2400 MHz · 10 min ago\nPower 150 W · just now" })
-  assert.equal(M.tilePeaks(st, "fans").tip, "Peaks since the daemon started 3 h ago\nCPU fan 1203 rpm · 1 min ago")
-  assert.equal(M.tilePeaks(st, "cpu").sub, undefined, "a session peak never sits under the 'last 2 min' heading")
-  assert.deepEqual(M.tilePeaks(st, "memory"), { tip: "" }, "no memory peak")
-  assert.deepEqual(M.tilePeaks(status, "cpu"), { tip: "" }, "an older daemon: nothing")
-  assert.deepEqual(M.tilePeaks({ ...st, peaks: { since: 1, cpu_temp: null } }, "cpu"), { tip: "" }, "no peak yet: nothing")
-  assert.deepEqual(M.tilePeaks(null, "cpu"), { tip: "" })
-})
-
 // ---- round 11: CPU page ------------------------------------------------------
 
 test("limitView: the active profile's own value that only a reboot undoes is heldOwn, not held", () => {

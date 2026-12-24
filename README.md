@@ -146,7 +146,7 @@ The daemon samples at 1 Hz and keeps one hour of fourteen series (CPU MHz averag
 
 `/run/omarchy-oc/metrics.prom` is rewritten every second in Prometheus text format (`omarchy_oc_*` gauges: CPU, SMU limits and values, GPU, DIMM and board temperatures, voltages, fans, machine checks, GPU hangs, active profile), ready for node_exporter's textfile collector. `omarchy-oc metrics --http on [--listen 127.0.0.1:9877]` also serves it over HTTP; the listener refuses anything but a loopback address. `omarchy-oc metrics print` shows the file.
 
-On a hybrid part (Zen 4 + Zen 4c) `status.cpu.reading.tier_mhz` gives each core type's effective clock (`fast`, `dense`), which Home and the CPU page header both show: the mean of the type's threads' APERF/MPERF clocks over the last 5 s (five 1 Hz samples), each thread-second weighted by how busy that thread was, so an idle thread's stale clock does not count and the figure does not jump from second to second under a light load (the plain mean when the whole type was idle).
+On a hybrid part (Zen 4 + Zen 4c) `status.cpu.reading.tier_mhz` gives each core type's effective clock (`fast`, `dense`), which the CPU page header shows: the mean of the type's threads' APERF/MPERF clocks over the last 5 s (five 1 Hz samples), each thread-second weighted by how busy that thread was, so an idle thread's stale clock does not count and the figure does not jump from second to second under a light load (the plain mean when the whole type was idle).
 
 `omarchy-oc status`, `info`, `watch` and `probe` read the same data; `/run/omarchy-oc/status.json` and `info.json` are world-readable.
 

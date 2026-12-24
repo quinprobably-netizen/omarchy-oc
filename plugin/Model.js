@@ -751,31 +751,6 @@ function readout(figure, unit, groups) {
   return { figure: f === null ? "—" : fmt(f, 0), unit: f === null ? "" : unit, detail: detail }
 }
 
-// Each core type's clock on a hybrid part (cpu.reading.tier_mhz, a newer
-// daemon: each tier's average effective clock over the last ~5 s sample,
-// the busy-weighted mean of its threads' APERF/MPERF clocks; the one
-// source for Home's CPU readout and the CPU page header), Zen 4 first, in MHz (the
-// panel's one clock unit) with the unit once: [["Zen 4","w"],["5087","n"],
-// ["·","w"],["Zen 4c","w"],["3712","n"],["MHz","w"]] (Segments parts:
-// words sans, figures mono). A
-// tier without a reading is left out; [] on a uniform part, an older
-// daemon or without a reading.
-function cpuTierClocks(st) {
-  var r = reading(st, "cpu")
-  var m = r && r.tier_mhz && typeof r.tier_mhz === "object" ? r.tier_mhz : null
-  if (!m) return []
-  var out = []
-  var tiers = ["fast", "dense"]
-  for (var i = 0; i < tiers.length; i++) {
-    var v = num(m[tiers[i]])
-    if (v === null || v <= 0) continue
-    if (out.length) out.push(["·", "w"])
-    out.push([tierLabel(tiers[i], true), "w"], [fmt(v, 0), "n"])
-  }
-  if (out.length) out.push(["MHz", "w"])
-  return out
-}
-
 // ---- CPU chart (pages/Cpu.qml "Live", the Test page's trace) ----------------
 // The same three-band anatomy as the GPU chart (lib/gpu.js chartSeries):
 // clock, temperature, power, each on a pinned scale with its ceiling as a
@@ -974,36 +949,7 @@ function fanProfileName(token, label) {
   return FAN_PROFILE_SHORT[t] || t.charAt(0).toUpperCase() + t.substring(1)
 }
 
-// ---- Overview: health and session peaks -----------------------------------
-
 function ago(t, now) { return Shared.ago(t, now) }
-
-// Session peaks (status.peaks, since the daemon started) per tile: the
-// tile's tooltip lists them with when each was reached. Nothing on the
-// tile itself: a session peak under a "last 2 min" heading reads as a
-// window figure. "" without peaks.
-var PEAK_ROWS = {
-  cpu: [["cpu_temp", "Temp", " °C"], ["cpu_mhz_max", "Clock", " MHz"], ["cpu_w", "Power", " W"]],
-  gpu: [["gpu_mhz", "Clock", " MHz"], ["gpu_temp", "Temp", " °C"], ["gpu_w", "Power", " W"]],
-  fans: [["fan_cpu_rpm", "CPU fan", " rpm"]]
-}
-
-function tilePeaks(st, which) {
-  var p = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
-  var rows = PEAK_ROWS[which]
-  if (!p || !rows) return { tip: "" }
-  var lines = []
-  for (var i = 0; i < rows.length; i++) {
-    var e = p[rows[i][0]]
-    var v = e && typeof e === "object" ? num(e.value) : num(e)
-    if (v === null) continue
-    var when = e && typeof e === "object" ? ago(e.time, st.time) : ""
-    lines.push(rows[i][1] + " " + fmt(v, 0, rows[i][2]) + (when !== "" ? " · " + when : ""))
-  }
-  if (lines.length === 0) return { tip: "" }
-  var since = ago(p.since, st.time)
-  return { tip: "Peaks since the daemon started" + (since !== "" ? " " + since : "") + "\n" + lines.join("\n") }
-}
 
 // The commands the offline cards offer to copy.
 var OCD_START = "sudo systemctl enable --now omarchy-ocd"
@@ -2072,8 +2018,7 @@ function requestError(ok, r) {
 //
 // Home answers three questions in this order: what is running, does
 // anything need me, and what the machine is doing; the profile list comes
-// after them. homeStatus is the block at the top, homeMeters the four
-// readings under it, homeProfiles the list.
+// after them. homeStatus is the block at the top, homeProfiles the list.
 
 // A tune as flat keys ("smu.fast_w": 120, "smu.co_cores.0": -25); unset
 // values (null, "", an empty object) are left out, deeper objects (a fan
@@ -2485,86 +2430,6 @@ function homeStatus(st, t, tn, mem) {
   return out
 }
 
-// Home's four meters, each a reading against its own limit:
-// [{key, label, door, figure, unit, frac (0..1 of the limit; null without
-// one), cap (what the bar's end is: "limit 95", "trip 90", "43 % of
-// full", "39 % of 15.2 GiB used"), detail (the rest of the reading), hot
-// (at 90 % of the limit or past it), tip}]. The page draws the label, the
-// figure and the bar; cap, detail and tip are the meter's hover text.
-//   cpu     temperature against the Tctl limit in force; under it the
-//           package power and each core type's clock, named
-//   gpu     temperature against the watchdog's trip; the board power, the
-//           memory's temperature (VRAM) and the clock
-//   fans    the CPU fan's speed against full speed; the curve running and
-//           how many other fans turn
-//   memory  RAM used of the total; the DIMM speed
-// `fanCurve` is the Fans page's name for the preset in force (homeFans).
-function homeMeters(st, t, fanCurve) {
-  var tt = typeof t === "function" ? t : function(k) { return k }
-  var w = function(k, fallback) { var s = String(tt(k)); return s === k ? fallback : s }
-  var join = function(list) { return list.filter(function(s) { return s !== "" && s !== null }).join(" · ") }
-  var share = function(v, top) {
-    var a = num(v), b = num(top)
-    return a === null || b === null || b <= 0 ? null : Math.max(0, Math.min(1, a / b))
-  }
-  var out = []
-
-  var c = reading(st, "cpu")
-  var tctl = st ? cpuChartRefs(st, null).tctl : null
-  var temp = c ? num(c.temp) : null
-  var tiers = cpuTierClocks(st).map(function(part) { return part[0] })
-  var clocks = ""
-  if (tiers.length) {
-    // "Zen 4", "4601", "·", "Zen 4c", "3680", "MHz" → "Zen 4 4601 · Zen 4c 3680 MHz"
-    clocks = tiers.join(" ")
-  } else if (c && num(c.mhz_max) !== null) clocks = fmt(c.mhz_max, 0) + " MHz"
-  out.push({ key: "cpu", label: w("home.cpu", "CPU"), door: "cpu",
-    figure: temp === null ? "—" : fmt(temp, 0), unit: temp === null ? "" : "°C",
-    frac: share(temp, tctl), cap: tctl !== null ? w("home.meter.limit", "limit %1").replace("%1", fmt(tctl, 0)) : "",
-    detail: join([c && num(c.package_w) !== null ? fmt(c.package_w, 0) + " W" : "", clocks]),
-    hot: temp !== null && tctl !== null && temp >= tctl * 0.9, tip: tilePeaks(st, "cpu").tip })
-
-  var g = st && st.gpu ? st.gpu : null
-  var gr = g ? g.reading : null
-  var gtemp = gr ? num(gr.temp) : null
-  var trip = st && st.watchdog && typeof st.watchdog === "object" ? num(st.watchdog.gpu_max_c) : null
-  if (trip !== null && trip <= 0) trip = null
-  var mhz = gr ? num(gr.act_mhz) : null
-  var vram = gr ? num(gr.vram_temp) : null
-  out.push({ key: "gpu", label: w("home.gpu", "GPU"), door: "gpu",
-    figure: gtemp === null ? "—" : fmt(gtemp, 0), unit: gtemp === null ? "" : "°C",
-    frac: share(gtemp, trip), cap: trip !== null ? w("home.meter.trip", "trip %1").replace("%1", fmt(trip, 0)) : "",
-    detail: join([gr && num(gr.power_w) !== null ? fmt(gr.power_w, 0) + " W" : "",
-      vram !== null ? w("home.meter.vram", "VRAM %1 °C").replace("%1", fmt(vram, 0)) : "",
-      mhz === 0 ? w("home.meter.idle", "clock idle") : mhz !== null ? fmt(mhz, 0) + " MHz" : ""]),
-    hot: gtemp !== null && trip !== null && gtemp >= trip * 0.9,
-    tip: join([g && g.name ? plain(g.name) : ""]) + (tilePeaks(st, "gpu").tip ? "\n" + tilePeaks(st, "gpu").tip : "") })
-
-  var fans = homeFans(st, fanCurve)
-  var f = st ? st.fans : null
-  var list = f && f.available && Array.isArray(f.fans) ? f.fans.filter(function(x) { return num(x.rpm) !== null }) : []
-  var cpuFan = list.filter(function(x) { return x.role === "cpu" })[0] || null
-  var others = list.filter(function(x) { return x !== cpuFan && num(x.rpm) > 0 }).length
-  var pct = cpuFan ? num(cpuFan.percent) : null
-  out.push({ key: "fans", label: w("home.fans", "CPU fan"), door: "fans",
-    figure: fans.figure, unit: fans.unit,
-    frac: pct !== null ? Math.max(0, Math.min(1, pct / 100)) : null,
-    cap: pct !== null ? w("home.meter.full", "%1 % of full").replace("%1", fmt(pct, 0)) : "",
-    detail: join([fans.detail.map(function(d) { return Array.isArray(d) ? String(d[0]) : String(d) }).join(" ").trim(),
-      others > 0 ? (others === 1 ? w("home.meter.fans.one", "1 other fan") : w("home.meter.fans.many", "%1 other fans").replace("%1", others)) : ""]),
-    hot: false, tip: fans.tip })
-
-  var mr = reading(st, "mem")
-  var used = mr ? num(mr.used_mib) : null, total = mr ? num(mr.total_mib) : null
-  var mfrac = share(used, total)
-  var mts = st && st.mem && typeof st.mem === "object" ? num(st.mem.mts) : null
-  out.push({ key: "memory", label: w("home.memory", "Memory"), door: "memory",
-    figure: used === null ? "—" : gib(used), unit: used === null ? "" : "GiB",
-    frac: mfrac, cap: mfrac !== null ? w("home.meter.used", "%1 % of %2 GiB used").replace("%1", Math.round(mfrac * 100)).replace("%2", gib(total)) : "",
-    detail: mts !== null ? mts + " MT/s" : "", hot: false, tip: "" })
-  return out
-}
-
 // ---- Phosphor: the glance and the bar strip ---------------------------------
 //
 // The panel opens on a glance (lib/qathode Glance): the running profile in
@@ -2628,18 +2493,19 @@ function headline(name, maxChars) {
 }
 
 // The bar widget's strip (lib/qathode BarStrip): {value, state, working,
-// alarm}. The lit share is the CPU temperature against the limit in force
-// (Home's CPU meter); the state is the worst of the daemon's alert and
-// the glance's rows (`level`, from glanceLevel), a Keep window, and a hot
-// CPU; it sweeps while a stress test or the Curve Optimizer search runs.
+// alarm}. The lit share is the CPU temperature against the limit in force;
+// the state is the worst of the daemon's alert and the glance's rows
+// (`level`, from glanceLevel), a Keep window, and a hot CPU (at 90 % of the
+// limit); it sweeps while a stress test or the Curve Optimizer search runs.
 // The label turns fault (alarm) with no daemon or a daemon alert.
 function barStrip(st, alive, level) {
   if (!st || !alive) return { value: 0, state: "fault", working: false, alarm: true }
-  var m = homeMeters(st, null, "").filter(function(x) { return x.key === "cpu" })[0]
-  var value = m && num(m.frac) !== null ? m.frac : 0
+  var temp = num(cpuTemp(st)), limit = cpuChartRefs(st, null).tctl
+  var value = temp !== null && limit > 0 ? Math.max(0, Math.min(1, temp / limit)) : 0
+  var hot = temp !== null && limit !== null && temp >= limit * 0.9
   var alert = !!st.alert
   var state = alert || level === "fault" ? "fault"
-    : level === "warn" || !!st.pending || (m && m.hot) ? "warn" : ""
+    : level === "warn" || !!st.pending || hot ? "warn" : ""
   var working = !!(st.stress && typeof st.stress === "object")
     || !!(st.optimize && typeof st.optimize === "object" && st.optimize.state === "running")
   return { value: value, state: state, working: working, alarm: alert }
@@ -2719,7 +2585,7 @@ if (typeof module !== "undefined") {
     homeLabel: homeLabel, homeAutomation: homeAutomation, profileEffect: profileEffect,
     TRIP_RECENT_SECONDS: TRIP_RECENT_SECONDS, daemonMessage: daemonMessage, series: series,
     homeFans: homeFans, fanList: fanList, fanCurveState: fanCurveState, fanEffect: fanEffect, hasOwnFanCurves: hasOwnFanCurves, runsOwnFanCurves: runsOwnFanCurves, historySpan: historySpan, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
-    rowAction: rowAction, ago: ago, tilePeaks: tilePeaks,
+    rowAction: rowAction, ago: ago,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
@@ -2741,8 +2607,8 @@ if (typeof module !== "undefined") {
     coreGroups: coreGroups,
     profileTests: profileTests, tileVerdict: tileVerdict, profileTestState: profileTestState,
     flatTune: flatTune, profileBase: profileBase, profileDescription: profileDescription, isCopy: isCopy, homeRowState: homeRowState,
-    builtinSub: builtinSub, homeProfiles: homeProfiles, homeStatus: homeStatus, homeMeters: homeMeters, COPIES_GROUP_MIN: COPIES_GROUP_MIN,
-    readout: readout, cpuTierClocks: cpuTierClocks, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts,
+    builtinSub: builtinSub, homeProfiles: homeProfiles, homeStatus: homeStatus, COPIES_GROUP_MIN: COPIES_GROUP_MIN,
+    readout: readout, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts,
     FAN_PROFILE_SHORT: FAN_PROFILE_SHORT,
     createRequestRouter: createRequestRouter,
     pickIpcCopy: pickIpcCopy

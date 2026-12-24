@@ -3,10 +3,6 @@
   "home.row.keep": "%1 s to keep or revert",
   "home.row.held": "%1 stays until reboot",
   "home.row.armed": "click again to apply · %1 stays until reboot",
-  "home.cpu": "CPU",
-  "home.gpu": "GPU",
-  "home.fans": "CPU fan",
-  "home.memory": "Memory",
   "home.safety.auto.off": "Automation off",
   "home.safety.auto.none": "Automation on · no rules",
   "home.safety.auto.rules": {
@@ -553,14 +549,6 @@
   "home.status.ok.wd.tripped": "Watchdog on, last tripped %1",
   "home.status.ok.errors": "no hardware errors",
   "home.status.ok.mem": "memory passed",
-  "home.meter.limit": "limit %1",
-  "home.meter.trip": "trip %1",
-  "home.meter.vram": "VRAM %1 °C",
-  "home.meter.idle": "clock idle",
-  "home.meter.full": "%1 % of full",
-  "home.meter.fans.one": "1 other fan",
-  "home.meter.fans.many": "%1 other fans",
-  "home.meter.used": "%1 % of %2 GiB used",
   "home.copies.clean.confirm": {
     "one": "Delete %1?",
     "other": "Delete %1?"

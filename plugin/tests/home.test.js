@@ -180,24 +180,6 @@ test("Home's status: a failed test, a crash, and the Keep window", () => {
   assert.equal(M.homeStatus(status({ active: "auto-co" }), null, null, pass).items[0].title, "auto-co has no stability test")
 })
 
-test("Home's meters: a figure against its own limit, every number named", () => {
-  const m = M.homeMeters(status(), null, "Cool")
-  assert.deepEqual(m.map(x => x.key), ["cpu", "gpu", "fans", "memory"])
-  const line = x => [x.figure, x.unit, x.cap, x.detail].join(" | ")
-  assert.equal(line(m[0]), "54 | °C | limit 95 | 39 W · Zen 4 4601 · Zen 4c 3680 MHz")
-  assert.ok(Math.abs(m[0].frac - 54.2 / 95) < 1e-9)
-  assert.equal(line(m[1]), "42 | °C | trip 90 | 42 W · VRAM 52 °C · clock idle")
-  assert.equal(line(m[2]), "1030 | rpm | 58 % of full | Cool curve · 1 other fan", "a resting fan is not counted")
-  assert.equal(line(m[3]), "5.9 | GiB | 39 % of 15.2 GiB used | 6400 MT/s")
-  assert.deepEqual(m.map(x => x.door), ["cpu", "gpu", "fans", "memory"])
-  assert.equal(m[0].hot, false)
-  const hot = M.homeMeters(status({ cpu: { model: "AMD Ryzen 5 8500G", reading: { temp: 90, package_w: 80, mhz_max: 5000 } } }), null, "")
-  assert.equal(hot[0].hot, true, "within a tenth of the limit")
-  assert.equal(hot[0].detail, "80 W · 5000 MHz", "a part without core types: the busiest core's clock")
-  // Without a status every meter is a dash and no bar.
-  M.homeMeters(null, null, "").forEach(x => { assert.equal(x.frac, null); assert.ok(x.figure === "—" || x.figure === "off" || x.figure === "") })
-})
-
 test("every word Home's new blocks say is in en.json", () => {
   const strings = require("../i18n/en.json")
   const keys = []
@@ -205,7 +187,6 @@ test("every word Home's new blocks say is in en.json", () => {
   const st = status({ health: { mce: 1, gpu_hangs: 1 }, smu: { applied: {}, needs_reboot: ["fast"] },
     watchdog: { enabled: false, last_trip: { time: 900, from: "max", to: "stock" } } })
   M.homeStatus(st, t, (k, n) => { keys.push(k); return k }, { state: "partial", mts: 6400, record: { mib: 1, total_mib: 2 } })
-  M.homeMeters(st, t, "")
   M.homeProfiles(st, t)
   assert.ok(keys.length > 20)
   keys.forEach(k => assert.ok(strings[k] !== undefined, "missing " + k))
