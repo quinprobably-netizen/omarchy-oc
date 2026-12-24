@@ -75,7 +75,6 @@ Page {
   // The fallback picker leaves out profiles with overclock settings.
   property var fallbackProfiles: []
   property var matchers: []
-  readonly property string base: st ? String(st.base || "") : ""
   // Some profile sets CPU SMU limits and their stock values are unknown:
   // a fallback leaves them in force until reboot.
   readonly property bool limitsStick: Auto.limitsNoteShown(st)
@@ -413,7 +412,7 @@ Page {
     Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
     scale: pickArea.pressed ? page.root.pressScale : 1
     Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
-    CursorRing { visible: pick.hasCursor; foreground: page.fg; accent: page.accent }
+    CursorRing { visible: pick.hasCursor }
     Text {
       id: pickText
       anchors.centerIn: parent
@@ -863,7 +862,7 @@ Page {
         useText: page.strings.t("safety.rule.runs")
         pillX: page.pillX
         stripHeight: page.controlHeight
-        foreground: page.fg; accent: page.accent; urgent: page.urgent
+        foreground: page.fg; accent: page.accent
         fontFamily: page.sans; fontSize: page.root.typeBody; glyphFamily: page.fontFamily
         picking: page.pickingIndex === modelData.index
         onToggled: page.togglePick(modelData.index)
@@ -881,10 +880,6 @@ Page {
       primary: false
       hasCursor: page.focused === addButton
       text: page.strings.t("auto.add")
-      foreground: page.fg
-      accent: page.accent
-      fontFamily: page.sans
-      fontSize: page.root.typeSmall
       onClicked: page.openAdd()
     }
 
@@ -1025,10 +1020,6 @@ Page {
         primary: false
         hasCursor: page.focused === cancelButton
         text: page.strings.t("auto.add.cancel")
-        foreground: page.fg
-        accent: page.accent
-        fontFamily: page.sans
-        fontSize: page.root.typeSmall
         onClicked: page.closeAdd()
       }
     }

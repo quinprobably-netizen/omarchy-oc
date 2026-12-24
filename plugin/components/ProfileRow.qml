@@ -75,7 +75,7 @@ Item {
     border.color: row.armed ? Phos.fault : row.active ? Phos.phosphor : Phos.track
   }
 
-  CursorRing { visible: row.hasCursor; foreground: row.root.fg; accent: row.root.accent }
+  CursorRing { visible: row.hasCursor }
 
   Text {
     id: glyph
@@ -188,7 +188,7 @@ Item {
       anchors.fill: parent
       color: trashMouse.containsMouse ? row.root.hoverFill : "transparent"
     }
-    CursorRing { visible: row.deleteCursor; foreground: row.root.fg; accent: row.root.accent }
+    CursorRing { visible: row.deleteCursor }
     Text {
       anchors.centerIn: parent
       textFormat: Text.PlainText

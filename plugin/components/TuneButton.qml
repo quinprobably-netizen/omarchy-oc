@@ -26,19 +26,7 @@ Item {
   property string iconText: ""
   property bool iconSpinning: false
 
-  // Accepted and ignored, so older call sites still compile: the colours
-  // are Phos roles and the size is the kit's.
-  property color foreground: Phos.ink
-  property color accent: Phos.phosphor
-  property color background: Phos.ground
-  property bool compact: false
-  property real fontSize: Commons.Style.font.body
-  property string fontFamily: Commons.Style.font.family
-  property real horizontalPadding: 0
-  property real verticalPadding: 0
-
   readonly property real labelSize: Commons.Style.font.body
-  readonly property bool hot: hover.hovered
 
   signal clicked()
 

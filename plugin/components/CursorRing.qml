@@ -3,11 +3,8 @@ import "../lib/qathode"
 
 // The page's keyboard cursor (lib/focus.js): a square 1 px phosphor
 // outline a few pixels outside its parent. Bind `visible` to the
-// control's `hasCursor`. The old colour properties are accepted and
-// ignored.
+// control's `hasCursor`.
 Rectangle {
-  property color foreground: Phos.ink
-  property color accent: Phos.phosphor
   readonly property real gap: 3
 
   visible: false

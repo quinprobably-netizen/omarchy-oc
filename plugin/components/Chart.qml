@@ -57,7 +57,6 @@ Rectangle {
   property int maxGap: 2
   property var times: []
   property color foreground: Phos.ink
-  property color accent: Phos.phosphor
   property string fontFamily: Commons.Style.font.family
   // The words (band labels, the window note, "now") in a sans of their
   // own (root.sansFamily on an A+B page); the values stay in the mono.
@@ -120,7 +119,7 @@ Rectangle {
   implicitHeight: Commons.Style.space(184)
   color: fillColor
 
-  CursorRing { visible: chart.hasCursor; foreground: chart.foreground; accent: chart.accent }
+  CursorRing { visible: chart.hasCursor }
 
   TextMetrics {
     id: headerMetrics
@@ -296,7 +295,6 @@ Rectangle {
       required property var modelData
       required property int index
       readonly property var geom: index < chart.bandList.length ? chart.bandList[index] : ({ top: 0, height: 0 })
-      readonly property var scale: ChartLib.scaleOf(modelData)
       readonly property color tone: modelData.color ? modelData.color : chart.foreground
 
       y: geom.top

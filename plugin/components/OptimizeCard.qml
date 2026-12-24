@@ -227,8 +227,6 @@ Item {
           hasCursor: card.cursor === againButton
           text: card.strings.t("opt.again")
           enabled: card.root.alive
-          foreground: card.root.fg; accent: card.root.accent
-          fontFamily: card.root.sansFamily; fontSize: card.root.typeSmall
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.startRequested()
         }
@@ -238,8 +236,6 @@ Item {
           primary: false
           hasCursor: card.cursor === stopButton
           text: card.strings.t("opt.stop")
-          foreground: card.root.fg; accent: card.root.accent
-          fontFamily: card.root.sansFamily; fontSize: card.root.typeSmall
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.stopRequested()
         }
@@ -249,9 +245,6 @@ Item {
           primary: true
           hasCursor: card.cursor === resumeButton
           text: card.strings.t("opt.resume")
-          foreground: card.root.fg; accent: card.root.accent
-          fontFamily: card.root.sansFamily; fontSize: card.root.typeBody
-          horizontalPadding: Commons.Style.space(18); verticalPadding: Commons.Style.space(7)
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.resumeRequested()
         }
@@ -262,9 +255,6 @@ Item {
           hasCursor: card.cursor === useButton
           text: card.canUse ? card.strings.t("opt.use").arg(card.job ? String(card.job.profile || "auto-co") : "auto-co") : card.strings.t("opt.in_use")
           enabled: card.canUse && card.root.alive
-          foreground: card.root.fg; accent: card.root.accent
-          fontFamily: card.root.sansFamily; fontSize: card.root.typeBody
-          horizontalPadding: Commons.Style.space(18); verticalPadding: Commons.Style.space(7)
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.useRequested()
         }
@@ -276,9 +266,6 @@ Item {
           text: card.strings.t("opt.start")
           enabled: card.root.alive && !!card.job && card.job.available !== false
           tooltipText: card.job && card.job.available === false ? card.root.strings.t("cpu.limits.unavailable") : ""
-          foreground: card.root.fg; accent: card.root.accent
-          fontFamily: card.root.sansFamily; fontSize: card.root.typeBody
-          horizontalPadding: Commons.Style.space(18); verticalPadding: Commons.Style.space(7)
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.startRequested()
         }

@@ -274,7 +274,7 @@ Page {
         font.pixelSize: page.noteSize
       }
     }
-    CursorRing { visible: dis.hasCursor; foreground: page.fg; accent: page.accent }
+    CursorRing { visible: dis.hasCursor }
     MouseArea {
       id: disMouse
       anchors.fill: parent
@@ -754,7 +754,7 @@ Page {
         if (i >= 0) page.coPick = order[i]
       }
       function keyActivate() { page.coPick = page.coPick !== "" ? "" : "all" }
-      CursorRing { visible: page.focused === coreBox; foreground: page.fg; accent: page.accent }
+      CursorRing { visible: page.focused === coreBox }
 
       readonly property var groups: Model.coreGroups(page.tiles, page.hasDense)
       readonly property real gap: Commons.Style.space(12)

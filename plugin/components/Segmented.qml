@@ -82,7 +82,7 @@ Rectangle {
   border.color: Qt.rgba(foreground.r, foreground.g, foreground.b, Tokens.LINE_ALPHA * 1.6)
   opacity: enabled ? 1 : Tokens.DISABLED_OPACITY
 
-  CursorRing { visible: seg.hasCursor; foreground: seg.foreground; accent: seg.accent }
+  CursorRing { visible: seg.hasCursor }
 
   Flow {
     id: row

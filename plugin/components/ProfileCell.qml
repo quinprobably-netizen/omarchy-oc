@@ -39,7 +39,7 @@ Rectangle {
   border.width: active || armed || hot ? 1 : 0
   border.color: armed ? Phos.fault : active ? Phos.phosphor : Phos.track
 
-  CursorRing { visible: cell.hasCursor; foreground: cell.root.fg; accent: cell.root.accent }
+  CursorRing { visible: cell.hasCursor }
 
   Row {
     visible: !cell.showArmed

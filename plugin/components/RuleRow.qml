@@ -12,7 +12,7 @@ import "../lib/qathode"
 // name), so every sink is PlainText. `warn` marks a profile the rule cannot
 // apply yet (risky and never kept): a dim ring after the name (a mark, not
 // a fault) and, on hover, `warnTooltip`. The pill is the neutral outlined
-// button; `urgent` is kept for callers but draws nothing. `whenText` / `useText` are the sentence's words ("When", "runs,
+// button. `whenText` / `useText` are the sentence's words ("When", "runs,
 // use"); `pillX` is where the pill starts, so the pills of every rule form
 // one column.
 Column {
@@ -30,7 +30,6 @@ Column {
   property real pillX: Commons.Style.space(260)
   property color foreground: Phos.ink
   property color accent: Phos.phosphor
-  property color urgent: Phos.fault
   property string fontFamily: Commons.Style.font.family
   property real fontSize: Commons.Style.font.bodySmall
   property string glyphFamily: Commons.Style.font.family
@@ -57,7 +56,7 @@ Column {
     width: parent.width
     implicitHeight: Math.max(pill.implicitHeight, words.implicitHeight) + Commons.Style.space(10)
 
-    CursorRing { visible: rule.hasCursor; foreground: rule.foreground; accent: rule.accent }
+    CursorRing { visible: rule.hasCursor }
 
     // "When ‹program› runs, use": the program in fg medium, the joining
     // words dim; the program elides before the pill's column.

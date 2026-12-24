@@ -43,7 +43,7 @@ Item {
     y: Commons.Style.space(4)
     width: parent.width + 2 * door.root.wellBleed - 2 * Commons.Style.space(3)
     height: parent.height - Commons.Style.space(8)
-    CursorRing { visible: door.hasCursor; foreground: door.root.fg; accent: door.root.accent }
+    CursorRing { visible: door.hasCursor }
   }
   Text {
     id: doorName

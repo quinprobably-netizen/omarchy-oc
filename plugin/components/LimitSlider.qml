@@ -175,7 +175,7 @@ Item {
     width: Math.max(0, slider.width - slider.labelWidth - slider.readoutWidth - slider.readoutGap)
     height: slider.lineHeight
 
-    CursorRing { visible: slider.hasCursor; foreground: slider.foreground; accent: slider.accent }
+    CursorRing { visible: slider.hasCursor }
 
     Item {
       id: track

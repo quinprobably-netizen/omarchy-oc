@@ -549,8 +549,6 @@ Page {
 
             CursorRing {
               visible: page.focused === fanPicker
-              foreground: page.fg
-              accent: page.accent
             }
 
             Row {
@@ -642,7 +640,6 @@ Page {
                     TuneButton {
                       visible: fanCol.deaf
                       primary: false
-                      compact: true
                       // The panel's plain secondary button; the glyph only
                       // turns while the re-test runs. Its step, too long for
                       // a column, is the calibrate button's.
@@ -650,9 +647,6 @@ Page {
                       iconSpinning: fanCol.retesting
                       text: fanCol.retesting ? Fans.progressText(page.fst) : page.strings.t("fans.retest")
                       tooltipText: page.strings.t("fans.retest.tip")
-                      foreground: page.fg
-                      accent: page.accent
-                      fontFamily: page.sans
                       enabled: !page.calibrating
                       hasCursor: page.focused === retestStop && retestStop.deafIds[retestStop.keyAt] === String(fanCol.modelData.id)
                       onClicked: page.retest(fanCol.modelData.id)
@@ -985,10 +979,6 @@ Page {
         ? Fans.calibrationText(page.fst)
         : page.strings.t(page.confirmCalibrate ? "fans.calibrate.confirm" : "fans.calibrate")
       tooltipText: page.strings.t("fans.calibrate.tip")
-      foreground: page.fg
-      accent: page.accent
-      fontFamily: page.sans
-      fontSize: page.root.typeSmall
       enabled: !page.calibrating
       onClicked: page.calibrate()
     }

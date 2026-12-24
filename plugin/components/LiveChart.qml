@@ -53,7 +53,7 @@ Item {
 
   implicitHeight: column.implicitHeight
 
-  CursorRing { visible: chart.host.focused === chart; foreground: chart.root.fg; accent: chart.root.accent }
+  CursorRing { visible: chart.host.focused === chart }
   Column {
     id: column
     width: parent.width

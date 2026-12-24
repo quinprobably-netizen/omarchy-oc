@@ -91,7 +91,7 @@ Item {
     Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
     scale: area.pressed ? pick.pressScale : 1
     Behavior on scale { NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic } }
-    CursorRing { visible: pick.hasCursor; foreground: pick.foreground; accent: pick.accent }
+    CursorRing { visible: pick.hasCursor }
     // The choice, then a chevron: the pill says "click to pick".
     Row {
       id: pillRow

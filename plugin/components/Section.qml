@@ -240,8 +240,6 @@ Item {
       height: parent.height - Commons.Style.space(10)
       CursorRing {
         visible: sec.hasCursor
-        foreground: sec.root.fg
-        accent: sec.root.accent
       }
     }
 

@@ -248,7 +248,7 @@ Page {
           anchors.fill: parent
           color: toggleMouse.containsMouse ? page.root.restFill : "transparent"
         }
-        CursorRing { visible: page.focused === copiesToggle; foreground: page.root.fg; accent: page.root.accent }
+        CursorRing { visible: page.focused === copiesToggle }
         Text {
           id: chevron
           x: Commons.Style.space(10)
@@ -304,8 +304,6 @@ Page {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         primary: false
-        foreground: page.deleting === "*" ? page.root.urgent : page.root.fg
-        accent: page.root.accent
         hasCursor: page.focused === cleanUp
         text: page.deleting === "*" ? page.strings.tn("home.copies.clean.confirm", n, "Delete %1?").replace("%1", n)
           : page.strings.t("home.copies.clean", "Clean up")

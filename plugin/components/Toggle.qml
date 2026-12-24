@@ -45,7 +45,7 @@ Item {
   function keyActivate() { request(!shownChecked) }
   function keyStep(dx) { if ((dx > 0) !== shownChecked) request(dx > 0) }
 
-  CursorRing { visible: toggle.hasCursor; foreground: toggle.foreground; accent: toggle.accent }
+  CursorRing { visible: toggle.hasCursor }
 
   Row {
     id: row

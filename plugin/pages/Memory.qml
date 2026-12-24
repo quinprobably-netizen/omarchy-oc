@@ -475,8 +475,6 @@ Page {
         primary: false
         hasCursor: page.focused === memTestButton
         text: page.strings.t("memory.test.run")
-        foreground: page.fg
-        accent: page.root.accent
         onClicked: page.root.openPage("test", { kind: "mem" })
       }
     }

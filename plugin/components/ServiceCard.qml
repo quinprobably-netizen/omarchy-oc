@@ -99,16 +99,12 @@ Rectangle {
       }
       TuneButton {
         id: copyButton
-        width: Math.max(implicitWidth, copyMetrics.advanceWidth + horizontalPadding * 2)
+        width: Math.max(implicitWidth, copyMetrics.advanceWidth)
         anchors.verticalCenter: parent.verticalCenter
         primary: false
         hasCursor: card.copyCursor
         text: card.copied ? card.root.strings.t("offline.copied") : card.root.strings.t("offline.copy")
         tooltipText: card.root.strings.t("offline.copy.tip")
-        foreground: card.fg
-        accent: card.root.accent
-        fontFamily: card.fontFamily
-        compact: true
         onClicked: card.copy()
       }
     }

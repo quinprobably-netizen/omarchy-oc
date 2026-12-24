@@ -57,7 +57,6 @@ Item {
   // The profile the edits go to when it is not the running one (OC-6).
   readonly property string target: Model.stageTarget(root.status, root.staged)
   readonly property color fg: root.fg
-  readonly property color accent: root.accent
   readonly property string fontFamily: root.fontFamily
   // On a built-in the edit goes into a copy ("Custom"): the button says so.
   readonly property string copy: Model.editNote(root.status) !== ""
@@ -203,8 +202,6 @@ Item {
         hasCursor: bar.cursorOn === "discard"
         primary: false
         text: bar.root.strings.t("stage.discard")
-        foreground: bar.fg
-        accent: bar.accent
         onClicked: bar.discard()
       }
       TuneButton {
@@ -214,8 +211,6 @@ Item {
         hasCursor: bar.cursorOn === "apply"
         text: bar.target !== "" ? bar.applyText : bar.root.strings.t("stage.apply")
         tooltipText: bar.applyTip
-        foreground: bar.fg
-        accent: bar.accent
         onClicked: bar.apply()
       }
     }

@@ -141,9 +141,6 @@ Page {
   readonly property var results: T.resultsTable(st, root.active, Model.profileLabel)
   // The active profile has a Results line (risky, or a run on it failed).
   readonly property bool activeListed: results.some(function(r) { return r.active })
-  // The active profile sets Curve Optimizer: the per-core test is the one
-  // that checks it, so it is picked until the user picks another.
-  readonly property bool hasCo: T.hasCo(tune)
 
   // The suggestion stands while the profile still has the core deeper than
   // the suggested value; once that value is staged the button says so.
@@ -570,7 +567,6 @@ Page {
           note: Gpu.windowText(page.st, page.strings.t("gpu.chart.last"))
           nowText: page.strings.t("gpu.chart.now")
           foreground: page.fg
-          accent: page.accent
           fontFamily: page.fontFamily
           sansFamily: page.sans
         }
@@ -630,8 +626,6 @@ Page {
             primary: false
             hasCursor: page.focused === stopButton
             text: page.strings.t("test.stop")
-            foreground: page.fg; accent: page.accent
-            fontFamily: page.sans; fontSize: page.root.typeSmall
             onClicked: page.stop()
           }
         }
@@ -708,11 +702,6 @@ Page {
             text: page.strings.t("test.start")
             primary: true
             enabled: page.alive && !page.running
-            foreground: page.fg; accent: page.accent
-            fontFamily: page.sans
-            fontSize: page.root.typeBody
-            horizontalPadding: Commons.Style.space(18)
-            verticalPadding: Commons.Style.space(7)
             onClicked: page.start(page.kind)
           }
         }
@@ -787,10 +776,6 @@ Page {
         text: page.suggestionStaged ? page.strings.t("test.staged") : page.strings.t("test.set").arg(page.suggestion ? T.fmtCo(page.suggestion.co) : "")
         // Staging is harmless mid-run, but Apply waits for the run to end.
         tooltipText: page.running ? page.strings.t("test.set.after") : ""
-        foreground: page.fg
-        accent: page.accent
-        fontFamily: page.sans
-        fontSize: page.root.typeSmall
         enabled: !page.suggestionStaged
         hasCursor: page.focused === setButton
         onClicked: page.applySuggestion()

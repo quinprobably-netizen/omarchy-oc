@@ -81,7 +81,6 @@ Page {
   // The sliders' value column (components/LimitSlider.qml): figures
   // right-aligned in the widest, the column as wide as the widest row
   // needs, so the tracks run up to it and end together.
-  readonly property var sliderItems: [powerSlider, maxSlider, minSlider]
   readonly property real figureColumn: Math.ceil(Math.max(powerSlider.figureNeed, maxSlider.figureNeed, minSlider.figureNeed))
   readonly property real readoutWidth: Math.max(Commons.Style.space(90),
     Math.ceil(figureColumn + Math.max(powerSlider.restNeed, maxSlider.restNeed, minSlider.restNeed)))

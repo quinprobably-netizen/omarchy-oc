@@ -161,7 +161,7 @@ Item {
       implicitHeight: stripRow.implicitHeight + 2 * stepper.pad
       color: Qt.rgba(stepper.foreground.r, stepper.foreground.g, stepper.foreground.b, Tokens.REST_FILL)
 
-      CursorRing { visible: stepper.hasCursor; foreground: stepper.foreground; accent: stepper.accent }
+      CursorRing { visible: stepper.hasCursor }
 
       Row {
         id: stripRow
@@ -212,11 +212,6 @@ Item {
       primary: false
       height: strip.height
       text: stepper.clearText
-      foreground: stepper.foreground
-      accent: stepper.accent
-      fontFamily: stepper.sansFamily
-      fontSize: stepper.wordSize
-      verticalPadding: 0
       enabled: stepper.enabled
       onClicked: stepper.cleared()
     }

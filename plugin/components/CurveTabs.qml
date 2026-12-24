@@ -131,6 +131,6 @@ Item {
     y: Commons.Style.space(2)
     width: row.width + Commons.Style.space(4)
     height: parent.height - Commons.Style.space(4)
-    CursorRing { visible: tabs.hasCursor; foreground: tabs.root.fg; accent: tabs.root.accent }
+    CursorRing { visible: tabs.hasCursor }
   }
 }
