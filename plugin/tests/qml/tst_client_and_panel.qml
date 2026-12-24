@@ -3165,6 +3165,14 @@ Item {
       compare(JSON.stringify(page.sent), JSON.stringify([d.points.slice(0, d.index).concat([[70, 80]])]))
     }
 
+    // A double click of the right button took a point away and put one back.
+    function test_98_a_double_right_click_adds_no_point() {
+      var page = createTemporaryObject(curveOnPage, stage)
+      var ed = page.editor
+      mouseDoubleClickSequence(ed, ed.xOf(60), ed.yOf(50), Qt.RightButton)
+      compare(JSON.stringify(page.sent), "[[[40,20],[80,100]]]")
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
