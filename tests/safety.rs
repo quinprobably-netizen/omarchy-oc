@@ -2263,3 +2263,34 @@ fn the_watchdog_still_finds_its_fallback_after_a_rename() {
     c.tick();
     assert_eq!(c.active, "quiet");
 }
+
+#[test]
+fn a_deleted_fallback_is_not_taken_up_by_the_next_profile_of_that_name() {
+    let f = Fake::new("deleted-fallback");
+    let mut c = f.core();
+    save(&mut c, "calm", json!({"gpu": {"power_w": 100.0}}));
+    call(&mut c, json!({"cmd": "watchdog", "fallback": "calm", "gpu_max_c": 60, "seconds": 1})).unwrap();
+    call(&mut c, json!({"cmd": "delete", "profile": "calm"})).unwrap();
+    // Another one, at full power, which nobody picked for this.
+    save(&mut c, "calm", json!({"cpu": {"governor": "performance"}}));
+    apply(&mut c, "performance");
+    w(&f.root, &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input"), "70000");
+    c.tick();
+    assert_eq!(c.active, "stock");
+}
+
+/// The Safety page and the launcher show it.
+#[test]
+fn the_status_names_the_fallback_the_watchdog_takes() {
+    let f = Fake::new("shown-fallback");
+    let mut c = f.core();
+    let shown = |c: &Core| c.status(1)["watchdog"]["fallback"].clone();
+    save(&mut c, "calm", json!({"gpu": {"power_w": 100.0}}));
+    call(&mut c, json!({"cmd": "watchdog", "fallback": "calm"})).unwrap();
+    assert_eq!(shown(&c), json!("calm"));
+    // Edited into an overclock it is no refuge.
+    save(&mut c, "calm", json!({"gpu": {"power_w": 190.0}}));
+    assert_eq!(shown(&c), json!("stock"));
+    save(&mut c, "calm", json!({"gpu": {"power_w": 90.0}}));
+    assert_eq!(shown(&c), json!("calm"));
+}

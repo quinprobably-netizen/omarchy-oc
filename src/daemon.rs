@@ -13,7 +13,7 @@
 
 use crate::apply::{Applier, Report};
 use crate::config::{CONFIRM_SECONDS_MAX, CPU_TRIP_MAX_C, GPU_TRIP_MAX_C, TRIP_SECONDS_MAX};
-use crate::config::{Config, CorePeak, MemTestRecord, Rule, Stability, TestPeaks, TestResult, TierPeak, Trip, glob, valid_name};
+use crate::config::{Config, CorePeak, MemTestRecord, Rule, Stability, TestPeaks, TestResult, TierPeak, Trip, Watchdog, glob, valid_name};
 use crate::cpu::Cpu;
 use crate::fans::Fans;
 use crate::gpu::Gpu;
@@ -1210,7 +1210,8 @@ impl Core {
             "fans": self.fans.summary(),
             "profiles": profiles,
             "rules": self.cfg.rules,
-            "watchdog": self.cfg.watchdog,
+            // The fallback it takes: not one that is an overclock by now.
+            "watchdog": Watchdog { fallback: self.fallback_profile(), ..self.cfg.watchdog.clone() },
             "metrics": {"http": self.cfg.metrics.http, "listen": self.cfg.metrics.listen, "serving": self.metrics_serving},
             "confirm_seconds": self.cfg.confirm_seconds,
             "optimize": self.opt_status(),
@@ -1638,9 +1639,11 @@ impl Core {
                 self.cfg.profiles.remove(&p).ok_or_else(|| format!("no user profile named \"{p}\""))?;
                 self.cfg.stability.remove(&p);
                 self.cfg.rules.retain(|r| r.profile != p);
-                if self.cfg.base == p {
-                    // As `Config::load` would.
-                    self.cfg.base = "stock".into();
+                // Not whatever gets this name next.
+                for name in [&mut self.cfg.base, &mut self.cfg.watchdog.fallback] {
+                    if *name == p {
+                        *name = "stock".into();
+                    }
                 }
                 self.save_cfg();
                 Ok(json!({}))
