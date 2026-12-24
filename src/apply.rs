@@ -38,6 +38,13 @@ fn short(path: &str) -> String {
     file
 }
 
+const MODE: &str = "/sys/devices/system/cpu/amd_pstate/status";
+
+/// The knobs a cpufreq driver starts with a choice of its own for.
+fn per_driver(path: &str) -> bool {
+    path.ends_with("/scaling_governor") || path.ends_with("/energy_performance_preference")
+}
+
 impl Applier {
     pub fn load(sys: &Sys, file: PathBuf) -> Applier {
         let originals = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -51,18 +58,28 @@ impl Applier {
     /// A knob's stock value: the snapshot taken before its first write,
     /// else the value now (a file the daemon never wrote is still stock).
     pub fn stock(&self, path: &str) -> Option<String> {
-        self.originals.get(path).cloned().or_else(|| self.read(path))
+        self.originals.get(&self.key(path)).cloned().or_else(|| self.read(path))
+    }
+
+    /// The name a knob is kept under in `originals`. amd-pstate has one
+    /// driver for active mode and one for passive and guided, and
+    /// "powersave" holds the lowest clock in the second: what each starts
+    /// with is kept apart (no file has the longer name).
+    fn key(&self, path: &str) -> String {
+        let other = per_driver(path) && self.originals.get(MODE).is_some_and(|m| (m == "active") != (self.read(MODE).as_deref() == Some("active")));
+        if other { format!("{path} (other driver)") } else { path.into() }
     }
 
     /// Record the current value of every path not yet snapshotted.
     pub fn snapshot(&mut self, paths: &[String]) {
         let mut added = false;
         for p in paths {
-            if self.originals.contains_key(p) {
+            let key = self.key(p);
+            if self.originals.contains_key(&key) {
                 continue;
             }
             if let Some(v) = self.read(p) {
-                self.originals.insert(p.clone(), v);
+                self.originals.insert(key, v);
                 added = true;
             }
         }
@@ -79,7 +96,7 @@ impl Applier {
 
     /// Ok(Some(value)) written, Ok(None) nothing to do, Err(reason).
     fn try_write(&self, w: &Write) -> Result<Option<String>, String> {
-        let Some(want) = w.value.clone().or_else(|| self.originals.get(&w.path).cloned()) else { return Ok(None) };
+        let Some(want) = w.value.clone().or_else(|| self.originals.get(&self.key(&w.path)).cloned()) else { return Ok(None) };
         let Some(cur) = self.read(&w.path) else { return Ok(None) }; // offline CPU, missing knob
         if cur == want {
             return Ok(None);
@@ -103,6 +120,7 @@ impl Applier {
         let mut r = Report::default();
         let paths: Vec<String> = writes.iter().map(|w| w.path.clone()).collect();
         self.snapshot(&paths);
+        let policies: Vec<String> = paths.into_iter().filter(|p| per_driver(p)).collect();
         let mut changed: BTreeMap<String, usize> = BTreeMap::new();
         let mut errs: BTreeMap<String, (String, usize)> = BTreeMap::new();
         let mut notes = BTreeSet::new();
@@ -111,7 +129,12 @@ impl Applier {
             let list: Vec<&Write> = if pass == 0 { writes.iter().collect() } else { std::mem::take(&mut deferred) };
             for w in list {
                 match self.try_write(w) {
-                    Ok(Some(v)) => *changed.entry(format!("{}={v}", short(&w.path))).or_insert(0) += 1,
+                    Ok(Some(v)) => {
+                        if w.global {
+                            self.snapshot(&policies);
+                        }
+                        *changed.entry(format!("{}={v}", short(&w.path))).or_insert(0) += 1;
+                    }
                     Ok(None) => {}
                     // min above current max (or the reverse): retry after the pair.
                     Err(_) if pass == 0 && w.pair.is_some() => deferred.push(w),
@@ -227,6 +250,57 @@ mod tests {
         for (f, stock) in knobs {
             assert_eq!(std::fs::read_to_string(dir.join("cpufreq").join(f)).unwrap(), stock);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// amd-pstate is two drivers, one for active mode and one for passive
+    /// and guided, and each starts with a governor of its own. "powersave"
+    /// holds the lowest clock in the second: with no governor picked, the
+    /// one the first had started with was written there.
+    #[test]
+    fn an_unset_governor_is_the_one_of_the_mode_in_use() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = std::env::temp_dir().join(format!("oc-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cpu = dir.join("sys/devices/system/cpu");
+        let (mode, gov, epp) = (cpu.join("amd_pstate/status"), cpu.join("cpu0/cpufreq/scaling_governor"), cpu.join("cpu0/cpufreq/energy_performance_preference"));
+        std::fs::create_dir_all(cpu.join("amd_pstate")).unwrap();
+        std::fs::create_dir_all(cpu.join("cpu0/cpufreq")).unwrap();
+        for (p, v) in [(&cpu.join("possible"), "0"), (&mode, "active"), (&gov, "powersave"), (&epp, "balance_performance")] {
+            std::fs::write(p, v).unwrap();
+        }
+        // The kernel sets every policy up anew with the driver.
+        let over = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let mut was = "active".to_string();
+                while !over.load(Ordering::Relaxed) {
+                    let now = std::fs::read_to_string(&mode).unwrap();
+                    if now != was && ["active", "guided"].contains(&now.as_str()) {
+                        if now == "active" {
+                            std::fs::write(&gov, "powersave").unwrap();
+                            std::fs::write(&epp, "balance_performance").unwrap();
+                        } else {
+                            std::fs::write(&gov, "schedutil").unwrap();
+                            std::fs::remove_file(&epp).unwrap();
+                        }
+                        was = now;
+                    }
+                    std::thread::sleep(std::time::Duration::from_micros(500));
+                }
+            });
+            let sys = Sys::new(&dir);
+            let c = crate::cpu::Cpu::detect(&sys);
+            let mut a = Applier::load(&sys, dir.join("orig.json"));
+            let mut run = |mode: Option<&str>, governor: Option<&str>| {
+                let t = crate::tune::CpuTune { pstate_mode: mode.map(Into::into), governor: governor.map(Into::into), ..Default::default() };
+                a.execute(&c.plan(&t));
+                std::fs::read_to_string(&gov).unwrap()
+            };
+            let got = [run(None, None), run(Some("guided"), None), run(Some("guided"), Some("performance")), run(Some("guided"), None), run(None, None)];
+            over.store(true, Ordering::Relaxed);
+            assert_eq!(got, ["powersave", "schedutil", "performance", "schedutil", "powersave"]);
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
