@@ -3173,6 +3173,18 @@ Item {
       compare(JSON.stringify(page.sent), "[[[40,20],[80,100]]]")
     }
 
+    // Straight above or under a point there is no room for another: the
+    // double click changed nothing, but went out as a change, which on a
+    // built-in makes a copy and opens it.
+    function test_99_a_double_click_that_adds_nothing_is_no_change() {
+      var page = createTemporaryObject(curveOnPage, stage)
+      var ed = page.editor
+      mouseDoubleClickSequence(ed, ed.xOf(60), ed.yOf(90))
+      compare(JSON.stringify(page.sent), "[]")
+      mouseDoubleClickSequence(ed, ed.xOf(70), ed.yOf(80))
+      compare(JSON.stringify(page.sent), "[[[40,20],[60,50],[70,80],[80,100]]]")
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

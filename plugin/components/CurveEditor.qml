@@ -450,10 +450,13 @@ Item {
     }
     onCanceled: { root.dragIndex = -1; root.draft = null }
     onDoubleClicked: function(mouse) {
-      if (mouse.button !== Qt.LeftButton || root.hit(mouse.x, mouse.y) >= 0 || root.shown.length >= 8) return
+      if (mouse.button !== Qt.LeftButton || root.hit(mouse.x, mouse.y) >= 0) return
       var t = root.tOf(mouse.x)
       if (t < Fans.T_MIN || t > Fans.T_MAX) return
-      root.draft = Fans.addPoint(root.shown, t, root.pOf(mouse.y))
+      var next = Fans.addPoint(root.shown, t, root.pOf(mouse.y))
+      // Eight are the most, and one is there at this temperature already.
+      if (next.length === root.shown.length) return
+      root.draft = next
       draftTimeout.restart()
       root.edited(root.draft)
     }
