@@ -1287,6 +1287,26 @@ Item {
       mon1.close()
     }
 
+    // A pass of 30 minutes or more has one note, which was cut short beside
+    // the figure ("per-core u…"); a second note always had its own line.
+    function test_55_the_results_say_their_notes_whole() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.time = 100000
+      s.profiles = [600, 6660].map(function(seconds) {
+        var run = { passed: true, errors: 0, seconds: seconds, time: 1000 }
+        return { name: seconds === 600 ? "custom" : "custom-2", risky: true, tune: { smu: { co_all: -10 } }, cpu_test: run, gpu_test: run }
+      })
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("test")
+      var notes = shownTexts(mon1.currentPage, mon1.strings.t("test.results.percore.untested"))
+      compare(notes.length, 2)
+      waitForStill(notes[1])
+      compare(notes.map(function(n) { return n.truncated }).join(), "false,false")
+      mon1.close()
+    }
+
     // The tooltip of `item` (hovered `x` px from its left edge) is still the
     // same one after `status`: a new one shows only after its delay again.
     function tipStays(page, item, x, status) {

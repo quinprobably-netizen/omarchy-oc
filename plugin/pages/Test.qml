@@ -365,7 +365,7 @@ Page {
     // would run past the cell.
     readonly property real fullWidth: (glyphText.visible ? glyphText.implicitWidth + cellRow.spacing : 0)
       + lengthText.implicitWidth + (notes.length ? cellRow.spacing + noteMetrics.advanceWidth : 0)
-    readonly property bool wrapNote: notes.length > 1 && fullWidth > width
+    readonly property bool wrapNote: notes.length > 0 && fullWidth > width
     readonly property string lineNote: wrapNote ? notes.slice(0, -1).join(" · ") : shown.note
     implicitWidth: cellRow.implicitWidth
     implicitHeight: cellColumn.implicitHeight
