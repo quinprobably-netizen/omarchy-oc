@@ -411,13 +411,14 @@ test("profileOptions marks never-kept risky profiles: `warn`", () => {
   assert.equal(A.displayName("custom"), "Custom", "the panel's own fork profile")
   assert.equal(A.displayName("Perf"), "Perf")
   assert.equal(A.displayName(""), "")
-  assert.equal(A.optionWarn(plain, "max"), true)
-  assert.equal(A.optionWarn(plain, "co-test"), false)
-  assert.equal(A.optionWarn(plain, "gone"), false)
-  assert.equal(A.optionWarn(null, "max"), false)
   assert.equal(A.neverKept({ risky: true }), true)
   assert.equal(A.neverKept({ risky: true, confirmed: true }), false)
   assert.equal(A.neverKept(null), false)
+  // Why the daemon skips a rule for one.
+  assert.deepEqual(["stock", "max", "co-test", "gone"].map(n => A.ruleHeld(st, n)), ["", "neverkept", "", ""])
+  const crashed = (n) => A.ruleHeld({ profiles: [{ name: "oc", risky: true, confirmed: true, crashes: n }] }, "oc")
+  assert.deepEqual([1, 2].map(crashed), ["", "crashed"])
+  assert.equal(A.ruleHeld(null, "max"), "")
   // The fallback picker only lists safe profiles: nothing to mark there.
   assert.ok(A.fallbackOptions(st, M.profileLabel).every(o => o.warn === false))
 })

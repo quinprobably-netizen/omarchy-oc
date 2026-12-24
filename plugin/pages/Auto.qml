@@ -865,10 +865,9 @@ Page {
         profile: modelData.profile
         profileLabel: Auto.optionLabel(page.profiles, modelData.profile)
         profiles: page.profiles
-        // A never-kept risky profile: the daemon skips the rule until the
-        // profile is kept once (daemon.rs apply, Origin::Rule).
-        warn: Auto.optionWarn(page.profiles, modelData.profile)
-        warnTooltip: page.strings.t("auto.rule.neverkept")
+        readonly property string held: Auto.ruleHeld(page.st, modelData.profile)
+        warn: held !== ""
+        warnTooltip: warn ? page.strings.t("auto.rule." + held) : ""
         removeTooltip: page.strings.t("auto.rule.remove")
         whenText: page.strings.t("safety.rule.when")
         useText: page.strings.t("safety.rule.runs")

@@ -245,6 +245,7 @@
     "other": "%1 GPU resets"
   },
   "auto.rule.neverkept": "Not kept: rules won't apply it until it is",
+  "auto.rule.crashed": "Crashed twice: rules skip it until it has run 30 min",
   "auto.add.neverkept": "○ not kept",
   "auto.add.filter": "Find",
   "auto.add.filter.placeholder": "type a program name",

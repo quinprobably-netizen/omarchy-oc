@@ -6,7 +6,7 @@
 //! * a crash while risky settings were unconfirmed or under test means the
 //!   next boot (or the daemon's restart on the same boot) starts at stock;
 //!   an unconfirmed overclock is never resumed; two crashes with a profile stop it from
-//!   applying at boot;
+//!   applying at boot or by a rule;
 //! * the watchdog falls back to a safe profile on overheating, machine
 //!   check errors or GPU hangs;
 //! * settings are re-applied after suspend (the SMU forgets them).
@@ -37,6 +37,9 @@ mod optimize_glue;
 
 pub static SIGNAL_STOP: AtomicBool = AtomicBool::new(false);
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Unclean shutdowns in a row with an overclock active after which it no
+/// longer comes on by itself.
+const CRASHES: u32 = 2;
 
 #[derive(Clone, Debug)]
 pub struct Paths {
@@ -554,11 +557,11 @@ impl Core {
                     let s = self.cfg.stability_mut(&profile, &t);
                     s.crashes += 1;
                     let crashes = s.crashes;
-                    if crashes >= 2 {
+                    if crashes >= CRASHES {
                         crashed = true;
                         self.cfg.boot_apply = false;
                         self.set_alert(format!(
-                            "\"{profile}\" was active during {crashes} unclean shutdowns in a row. Apply-at-boot is now off."
+                            "\"{profile}\" was active during {crashes} unclean shutdowns in a row. Apply-at-boot is now off, and no rule puts it on."
                         ));
                     }
                 }
@@ -719,6 +722,11 @@ impl Core {
                     _ => "automatically",
                 }
             ));
+        }
+        // Apply-at-boot was switched off for it; its rule would put it back
+        // on with its program after every hang.
+        if risky && origin == Origin::Rule && let Some(s) = self.cfg.stable(name, &t).filter(|s| s.crashes >= CRASHES) {
+            return Err(format!("\"{name}\" was active during {} unclean shutdowns in a row; it has to run 30 minutes by hand first", s.crashes));
         }
         // The safe profile to go back to is the last one that was not pending.
         let (previous, previous_base, previous_tune, previous_auto) = match &self.pending {

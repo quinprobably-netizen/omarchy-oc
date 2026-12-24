@@ -2337,6 +2337,35 @@ fn the_end_of_a_rule_does_not_bring_back_what_the_watchdog_left() {
     assert_eq!(c.active, "max");
 }
 
+// Switching apply-at-boot off does nothing for an overclock a rule puts on:
+// it came back with its program after every hang.
+#[test]
+fn an_overclock_that_keeps_crashing_is_no_longer_put_on_by_a_rule() {
+    let (f, mut c) = with_max_kept("rule-crash", "mine");
+    on_a_rule(&f, &mut c, "max");
+    for crashes in 1..=2 {
+        // The machine hangs: no shutdown().
+        drop(c);
+        f.reboot();
+        w(&f.root, "/proc/sys/kernel/random/boot_id", &format!("boot-{}", crashes + 1));
+        c = f.core();
+        assert_eq!(profile_status(&c, "max")["crashes"], json!(crashes));
+        next_rule_check(&mut c);
+        let on = if crashes == 1 { "max" } else { "stock" };
+        assert_eq!(c.active, on, "after {crashes}: {}", c.status(1)["message"]);
+    }
+    let m = c.status(1)["message"].as_str().unwrap().to_string();
+    assert!(m.contains("2 unclean shutdowns"), "{m}");
+    // By hand it goes on, and does not become what a rule goes back to.
+    apply(&mut c, "max");
+    assert_eq!(c.active, "max");
+    call(&mut c, json!({"cmd": "rule-set", "index": 0, "profile": "eco"})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "eco");
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
+}
+
 #[test]
 fn a_rule_that_ends_goes_to_stock_when_the_base_was_deleted() {
     let (f, mut c) = with_max_kept("rule-base-gone", "mine");

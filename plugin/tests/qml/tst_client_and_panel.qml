@@ -3063,6 +3063,22 @@ Item {
       mon1.close()
     }
 
+    // The daemon skips a rule for a profile that was active during two
+    // unclean shutdowns in a row; its row says so as for a never-kept one.
+    function test_93_a_rule_the_daemon_skips_is_marked() {
+      openRules([{ matcher: "steam-game", profile: "oc" }])
+      var s = forkStatus("custom", ["custom", "oc"])
+      s.rules = [{ matcher: "steam-game", profile: "oc" }]
+      var told = [{}, { risky: true }, { risky: true, confirmed: true, crashes: 1 }, { risky: true, confirmed: true, crashes: 2 }].map(function(p) {
+        Object.assign(s.profiles[2], p)
+        Oc.Client.socket.deliver(JSON.parse(JSON.stringify(s)))
+        var row = findItem(mon1.currentPage, function(i) { return i.warnTooltip !== undefined })
+        return row.warn ? row.warnTooltip : ""
+      })
+      compare(told, ["", "Not kept: rules won't apply it until it is", "", "Crashed twice: rules skip it until it has run 30 min"])
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

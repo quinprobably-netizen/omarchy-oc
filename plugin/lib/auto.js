@@ -354,11 +354,12 @@ function neverKept(p) {
   return !!p && p.risky === true && p.confirmed !== true
 }
 
-// Whether `value` is a never-kept profile in an option list (profileOptions).
-function optionWarn(options, value) {
-  var list = options && options.length !== undefined ? options : []
-  for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].value) === String(value)) return list[i].warn === true
-  return false
+// Why the daemon skips a rule for the profile (daemon.rs apply_profile), as
+// in the texts auto.rule.*: "neverkept", "crashed" (two unclean shutdowns in
+// a row with it active), else "".
+function ruleHeld(st, name) {
+  var p = profileNamed(st, name)
+  return neverKept(p) ? "neverkept" : p && p.risky === true && p.crashes >= 2 ? "crashed" : ""
 }
 
 // The label an option list gives `value` (a rule's pill shows the same
@@ -500,7 +501,7 @@ if (typeof module !== "undefined") {
     setsSmuLimits: setsSmuLimits, anySetsSmuLimits: anySetsSmuLimits,
     watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, bootProfile: bootProfile, bootRequests: bootRequests, bootHintStyled: bootHintStyled, profileNamed: profileNamed, displayName: displayName,
     profileOptions: profileOptions, optionLabel: optionLabel, fallbackOptions: fallbackOptions,
-    neverKept: neverKept, optionWarn: optionWarn,
+    neverKept: neverKept, ruleHeld: ruleHeld,
     PICK_LIMIT: PICK_LIMIT, isBuiltin: isBuiltin, filterMatchers: filterMatchers,
     fmtAgo: fmtAgo, tripCause: tripCause, lastTrip: lastTrip, healthCounts: healthCounts,
     errorsLine: errorsLine, revertHint: revertHint

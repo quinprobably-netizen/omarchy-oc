@@ -9,8 +9,8 @@ import "../lib/qathode"
 // The caller owns the values: bind `label`, `profile` and `profiles`, act
 // on `picked(name)` and `removed()`. `label` is daemon text (a process
 // name), so every sink is PlainText. `warn` marks a profile the rule cannot
-// apply yet (risky and never kept): a dim ring after the name (a mark, not
-// a fault) and, on hover, `warnTooltip`. The pill is the neutral outlined
+// apply yet (Auto.ruleHeld): a dim ring after the name (a mark, not a
+// fault) and, on hover, `warnTooltip`. The pill is the neutral outlined
 // button. `whenText` / `useText` are the sentence's words ("When", "runs,
 // use"); `pillX` is where the pill starts, so the pills of every rule form
 // one column.
@@ -128,8 +128,7 @@ Column {
           font.pixelSize: rule.fontSize
           font.weight: Font.Medium
         }
-        // Risky and never kept: the dim ring Chip draws (a mark, not a
-        // fill and not a fault).
+        // The dim ring Chip draws (a mark, not a fill and not a fault).
         Rectangle {
           visible: rule.warn
           anchors.verticalCenter: parent.verticalCenter
