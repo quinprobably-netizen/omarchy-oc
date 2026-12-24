@@ -2285,6 +2285,26 @@ fn a_refused_rule_does_not_keep_the_one_before_it_on() {
     assert_eq!(c.active, "eco");
 }
 
+// Rules wait while a test runs. The one for the profile under test took its
+// turn as soon as the watchdog had ended the test, and put it back on.
+#[test]
+fn a_rule_does_not_bring_back_what_the_watchdog_left() {
+    let (f, mut c) = with_max_kept("trip-then-rule", "max");
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+    program(&f, "blender");
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "auto", "enabled": true})).unwrap();
+    next_rule_check(&mut c);
+    c.health_note("mce: [Hardware Error]: Machine check events logged");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
+    // An apply by hand gives the rule its say again.
+    apply(&mut c, "max");
+    apply(&mut c, "mine");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "max");
+}
+
 #[test]
 fn a_rule_that_ends_goes_to_stock_when_the_base_was_deleted() {
     let (f, mut c) = with_max_kept("rule-base-gone", "mine");

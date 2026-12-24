@@ -892,10 +892,10 @@ impl Core {
     fn fallback(&mut self, reason: String, kind: &str, value: f64) {
         let fb = self.fallback_profile();
         self.set_pending(None);
-        if let Some(a) = self.auto_profile.clone() {
-            self.auto_blocked = Some(a);
-        }
         let prev = self.active.clone();
+        // One applied by hand counts too: its own rule would take the next
+        // turn otherwise.
+        self.auto_blocked = Some(self.auto_profile.clone().unwrap_or_else(|| prev.clone()));
         // Saved with the config by the apply below.
         self.cfg.watchdog.last_trip = Some(Trip { time: round1(now()), reason: kind.to_string(), value: round1(value), from: prev.clone(), to: fb.clone() });
         self.opt_watchdog(kind, &reason);
