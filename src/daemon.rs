@@ -173,6 +173,8 @@ pub struct Core {
     /// On the monotonic clock: time asleep is not time survived.
     risky_since: Option<f64>,
     boot_id: String,
+    /// The alert saying that the last save of the config failed.
+    unsaved: Option<String>,
     pub metrics_latest: Arc<Mutex<String>>,
     metrics_serving: bool,
     last_report: Value,
@@ -294,6 +296,7 @@ impl Core {
             last_gap: boot - mono,
             risky_since: None,
             boot_id,
+            unsaved: None,
             metrics_latest: Arc::new(Mutex::new(String::new())),
             metrics_serving: false,
             last_report: Value::Null,
@@ -413,10 +416,24 @@ impl Core {
         if self.risky(after) { self.set_dirty(name) } else { Ok(()) }
     }
 
-    fn save_cfg(&self) {
-        if let Err(e) = self.cfg.save(&self.paths.state("config.json")) {
-            eprintln!("omarchy-ocd: saving config: {e}");
+    fn save_cfg(&mut self) {
+        self.try_save();
+        if let Some(e) = self.unsaved.clone() {
+            eprintln!("omarchy-ocd: {e}");
+            if self.alert.is_none() {
+                self.set_alert(e);
+            }
         }
+    }
+
+    /// Also from `tick` while the last save failed (a full disk), so that
+    /// what changed is not lost at the next start.
+    fn try_save(&mut self) {
+        let failed = self.cfg.save(&self.paths.state("config.json")).err().map(|e| format!("The settings could not be saved: {e}"));
+        if failed.is_none() && self.alert == self.unsaved {
+            self.alert = None;
+        }
+        self.unsaved = failed;
     }
 
     // ---- events for socket subscribers -------------------------------------
@@ -672,7 +689,11 @@ impl Core {
             None => (self.active.clone(), self.cfg.base.clone(), self.running.clone(), self.auto_profile.clone()),
         };
         if risky {
-            let guarded = self.set_dirty(name);
+            let guarded = match &self.unsaved {
+                // Nor could a crash be counted then.
+                Some(e) if origin == Origin::Boot => Err(e.clone()),
+                _ => self.set_dirty(name),
+            };
             // Going back to one is safer than staying.
             if !matches!(origin, Origin::Revert | Origin::Optimize) {
                 guarded.map_err(|e| format!("\"{name}\" is not applied: {e}"))?;
@@ -904,6 +925,9 @@ impl Core {
             self.restart_confirm_window();
         }
         self.last_gap = gap;
+        if self.unsaved.is_some() {
+            self.try_save();
+        }
         // After the watchdog and the resume check, so neither is outrun.
         if self.pending.as_ref().is_some_and(|p| p.window == Window::Confirm && boot >= p.deadline) {
             let _ = self.confirm(true);

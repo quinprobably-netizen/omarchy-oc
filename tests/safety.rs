@@ -1829,6 +1829,34 @@ fn a_test_that_cannot_start_leaves_no_crash_marker() {
     apply(&mut c, "performance");
 }
 
+#[test]
+fn no_overclock_at_boot_while_its_crashes_cannot_be_counted() {
+    let f = Fake::new("no-count");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    drop(c);
+    f.reboot();
+    unwritable(&f, "config.json");
+    let c = f.core();
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"));
+}
+
+#[test]
+fn settings_that_could_not_be_saved_are_saved_as_soon_as_they_can_be() {
+    let f = Fake::new("unsaved");
+    let mut c = f.core();
+    let blocked = unwritable(&f, "config.json");
+    let saved = || omarchy_oc::config::Config::load(&f.paths().state_dir.join("config.json")).profile_exists("mine");
+    save(&mut c, "mine", json!({"cpu": {"governor": "performance"}}));
+    c.tick();
+    let alert = c.status(1)["alert"].clone();
+    assert!(alert.as_str().unwrap_or("").contains("could not be saved") && !saved(), "{alert}");
+    std::fs::remove_dir(blocked).unwrap();
+    c.tick();
+    assert!(saved());
+    assert_eq!(c.status(1)["alert"], Value::Null);
+}
+
 // ---- automation: what a rule puts on, and what comes after it ----------------
 
 /// A running program for the rules to match.
