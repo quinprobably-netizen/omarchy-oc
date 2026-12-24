@@ -761,7 +761,15 @@ fn save_edit(tmp: &Path, save: impl FnOnce(Value) -> Result<Value, String>) -> R
     Ok(())
 }
 
+/// `omarchy-oc csv | head`: end with the reader, as other commands do. Rust
+/// ignores SIGPIPE, and then the next print is a panic. (Writes to the
+/// daemon's socket raise no signal.)
+fn end_with_the_reader() {
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+}
+
 fn main() {
+    end_with_the_reader();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().cloned().unwrap_or_default();
     let rest = &args[args.len().min(1)..];
@@ -1063,6 +1071,26 @@ mod tests {
         };
         assert!(stopped("0.3").success());
         assert_eq!(stopped("30").signal(), Some(libc::SIGINT));
+    }
+
+    #[test]
+    fn a_reader_that_has_enough_ends_the_command() {
+        use std::os::unix::process::ExitStatusExt;
+        if std::env::var_os("OC_TEST_PRINTS").is_some() {
+            end_with_the_reader();
+            loop {
+                println!("a row");
+            }
+        }
+        // This test once more, as the command that prints.
+        let mut c = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::a_reader_that_has_enough_ends_the_command", "--nocapture"])
+            .env("OC_TEST_PRINTS", "1")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        assert!(BufReader::new(c.stdout.take().unwrap()).lines().any(|l| l.unwrap().contains("a row")));
+        assert_eq!(c.wait().unwrap().signal(), Some(libc::SIGPIPE));
     }
 
     #[test]
