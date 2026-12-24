@@ -38,6 +38,8 @@ fn risky_profile_needs_confirm_and_reverts() {
     // No SMU in the fake tree: reported, not silently ignored.
     assert!(res["report"]["errors"].to_string().contains("SMU"), "{res}");
     assert!(f.dir.join("state/dirty").exists(), "dirty marker guards the unconfirmed state");
+    c.tick();
+    assert_eq!(c.active, "max", "it has the whole window");
     assert_eq!(r(&f.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/hwmon/hwmon2/power2_max"), "190000000");
     // Revert goes back to the last confirmed profile and clears the marker.
     call(&mut c, json!({"cmd": "revert"})).unwrap();
@@ -430,6 +432,26 @@ fn smu_busy_is_retried_once() {
     fake.state().script.insert(cmd::FAST_LIMIT, [0xFF].into());
     smu::apply(&fake, &t, &SmuTune::default(), Some(&stock_limits()));
     assert_eq!(fake.count(cmd::FAST_LIMIT), 1);
+}
+
+/// RyzenAdj's command numbers and table offsets for this family.
+#[test]
+fn every_limit_has_its_own_command_and_its_own_stock_value() {
+    let table: Vec<u8> = (0..32).flat_map(|i| (20.0 + i as f32).to_le_bytes()).collect();
+    let stock = PmLimits::parse(0x4C0008, &table);
+    for (key, id, offset, scale) in [
+        ("smu.stapm_w", 0x14, 0x00, 1000), ("smu.fast_w", 0x15, 0x08, 1000), ("smu.slow_w", 0x16, 0x10, 1000), ("smu.tctl_c", 0x19, 0x40, 1),
+        ("smu.tdc_a", 0x1A, 0x20, 1000), ("smu.soc_tdc_a", 0x1B, 0x28, 1000), ("smu.edc_a", 0x1C, 0x30, 1000), ("smu.soc_edc_a", 0x1D, 0x38, 1000),
+    ] {
+        let mut t = omarchy_oc::tune::Tune::default();
+        t.set_key(key, "80").unwrap();
+        let fake = FakeSmu::default();
+        let on = smu::apply(&fake, &t.smu, &SmuTune::default(), Some(&stock));
+        let off = smu::apply(&fake, &SmuTune::default(), &on.applied, Some(&stock));
+        let sent = fake.state().sent.clone();
+        assert_eq!(sent, [(id, 80 * scale), (id, (20 + offset / 4) * scale)], "{key}");
+        assert_eq!((on.applied, off.applied), (t.smu, SmuTune::default()), "{key}");
+    }
 }
 
 #[test]
@@ -2071,6 +2093,21 @@ fn a_clock_set_back_does_not_hold_up_the_rules() {
     omarchy_oc::util::set_clock(-3600.0);
     program_ends(&f, &mut c);
     assert_eq!(c.active, "mine", "the overclock ends with its program");
+}
+
+#[test]
+fn nothing_goes_on_by_itself_once_that_is_switched_off() {
+    let (f, mut c) = with_max_kept("off", "max");
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "auto", "enabled": false})).unwrap();
+    call(&mut c, json!({"cmd": "boot", "enabled": false})).unwrap();
+    c.shutdown();
+    f.reboot();
+    let mut c = f.core();
+    assert_eq!(c.active, "stock", "not at boot");
+    program(&f, "blender");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "stock", "not for its program");
 }
 
 fn next_rule_check(c: &mut Core) {

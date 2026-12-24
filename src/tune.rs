@@ -547,6 +547,23 @@ mod tests {
     }
 
     #[test]
+    fn every_number_is_held_to_its_bounds() {
+        let (cpu, gpu, watts, amps, co) = ((200, 7000), (100, 4000), (10, 200), (10, 250), (-50, 30));
+        for (key, (lo, hi)) in [
+            ("cpu.min_mhz", cpu), ("cpu.max_mhz", cpu), ("cpu.max_mhz_dense", cpu),
+            ("smu.stapm_w", watts), ("smu.fast_w", watts), ("smu.slow_w", watts), ("smu.tctl_c", (60, 100)),
+            ("smu.tdc_a", amps), ("smu.edc_a", amps), ("smu.soc_tdc_a", amps), ("smu.soc_edc_a", amps),
+            ("smu.co_all", co), ("smu.co_cores.63", co),
+            ("gpu.min_mhz", gpu), ("gpu.max_mhz", gpu), ("gpu.power_w", (30, 300)), ("gpu.power_window_ms", (1, 1_000_000)),
+        ] {
+            let ok = |v: i64| Tune::default().set_key(key, &v.to_string()).is_ok();
+            assert!(ok(lo) && ok(hi), "{key} takes {lo} to {hi}");
+            assert!(!ok(lo - 1) && !ok(hi + 1), "{key} takes nothing outside {lo} to {hi}");
+        }
+        assert!(Tune::default().set_key("smu.co_cores.64", "-5").is_err(), "no such core");
+    }
+
+    #[test]
     fn key_risk_matches_tune_risk() {
         use serde_json::json;
         // Each risky key, set on an empty tune, must make Tune::risky true,
@@ -557,8 +574,12 @@ mod tests {
             ("smu.co_cores.2", json!(-5)),
             ("smu.stapm_w", json!(90)),
             ("smu.fast_w", json!("95")),
+            ("smu.slow_w", json!(95)),
             ("smu.tctl_c", json!(85)),
+            ("smu.tdc_a", json!(60)),
             ("smu.edc_a", json!(120)),
+            ("smu.soc_tdc_a", json!(15)),
+            ("smu.soc_edc_a", json!(20)),
             ("gpu.power_w", json!(151.0)),
             ("gpu.power_w", json!("200")),
         ] {
