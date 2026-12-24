@@ -358,6 +358,12 @@ impl Core {
         }
     }
 
+    /// Tests: as if the active profile had been on for `secs` longer.
+    #[doc(hidden)]
+    pub fn run_for(&mut self, secs: f64) {
+        self.risky_since = self.risky_since.map(|t| t - secs);
+    }
+
     fn stock_gpu_w(&self) -> Option<f64> {
         self.gpu.as_ref().and_then(|g| g.stock_power_w(&self.applier.originals))
     }
@@ -1021,6 +1027,8 @@ impl Core {
                     let s = self.cfg.stability_mut(&self.active.clone(), &tn);
                     if s.crashes > 0 {
                         s.crashes = 0;
+                        // A rule that was refused for them may again.
+                        self.auto_blocked.take_if(|p| *p == self.active);
                         self.save_cfg();
                     }
                 }

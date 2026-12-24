@@ -2401,6 +2401,21 @@ fn an_overclock_that_keeps_crashing_is_no_longer_put_on_by_a_rule() {
     assert_eq!(c.active, "eco");
     program_ends(&f, &mut c);
     assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
+    // 30 minutes of it, and the rule may again, as the refusal says: also
+    // when it had its turn meanwhile.
+    apply(&mut c, "max");
+    let rule = |c: &mut Core, profile: &str| {
+        call(c, json!({"cmd": "rule-set", "index": 0, "profile": profile})).unwrap();
+        next_rule_check(c);
+    };
+    program(&f, "blender");
+    rule(&mut c, "max");
+    c.run_for(1801.0);
+    c.tick();
+    assert_eq!(profile_status(&c, "max")["crashes"], json!(0));
+    rule(&mut c, "eco");
+    rule(&mut c, "max");
+    assert_eq!(c.active, "max", "{}", c.status(1)["message"]);
 }
 
 #[test]
