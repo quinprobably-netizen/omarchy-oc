@@ -65,6 +65,12 @@ impl Fans {
         if v["ok"] == json!(true) { Ok(v["result"].clone()) } else { Err(format!("omarchy-fand: {}", v["error"].as_str().unwrap_or("failed"))) }
     }
 
+    /// Whether the fans were handed to the BIOS. Asked for: the status file
+    /// can be a second old.
+    pub fn with_bios(&self) -> bool {
+        self.call(&json!({"cmd": "status"})).is_ok_and(|st| st["mode"] == "auto")
+    }
+
     pub fn set_profile(&self, name: &str) -> Result<(), String> {
         self.call(&json!({"cmd": "profile", "name": name})).map(|_| ())
     }

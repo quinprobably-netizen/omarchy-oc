@@ -974,11 +974,13 @@ fn history_carries_tier_clocks_on_a_hybrid_cpu() {
 // ---- fans join the profile system ------------------------------------------
 
 /// A stand-in for omarchy-fand's control socket under the fake root: the
-/// profile / curve (fork on first edit) / curve-remove / tuning commands,
-/// with the state the test reads back.
+/// status / mode / profile / curve (fork on first edit) / curve-remove /
+/// tuning commands, with the state the test reads back.
 #[derive(Default)]
 struct FakeFand {
     profile: String,
+    /// "curve", or "auto" when the BIOS runs the fans.
+    mode: String,
     custom: serde_json::Map<String, Value>,
     tuning: Value,
     log: Vec<Value>,
@@ -990,9 +992,9 @@ fn fake_fand(root: &std::path::Path) -> std::sync::Arc<std::sync::Mutex<FakeFand
     unsafe { std::env::set_var("OMARCHY_FANS_RUN", "/fans") };
     let dir = root.join("fans");
     std::fs::create_dir_all(&dir).unwrap();
-    let status = move |dir: &std::path::Path| std::fs::write(dir.join("status.json"), r#"{"profile":"balanced","mode":"curve","fans":[]}"#);
-    status(&dir).unwrap();
-    let state = std::sync::Arc::new(std::sync::Mutex::new(FakeFand { profile: "balanced".into(), ..Default::default() }));
+    let status = |f: &FakeFand| json!({"profile": f.profile, "mode": f.mode, "fans": []});
+    let state = std::sync::Arc::new(std::sync::Mutex::new(FakeFand { profile: "balanced".into(), mode: "curve".into(), ..Default::default() }));
+    std::fs::write(dir.join("status.json"), status(&state.lock().unwrap()).to_string()).unwrap();
     let preset = json!({"cpu": {"cpu": [[30, 20], [80, 100]]}, "case": {"cpu": [[30, 20], [80, 100]], "gpu": [[40, 20], [85, 100]]}, "gpu": {"gpu": [[50, 0], [90, 100]]}});
     let sock = std::os::unix::net::UnixListener::bind(dir.join("control.sock")).unwrap();
     let st = state.clone();
@@ -1006,8 +1008,14 @@ fn fake_fand(root: &std::path::Path) -> std::sync::Arc<std::sync::Mutex<FakeFand
             f.log.push(req.clone());
             let (role, sensor) = (req["role"].as_str().unwrap_or("").to_string(), req["sensor"].as_str().unwrap_or("").to_string());
             let result = match req["cmd"].as_str().unwrap() {
+                "status" => status(&f),
+                "mode" => {
+                    f.mode = req["mode"].as_str().unwrap().into();
+                    json!({"mode": f.mode})
+                }
                 "profile" => {
                     f.profile = req["name"].as_str().unwrap().into();
+                    f.mode = "curve".into();
                     json!({"profile": f.profile})
                 }
                 "curve" => {
@@ -1016,6 +1024,7 @@ fn fake_fand(root: &std::path::Path) -> std::sync::Arc<std::sync::Mutex<FakeFand
                     }
                     f.custom.entry(role).or_insert(json!({}))[&sensor] = req["points"].clone();
                     f.profile = "custom".into();
+                    f.mode = "curve".into();
                     json!({"profile": "custom", "curves": f.custom})
                 }
                 "curve-remove" => {
@@ -1031,7 +1040,7 @@ fn fake_fand(root: &std::path::Path) -> std::sync::Arc<std::sync::Mutex<FakeFand
                 other => panic!("unexpected fand command {other}"),
             };
             // Written every second there: never old while it runs.
-            let _ = status(&dir);
+            let _ = std::fs::write(dir.join("status.json"), status(&f).to_string());
             let _ = w.write_all(format!("{}\n", json!({"ok": true, "result": result})).as_bytes());
         }
     });
@@ -1153,6 +1162,41 @@ fn a_boot_profile_gets_its_fans_when_omarchy_fand_comes_up_later() {
     fand.lock().unwrap().profile = "full".into();
     c.tick();
     assert_eq!(fand.lock().unwrap().profile, "full");
+}
+
+#[test]
+fn fans_handed_to_the_bios_stay_there() {
+    let f = Fake::new("bios-fans");
+    let fand = fake_fand(&f.root);
+    let mut c = f.core();
+    let mode = || fand.lock().unwrap().mode.clone();
+    let hand_over = |c: &mut Core| {
+        call(c, json!({"cmd": "fans", "req": {"cmd": "mode", "mode": "auto"}})).unwrap();
+    };
+    call(&mut c, json!({"cmd": "apply", "profile": "performance"})).unwrap();
+    hand_over(&mut c);
+
+    // What is not about the fans leaves them: an edit (here it forks the
+    // built-in), a resume, a restart of the daemon.
+    call(&mut c, json!({"cmd": "edit", "profile": "performance", "changes": {"cpu.max_mhz": 4000}})).unwrap();
+    assert_eq!((c.active.as_str(), mode().as_str()), ("custom", "auto"));
+    call(&mut c, json!({"cmd": "set", "profile": "custom", "key": "cpu.max_mhz", "value": "4200"})).unwrap();
+    assert_eq!(mode(), "auto");
+    c.sleep_for(3600.0);
+    c.tick();
+    assert!(c.message.starts_with("Re-applied"), "{}", c.message);
+    assert_eq!(mode(), "auto");
+    drop(c);
+    let mut c = f.core();
+    assert_eq!((c.active.as_str(), mode().as_str()), ("custom", "auto"));
+
+    // A curve picked, also the one the profile has, and a profile applied
+    // by hand take them back.
+    call(&mut c, json!({"cmd": "edit", "profile": "custom", "changes": {"fans.profile": "performance"}})).unwrap();
+    assert_eq!(mode(), "curve");
+    hand_over(&mut c);
+    call(&mut c, json!({"cmd": "apply", "profile": "custom"})).unwrap();
+    assert_eq!(mode(), "curve");
 }
 
 #[test]

@@ -60,6 +60,8 @@ impl Paths {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Origin {
     User,
+    /// An edit of the active profile that is not about the fans.
+    Edit,
     Boot,
     Rule,
     Watchdog,
@@ -132,9 +134,9 @@ pub struct Core {
     pub mem: Mem,
     pub platform: Platform,
     pub fans: Fans,
-    /// The fan part of the last apply, while omarchy-fand is not up: at boot
-    /// the two start side by side.
-    fans_due: Option<FanTune>,
+    /// What `apply_fans` still has to put on, while omarchy-fand is not up:
+    /// at boot the two start side by side.
+    fans_due: Option<(FanTune, bool)>,
     applier: Applier,
     smu: Option<Box<dyn SmuIo>>,
     smu_family: Option<String>,
@@ -655,22 +657,27 @@ impl Core {
             }
             None => {}
         }
-        self.fans_due = None;
-        if t.fans.profile.is_some() {
-            self.fans.sample();
-            if self.fans.available() {
-                // The preset, or the profile's own curves (fans::Fans::apply).
-                match self.fans.apply(&t.fans) {
-                    Ok(Some(c)) => r.changed.push(c),
-                    Ok(None) => {}
-                    Err(e) => r.errors.push(e),
-                }
-            } else {
-                self.fans_due = Some(t.fans.clone());
-                r.notes.push("omarchy-fand is not running; the fan profile waits for it".into());
+        r
+    }
+
+    /// The fan part of a profile: its preset, or its own curves
+    /// (`Fans::apply`). With `same` nothing about it changed, and fans
+    /// handed to the BIOS since it went on stay there.
+    fn apply_fans(&mut self, ft: &FanTune, same: bool, r: &mut Report) {
+        let same = self.fans_due.take().is_none_or(|(_, same)| same) && same;
+        if ft.profile.is_none() {
+            return;
+        }
+        self.fans.sample();
+        if !self.fans.available() {
+            self.fans_due = Some((ft.clone(), same));
+            r.notes.push("omarchy-fand is not running; the fan profile waits for it".into());
+        } else if !(same && self.fans.with_bios()) {
+            match self.fans.apply(ft) {
+                Ok(c) => r.changed.extend(c),
+                Err(e) => r.errors.push(e),
             }
         }
-        r
     }
 
     fn write_smu_applied(&self, on: &SmuTune) {
@@ -713,11 +720,12 @@ impl Core {
                 guarded.map_err(|e| format!("\"{name}\" is not applied: {e}"))?;
             }
         }
-        if origin == Origin::User {
+        let by_hand = matches!(origin, Origin::User | Origin::Edit);
+        if by_hand {
             // Before the apply, which may raise an alert of its own.
             self.alert = None;
         }
-        let unkept = risky && !confirmed && origin == Origin::User;
+        let unkept = risky && !confirmed && by_hand;
         // What a Revert could not undo, judged before the apply changes
         // `needs_reboot`. A limit the previous settings set is sent again, a
         // real revert; unless this apply changes nothing about them.
@@ -736,6 +744,12 @@ impl Core {
             if back { Window::Keep } else { Window::Confirm }
         });
         let mut r = self.apply_tune(&t);
+        let same_fans = match origin {
+            Origin::Resume => true,
+            Origin::Edit | Origin::Rule | Origin::Revert | Origin::Optimize => t.fans == self.running.fans,
+            Origin::User | Origin::Boot | Origin::Watchdog => false,
+        };
+        self.apply_fans(&t.fans, same_fans, &mut r);
         // Surviving says nothing about a limit that never went on.
         let window = window.filter(|w| *w == Window::Keep || self.went_on(&stays));
         // No Revert: what it set stays on until a reboot, and says so now.
@@ -750,7 +764,7 @@ impl Core {
         self.hot_secs = 0;
         let (mono, boot) = crate::util::clocks();
         self.risky_since = risky.then_some(mono);
-        if origin == Origin::User {
+        if by_hand {
             // Deliberate: a profile applied by hand is the one the user
             // wants, so it also becomes the boot profile and what the rules
             // fall back to. The `base` request sets it without applying.
@@ -913,10 +927,12 @@ impl Core {
         if !self.manage {
             return;
         }
-        if let Some(due) = self.fans_due.take_if(|_| self.fans.available())
-            && let Err(e) = self.fans.apply(&due)
-        {
-            eprintln!("omarchy-ocd: {e}");
+        if self.fans.available() && let Some((due, same)) = self.fans_due.take() {
+            let mut r = Report::default();
+            self.apply_fans(&due, same, &mut r);
+            for e in r.errors {
+                eprintln!("omarchy-ocd: {e}");
+            }
         }
         self.poll_test();
         self.reap_cli_test();
@@ -936,7 +952,8 @@ impl Core {
             self.last_gap = gap;
             self.smu_applied = SmuTune::default();
             if let Some(tn) = self.cfg.profile(&self.active.clone()) {
-                let r = self.apply_tune(&tn);
+                let mut r = self.apply_tune(&tn);
+                self.apply_fans(&tn.fans, true, &mut r);
                 self.message = format!("Re-applied \"{}\" after resume{}", self.active, if r.errors.is_empty() { "" } else { " (with errors)" });
             }
             self.restart_confirm_window();
@@ -1503,7 +1520,7 @@ impl Core {
                 }
                 self.cfg.profiles.insert(p.clone(), t);
                 self.save_cfg();
-                self.reapply_if_active(&p)
+                self.reapply_if_active(&p, edit_origin([&key]))
             }
             "edit" => {
                 // The panel's live edit: a batch of dotted keys. Safe changes
@@ -1536,7 +1553,7 @@ impl Core {
                 self.cfg.profiles.insert(target.clone(), t);
                 self.save_cfg();
                 if applies {
-                    self.apply_profile(&target, Origin::User)
+                    self.apply_profile(&target, edit_origin(changes.keys()))
                 } else {
                     Ok(json!({
                         "profile": target, "pending": false, "applied": false,
@@ -1559,7 +1576,7 @@ impl Core {
                 }
                 self.cfg.profiles.insert(p.clone(), t);
                 self.save_cfg();
-                self.reapply_if_active(&p)
+                self.reapply_if_active(&p, Origin::Edit)
             }
             "copy" => {
                 let from = name_arg("from")?;
@@ -1848,14 +1865,19 @@ impl Core {
         (2..).map(|n| format!("custom-{n}")).find(|n| !self.cfg.profile_exists(n)).expect("a free name")
     }
 
-    fn reapply_if_active(&mut self, p: &str) -> Result<Value, String> {
+    fn reapply_if_active(&mut self, p: &str, origin: Origin) -> Result<Value, String> {
         if self.active == p {
             self.no_test_running()?;
-            self.apply_profile(p, Origin::User)
+            self.apply_profile(p, origin)
         } else {
             Ok(json!({"profile": p, "applied": false}))
         }
     }
+}
+
+/// What an edit of `keys` applies as.
+fn edit_origin<'a>(keys: impl IntoIterator<Item = &'a String>) -> Origin {
+    if keys.into_iter().any(|k| k.starts_with("fans.")) { Origin::User } else { Origin::Edit }
 }
 
 /// Ticks of per-thread clocks kept for one CPU test (2 h at 1 Hz).
