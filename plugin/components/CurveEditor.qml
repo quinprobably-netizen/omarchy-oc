@@ -65,6 +65,8 @@ Item {
   property string curveKey: ""
   onCurveKeyChanged: { dragIndex = -1; draft = null }
   property int dragIndex: -1
+  // The draft a drag began on: a change the daemon has not echoed yet.
+  property var dragFrom: null
   property int hoverIndex: -1
   readonly property var shown: draft || points || []
   // The pointer over the plot between handles: a faint hairline there and
@@ -424,6 +426,7 @@ Item {
       if (idx >= 0) {
         root.dragIndex = idx
         root.probeTemp = NaN
+        root.dragFrom = root.draft
         root.draft = Fans.clonePoints(root.shown)
       }
     }
@@ -439,14 +442,11 @@ Item {
     }
     onReleased: function(mouse) {
       if (root.dragIndex < 0) return
-      var changed = JSON.stringify(root.draft) !== JSON.stringify(root.points)
+      var changed = JSON.stringify(root.draft) !== JSON.stringify(root.dragFrom || root.points)
       root.dragIndex = -1
-      if (changed) {
-        draftTimeout.restart()
-        root.edited(root.draft)
-      } else {
-        root.draft = null
-      }
+      draftTimeout.restart()
+      if (changed) root.edited(root.draft)
+      else root.draft = JSON.stringify(root.dragFrom) === JSON.stringify(root.points) ? null : root.dragFrom
     }
     onCanceled: { root.dragIndex = -1; root.draft = null }
     onDoubleClicked: function(mouse) {

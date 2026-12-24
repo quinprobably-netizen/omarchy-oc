@@ -3199,6 +3199,23 @@ Item {
       verify(!readout.visible, "outside")
     }
 
+    // Dragged back before the daemon has answered: the way back was no
+    // change against the curve it still showed, and was not sent.
+    function test_101_a_point_dragged_back_at_once_goes_back() {
+      var page = createTemporaryObject(curveOnPage, stage)
+      var ed = page.editor
+      dragPoint(ed, ed.xOf(60), ed.yOf(50), ed.xOf(60), ed.yOf(80))
+      dragPoint(ed, ed.xOf(60), ed.yOf(80), ed.xOf(60), ed.yOf(50))
+      var both = "[[[40,20],[60,80],[80,100]],[[40,20],[60,50],[80,100]]]"
+      compare(JSON.stringify(page.sent), both)
+      ed.points = [[40, 20], [60, 80], [80, 100]]
+      mouseClick(ed, ed.xOf(60), ed.yOf(50))
+      compare(ed.shown[1][1], 50, "until the second one is there too")
+      ed.points = page.sent[1]
+      compare(ed.draft, null)
+      compare(JSON.stringify(page.sent), both, "a click is no change")
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
