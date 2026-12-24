@@ -67,7 +67,7 @@ Rectangle {
       spacing: Commons.Style.space(8)
 
       Rectangle {
-        width: parent.width - copyButton.width - parent.spacing
+        width: parent.width - copyRoom.width - parent.spacing
         height: Math.max(commandText.implicitHeight + Commons.Style.space(6), copyButton.height)
         anchors.verticalCenter: parent.verticalCenter
         color: Qt.rgba(card.fg.r, card.fg.g, card.fg.b, 0.06)
@@ -88,23 +88,29 @@ Rectangle {
         }
       }
 
-      // Wide enough for either word, so "Copied" never moves anything.
-      TuneButton {
-        id: widest
-        visible: false
-        primary: false
-        text: card.root.strings.t("offline.copied").length > card.root.strings.t("offline.copy").length
-          ? card.root.strings.t("offline.copied") : card.root.strings.t("offline.copy")
-      }
-      TuneButton {
-        id: copyButton
-        width: Math.max(implicitWidth, widest.implicitWidth)
+      // Room for either word, so "Copied" never moves anything.
+      Item {
+        id: copyRoom
+        width: Math.max(copyButton.width, widest.width)
+        height: copyButton.height
         anchors.verticalCenter: parent.verticalCenter
-        primary: false
-        hasCursor: card.copyCursor
-        text: card.copied ? card.root.strings.t("offline.copied") : card.root.strings.t("offline.copy")
-        tooltipText: card.root.strings.t("offline.copy.tip")
-        onClicked: card.copy()
+
+        TuneButton {
+          id: widest
+          visible: false
+          primary: false
+          text: card.root.strings.t("offline.copied").length > card.root.strings.t("offline.copy").length
+            ? card.root.strings.t("offline.copied") : card.root.strings.t("offline.copy")
+        }
+        TuneButton {
+          id: copyButton
+          anchors.right: parent.right
+          primary: false
+          hasCursor: card.copyCursor
+          text: card.copied ? card.root.strings.t("offline.copied") : card.root.strings.t("offline.copy")
+          tooltipText: card.root.strings.t("offline.copy.tip")
+          onClicked: card.copy()
+        }
       }
     }
 

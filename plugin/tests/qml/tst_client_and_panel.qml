@@ -1345,15 +1345,19 @@ Item {
       var card = findItem(mon1.currentPage, function(i) { return i.visible && i.copied !== undefined })
       var button = shownTexts(card, mon1.strings.t("offline.copy"))[0]
       var command = shownTexts(card, card.command)[0]
-      var widths = function() { return button.width + " + " + command.width }
+      var row = command.parent.parent
+      var face = findItem(button, function(i) { return i.actionEnabled !== undefined })
+      // The room beside the command, and how far the button is from the edge.
+      var layout = function() { return [row.width - command.width, row.width - face.mapToItem(row, face.width, 0).x].map(Math.round).join() }
       waitForStill(button)
-      var before = widths()
+      var before = layout()
+      compare(before.split(",")[1], "0", "at the card's edge")
       Quickshell.detached = []
       card.keyActivate()
       compare(Quickshell.detached.length, 1, "copied by the stand-in")
       compare(button.text, mon1.strings.t("offline.copied"))
       waitForStill(button)
-      compare(widths(), before)
+      compare(layout(), before)
       mon1.close()
     }
 
