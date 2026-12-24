@@ -34,11 +34,20 @@ QtObject {
   // the next status does. An edit in that second goes there too: sent to
   // the profile before, it would be lost there, or make a copy of it that
   // takes over.
-  readonly property string target: switched && switched.from === active ? switched.to : active
+  readonly property string target: runsNow(active)
   property var switched: null
-  // The profile asked for last, until the daemon has answered.
+  function runsNow(name) { return switched && switched.from === name ? switched.to : name }
+  // The profile asked for last, until the daemon has answered (`opens`,
+  // `opened`).
   property string opening: ""
+  // How many were opened, here or elsewhere: what a page has read of the
+  // running one before that is not about the one that runs now.
   property int openings: 0
+  function opens(name) {
+    opening = name
+    return ++openings
+  }
+  function opened(nth) { if (nth === openings) opening = "" }
   readonly property var stockGpuW: status && status.gpu ? status.gpu.stock_power_w : null
 
   // ---- shared edit plumbing (safe keys live, risky keys staged) ------------
@@ -73,7 +82,10 @@ QtObject {
         if (Model.profileGone(client.staged.profile, client.status, msg)) client.discardStaged()
         // A rule or the watchdog opened another profile: what was changed
         // before that goes into the one it was changed on.
-        if (Model.activeProfile(msg) !== client.target) client.flushLive()
+        if (Model.activeProfile(msg) !== client.target) {
+          client.flushLive()
+          if (client.opening === "") client.openings++
+        }
         client.status = msg
         client.switched = null
         client.appliedChanges = {}
@@ -213,8 +225,11 @@ QtObject {
     if (t.send !== null) sendLive(t.send)
   }
 
-  // The changes made so far, ahead of what comes next.
+  // The changes made so far, ahead of what comes next. A page sends those
+  // that still wait there (`flushing`).
+  signal flushing()
   function liveFirst() {
+    flushing()
     var made = liveChanges
     if (switchesOut === 0 || Object.keys(made).length === 0) return flushLive()
     liveChanges = {}
@@ -276,12 +291,15 @@ QtObject {
     var submitted = staged.changes
     var keys = Object.keys(submitted)
     liveFirst()
+    // Staged on another profile than the running one: this opens that one.
+    var nth = staged.profile !== target ? opens(staged.profile) : -1
     inTurn(function() {
       // Changed again or discarded while it waited: that takes it back.
-      if (keys.some(function(k) { return client.staged.changes[k] !== submitted[k] })) return
+      if (keys.some(function(k) { return client.staged.changes[k] !== submitted[k] })) return client.opened(nth)
       // To the profile the edits were staged on (a fork's, after one).
       var req = Model.applyRequest({ profile: client.staged.profile, changes: submitted }, client.target)
       client.request("edit", req, function(ok, r) {
+        client.opened(nth)
         client.requestDone(ok, r)
         if (!ok) return
         var failed = Model.rowErrors(r ? r.report : null)
@@ -305,7 +323,7 @@ QtObject {
       if (!ok) client.answeredWindow = null
       client.requestDone(ok, r)
     }
-    if (cmd === "revert") switchTo(cmd, null, done)
+    if (cmd === "revert") switchTo(cmd, null, String(open && open.previous || target), done)
     else request(cmd, null, done)
   }
   function keep() { endWindow("confirm") }
@@ -313,22 +331,18 @@ QtObject {
   function clearAlert() { request("clear-alert", null, requestDone) }
 
   function applyProfile(name) {
-    if (!name) return
-    opening = String(name)
-    var nth = ++openings
-    switchTo("apply", { profile: opening }, function(ok, r) {
-      if (nth === client.openings) client.opening = ""
-      client.requestDone(ok, r)
-    })
+    if (name) switchTo("apply", { profile: String(name) }, String(name), requestDone)
   }
 
-  // Opens a profile, or goes back to one. What is staged from here on is
-  // meant for that one; what was staged before stays with its own.
-  function switchTo(cmd, args, cb) {
+  // Opens the profile `name`, or goes back to it. What is staged from here
+  // on is meant for that one; what was staged before stays with its own.
+  function switchTo(cmd, args, name, cb) {
     var before = staged.changes
     liveFirst()
+    var nth = opens(name)
     inTurn(function() {
       client.request(cmd, args, function(ok, r) {
+        client.opened(nth)
         var now = client.staged.changes, keys = Object.keys(now)
         if (ok && r && r.profile && keys.length > 0 && !keys.some(function(k) { return k in before })) client.staged = { profile: String(r.profile), changes: now }
         cb(ok, r)

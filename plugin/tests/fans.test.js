@@ -668,7 +668,7 @@ test("smoothing summary and edits: one row, saved like a curve edit", () => {
   assert.equal(F.tuningEdit(status.curves, null, false), null)
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
   assert.match(page, /Section \{\s*id: smoothSection/, "one collapsed Section line")
-  assert.match(page, /sendEdit\(function\(\) \{[\s\S]{0,120}Fans\.tuningEdit\(/, "through the live-edit queue a curve drag uses")
+  assert.match(page, /var edit = Fans\.tuningEdit\([^\n]*\n\s*if \(edit\) ask\(\{ edit: edit \}/, "through the live-edit queue a curve drag uses")
   const en = require("../i18n/en.json")
   assert.equal(en["fans.smooth"], "Smoothing")
   for (const k of ["fans.smooth", "fans.smooth.up", "fans.smooth.down", "fans.smooth.hold"]) assert.ok(!/ramp|hysteresis/i.test(en[k]), k + ": plain words on screen")

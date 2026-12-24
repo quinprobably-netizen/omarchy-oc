@@ -1197,8 +1197,8 @@ Item {
       tryVerify(function() { return asked("fans").length > 0 }, 2000, "the page asks omarchy-fand")
       Oc.Client.socket.deliver({ id: asked("fans")[0].id, ok: true, result: fandStatus() })
       Oc.Client.applyProfile("mine")
-      mon1.currentPage.sendEdit(function() { return { "fans.profile": "cool" } })
-      mon1.currentPage.sendEdit(function() { return { "fans.profile": "silent" } })
+      mon1.currentPage.chooseCurve("cool")
+      mon1.currentPage.chooseCurve("silent")
       compare(asked("edit").length, 0)
       editReply(asked("apply")[0], "mine")
       compare(asked("edit").length, 1)
@@ -1276,6 +1276,107 @@ Item {
       compare(page.curveState.kind, "own")
       page.stepRate("ramp_up", 1)
       compare(page.curveState.kind, "own", "its smoothing is changed")
+      mon1.close()
+    }
+
+    // The daemon and omarchy-fand for the Fans page: `own` holds the
+    // profiles' fan parts, `run` is what the fans follow.
+    function fanWorld(own, active) {
+      var preset = function(low) {
+        return { curves: { cpu: { cpu: [[40, low], [80, 100]] }, gpu: { gpu: [[50, low], [90, 100]] } }, tuning: { ramp_up: 20 + low, ramp_down: 1 + low / 10, hysteresis: 3 } }
+      }
+      var presets = { silent: preset(10), balanced: preset(20) }
+      var w = { own: own, active: active, run: null }
+      w.follow = function() {
+        var f = w.own[w.active]
+        w.run = Object.assign({ profile: f.profile }, f.profile === "custom" ? { curves: f.curves, tuning: f.tuning } : presets[f.profile])
+      }
+      w.tell = function() {
+        var s = forkStatus(w.active, Object.keys(w.own))
+        s.profiles.forEach(function(p) { if (w.own[p.name]) p.tune = { fans: Object.assign({}, w.own[p.name]) } })
+        Oc.Client.socket.deliver(s)
+      }
+      // Answers what was asked, and what that brings.
+      w.answer = function() {
+        for (var m = sentMessages(); m.length > 0; m = sentMessages()) {
+          Oc.Client.socket.clearWritten()
+          m.forEach(function(q) {
+            var r = {}
+            if (q.cmd === "fans" && q.req.cmd === "status") {
+              r = Object.assign(fandStatus(), { profiles: ["silent", "balanced", "custom"].map(function(id) { return { id: id, label: id } }) }, JSON.parse(JSON.stringify(w.run)))
+            } else if (q.cmd === "edit") {
+              for (var k in q.changes) w.own[q.profile][k.split(".")[1]] = q.changes[k]
+              if (q.apply) w.active = q.profile
+              r = { profile: q.profile, applied: q.profile === w.active }
+            } else if (q.cmd === "apply") r = { profile: w.active = q.profile }
+            w.follow()
+            Oc.Client.socket.deliver({ id: q.id, ok: true, result: r })
+          })
+        }
+      }
+      w.follow()
+      resetOffline()
+      Oc.Client.connect()
+      w.tell()
+      mon1.ipc.page("fans")
+      tryVerify(function() { return sentMessages().some(function(m) { return m.cmd === "fans" }) }, 2000, "the page asks omarchy-fand")
+      w.answer()
+      return w
+    }
+
+    function ownFans(low) {
+      return { profile: "custom", curves: { cpu: { cpu: [[40, low], [80, 90]] }, gpu: { gpu: [[50, low], [90, 90]] } }, tuning: { ramp_up: 5, ramp_down: low, hysteresis: low / 10 } }
+    }
+
+    // A changed curve or smoothing goes out with the whole set, for every
+    // fan. The page built that set from omarchy-fand's last status, up to two
+    // seconds old: after another profile had been opened or another curve
+    // picked, a change saved the set from before that over the new one.
+    function test_77_a_fan_change_builds_on_the_curves_that_run_data() {
+      return [
+        { tag: "a rule opened another profile", then: function(w) { w.active = "b"; w.follow(); w.tell() }, runs: "custom" },
+        { tag: "another profile is being opened", then: function() { Oc.Client.applyProfile("b") }, runs: "custom" },
+        { tag: "changes are applied to another profile", then: function() { Oc.Client.staged = { profile: "b", changes: { "smu.fast_w": 90 } }; Oc.Client.applyStaged() }, runs: "custom" },
+        { tag: "another curve is picked", then: function() { mon1.currentPage.chooseCurve("balanced") }, runs: "balanced" },
+        { tag: "the own curve is picked", from: "silent", then: function() { mon1.currentPage.chooseCurve("own") }, runs: "custom" },
+      ]
+    }
+    function test_77_a_fan_change_builds_on_the_curves_that_run(data) {
+      var w = fanWorld({ a: Object.assign(ownFans(30), data.from ? { profile: data.from } : null), b: ownFans(50) }, "a")
+      var page = mon1.currentPage
+      data.then(w)
+      page.stepRate("ramp_up", 1)
+      page.saveCurve([[40, 35], [80, 90]])
+      w.answer()
+      w.tell()
+      w.answer()
+      var kept = function(f) { return [f.curves.gpu.gpu[0][1], f.tuning.ramp_down] }
+      compare(kept(w.own.b), [50, 50], "b's")
+      if (data.runs === "custom") compare(kept(w.own.a), [30, 30], "a's")
+      compare(w.run.curves.gpu.gpu[0][1], data.runs === "balanced" ? 20 : w.active === "b" ? 50 : 30, "the one picked")
+      var rate = w.run.tuning.ramp_up
+      page.stepRate("ramp_up", 1)
+      w.answer()
+      verify(w.run.tuning.ramp_up < rate, "the next change is taken")
+      mon1.close()
+    }
+
+    // A change that waits for the reply to the one before it belongs to the
+    // profile it was made on, also when another one is opened meanwhile.
+    function test_78_a_waiting_fan_change_stays_on_its_profile() {
+      var w = fanWorld({ a: ownFans(30), b: ownFans(50) }, "a")
+      var ed = mon1.currentPage.focusables.filter(function(f) { return f && f.draft !== undefined })[0]
+      ed.keyPoint = 0
+      ed.keyMode = "duty"
+      ed.keyStep(1)
+      ed.keyStep(1)
+      Oc.Client.applyProfile("b")
+      w.answer()
+      w.tell()
+      compare(w.active, "b")
+      compare(w.own.a.curves.cpu.cpu[0][1], 40, "a's")
+      compare(w.own.b.curves.cpu.cpu[0][1], 50, "b's")
+      compare(ed.shown[0][1], 50, "shown")
       mon1.close()
     }
 
@@ -2298,9 +2399,9 @@ Item {
       wait(0)
     }
 
-    // Each step of a held arrow key is an edit of its own, which waits for
-    // the reply to the one before. The steps still waiting when the page
-    // closed were shown but never sent: the fans kept a value on the way.
+    // The steps of a held arrow key wait for the reply to the one before.
+    // Those still waiting when the page closed were shown but never sent:
+    // the fans kept a value on the way.
     function test_60_a_curve_moved_by_key_counts_when_the_page_goes() {
       connectWithStatus("custom")
       mon1.ipc.page("fans")
@@ -2318,8 +2419,7 @@ Item {
       leaveFor("cpu")
       for (i = 0; i < asked("edit").length; i++) editReply(asked("edit")[i], "custom")
       var duties = asked("edit").map(function(m) { return m.changes["fans.curves"].cpu.cpu[1][1] })
-      compare(duties.length, 3)
-      compare(duties[2], shown)
+      compare(duties.pop(), shown)
       compare(sentMessages().pop().req, { cmd: "mode", mode: "auto" }, "after the steps")
       mon1.close()
     }
@@ -2372,11 +2472,12 @@ Item {
       mon1.ipc.page("fans")
       tryVerify(function() { return sentMessages().some(function(m) { return m.cmd === "fans" }) }, 2000)
       Oc.Client.socket.deliver({ id: sentMessages().filter(function(m) { return m.cmd === "fans" })[0].id, ok: true, result: fandStatus() })
-      mon1.currentPage.sendEdit(function() { return { "fans.profile": "cool" } })
+      mon1.currentPage.chooseCurve("cool")
       refuse("edit")
 
       mon1.ipc.page("fans")
-      mon1.currentPage.send({ cmd: "calibrate" })
+      mon1.currentPage.calibrate()
+      mon1.currentPage.calibrate()
       refuse("fans")
 
       mon1.ipc.page("test")

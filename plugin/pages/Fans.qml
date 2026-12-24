@@ -168,14 +168,26 @@ Page {
     polling = false
     refreshAgain = false
     queue = []
-    busy = false
+    unanswered = 0
+    askedSet = null
+  }
+
+  // Which profile runs, by the number of those opened (-1: one is being
+  // opened). Each has its own curves: `fst` tells of `fstProfileNo`'s.
+  readonly property int profileNo: root.client.opening === "" ? root.client.openings : -1
+  property int fstProfileNo: -1
+  readonly property bool fstNow: profileNo >= 0 && fstProfileNo === profileNo
+  onProfileNoChanged: {
+    askedSet = null
+    if (profileNo >= 0 && (fst || polling)) refresh()
   }
 
   function refresh() {
     if (!alive) { polling = false; refreshAgain = false; return }
     if (polling) { refreshAgain = true; return }
     polling = true
-    var seq = busy ? -1 : sent
+    var seq = unanswered > 0 || queue.length > 0 ? -1 : asked
+    var no = profileNo
     root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
       // Without the daemon the page is gone, or going: no function of it
       // can be called any more.
@@ -184,10 +196,10 @@ Page {
       page.polled = true
       if (ok && r && typeof r === "object" && Array.isArray(r.fans)) {
         page.fst = r
-        page.fstSent = seq
+        page.fstAsked = seq
+        page.fstProfileNo = no
         page.statusError = ""
-        // A status asked after the last edit landed shows its curves.
-        if (seq === page.sent && page.queue.length === 0) { page.localCurves = null; page.localTuning = null }
+        if (seq === page.asked) page.askedSet = null
       } else {
         page.fst = null
         page.statusError = Model.requestError(ok, r)
@@ -201,132 +213,125 @@ Page {
   // edits lands in the order it was made. Each reply is followed by a
   // status refresh, which also resolves the editor's draft. Calibrate and
   // re-test reply at once too (omarchy-fand runs them on a thread and
-  // reports progress in its status), so they take the same queue.
-  // Each is a function that says what to send when it goes out, by what was
-  // sent before it (`localCurves`, `fstSent`); null for nothing:
+  // reports progress in its status), so they take the same queue. A job is
   //   {fand: req}            an omarchy-fand command, through the proxy
   //   {edit: changes}        a live edit of the profile
   property var queue: []
-  property bool busy: false
-  // The curve set the last curve edit sent, until a status asked after it
-  // shows it: the next drag builds on it, not on an older status.
-  property var localCurves: null
-  // How many were sent, and how many of them `fst` shows (-1: it was asked
-  // for with one under way).
-  property int sent: 0
-  property int fstSent: 0
+  property int unanswered: 0
+  // How many were asked for, and how many of them `fst` shows (-1: it was
+  // read with some under way).
+  property int asked: 0
+  property int fstAsked: 0
+  // The curves and smoothing the last curve edit leaves running ({curves,
+  // tuning}), until a status read after it shows them.
+  property var askedSet: null
+  // What runs once all of that has landed. A curve edit saves the whole
+  // set, so it can only build on this. null after another profile or curve
+  // was picked, until a status shows what that one runs: a change made then
+  // was made on the old curves, and is not taken.
+  readonly property var running: !fstNow ? null : askedSet || (fstAsked === asked ? fst : null)
 
-  function ask(build) {
-    if (!alive) return
-    queue = queue.concat([build])
+  // `set`: what a curve edit leaves in `askedSet`.
+  function ask(job, set) {
+    if (!alive || editProfile === "") return
+    asked++
+    askedSet = set || null
+    job.profile = editProfile
+    if (job.edit) {
+      pendingFans = { profile: editProfile,
+        changes: Object.assign({}, pendingFans && pendingFans.profile === editProfile ? pendingFans.changes : null, job.edit) }
+      pendingTimer.restart()
+      // The one that waits takes it in: each holds whole values.
+      var last = queue[queue.length - 1]
+      if (last && last.edit && last.profile === job.profile) { Object.assign(last.edit, job.edit); return }
+    }
+    queue = queue.concat([job])
     pump()
-  }
-  function send(req) { ask(function() { return { fand: req } }) }
-  function sendEdit(build) {
-    ask(function() {
-      var changes = build()
-      return changes ? { edit: changes } : null
-    })
   }
 
   function pump() {
-    if (busy || queue.length === 0) return
-    var build = queue[0]
+    if (unanswered > 0 || queue.length === 0) return
+    var job = queue[0]
     queue = queue.slice(1)
-    var job = build()
-    if (!job) { pump(); return }
+    send(job)
+  }
+
+  function send(job) {
     // Outlives the page, and shows a refusal that comes after it is gone.
     var client = root.client
-    if (job.edit) {
-      var changes = job.edit
-      if (editProfile === "") return
-      busy = true
-      sent++
-      if (changes["fans.curves"]) localCurves = changes["fans.curves"]
-      pendingFans = { profile: editProfile,
-        changes: Object.assign({}, pendingFans && pendingFans.profile === editProfile ? pendingFans.changes : null, changes) }
-      pendingTimer.restart()
-      client.inTurn(function() {
-        client.request("edit", { profile: client.target, changes: changes }, function(ok, r) {
-          // The footer and per-key report, as for any live edit.
-          client.requestDone(ok, r)
-          if (!page || r === Model.DISCONNECTED) return
-          page.busy = false
-          if (ok && r && r.profile) {
-            if (page.pendingFans) page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
-          } else {
-            page.pendingFans = null
-            page.localCurves = null
-            page.localTuning = null
-          }
-          page.fansError = ""
-          page.refresh()
-          page.pump()
-        })
-      })
-      return
-    }
-    busy = true
-    sent++
+    unanswered++
     client.inTurn(function() {
-      client.request("fans", { req: job.fand }, function(ok, r) {
-        if (!page || r === Model.DISCONNECTED) { if (!ok) client.requestDone(ok, r); return }
-        page.busy = false
-        page.fansError = Model.requestError(ok, r)
-        page.refresh()
-        page.pump()
+      if (job.fand) {
+        client.request("fans", { req: job.fand }, function(ok, r) {
+          if (!page || r === Model.DISCONNECTED) { if (!ok) client.requestDone(ok, r); return }
+          page.fansError = Model.requestError(ok, r)
+          page.answered()
+        })
+        return
+      }
+      client.request("edit", { profile: client.runsNow(job.profile), changes: job.edit }, function(ok, r) {
+        // The footer and per-key report, as for any live edit.
+        client.requestDone(ok, r)
+        if (!page || r === Model.DISCONNECTED) return
+        if (!ok || !r || !r.profile) {
+          page.pendingFans = null
+          page.askedSet = null
+        } else if (page.pendingFans && page.pendingFans.profile === job.profile) {
+          page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
+        }
+        page.fansError = ""
+        page.answered()
       })
     })
   }
-  // The page can close while some still wait, as after a held arrow key:
-  // the client sends them in their turn.
-  Component.onDestruction: {
-    while (queue.length > 0) { busy = false; pump() }
+  function answered() {
+    unanswered--
+    refresh()
+    pump()
   }
+
+  // What still waits when another profile is opened or the page closes, as
+  // after a held arrow key: the client sends it in its turn.
+  function sendAll() {
+    var all = queue
+    queue = []
+    all.forEach(function(job) { send(job) })
+  }
+  Connections { target: page.root.client; function onFlushing() { page.sendAll() } }
+  Component.onDestruction: sendAll()
 
   // A curve tab: a live edit of the active profile (Fans.curveChoice), or
   // straight to omarchy-fand when the profile already sets that preset.
   function chooseCurve(value) {
-    ask(function() { return Fans.curveChoice(value, page.fstSent === page.sent ? page.curveState : null, page.editTune) })
+    var job = Fans.curveChoice(value, fstNow && fstAsked === asked ? curveState : null, fstNow ? editTune : null)
+    if (job) ask(job)
   }
 
   // A dragged curve: the whole running set with this curve in it, saved as
-  // the profile's own (Fans.curveEdit), built when it goes out.
+  // the profile's own (Fans.curveEdit).
   function saveCurve(points) {
-    var t = tab
-    if (!t) return
-    sendEdit(function() {
-      if (!page.fst) return null
-      return Fans.curveEdit(page.localCurves || page.fst.curves, t, points, page.localTuning || page.fst.tuning, page.curveState.kind === "own")
-    })
+    if (!tab || !running) { curveEditor.draft = null; return }
+    var tuning = running.tuning
+    var edit = Fans.curveEdit(running.curves, tab, points, tuning, curveState.kind === "own")
+    ask({ edit: edit }, { curves: edit["fans.curves"], tuning: tuning })
   }
 
   // ---- smoothing ----
   // omarchy-fand's ramp rates and hysteresis for the running curve set
-  // (its status `tuning`); a step shows at once (`localTuning`, until a
-  // status asked after the last edit shows it) and goes out as a live edit
+  // (its status `tuning`); a step shows at once and goes out as a live edit
   // like a dragged point (Fans.tuningEdit): off a preset it saves the
   // running curves as the profile's own with the new smoothing, so on a
   // built-in it forks into Custom.
-  property var localTuning: null
-  readonly property var shownTuning: Fans.tuningOf(localTuning || (fansAlive ? fst.tuning : null))
+  readonly property var shownTuning: Fans.tuningOf(askedSet ? askedSet.tuning : fansAlive ? fst.tuning : null)
   readonly property bool smoothEditable: fansAlive && !calibrating && !biosMode && shownTuning !== null
   // `key` one of Fans.TUNING_KEYS; `value` seconds for a rate, °C for the
   // hysteresis.
-  // Steps made while an edit is out (a held stepper repeats) coalesce into
-  // one queued edit, which sends the latest smoothing when it goes out.
-  property bool smoothQueued: false
   function setSmoothing(key, value) {
-    var t = Fans.withTuning(shownTuning, key, value)
-    if (!t || !smoothEditable) return
-    localTuning = t
-    if (smoothQueued) return
-    smoothQueued = true
-    sendEdit(function() {
-      page.smoothQueued = false
-      if (!page.fst) return null
-      return Fans.tuningEdit(page.localCurves || page.fst.curves, page.localTuning || t, page.curveState.kind === "own")
-    })
+    if (!smoothEditable || !running) return
+    var curves = running.curves
+    var t = Fans.withTuning(running.tuning, key, value)
+    var edit = Fans.tuningEdit(curves, t, curveState.kind === "own")
+    if (edit) ask({ edit: edit }, { curves: curves, tuning: t })
   }
   // A rate's stepper moved one step (`dir` ±1) from the time it shows.
   function stepRate(key, dir) {
@@ -336,7 +341,7 @@ Page {
   }
 
   function setBios(on) {
-    send({ cmd: "mode", mode: on ? "auto" : "curve" })
+    ask({ fand: { cmd: "mode", mode: on ? "auto" : "curve" } })
   }
 
   function calibrate() {
@@ -346,11 +351,11 @@ Page {
       return
     }
     confirmCalibrate = false
-    send({ cmd: "calibrate" })
+    ask({ fand: { cmd: "calibrate" } })
   }
 
   function retest(fanId) {
-    send({ cmd: "retest", fans: [String(fanId)] })
+    ask({ fand: { cmd: "retest", fans: [String(fanId)] } })
   }
 
   Timer { id: confirmTimer; interval: 4000; onTriggered: page.confirmCalibrate = false }
@@ -744,7 +749,7 @@ Page {
           // the readout over the point says which keys do what.
           hasCursor: page.focused === curveEditor
           keyWords: ({ select: page.strings.t("fans.curve.key.select"), temp: page.strings.t("fans.curve.key.temp"), duty: page.strings.t("fans.curve.key.duty") })
-          curveKey: page.tab ? page.tab.key : ""
+          curveKey: page.tab ? page.tab.key + " " + page.root.client.openings : ""
           points: page.tab ? page.tab.points : []
           currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
           stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
