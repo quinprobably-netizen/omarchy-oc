@@ -280,9 +280,11 @@ impl Cpu {
     }
 
     /// The threads that are online now. One that was offline when the
-    /// daemon started told no core number, so its `core` is made up.
-    pub fn online(&self) -> Vec<&Thread> {
-        self.threads.iter().filter(|t| self.sys.exists(format!("{CPU}/cpu{}/topology/core_id", t.cpu))).collect()
+    /// daemon started told no core number then (the `core` in `threads` is
+    /// made up), so it is read again.
+    pub fn online(&self) -> Vec<Thread> {
+        let core = |t: &Thread| self.sys.read_u64(format!("{CPU}/cpu{}/topology/core_id", t.cpu));
+        self.threads.iter().filter_map(|t| Some(Thread { core: core(t)? as u32, ..t.clone() })).collect()
     }
 
     pub fn sample(&mut self, t: f64) {

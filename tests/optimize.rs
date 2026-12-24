@@ -526,6 +526,13 @@ fn an_offline_cpu_is_no_core_of_its_own() {
     assert!(smu.state().sent.iter().all(|(id, arg)| *id != cmd::CO_PER_CORE || arg >> 20 < 2), "{:x?}", smu.state().sent);
     call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
     tick_until(&mut c, "the stop", |st| st["stress"].is_null());
+    // Nor once a profile has switched SMT on.
+    for cpu in [2, 3] {
+        common::w(&f.root, &format!("/sys/devices/system/cpu/cpu{cpu}/topology/core_id"), &format!("{}", cpu - 2));
+    }
+    assert_eq!(numbers(&c.status(1)["cpu"]), [0, 1]);
+    start(&mut c);
+    assert_eq!(numbers(&opt(&c)), [0, 1]);
 }
 
 #[test]
