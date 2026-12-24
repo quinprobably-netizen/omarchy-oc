@@ -1853,6 +1853,43 @@ fn no_overclock_at_boot_while_its_crashes_cannot_be_counted() {
 }
 
 #[test]
+fn a_crash_that_could_not_be_saved_is_counted_by_the_next_boot() {
+    let f = Fake::new("late-count");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+    drop(c);
+    f.reboot();
+    let blocked = unwritable(&f, "config.json");
+    let mut c = f.core();
+    apply(&mut c, "stock");
+    c.shutdown();
+    drop(c);
+    std::fs::remove_dir(blocked).unwrap();
+    std::fs::remove_dir_all(f.dir.join("run")).unwrap();
+    let c = f.core();
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"));
+    let mine = profile_status(&c, "mine");
+    assert_eq!((&mine["crashes"], &mine["confirmed"]), (&json!(1), &json!(false)));
+    assert!(!f.dir.join("state/dirty").exists());
+}
+
+#[test]
+fn a_crash_is_counted_once_also_when_the_marker_cannot_be_written_again() {
+    let f = Fake::new("count-once");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    drop(c);
+    f.reboot();
+    unwritable(&f, "dirty");
+    unwritable(&f, "running");
+    for start in 1..=2 {
+        let c = f.core();
+        assert_eq!((&profile_status(&c, "mine")["crashes"], c.cfg.boot_apply), (&json!(1), true), "start {start}");
+    }
+}
+
+#[test]
 fn settings_that_could_not_be_saved_are_saved_as_soon_as_they_can_be() {
     let f = Fake::new("unsaved");
     let mut c = f.core();

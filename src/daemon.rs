@@ -434,6 +434,7 @@ impl Core {
             self.alert = None;
         }
         self.unsaved = failed;
+        self.clear_dirty();
     }
 
     // ---- events for socket subscribers -------------------------------------
@@ -521,7 +522,6 @@ impl Core {
                     "The last boot ended while \"{profile}\" was unconfirmed or under test. Started at stock settings."
                 ));
             }
-            let _ = std::fs::remove_file(self.paths.state("dirty"));
         }
         if let Some((profile, boot)) = marker(self.paths.state("running")) {
             if boot != self.boot_id && !crashed {
@@ -540,6 +540,10 @@ impl Core {
             }
         }
         self.save_cfg();
+        if self.unsaved.is_none() {
+            // Counted, once; written again below.
+            let _ = std::fs::remove_file(self.paths.state("running"));
+        }
         let target = if let Some(p) = same_boot_active.filter(|p| !crashed && self.cfg.profile_exists(p)) {
             Some((p, Origin::Resume))
         } else if self.cfg.boot_apply && !crashed && self.cfg.base != "stock" {
@@ -594,8 +598,10 @@ impl Core {
         write_atomic(&self.paths.state("dirty"), body.as_bytes(), 0o644).map_err(|e| format!("the crash marker could not be written: {e}"))
     }
 
+    /// Also after every save. Not while the config is unsaved: the next
+    /// boot knows of a crash counted there by the marker alone.
     fn clear_dirty(&self) {
-        if self.pending.is_none() && self.stress.is_none() {
+        if self.pending.is_none() && self.stress.is_none() && self.unsaved.is_none() {
             let _ = std::fs::remove_file(self.paths.state("dirty"));
         }
     }
@@ -748,7 +754,6 @@ impl Core {
         }
         let deadline = boot + self.cfg.confirm_seconds as f64;
         self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, deadline, stays }));
-        self.clear_dirty();
         self.save_cfg();
         self.write_running();
         let summary = if r.errors.is_empty() {
@@ -794,7 +799,6 @@ impl Core {
             s.confirmed = true;
             s.crashes = 0;
         }
-        self.clear_dirty();
         self.save_cfg();
         self.message = if survived {
             format!("Confirmed \"{}\": the machine stayed up", p.profile)
@@ -1220,9 +1224,7 @@ impl Core {
         let _ = self.apply_tune(&Tune::default());
         let _ = std::fs::remove_file(self.paths.state("running"));
         let _ = std::fs::remove_file(self.paths.run("active"));
-        if self.pending.is_none() && self.stress.is_none() {
-            let _ = std::fs::remove_file(self.paths.state("dirty"));
-        }
+        self.clear_dirty();
     }
 
     // ---- stability tests -----------------------------------------------------
@@ -1317,7 +1319,6 @@ impl Core {
                 timings: now.timings,
             });
         }
-        self.clear_dirty();
         self.save_cfg();
         Ok(json!({"profile": st.profile, "result": res, "recorded": recorded}))
     }
