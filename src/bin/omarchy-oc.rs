@@ -264,30 +264,33 @@ fn show_status(st: &Value) {
     println!("\nhealth  machine checks {}  gpu hangs {}", st["health"]["mce"], st["health"]["gpu_hangs"]);
 }
 
+fn profile_tags(p: &Value) -> Vec<String> {
+    let mut tags = Vec::new();
+    if p["builtin"] == json!(true) {
+        tags.push("built-in".to_string());
+    }
+    if p["risky"] == json!(true) {
+        tags.push(if p["confirmed"] == json!(true) { "overclock, kept".into() } else { "overclock, not kept".into() });
+    }
+    // The newest CPU run by its kind, and a per-core pass an all-core
+    // run came after (it still counts for Curve Optimizer).
+    let cpu_label = if p["cpu_test"]["kind"] == json!("cpu-per-core") { "per-core cpu test" } else { "cpu test" };
+    let older_per_core = if p["cpu_test"]["kind"] == json!("cpu-per-core") { "-" } else { "cpu_per_core_test" };
+    for (k, label) in [("cpu_test", cpu_label), (older_per_core, "per-core cpu test"), ("gpu_test", "gpu test")] {
+        if !p[k].is_null() {
+            tags.push(format!("{label} {}", if p[k]["passed"] == json!(true) { "passed" } else { "FAILED" }));
+        }
+    }
+    if p["crashes"].as_u64().unwrap_or(0) > 0 {
+        tags.push(format!("{} crash(es)", p["crashes"]));
+    }
+    tags
+}
+
 fn profiles(st: &Value) {
     for p in st["profiles"].as_array().cloned().unwrap_or_default() {
-        let name = p["name"].as_str().unwrap_or("");
         let mark = if st["active"] == p["name"] { "*" } else { " " };
-        let mut tags = Vec::new();
-        if p["builtin"] == json!(true) {
-            tags.push("built-in".to_string());
-        }
-        if p["risky"] == json!(true) {
-            tags.push(if p["confirmed"] == json!(true) { "overclock, kept".into() } else { "overclock, untested".into() });
-        }
-        // The newest CPU run by its kind, and a per-core pass an all-core
-        // run came after (it still counts for Curve Optimizer).
-        let cpu_label = if p["cpu_test"]["kind"] == json!("cpu-per-core") { "per-core cpu test" } else { "cpu test" };
-        let older_per_core = if p["cpu_test"]["kind"] == json!("cpu-per-core") { "-" } else { "cpu_per_core_test" };
-        for (k, label) in [("cpu_test", cpu_label), (older_per_core, "per-core cpu test"), ("gpu_test", "gpu test")] {
-            if !p[k].is_null() {
-                tags.push(format!("{label} {}", if p[k]["passed"] == json!(true) { "passed" } else { "FAILED" }));
-            }
-        }
-        if p["crashes"].as_u64().unwrap_or(0) > 0 {
-            tags.push(format!("{} crash(es)", p["crashes"]));
-        }
-        println!("{mark} {name:<14} {}", tags.join(", "));
+        println!("{mark} {:<14} {}", p["name"].as_str().unwrap_or(""), profile_tags(&p).join(", "));
     }
 }
 
@@ -1021,5 +1024,11 @@ mod tests {
         std::fs::write(&f, "{").unwrap();
         assert!(save_edit(&f, |_| unreachable!()).unwrap_err().contains(f.to_str().unwrap()));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_tested_profile_is_not_called_untested() {
+        let p = json!({"name": "mine", "risky": true, "confirmed": false, "cpu_test": {"kind": "cpu", "passed": true}});
+        assert_eq!(profile_tags(&p), ["overclock, not kept", "cpu test passed"]);
     }
 }
