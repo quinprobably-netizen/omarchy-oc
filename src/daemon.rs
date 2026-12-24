@@ -181,7 +181,8 @@ pub struct Core {
     /// The alert saying that the last save of the config failed.
     unsaved: Option<String>,
     pub metrics_latest: Arc<Mutex<String>>,
-    metrics_serving: bool,
+    /// The address the metrics listener came up on.
+    metrics_serving: Option<String>,
     last_report: Value,
     /// Queued for the socket server to push to subscribers.
     events: Vec<Value>,
@@ -304,7 +305,7 @@ impl Core {
             boot_id,
             unsaved: None,
             metrics_latest: Arc::new(Mutex::new(String::new())),
-            metrics_serving: false,
+            metrics_serving: None,
             last_report: Value::Null,
             events: Vec::new(),
             manage,
@@ -1212,7 +1213,7 @@ impl Core {
             "rules": self.cfg.rules,
             // The fallback it takes: not one that is an overclock by now.
             "watchdog": Watchdog { fallback: self.fallback_profile(), ..self.cfg.watchdog.clone() },
-            "metrics": {"http": self.cfg.metrics.http, "listen": self.cfg.metrics.listen, "serving": self.metrics_serving},
+            "metrics": {"http": self.cfg.metrics.http, "listen": self.cfg.metrics.listen, "serving": self.metrics_serving.is_some()},
             "confirm_seconds": self.cfg.confirm_seconds,
             "optimize": self.opt_status(),
             "stress": self.stress.as_ref().map(|s| json!({"kind": s.kind, "started": s.started, "profile": s.profile, "seconds": s.seconds, "core_seconds": s.core_seconds})),
@@ -1237,9 +1238,9 @@ impl Core {
     }
 
     pub fn start_metrics(&mut self) {
-        if self.cfg.metrics.http && !self.metrics_serving {
+        if self.cfg.metrics.http && self.metrics_serving.is_none() {
             match crate::metrics::serve(&self.cfg.metrics.listen, self.metrics_latest.clone()) {
-                Ok(()) => self.metrics_serving = true,
+                Ok(()) => self.metrics_serving = Some(self.cfg.metrics.listen.clone()),
                 Err(e) => self.message = format!("metrics listener {}: {e}", self.cfg.metrics.listen),
             }
         }
@@ -1761,8 +1762,12 @@ impl Core {
                 }
                 self.save_cfg();
                 self.start_metrics();
-                Ok(json!({"http": self.cfg.metrics.http, "listen": self.cfg.metrics.listen, "serving": self.metrics_serving,
-                          "note": if self.metrics_serving && !self.cfg.metrics.http { "listener stops at next daemon restart" } else { "" }}))
+                let note = match &self.metrics_serving {
+                    Some(_) if !self.cfg.metrics.http => "listener stops at next daemon restart".into(),
+                    Some(at) if *at != self.cfg.metrics.listen => format!("listener stays on {at} until the next daemon restart"),
+                    _ => String::new(),
+                };
+                Ok(json!({"http": self.cfg.metrics.http, "listen": self.cfg.metrics.listen, "serving": self.metrics_serving.is_some(), "note": note}))
             }
             "confirm-seconds" => {
                 let v = req.get("seconds").and_then(Value::as_u64).ok_or("missing \"seconds\"")?;

@@ -726,3 +726,21 @@ fn test_mem_errors_fail_and_low_memory_is_no_verdict() {
     assert!(r["error"].as_str().unwrap().contains("not enough free memory"), "{r}");
     assert_eq!(d.core.lock().unwrap().status(1)["stress"], Value::Null);
 }
+
+/// The metrics listener stays where it came up until a restart: an address
+/// asked for later is not served yet, and the reply says so.
+#[test]
+fn a_second_metrics_address_is_not_said_to_be_served() {
+    let d = Daemon::start("metrics-listen");
+    let mut c = d.connect();
+    let free = [(); 2].map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+    let [first, second] = free.map(|l| l.local_addr().unwrap().to_string());
+    c.send(json!({"id": 1, "cmd": "metrics", "http": true, "listen": first}));
+    let on = c.recv_ok()["result"].clone();
+    assert_eq!((&on["serving"], &on["note"]), (&json!(true), &json!("")), "{on}");
+    std::net::TcpStream::connect(&first).unwrap();
+    c.send(json!({"id": 2, "cmd": "metrics", "listen": second}));
+    let moved = c.recv_ok()["result"].clone();
+    assert!(std::net::TcpStream::connect(&second).is_err() && std::net::TcpStream::connect(&first).is_ok());
+    assert!(moved["note"].as_str().unwrap().contains(&first), "nothing listens on {second}: {moved}");
+}
