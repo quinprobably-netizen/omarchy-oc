@@ -241,6 +241,20 @@ fn clean_daemon_stop_mid_step_also_counts_against_the_offset() {
 }
 
 #[test]
+fn a_restart_before_the_first_step_leaves_the_running_profile_alone() {
+    let (f, mut c, _) = setup("opt-own");
+    call(&mut c, json!({"cmd": "save", "profile": "auto-co", "tune": {"smu": {"co_all": -20}}})).unwrap();
+    call(&mut c, json!({"cmd": "apply", "profile": "auto-co"})).unwrap();
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    start(&mut c);
+    drop(c);
+    let (c, _) = core(&f);
+    let st = c.status(1);
+    let p = st["profiles"].as_array().unwrap().iter().find(|p| p["name"] == "auto-co").unwrap();
+    assert_eq!((c.active.as_str(), &p["tune"]["smu"]["co_all"], &p["confirmed"]), ("auto-co", &json!(-20), &json!(true)), "{p}");
+}
+
+#[test]
 fn stop_restores_the_pre_job_profile_and_guards_hold_while_running() {
     let (f, mut c, _) = setup("opt-stop");
     call(&mut c, json!({"cmd": "apply", "profile": "performance"})).unwrap();

@@ -56,7 +56,8 @@ impl Core {
         let was = job.state;
         let crashed = job.recover(now());
         if was == State::Running {
-            if job.active() || job.state == State::Failed {
+            // As in `opt_settle`, not under the profile that runs.
+            if (job.active() || job.state == State::Failed) && self.active != PROFILE {
                 self.cfg.profiles.insert(PROFILE.into(), job.tune_for(None));
                 self.save_cfg();
             }
