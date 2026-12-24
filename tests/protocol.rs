@@ -186,6 +186,23 @@ fn a_switch_is_pushed_at_once() {
     assert_eq!(panel.recv().unwrap()["event"], json!("end"));
 }
 
+// A panel that connects while a tick or a switch has the core: what that one
+// pushes is of before.
+#[test]
+fn nothing_older_comes_after_the_first_status() {
+    let d = Daemon::start("first-status");
+    let mut c = d.connect();
+    let core = d.core.lock().unwrap();
+    c.send(json!({"id": 1, "cmd": "subscribe"}));
+    std::thread::sleep(Duration::from_millis(200));
+    d.hub.publish("{\"event\":\"before\"}".into());
+    drop(core);
+    c.recv_ok();
+    assert_eq!(c.recv().unwrap()["event"], json!("status"));
+    d.hub.publish("{\"event\":\"after\"}".into());
+    assert_eq!(c.recv().unwrap()["event"], json!("after"));
+}
+
 #[test]
 fn stalled_subscriber_is_bounded_and_dropped() {
     // Hub level: a receiver that is never drained holds at most SUB_QUEUE

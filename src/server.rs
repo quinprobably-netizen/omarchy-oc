@@ -181,8 +181,12 @@ impl Conn {
                 }
             }
             Some("subscribe") => {
-                let rx = self.hub.subscribe();
-                let status = status_event(&lock(&self.core));
+                let (rx, status) = {
+                    // Nothing older than this status is still to come: what
+                    // `publish` sends it sends under the same lock.
+                    let core = lock(&self.core);
+                    (self.hub.subscribe(), status_event(&core))
+                };
                 self.send(reply(id, Ok(Value::Null)));
                 self.send(status);
                 let tx = self.tx.clone();
