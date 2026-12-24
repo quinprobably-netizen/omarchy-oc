@@ -1156,7 +1156,10 @@ impl Core {
                     return self.write_running();
                 }
                 Err(e) => {
-                    self.message = format!("Auto: {e}");
+                    // Nothing to tell while it is on by hand.
+                    if *p != self.active {
+                        self.message = format!("Auto: {e}");
+                    }
                     self.auto_blocked = Some(p.clone());
                     refused = format!("; {e}");
                 }

@@ -2440,7 +2440,9 @@ fn an_overclock_that_keeps_crashing_is_no_longer_put_on_by_a_rule() {
     assert!(m.contains("2 unclean shutdowns"), "{m}");
     // By hand it goes on, and does not become what a rule goes back to.
     apply(&mut c, "max");
+    next_rule_check(&mut c);
     assert_eq!(c.active, "max");
+    assert!(c.message.starts_with("Applied \"max\""), "nothing to tell, it is on: {}", c.message);
     call(&mut c, json!({"cmd": "rule-set", "index": 0, "profile": "eco"})).unwrap();
     next_rule_check(&mut c);
     assert_eq!(c.active, "eco");
