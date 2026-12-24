@@ -2084,6 +2084,40 @@ Item {
       mon1.close()
     }
 
+    // The form's end left the cursor on a control that was gone. Enter then
+    // put it on the page's first one, out of sight, and the next Enter
+    // switched the watchdog off.
+    function test_85_the_cursor_goes_back_to_add_a_rule_data() {
+      return [{ tag: "a rule added" }, { tag: "cancel" }, { tag: "esc" }]
+    }
+    function test_85_the_cursor_goes_back_to_add_a_rule(data) {
+      openRules([])
+      Oc.Client.socket.deliver(Object.assign({}, Oc.Client.status, {
+        watchdog: { enabled: true, cpu_max_c: 95, gpu_max_c: 90, seconds: 5, on_errors: true, fallback: "stock" } }))
+      var page = mon1.currentPage
+      var keys = findItem(mon1, function(i) { return i.moveRequested !== undefined })
+      page.openAdd()
+      Oc.Client.socket.deliver({ id: sentMessages().pop().id, ok: true, result: [{ name: "blender" }] })
+      if (data.tag === "a rule added") {
+        findItem(page, function(i) { return i.placeholderText !== undefined }).text = "blen"
+        page.addSingle()
+        var added = sentMessages().pop()
+        compare(added.cmd, "rule-add")
+        Oc.Client.socket.deliver({ id: added.id, ok: true, result: { rules: [{ matcher: added.matcher, profile: added.profile }] } })
+      } else if (data.tag === "cancel") {
+        while (!page.focused || page.focused.text !== page.strings.t("auto.add.cancel")) keys.moveRequested(0, 1)
+        keys.activateRequested()
+      } else {
+        page.cancel()
+      }
+      verify(!page.adding, "the form is closed")
+      keys.activateRequested()
+      keys.activateRequested()
+      compare(sentMessages().filter(function(m) { return m.cmd === "watchdog" }).length, 0, "the watchdog stays on")
+      verify(page.adding, "Enter opens the form again")
+      mon1.close()
+    }
+
     // A name can be 32 characters long. It ran over the rule's ✕ and pushed
     // the end of the CPU and GPU pages' first line off the page.
     function test_51_a_long_name_makes_room() {

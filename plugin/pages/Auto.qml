@@ -217,10 +217,12 @@ Page {
   Timer { id: revealAdd; interval: 30; onTriggered: if (page.adding && typeof page.root.ensureVisible === "function") page.root.ensureVisible(addForm) }
 
   // The keyboard goes back to the panel before the form hides (a hidden
-  // field would take the active focus with it and leave no key handler).
+  // field would take the active focus with it and leave no key handler),
+  // and the cursor from the form to the button that opened it.
   function closeAdd() {
     releaseFilter()
     adding = false
+    cursor = Math.min(cursor, focusables.indexOf(addButton))
   }
 
   // One change of the rules at a time: the next goes by the list its reply
@@ -298,20 +300,15 @@ Page {
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
   // In reading order: the watchdog card, the two sentences, then the
   // Automation section's header and (open) its controls. The rules and the
-  // add-rule program pills are one stop each (←/→ move inside them). A
-  // control that hides itself when activated (Add a rule, Cancel) hands
-  // the cursor to the next one; hidden controls (watchdog off, section
-  // closed) are skipped.
+  // add-rule program pills are one stop each (←/→ move inside them). The
+  // add-rule form takes the cursor and hands it back to its button; hidden
+  // controls (watchdog off, section closed) are skipped.
   focusables: [
     watchdogToggle, cpuTripStepper, gpuTripStepper, vramTripStepper, secondsStepper, errorsToggle, fallbackPick,
     confirmSeg, bootPick
   ].concat(autoSection.keys([
     autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton
   ]))
-  function activate() {
-    Focus.activate(focused)
-    if (cursor >= 0 && Focus.current(focusables, cursor) === null) cursor = Focus.next(focusables, cursor, 1)
-  }
 
   // One setting as the sentence it is: the words on the left (sans, body,
   // fg; a dim hint under them), the control at the right edge, one row
