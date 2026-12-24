@@ -3185,6 +3185,20 @@ Item {
       compare(JSON.stringify(page.sent), "[[[40,20],[60,50],[70,80],[80,100]]]")
     }
 
+    // A drag that ends outside the chart, as one to 100 % easily does: the
+    // point's figures stayed over the chart until the pointer came back.
+    function test_100_the_readout_goes_with_the_drag() {
+      var page = createTemporaryObject(curveOnPage, stage)
+      var ed = page.editor
+      ed.y = 60
+      var readout = findItem(ed, function(i) { return i.probe !== undefined && i.has !== undefined })
+      mouseMove(ed, ed.xOf(60), ed.yOf(50))
+      verify(readout.visible, "over a point")
+      dragPoint(ed, ed.xOf(60), ed.yOf(50), ed.xOf(60), -30)
+      compare(JSON.stringify(page.sent), "[[[40,20],[60,100],[80,100]]]")
+      verify(!readout.visible, "outside")
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

@@ -462,7 +462,7 @@ Item {
     }
     onExited: {
       root.probeTemp = NaN
-      if (root.dragIndex < 0) root.hoverIndex = -1
+      root.hoverIndex = -1
     }
   }
 }
