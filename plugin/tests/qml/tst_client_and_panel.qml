@@ -1357,6 +1357,26 @@ Item {
       mon1.close()
     }
 
+    // The cell for all cores: "All" ran into a two-digit offset.
+    function test_58_a_cells_name_and_offset_stand_apart() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.cpu.cores = [0, 1, 2, 3, 4, 5].map(function(i) { return { core: i, cpu: i, tier: i % 4 ? "dense" : "fast" } })
+      s.profiles[1].tune = { smu: { co_all: -25 } }
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("cpu")
+      var cells = findItems(mon1.currentPage, function(i) { return i.key !== undefined && i.picked !== undefined })
+      compare(cells.length, 7)
+      waitForStill(cells[6])
+      cells.forEach(function(c) {
+        var name = shownTexts(c, c.name)[0], value = shownTexts(c, "\u221225")[0]
+        var gap = value.mapToItem(c, 0, 0).x - name.mapToItem(c, name.width, 0).x
+        verify(gap >= 2, c.name + ": " + gap + " px")
+      })
+      mon1.close()
+    }
+
     // The tooltip of `item` (hovered `x` px from its left edge) is still the
     // same one after `status`: a new one shows only after its delay again.
     function tipStays(page, item, x, status) {

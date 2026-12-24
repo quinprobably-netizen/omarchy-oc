@@ -322,13 +322,18 @@ Page {
     property string mark: ""
     property string tip: ""
     readonly property bool picked: page.coPick === key
+    // From the edge to the name; less where "All" stands by a two-digit
+    // offset, which would run into it.
+    readonly property real inset: Math.max(Commons.Style.space(1), Math.min(Commons.Style.space(6),
+      (width - nameRow.implicitWidth - valueText.implicitWidth - Commons.Style.space(3)) / 2))
     implicitHeight: Commons.Style.space(30)
     color: picked ? Qt.rgba(page.accent.r, page.accent.g, page.accent.b, 0.14)
       : cellMouse.containsMouse ? page.root.restFill : "transparent"
     border.width: 1
     border.color: failed ? page.urgent : picked || changed || staged ? page.accent : Qt.rgba(page.fg.r, page.fg.g, page.fg.b, Tokens.LINE_ALPHA * 1.6)
     Row {
-      x: Commons.Style.space(6)
+      id: nameRow
+      x: cell.inset
       anchors.verticalCenter: parent.verticalCenter
       spacing: Commons.Style.space(2)
       Text {
@@ -348,8 +353,9 @@ Page {
       }
     }
     Text {
+      id: valueText
       anchors.right: parent.right
-      anchors.rightMargin: Commons.Style.space(7)
+      anchors.rightMargin: cell.inset + Commons.Style.space(1)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       // "±0" at stock, sitting back as the stepper's does; any other
