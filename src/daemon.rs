@@ -1164,6 +1164,7 @@ impl Core {
             })
             .collect();
         let (mce, hangs) = self.health.counts();
+        let online = self.cpu.online();
         json!({
             "time": round1(t),
             "version": VERSION,
@@ -1188,7 +1189,8 @@ impl Core {
             // write (the panel marks a setting that differs from them).
             "cpu": {"model": self.cpu.ident.model, "reading": self.cpu.reading, "knobs": self.cpu.knobs(), "idle": self.cpu.idle.share,
                     "stock": self.cpu.stock_knobs(&|p| self.applier.stock(p)),
-                    "cores": self.cpu.threads.iter().filter(|t| t.cpu == *self.cpu.threads.iter().filter(|u| u.core == t.core).map(|u| &u.cpu).min().unwrap_or(&t.cpu)).map(|t| json!({"core": t.core, "tier": t.tier, "cpu": t.cpu})).collect::<Vec<_>>()},
+                    // Each with its first thread.
+                    "cores": online.iter().filter(|t| !online.iter().any(|u| u.core == t.core && u.cpu < t.cpu)).map(|t| json!({"core": t.core, "tier": t.tier, "cpu": t.cpu})).collect::<Vec<_>>()},
             "smu": {"limits": self.pm, "stock": self.smu_stock, "applied": self.smu_applied, "needs_reboot": self.needs_reboot},
             "gpu": self.gpu.as_ref().map(|g| {
                 let (throttle_last, throttle_counts, throttle_seconds) = g.throttle.json();

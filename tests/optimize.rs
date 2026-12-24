@@ -440,8 +440,9 @@ fn an_offline_cpu_is_no_core_of_its_own() {
     plan(&f, &["wait"]);
     start(&mut c);
     tick_until(&mut c, "the first step", |st| !st["optimize"]["current"].is_null());
-    let cores: Vec<u64> = opt(&c)["cores"].as_array().unwrap().iter().map(|x| x["core"].as_u64().unwrap()).collect();
-    assert_eq!(cores, [0, 1]);
+    let numbers = |v: &Value| v["cores"].as_array().unwrap().iter().map(|x| x["core"].as_u64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(numbers(&opt(&c)), [0, 1]);
+    assert_eq!(numbers(&c.status(1)["cpu"]), [0, 1], "nor on the CPU page");
     assert!(smu.state().sent.iter().all(|(id, arg)| *id != cmd::CO_PER_CORE || arg >> 20 < 2), "{:x?}", smu.state().sent);
     call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
     tick_until(&mut c, "the stop", |st| st["stress"].is_null());

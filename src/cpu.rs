@@ -283,6 +283,12 @@ impl Cpu {
         self.threads.len() as u32
     }
 
+    /// The threads that are online now. One that was offline when the
+    /// daemon started told no core number, so its `core` is made up.
+    pub fn online(&self) -> Vec<&Thread> {
+        self.threads.iter().filter(|t| self.sys.exists(format!("{CPU}/cpu{}/topology/core_id", t.cpu))).collect()
+    }
+
     pub fn sample(&mut self, t: f64) {
         let sys = &self.sys;
         // The watchdog goes by it: looked for again while it does not read
