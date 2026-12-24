@@ -303,13 +303,14 @@ pub fn ease(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, cores: &[u32], free: b
 /// unset now, send the stock value from `stock` (or 0 for the Curve
 /// Optimizer).
 pub fn apply(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>) -> SmuReport {
-    apply_on(dev, t, prev, stock, &[], false)
+    apply_on(dev, t, prev, stock, &[], true, false)
 }
 
 /// [`apply`] on a CPU with these physical `cores` (empty: unknown). The
-/// Curve Optimizer is sent only when it differs from `prev`, or with
-/// `co_again`: when what `prev` says may never have gone on.
-pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>, cores: &[u32], co_again: bool) -> SmuReport {
+/// Curve Optimizer is sent only when it differs from `prev`, when what
+/// `prev` says may never have gone on (`co_again`), or when [`ease`] took
+/// every undervolt off (`eased`).
+pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>, cores: &[u32], co_again: bool, eased: bool) -> SmuReport {
     let mut rep = SmuReport::default();
     let st = |f: fn(&PmLimits) -> Option<f32>| stock.and_then(f);
     let lim = |rep: &mut SmuReport, name: &str, id: u32, want: Option<u32>, was: Option<u32>, stockv: Option<f32>, scale: f32| -> Option<u32> {
@@ -359,8 +360,10 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
     rep.applied.co_cores = t.co_cores.clone();
     let co_changed = t.co_all != prev.co_all || t.co_cores != prev.co_cores;
     let limit_errors = rep.errors.len();
-    if co_changed || (co_again && (t.co_all.is_some() || !t.co_cores.is_empty())) {
+    if co_changed || ((co_again || eased) && t.sets_co()) {
         let all = t.co_all.unwrap_or(0);
+        // An offset of 0 is stock, unless it may never have gone on.
+        let held = |was: i32| was != 0 || co_again;
         let one_by_one = !cores.is_empty() && t.co_cores.values().any(|v| all < *v);
         let mut cores = if one_by_one { cores.to_vec() } else { vec![] };
         if !one_by_one {
@@ -372,7 +375,7 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                 Err(e) => {
                     rep.errors.push(format!("co_all: {e}"));
                     rep.applied.co_all = t.co_all.or(prev.co_all);
-                    if t.co_all.is_none() && prev.co_all.is_some() {
+                    if t.co_all.is_none() && prev.co_all.is_some_and(held) {
                         rep.needs_reboot.push("co_all".into());
                     }
                 }
@@ -391,10 +394,11 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                 }
                 Err(e) => {
                     rep.errors.push(format!("{name}: {e}"));
-                    if let Some(x) = t.co_cores.get(&core).or(prev.co_cores.get(&core)).or(prev.co_all.as_ref()) {
-                        rep.applied.co_cores.insert(core, *x);
+                    let was = prev.co_cores.get(&core).copied().or(prev.co_all);
+                    if let Some(x) = t.co_cores.get(&core).copied().or(was) {
+                        rep.applied.co_cores.insert(core, x);
                     }
-                    if !t.co_cores.contains_key(&core) && t.co_all.is_none() {
+                    if !t.co_cores.contains_key(&core) && t.co_all.is_none() && was.is_some_and(held) {
                         rep.needs_reboot.push(name);
                     }
                 }

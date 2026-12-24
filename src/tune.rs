@@ -72,6 +72,10 @@ impl SmuTune {
         self.limits().into_iter().find(|(n, _)| *n == name).and_then(|(_, v)| v)
     }
 
+    pub fn sets_co(&self) -> bool {
+        self.co_all.is_some() || !self.co_cores.is_empty()
+    }
+
     /// The Curve Optimizer offset of `core`: its own, else the all-core one.
     pub fn offset(&self, core: u32) -> i32 {
         self.co_cores.get(&core).copied().or(self.co_all).unwrap_or(0)

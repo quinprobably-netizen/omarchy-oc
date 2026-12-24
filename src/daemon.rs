@@ -426,8 +426,7 @@ impl Core {
     fn smu_on(&self) -> bool {
         let t = &self.running.smu;
         let set: Vec<&str> = t.limits().into_iter().filter(|(_, v)| v.is_some()).map(|(name, _)| name).collect();
-        let co = t.co_all.is_some() || !t.co_cores.is_empty();
-        self.smu.is_none() || (self.went_on(&set) && !(co && self.co_again))
+        self.smu.is_none() || (self.went_on(&set) && !(t.sets_co() && self.co_again))
     }
 
     /// Refuse an edit of a profile about to be applied that would drop a
@@ -663,7 +662,7 @@ impl Core {
         let mut r = self.applier.execute(&writes);
         match &self.smu {
             Some(smu) => {
-                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again || renewed);
+                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again, renewed);
                 self.co_again = rep.co_failed;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);

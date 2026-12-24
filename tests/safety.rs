@@ -682,6 +682,35 @@ fn a_core_with_a_milder_offset_never_gets_the_all_core_one() {
     assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({}));
 }
 
+// "Could not put the SMU back to stock for co[1]. Reboot to restore it.", of
+// a core that was at stock.
+#[test]
+fn a_core_that_had_no_offset_needs_no_reboot() {
+    let (_f, mut c, fake) = core_8500g("co-at-stock");
+    save(&mut c, "p", json!({"smu": {"co_cores": {"0": -10, "1": 0}}}));
+    save(&mut c, "up", json!({"smu": {"co_cores": {"0": 5}}}));
+    save(&mut c, "zero", json!({"smu": {"co_cores": {"0": 0}}}));
+    save(&mut c, "passive", json!({"cpu": {"pstate_mode": "passive"}}));
+    let mut held = |profile: &str, refuses: bool| {
+        fake.state().always = if refuses { [(cmd::CO_PER_CORE, 0xFF)].into() } else { Default::default() };
+        apply(&mut c, profile);
+        c.status(1)["smu"]["needs_reboot"].clone()
+    };
+    // Each core set by itself.
+    assert_eq!(held("up", true), json!([]));
+    assert_eq!(held("up", true), json!([]));
+    held("p", false);
+    assert_eq!(held("balanced", true), json!(["co[0]"]));
+    held("p", false);
+    assert_eq!(held("passive", true), json!(["co[0]"]), "with the clocks set up anew");
+    held("balanced", false);
+    assert_eq!(held("up", true), json!([]));
+    // Unless its 0 was refused too: it may have the offset from before.
+    held("p", false);
+    held("zero", true);
+    assert_eq!(held("balanced", true), json!(["co[0]", "co[1]"]));
+}
+
 #[test]
 fn no_core_is_left_out_when_each_is_set_by_itself() {
     let (f, mut c, fake) = core_8500g("co-each");
