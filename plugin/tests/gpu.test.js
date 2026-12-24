@@ -395,32 +395,23 @@ test("shownClock / clampClockEdit consult the in-flight batch between the live b
   assert.equal(G.clampClockEdit("max", 1800, {}, { min_mhz: 2000 }, knobs, {}), 2000)
 })
 
-test("clientRows: the bar is each program's share of the card's VRAM, rows by VRAM, an idle model server included", () => {
-  const rows = G.clientRows(status, info)
+test("clientRows: rows by VRAM, an idle model server included", () => {
+  const rows = G.clientRows(status)
   assert.equal(rows.length, G.CLIENTS_MAX)
-  // llama-server's 6.7 GiB is the long bar even at 0 % engine time.
   assert.deepEqual(rows.map(r => r.name), ["llama-server", "Hyprland", "quickshell", "claude-desktop", "chromium", "‹img src=x›"])
-  assert.equal(rows[0].share, 6855 / 8192)
   assert.equal(rows[0].busy, 0)
   assert.equal(rows[0].text, "6.7 GiB · 0 %", "the value column: VRAM, then engine time")
-  assert.ok(rows.every(r => r.share >= 0 && r.share <= 1))
-  // Without info.json (no ReBAR size) the shares are of the VRAM in use.
-  assert.equal(G.vramTotal(status, null), 7733)
-  assert.equal(G.clientRows(status, null)[0].share, 6855 / 7733)
-  // A BAR smaller than what is in use is not the card's size.
-  assert.equal(G.vramTotal(status, { gpu: { resizable_bar: true, vram_bar_gib: 0.25 } }), 7733)
-  // Nothing to measure against: shares of the listed programs' sum.
-  const bare = { gpu: { procs: [{ name: "x", busy: 1, vram_mib: 30 }, { name: "y", busy: 0, vram_mib: 10 }] } }
-  assert.deepEqual(G.clientRows(bare, null).map(r => r.share), [0.75, 0.25])
-  assert.deepEqual(G.clientRows(null, null), [])
+  assert.deepEqual(G.clientRows(null), [])
 })
 
-test("vramTotal: the card's total, else the VRAM in use, else nothing", () => {
+test("vramTotal: the card's total, else unknown", () => {
   // A newer daemon's own total wins over the BAR size.
   const fresh = { gpu: { reading: { vram_used_mib: 7733, vram_total_mib: 8128 } } }
   assert.equal(G.vramTotal(fresh, info), 8128)
   assert.equal(G.vramTotal(status, info), 8192)
-  assert.equal(G.vramTotal(status, null), status.gpu.reading.vram_used_mib, "in use")
+  assert.equal(G.vramTotal(status, null), null, "without info.json")
+  // A BAR smaller than what is in use is not the card's size.
+  assert.equal(G.vramTotal(status, { gpu: { resizable_bar: true, vram_bar_gib: 0.25 } }), null)
   assert.equal(G.vramTotal(null, null), null)
 })
 

@@ -68,7 +68,7 @@ Page {
   readonly property var inflight: root.inflightChanges
   readonly property var shownMax: Gpu.shownClock("max", liveChanges, gpuTune, knobs, inflight)
   readonly property var shownMin: Gpu.shownClock("min", liveChanges, gpuTune, knobs, inflight)
-  readonly property var clients: Gpu.clientRows(st, info)
+  readonly property var clients: Gpu.clientRows(st)
   readonly property int clientsShown: 4
   // Every program, not only the rows clientRows keeps.
   readonly property int clientCount: Gpu.clientList(st).length

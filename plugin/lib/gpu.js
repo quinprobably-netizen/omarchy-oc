@@ -71,10 +71,10 @@ function fmtVram(mib) {
   return n >= 1024 ? (n / 1024).toFixed(1) + " GiB" : Math.round(n) + " MiB"
 }
 
-// The card's VRAM in MiB for the clients' share bars: the driver's own
-// total (reading.vram_total_mib, a newer daemon), else info.json's BAR
-// size when ReBAR maps all of it (the Memory page's VRAM total), else the
-// VRAM in use (the bars are then shares of what is resident), else null.
+// The card's VRAM in MiB: the driver's own total (reading.vram_total_mib, a
+// newer daemon), else info.json's BAR size when ReBAR maps all of it (the
+// Memory page's VRAM total), else null. A size below what is in use is not
+// the card's.
 function vramTotal(st, info) {
   var ig = info && info.gpu ? info.gpu : null
   var bar = ig && ig.resizable_bar ? num(ig.vram_bar_gib) : null
@@ -83,22 +83,18 @@ function vramTotal(st, info) {
   var total = r ? num(r.vram_total_mib) : null
   if (total !== null && total > 0 && (used === null || total >= used)) return total
   if (bar !== null && bar > 0 && (used === null || bar * 1024 >= used)) return bar * 1024
-  return used !== null && used > 0 ? used : null
+  return null
 }
 
-// The client rows: name | share bar | "VRAM · engine %". The bar is the
-// program's VRAM as a share of the card's (vramTotal; llama-server's
-// 6.7 GiB of 8 GiB is the long bar), so the rows sort by VRAM, then by
-// engine time; the top CLIENTS_MAX by VRAM are kept (a 6.7 GiB model
-// server that is idle still shows). [{name, vram, busy, share, text}],
-// `share` 0..1, `text` the value column ("6.7 GiB · 3 %").
-function clientRows(st, info) {
+// The client rows: name | "VRAM · engine %", sorted by VRAM, then by engine
+// time; the top CLIENTS_MAX by VRAM are kept (a 6.7 GiB model server that
+// is idle still shows). [{name, vram, busy, text}], `text` the value column
+// ("6.7 GiB · 3 %").
+function clientRows(st) {
   var list = clientList(st)
-  var total = vramTotal(st, info)
-  if (total === null) for (var j = 0; j < list.length; j++) total = (total || 0) + list[j].vram
   list.sort(function(a, b) { return b.vram - a.vram || b.busy - a.busy })
   return list.slice(0, CLIENTS_MAX).map(function(c) {
-    return { name: c.name, vram: c.vram, busy: c.busy, share: total > 0 ? Math.max(0, Math.min(1, c.vram / total)) : 0, text: fmtVram(c.vram) + " · " + fmt(c.busy, 0, " %") }
+    return { name: c.name, vram: c.vram, busy: c.busy, text: fmtVram(c.vram) + " · " + fmt(c.busy, 0, " %") }
   })
 }
 
@@ -609,7 +605,7 @@ function clientsHint(st, info, count, words) {
   if (used !== null) {
     out.push([w.vram || "VRAM", "w"], [(used / 1024).toFixed(1), "n"])
     var total = vramTotal(st, info)
-    if (total !== null && total >= used) out.push(["/", "w"], [(total / 1024).toFixed(1), "n"])
+    if (total !== null) out.push(["/", "w"], [(total / 1024).toFixed(1), "n"])
     out.push(["GiB", "w"])
   }
   var n = num(count) || 0

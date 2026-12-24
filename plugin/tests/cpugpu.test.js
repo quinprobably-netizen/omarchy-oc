@@ -206,6 +206,11 @@ test("the live chart's strips: CPU tiers against the max clock, Tctl, PPT; GPU c
   assert.deepEqual(gpu[2].lim, [["/", "w"], ["150", "n"], ["PL1", "w"]])
   assert.deepEqual(G.stripExtra(st, strings["gpu.chart.awake"]), [["0.65", "n"], ["V", "w"], ["·", "w"], ["awake", "w"], ["39", "n"], ["%", "w"]])
   assert.deepEqual(G.clientsHint(st, null, 3, {}), [["VRAM", "w"], ["0.8", "n"], ["/", "w"], ["8.0", "n"], ["GiB", "w"], ["·", "w"], ["3", "n"], ["apps", "w"]])
+  // Without Resizable BAR the card's size is unknown: the figure alone, not
+  // "3.2 / 3.2 GiB", which reads as a full card.
+  const noBar = { gpu: { reading: { vram_used_mib: 3277, vram_total_mib: null } } }
+  assert.deepEqual(G.clientsHint(noBar, { gpu: { resizable_bar: false, vram_bar_gib: 0.25 } }, 0, {}), [["VRAM", "w"], ["3.2", "n"], ["GiB", "w"]])
+  assert.deepEqual(G.clientsHint(noBar, null, 0, {}), [["VRAM", "w"], ["3.2", "n"], ["GiB", "w"]], "before info.json is read")
 })
 
 test("the pages: every control kept, the keyboard follows the drawn order", () => {
