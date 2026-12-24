@@ -24,7 +24,7 @@ Column {
   readonly property alias applyItem: bar.applyItem
 
   property var lastEdit: Live.edit()
-  readonly property string restText: CpuLib.slotText(lastEdit, st ? st.message : "")
+  readonly property string restText: lastEdit && lastEdit.dropped === root.client.dropped ? CpuLib.slotText(lastEdit, st ? st.message : "") : ""
 
   // Every control of the page goes through here to root.edit: safe values
   // live, risky staged. A live one is the slot's last event ("Max Zen 4 →
@@ -35,7 +35,7 @@ Column {
       var target = CpuLib.editTarget(st, root.active, Model.profileLabel)
       var echo = "Applied \"" + (host.profile && host.profile.builtin ? CpuLib.forkName(st) : root.active) + "\""
       Live.setEdit(CpuLib.editEvent(labels[key] || key, shown !== undefined ? shown : value, unit, target,
-        { saved: strings.t("stage.event.saved"), stock: strings.t("stage.event.stock") }), st ? st.message : "", echo)
+        { saved: strings.t("stage.event.saved"), stock: strings.t("stage.event.stock") }), st ? st.message : "", echo, root.client.dropped)
       lastEdit = Live.edit()
     }
     root.edit(key, value)

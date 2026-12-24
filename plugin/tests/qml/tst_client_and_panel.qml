@@ -3432,6 +3432,29 @@ Item {
       mon1.close()
     }
 
+    // On its way over the stock limit the GPU's power slider passes values
+    // that go out at once. The last one was sent after the drag: it stayed
+    // in the profile when the staged value was discarded.
+    function test_109_a_value_passed_on_the_way_is_not_sent() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.caps.gpu = true
+      s.gpu.knobs = { power_w: 120, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400 }
+      s.profiles[1].tune.gpu = { power_w: 120 }
+      Oc.Client.socket.deliver(s)
+      Oc.Client.socket.clearWritten()
+      mon1.ipc.page("gpu")
+      var slider = findItem(mon1.currentPage, function(i) { return i.stagedFrom === 150 })
+      ;[130, 149, 180].forEach(function(w) { slider.moved(w) })
+      compare(slider.shownValue, 180)
+      wait(400)
+      compare(sentMessages().filter(function(m) { return m.cmd === "edit" }), [])
+      Oc.Client.discardStaged()
+      compare(slider.shownValue, 120)
+      compare(findText(mon1.currentPage, /149/), "", "nor said to be saved")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

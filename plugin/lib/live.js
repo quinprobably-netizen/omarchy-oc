@@ -55,10 +55,11 @@ function tierHistory(times) {
 }
 
 // `message` the daemon's message when the edit was made, `echo` the one
-// the edit's own apply will leave ('Applied "custom"').
-function setEdit(text, message, echo) {
+// the edit's own apply will leave ('Applied "custom"'), `dropped` the
+// client's count then: one more, and the edit did not go into the profile.
+function setEdit(text, message, echo, dropped) {
   var s = function(v) { return String(v === null || v === undefined ? "" : v) }
-  lastEdit = text ? { text: s(text), message: s(message), echo: s(echo) } : null
+  lastEdit = text ? { text: s(text), message: s(message), echo: s(echo), dropped: dropped } : null
 }
 
 function edit() { return lastEdit }
