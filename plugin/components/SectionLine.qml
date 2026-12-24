@@ -7,8 +7,9 @@ import qs.Commons as Commons
 // Apply · holds until reboot", small, faint; accent while `hintHot`: a
 // change in it waits for Apply; "" on a live section: nothing said), and
 // optional items right after the name (a disclosure, the default
-// children). `info` is the section's help, a tooltip on the name. The
-// line between sections is drawn above it.
+// children). `info` is the section's help, a tooltip on the name, by the
+// pointer or by "?" on one of the section's controls. The line between
+// sections is drawn above it.
 Item {
   id: sec
 
@@ -54,11 +55,21 @@ Item {
       font.weight: Font.DemiBold
       HoverHandler { id: secHover; enabled: sec.info !== "" }
       LazyTip {
-        shown: secHover.hovered && sec.info !== ""
-        delay: 500
+        shown: (secHover.hovered || helpMark.keyOpen) && sec.info !== ""
+        delay: helpMark.keyOpen ? 0 : 500
         text: sec.info
         maxWidth: Commons.Style.space(320)
       }
+    }
+    // The mark Panel.toggleHelp finds (lib/focus.js helpFor), as in a
+    // Section's header.
+    Item {
+      id: helpMark
+      readonly property bool isInfoTip: true
+      readonly property bool helpStop: true
+      readonly property string text: sec.info
+      property bool keyOpen: false
+      height: parent.height
     }
     Row {
       id: extraRow

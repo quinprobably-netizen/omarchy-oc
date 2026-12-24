@@ -2969,6 +2969,39 @@ Item {
       tryVerify(function() { return !!tip.popup && tip.popup.visible }, 100, "help asked for by key is there at once")
       mon1.close()
     }
+    function test_90_the_help_key_opens_the_sections_help_data() {
+      return [{ tag: "cpu", helps: ["", "cpu.clocks.info", "cpu.limits.info", "cpu.co.info"] },
+        { tag: "gpu", helps: ["", "gpu.limits.info", "gpu.profile.tip", "gpu.clients.info"] }]
+    }
+    function test_90_the_help_key_opens_the_sections_help(data) {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.caps.gpu = true
+      s.gpu.knobs = { power_w: 140, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400, power_profile: "base", power_profiles: ["base", "power_saving"] }
+      s.cpu.knobs = { hw_min_mhz: 400, hw_max_mhz: 5000, nonlinear_mhz: 2400, min_mhz: 2400, max_mhz: 5000, pstate_mode: "active", pstate_modes: ["active", "passive"] }
+      s.cpu.cores = [{ core: 0, cpu: 0, tier: "fast" }, { core: 1, cpu: 1, tier: "fast" }]
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage(data.tag)
+      var page = mon1.currentPage, seen = []
+      var keys = findItem(mon1, function(i) { return i.moveRequested !== undefined })
+      var help = function() {
+        var tip = findItem(page, function(i) { return i.wanted === true })
+        return tip === null ? "" : tip.text
+      }
+      keys.moveRequested(0, 1)
+      var first = page.focused
+      do {
+        keys.textKey("?", Qt.ShiftModifier)
+        var text = help()
+        var name = data.helps.filter(function(h) { return h !== "" && text.indexOf(mon1.strings.t(h)) === 0 })[0] || text
+        if (seen.indexOf(name) < 0) seen.push(name)
+        keys.moveRequested(0, 1)
+        compare(help(), "", "it goes when the cursor moves on")
+      } while (page.focused !== first)
+      compare(seen.join(", "), data.helps.join(", "))
+      mon1.close()
+    }
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
