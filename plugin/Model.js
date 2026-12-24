@@ -1154,28 +1154,6 @@ function cpuVcore(st) {
   return { text: "", tip: "" }
 }
 
-// The CPU page's "History" heading. Open, its hint is the one figure the
-// chart's bands do not carry, the session's peak clock (status.peaks, a
-// newer daemon): `text` "session peak 5147 MHz" ("" without it), `tip`
-// where it comes from. Collapsed, the hint is the board's Vcore, the one
-// reading shown nowhere else on the page: `vcore` "Vcore 0.86 V" ("" when
-// the board has no such sensor; the bar then reads "History" alone),
-// `vcoreTip` its provenance. The clock, temperature and package power are
-// the bands' own values, never repeated here.
-function cpuLiveHeading(st) {
-  var pk = st && st.peaks && typeof st.peaks === "object" ? st.peaks : null
-  var peakX = pk ? pk.cpu_mhz_max : null
-  var peak = peakX !== null && typeof peakX === "object" ? num(peakX.value) : num(peakX)
-  var has = peak !== null && peak > 0
-  var vc = cpuVcore(st)
-  return {
-    text: has ? "session peak " + fmt(peak, 0, " MHz") : "",
-    tip: has ? "Peak: the fastest core clock since the daemon started" : "",
-    vcore: vc.text,
-    vcoreTip: vc.tip
-  }
-}
-
 // C-state residency over the daemon's last window (status.cpu.idle, a
 // newer daemon: {window_s, states: [{name, pct}]}), for the dim hint by the
 // C-states control: `text` the deepest state still enabled and its share
@@ -2566,7 +2544,7 @@ if (typeof module !== "undefined") {
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuCoreWatts: cpuCoreWatts,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice,
-    fmtMhz: fmtMhz, cpuVcore: cpuVcore, cpuLiveHeading: cpuLiveHeading, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
+    fmtMhz: fmtMhz, cpuVcore: cpuVcore, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
     profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
     HELD_MARK: HELD_MARK, editNote: editNote,

@@ -1220,27 +1220,6 @@ test("cpuVcore: Vcore from the it8689's in0 only", () => {
   assert.deepEqual(M.cpuVcore(null), { text: "", tip: "" })
 })
 
-test("cpuLiveHeading: the open History heading carries the session peak, the collapsed bar the Vcore", () => {
-  const volts = [{ id: "it8689_90030506/in0", volts: 0.8634 }]
-  const st = {
-    history: { t: [1, 2], series: { cpu_mhz: [2600, 2675.2], cpu_temp: [53, 54.3], cpu_w: [12, 13.4] } },
-    peaks: { cpu_mhz_max: { value: 5147, time: 1 } },
-    platform: { reading: { volts } },
-  }
-  const h = M.cpuLiveHeading(st)
-  // The clock, temperature and power are the chart bands' own values:
-  // never repeated here. Open: the peak alone; collapsed: the Vcore
-  // alone, the one reading nowhere else on the page.
-  assert.equal(h.text, "session peak 5147 MHz")
-  assert.ok(h.tip.includes("fastest core"))
-  assert.equal(h.vcore, "Vcore 0.86 V")
-  assert.ok(h.vcoreTip.includes("board sensor"))
-  // An older daemon: no peaks, no board sensor: nothing in the heading.
-  assert.deepEqual(M.cpuLiveHeading({ history: st.history }), { text: "", tip: "", vcore: "", vcoreTip: "" })
-  assert.equal(M.cpuLiveHeading({ ...st, peaks: { cpu_mhz_max: 5000 } }).text, "session peak 5000 MHz", "a bare number")
-  assert.deepEqual(M.cpuLiveHeading(null), { text: "", tip: "", vcore: "", vcoreTip: "" })
-})
-
 test("cpuIdleView: the deepest enabled C-state's share, every state in the tooltip", () => {
   const idle = { window_s: 10, states: [{ name: "POLL", pct: 0.2 }, { name: "C1", pct: 2 }, { name: "C2", pct: 15.6 }, { name: "C3", pct: 82.2 }] }
   const st = { cpu: { idle, knobs: { idle_states: [{ name: "POLL" }, { name: "C1" }, { name: "C2" }, { name: "C3" }] } } }
