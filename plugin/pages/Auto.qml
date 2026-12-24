@@ -443,7 +443,6 @@ Column {
   PageHeader {
     root: page.root
     width: parent.width
-    title: page.strings.t("rail.safety")
     caption: page.strings.t(page.st ? "safety.caption" : "overview.offline")
   }
 

@@ -186,7 +186,6 @@ Column {
         id: header
         root: page.root
         width: parent.width
-        title: page.strings.t("page.gpu")
         caption: !page.st ? page.strings.t("overview.offline") : ""
         valueParts: page.shown ? Gpu.throttleHeader(page.throttle, page.strings.t("gpu.throttle")) : []
         valueUrgent: page.throttle !== ""

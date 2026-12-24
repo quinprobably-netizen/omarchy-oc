@@ -201,7 +201,6 @@ Column {
   PageHeader {
     root: page.root
     width: parent.width
-    title: page.strings.t("page.memory")
     caption: page.st ? page.caption : page.strings.t("overview.offline")
   }
 

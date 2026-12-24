@@ -46,8 +46,8 @@ import "components"
 // then goes back to the page that opened this one, then closes.
 //
 // What pages read here (besides status and the edit plumbing):
-//   type     sansFamily, fontFamily (both the bar's mono), typeTitle /
-//            typeBody / typeSmall (the shell's sizes)
+//   type     sansFamily, fontFamily (both the bar's mono), typeBody /
+//            typeSmall (the shell's sizes)
 //   colour   the Phosphor roles (lib/qathode Phos) under the names pages
 //            already use: fg (ink), dim (inkDim), accent (phosphor),
 //            urgent (fault), attention (warn), dataColor, lineColor
@@ -138,7 +138,6 @@ Ui.Panel {
   readonly property color dim2: Phos.mix(Phos.inkDim, Phos.ground, 0.25)
   readonly property string fontFamily: Commons.Style.font.family
   readonly property string sansFamily: fontFamily
-  readonly property int typeTitle: Commons.Style.font.subtitle
   readonly property int typeBody: Commons.Style.font.body
   readonly property int typeSmall: Commons.Style.font.bodySmall
 

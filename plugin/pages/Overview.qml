@@ -164,7 +164,6 @@ Column {
     visible: !page.st
     root: page.root
     width: parent.width
-    title: page.strings.t("rail.home")
     caption: page.strings.t("overview.offline")
   }
 

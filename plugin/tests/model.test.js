@@ -1398,10 +1398,6 @@ test("page headers: CPU and GPU say the part, the active profile and where an ed
   const gpu = read("pages/Gpu.qml")
   assert.match(gpu, /openPage\("test", \{ kind: "gpu" \}\)/, "the GPU test line opens the Test page on its GPU tab")
   for (const m of gpu.matchAll(/strings\.t\("([a-z0-9_.-]+)"\)/g)) assert.ok(m[1] in strings, "en.json has " + m[1])
-  const head = read("components/PageHeader.qml")
-  assert.match(head, /id: titleText\n\s+visible: head\.showTitle && head\.title !== ""\n\s+width: parent\.width/,
-    "the title is at x 0 when shown (the back link is in the subtitle row); off under the tabs, which name the page")
-  assert.match(head, /property bool showTitle: false/)
   const panel = read("Panel.qml")
   assert.match(panel, /if \(s\.page !== page\) dropToast\(\)/, "a page change drops the toast at once")
   assert.match(panel, /if \(!opened\) \{\n\s+dropToast\(\)/, "closing the panel drops it too")

@@ -457,7 +457,6 @@ Column {
   PageHeader {
     root: page.root
     width: parent.width
-    title: page.strings.t("page.fans")
     caption: Fans.caption(page.fst, page.fansAlive, page.curveState, page.editView, page.captionWords)
   }
 

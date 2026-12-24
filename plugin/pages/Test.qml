@@ -459,7 +459,6 @@ Column {
   PageHeader {
     root: page.root
     width: parent.width
-    title: page.strings.t("test.title")
     caption: !page.st ? page.strings.t("overview.offline")
       : page.running || page.activeListed ? page.strings.t("test.profile").arg(page.shownProfileLabel)
       : T.safeCaption(page.st, page.shownProfileLabel, {

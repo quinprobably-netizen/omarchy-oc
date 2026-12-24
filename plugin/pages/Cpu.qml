@@ -422,7 +422,6 @@ Column {
       id: header
       root: page.root
       width: parent.width
-      title: page.strings.t("page.cpu")
       caption: !page.st ? page.strings.t("overview.offline") : ""
     }
     Item { visible: noteStrip.visible; width: 1; height: Commons.Style.space(4) }
