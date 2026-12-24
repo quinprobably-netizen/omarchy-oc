@@ -892,7 +892,9 @@ function errorShares(times, total) {
 // from half its ceiling (`limitAt`, else half the scale top). A raised
 // floor is said in the band's tag ("Temp from 30 °C", "Clock · avg from
 // 2600 MHz"; `from` "from %1"), so the plot is never read as starting at
-// 0, and no band is filled (a fill would read as an amount from 0).
+// 0, and no band is filled (a fill would read as an amount from 0). The
+// tag leaves little room for the value, so a unit is said once: "Clock avg
+// from 2600 · max 5273 MHz", "2954 · peak 5147 MHz".
 // `colors` {clock} (optional) recolours the clock (the data tint); the
 // temperature keeps the series' own colour, which the chart series turn
 // `tempHot` (urgent) near the limit, so a hot run shows in the trace.
@@ -903,7 +905,7 @@ function traceBands(series, colors, from) {
   var fromTpl = from !== undefined && from !== null ? String(from) : "from %1"
   var tag = function(band, floor, unit) {
     if (floor === null || floor === undefined) return
-    var said = fromTpl.replace("%1", Math.round(floor) + " " + unit)
+    var said = fromTpl.replace("%1", Math.round(floor) + (band.limit ? "" : " " + unit))
     band.label = band.label ? String(band.label) + " " + said : said
   }
   var pick = function(key) { for (var i = 0; i < list.length; i++) if (list[i] && list[i].key === key) return list[i]; return null }
@@ -928,6 +930,7 @@ function traceBands(series, colors, from) {
       tag(k, k.min, "MHz")
     }
     k.fill = false
+    if (k.extra && k.value) k.value = String(k.value).replace(" MHz · ", " · ")
     if (c.clock) {
       k.color = c.clock
       if (k.extra) { k.extra = copy(k.extra); k.extra.color = c.clock }

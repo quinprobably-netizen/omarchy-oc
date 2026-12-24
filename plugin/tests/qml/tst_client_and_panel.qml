@@ -1307,6 +1307,30 @@ Item {
       mon1.close()
     }
 
+    // The trace of a CPU run has its scale in words on the left ("Clock avg
+    // from 2400 MHz · max 4800 MHz") and cut the peak clock on the right
+    // ("2747 MHz · peak 30…"), live and under the pointer alike.
+    function test_56_the_trace_says_its_clocks_whole() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.time = 1000
+      s.cpu.knobs = { max_mhz: 4800 }
+      s.smu = { limits: { tctl_c: 95 } }
+      s.stress = { kind: "cpu", profile: "custom", started: 990, seconds: 600 }
+      s.history = { t: [998, 999, 1000], series: { cpu_mhz: [2700, 2740, 2747], cpu_mhz_max: [3000, 3000, 3001], cpu_temp: [70, 71, 71] } }
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("test")
+      var trace = findItem(mon1.currentPage, function(i) { return i.keySeconds !== undefined })
+      waitForStill(trace)
+      verify(trace.visible)
+      compare(cutTexts(trace).join("|"), "")
+      mouseMove(trace, trace.width - 7, trace.height / 2)
+      compare(trace.hoverIndex, 2)
+      compare(cutTexts(trace).join("|"), "")
+      mon1.close()
+    }
+
     // The tooltip of `item` (hovered `x` px from its left edge) is still the
     // same one after `status`: a new one shows only after its delay again.
     function tipStays(page, item, x, status) {

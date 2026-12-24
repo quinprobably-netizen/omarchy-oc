@@ -583,6 +583,9 @@ test("traceBands: two bands, temperature and clock, floored so throttling shows;
   const named = T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 100, fill: true }, { key: "clock", label: "Clock · avg", min: 0, max: 5800, limitAt: 5273, fill: true }], null, "from %1")
   assert.deepEqual(named.map(x => x.label), ["Temp from 30 °C", "Clock · avg from 2600 MHz"])
   assert.deepEqual(named.map(x => x.fill), [false, false])
+  const full = T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 100, limit: "Tctl limit 95 °C", value: "71 °C" },
+    { key: "clock", label: "Clock avg", min: 0, max: 5800, limitAt: 5273, limit: "max 5273 MHz", value: "2954 MHz · peak 5147 MHz", extra: { values: [] } }])
+  assert.deepEqual(full.map(x => x.label + " | " + x.value), ["Temp from 30 | 71 °C", "Clock avg from 2600 | 2954 · peak 5147 MHz"], "a unit is said once")
   assert.equal(T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 20 }])[0].label, "Temp", "a floor not raised is not said")
   assert.equal(b[1].min, 2600, "the clock from half its ceiling, to the 100 MHz")
   assert.equal(b[1].color, "#data")
