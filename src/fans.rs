@@ -25,7 +25,7 @@ impl Fans {
 
     pub fn sample(&mut self) {
         let p = self.sys.p(format!("{}/status.json", self.run_dir()));
-        self.status = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+        self.status = crate::util::live_file(&p).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     }
 
     pub fn available(&self) -> bool {

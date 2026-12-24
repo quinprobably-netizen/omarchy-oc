@@ -2,6 +2,7 @@
 //! stability tests.
 
 use omarchy_oc::stress;
+use omarchy_oc::util::live_file;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -97,16 +98,8 @@ fn call(req: Value) -> Value {
     try_call(req).unwrap_or_else(|e| die(&e))
 }
 
-/// A file the daemon writes every second. It stays when the daemon stops
-/// (RuntimeDirectoryPreserve), and then its readings are not live.
-fn live_file(dir: &Path, name: &str) -> Option<Vec<u8>> {
-    let file = dir.join(name);
-    let age = std::fs::metadata(&file).ok()?.modified().ok()?.elapsed().unwrap_or_default();
-    if age < Duration::from_secs(10) { std::fs::read(&file).ok() } else { None }
-}
-
 fn read_status() -> Value {
-    live_file(&run_dir(), "status.json").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| call(json!({"cmd": "status"})))
+    live_file(&run_dir().join("status.json")).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| call(json!({"cmd": "status"})))
 }
 
 /// status `mem.timings` as the CLI prints it (umc.rs); nothing from a
@@ -919,7 +912,7 @@ fn main() {
         }
         "metrics" => {
             if rest.first().map(String::as_str) == Some("print") {
-                let live = live_file(&run_dir(), "metrics.prom").unwrap_or_else(|| die("no live metrics (systemctl status omarchy-ocd)"));
+                let live = live_file(&run_dir().join("metrics.prom")).unwrap_or_else(|| die("no live metrics (systemctl status omarchy-ocd)"));
                 print!("{}", String::from_utf8_lossy(&live));
             } else {
                 let mut req = json!({"cmd": "metrics"});
@@ -995,9 +988,9 @@ mod tests {
     fn a_status_left_by_a_stopped_daemon_is_not_shown() {
         let d = dir("status");
         let f = std::fs::File::create(d.join("status.json")).unwrap();
-        assert!(live_file(&d, "status.json").is_some());
+        assert!(live_file(&d.join("status.json")).is_some());
         f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60)).unwrap();
-        assert_eq!(live_file(&d, "status.json"), None);
+        assert_eq!(live_file(&d.join("status.json")), None);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

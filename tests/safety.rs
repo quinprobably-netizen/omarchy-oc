@@ -990,7 +990,8 @@ fn fake_fand(root: &std::path::Path) -> std::sync::Arc<std::sync::Mutex<FakeFand
     unsafe { std::env::set_var("OMARCHY_FANS_RUN", "/fans") };
     let dir = root.join("fans");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("status.json"), r#"{"profile":"balanced","mode":"curve","fans":[]}"#).unwrap();
+    let status = move |dir: &std::path::Path| std::fs::write(dir.join("status.json"), r#"{"profile":"balanced","mode":"curve","fans":[]}"#);
+    status(&dir).unwrap();
     let state = std::sync::Arc::new(std::sync::Mutex::new(FakeFand { profile: "balanced".into(), ..Default::default() }));
     let preset = json!({"cpu": {"cpu": [[30, 20], [80, 100]]}, "case": {"cpu": [[30, 20], [80, 100]], "gpu": [[40, 20], [85, 100]]}, "gpu": {"gpu": [[50, 0], [90, 100]]}});
     let sock = std::os::unix::net::UnixListener::bind(dir.join("control.sock")).unwrap();
@@ -1029,6 +1030,8 @@ fn fake_fand(root: &std::path::Path) -> std::sync::Arc<std::sync::Mutex<FakeFand
                 }
                 other => panic!("unexpected fand command {other}"),
             };
+            // Written every second there: never old while it runs.
+            let _ = status(&dir);
             let _ = w.write_all(format!("{}\n", json!({"ok": true, "result": result})).as_bytes());
         }
     });
@@ -1150,6 +1153,20 @@ fn a_boot_profile_gets_its_fans_when_omarchy_fand_comes_up_later() {
     fand.lock().unwrap().profile = "full".into();
     c.tick();
     assert_eq!(fand.lock().unwrap().profile, "full");
+}
+
+#[test]
+fn what_omarchy_fand_left_behind_is_not_live() {
+    let f = Fake::new("stopped-fand");
+    let _fand = fake_fand(&f.root);
+    let mut c = f.core();
+    c.tick();
+    assert_eq!(c.status(1)["fans"]["available"], json!(true));
+    // It stopped a minute ago, and its last status is still there.
+    let file = std::fs::File::options().write(true).open(f.root.join("fans/status.json")).unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60)).unwrap();
+    c.tick();
+    assert_eq!(c.status(1)["fans"], json!({"available": false}));
 }
 
 // ---- limits only a reboot can put back ----------------------------------------

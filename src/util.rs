@@ -125,6 +125,14 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// A file that omarchy-ocd or omarchy-fand writes every second. It stays
+/// when the daemon stops (RuntimeDirectoryPreserve), and then its readings
+/// are not live.
+pub fn live_file(path: &Path) -> Option<Vec<u8>> {
+    let age = fs::metadata(path).ok()?.modified().ok()?.elapsed().unwrap_or_default();
+    if age.as_secs() < 10 { fs::read(path).ok() } else { None }
+}
+
 /// Write `data` to `path` via a temp file and rename, with the given mode.
 /// The temp file is synced before the rename and the directory after it,
 /// so a crash right after leaves the old file or the new one, never an
