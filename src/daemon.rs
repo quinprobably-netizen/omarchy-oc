@@ -430,8 +430,8 @@ impl Core {
     /// what changed is not lost at the next start.
     fn try_save(&mut self) {
         let failed = self.cfg.save(&self.paths.state("config.json")).err().map(|e| format!("The settings could not be saved: {e}"));
-        if failed.is_none() && self.alert == self.unsaved {
-            self.alert = None;
+        if self.unsaved.is_some() && self.alert == self.unsaved {
+            self.alert = failed.clone();
         }
         self.unsaved = failed;
         self.clear_dirty();

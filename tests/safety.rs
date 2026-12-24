@@ -1899,7 +1899,11 @@ fn settings_that_could_not_be_saved_are_saved_as_soon_as_they_can_be() {
     c.tick();
     let alert = c.status(1)["alert"].clone();
     assert!(alert.as_str().unwrap_or("").contains("could not be saved") && !saved(), "{alert}");
-    std::fs::remove_dir(blocked).unwrap();
+    // Another reason before it works again.
+    std::fs::remove_dir(&blocked).unwrap();
+    std::os::unix::fs::symlink(&blocked, &blocked).unwrap();
+    c.tick();
+    std::fs::remove_file(blocked).unwrap();
     c.tick();
     assert!(saved());
     assert_eq!(c.status(1)["alert"], Value::Null);
