@@ -506,9 +506,9 @@ function profileTestState(p) {
 //   ["low power", "Quiet curve"]    Eco; "boost on", "full speed" likewise
 //   ["PPT 120 W", "Cool curve"]     Max: the overclock outranks the speed word
 //   ["CO all −5"]                   an owner's profile leaving the fans alone
-//   ["empty", "your edits save here"]  Custom (the panel's own fork profile)
-//                                   before its first edit
-//   ["no changes"]                  any other profile that sets nothing
+//   ["Tctl 85 °C", "TDC 60 A"]      settings none of these words name: the
+//                                   first two of profileSummary's
+//   ["no changes"]                  what it sets, if anything, is stock
 // The CPU: the SMU's power limit ("PPT 120 W") and Curve Optimizer ("CO all
 // −5", "CO 3 cores"); with neither, what the CPU is set to be ("low
 // power": boost off or the power EPP; "full speed": the performance
@@ -523,9 +523,7 @@ function profileEffect(p) {
   var fast = num(smu.fast_w), slow = num(smu.slow_w), stapm = num(smu.stapm_w)
   var ppt = fast !== null ? fast : slow !== null ? slow : stapm
   if (ppt !== null) out.push("PPT " + ppt + " W")
-  var coCores = 0
-  if (smu.co_cores && typeof smu.co_cores === "object")
-    for (var k in smu.co_cores) if ((num(smu.co_cores[k]) || 0) !== 0) coCores++
+  var coCores = ownOffsets(smu).length
   if ((num(smu.co_all) || 0) !== 0) out.push("CO all " + fmtCo(smu.co_all))
   else if (coCores) out.push("CO " + coCores + (coCores === 1 ? " core" : " cores"))
   if (out.length === 0) {
@@ -539,7 +537,8 @@ function profileEffect(p) {
   if (curve !== "") out.push(curve)
   if (out.length) return out
   if (p.builtin || p.name === "stock") return ["factory defaults"]
-  return p.name === "custom" ? ["empty", "your edits save here"] : ["no changes"]
+  var parts = profileSummaryParts(p)
+  return parts.length ? parts.slice(0, 2) : ["no changes"]
 }
 
 // A profile's name as Home shows it: the built-ins' labels ("Perf"), the
@@ -607,8 +606,18 @@ function profileSummary(p) {
   var t = p && p.tune ? p.tune : null
   if (!t) return ""
   var parts = profileSummaryParts(p)
-  if (parts.length === 0) return p.builtin ? "Everything at stock" : "Sets nothing yet: stock"
+  if (parts.length === 0) return p.builtin || Object.keys(flatTune(t)).length ? "Everything at stock" : "Sets nothing yet: stock"
   return parts.join(" · ")
+}
+
+// The cores whose own Curve Optimizer offset is not the all-core one (0
+// without one): the search writes an offset for every core, 0 included.
+function ownOffsets(smu) {
+  var all = num(smu.co_all) || 0
+  return Object.keys(smu.co_cores || {}).filter(function(c) {
+    var own = num(smu.co_cores[c])
+    return own !== null && own !== all
+  })
 }
 
 // profileSummary's items, [] when the profile sets nothing (or has no tune).
@@ -625,7 +634,9 @@ function profileSummaryParts(p) {
   if (num(smu.tctl_c) !== null) parts.push("Tctl " + num(smu.tctl_c) + " °C")
   if (num(smu.tdc_a) !== null) parts.push("TDC " + num(smu.tdc_a) + " A")
   if (num(smu.edc_a) !== null) parts.push("EDC " + num(smu.edc_a) + " A")
-  var coCores = smu.co_cores ? Object.keys(smu.co_cores).length : 0
+  if (num(smu.soc_tdc_a) !== null) parts.push("SoC TDC " + num(smu.soc_tdc_a) + " A")
+  if (num(smu.soc_edc_a) !== null) parts.push("SoC EDC " + num(smu.soc_edc_a) + " A")
+  var coCores = ownOffsets(smu).length
   if (num(smu.co_all) !== null) parts.push("CO all " + fmtCo(smu.co_all) + (coCores ? " (" + coCores + " per core)" : ""))
   else if (coCores) parts.push("CO on " + coCores + (coCores === 1 ? " core" : " cores"))
   if (cpu.boost === false) parts.push("no boost")
@@ -634,9 +645,11 @@ function profileSummaryParts(p) {
   else if (cpu.governor) parts.push("governor " + plain(cpu.governor))
   if (cpu.pstate_mode) parts.push("pstate " + plain(cpu.pstate_mode))
   if (num(cpu.max_mhz) !== null) parts.push("CPU ≤ " + num(cpu.max_mhz) + " MHz")
+  if (num(cpu.max_mhz_dense) !== null) parts.push("Zen 4c ≤ " + num(cpu.max_mhz_dense) + " MHz")
   if (num(cpu.min_mhz) !== null) parts.push("CPU ≥ " + num(cpu.min_mhz) + " MHz")
   if (cpu.idle_max) parts.push("≤" + plain(cpu.idle_max))
   if (num(gpu.power_w) !== null) parts.push("GPU " + num(gpu.power_w) + " W")
+  if (num(gpu.power_window_ms) !== null) parts.push("GPU window " + num(gpu.power_window_ms) + " ms")
   if (num(gpu.max_mhz) !== null) parts.push("GPU ≤ " + num(gpu.max_mhz) + " MHz")
   if (num(gpu.min_mhz) !== null) parts.push("GPU ≥ " + num(gpu.min_mhz) + " MHz")
   if (gpu.power_profile === "power_saving") parts.push("GPU power saving")
@@ -2011,7 +2024,7 @@ function flatTune(tune) {
       if (typeof v === "object") {
         if (Object.keys(v).length === 0) continue
         if (k === "co_cores") {
-          for (var c in v) if (!unset(v[c]) && (num(v[c]) || 0) !== 0) out[g + "." + k + "." + c] = num(v[c])
+          ownOffsets(block).forEach(function(c) { out[g + "." + k + "." + c] = num(v[c]) })
         } else out[g + "." + k] = JSON.stringify(v)
       } else out[g + "." + k] = typeof v === "number" || typeof v === "boolean" ? v : String(v)
     }

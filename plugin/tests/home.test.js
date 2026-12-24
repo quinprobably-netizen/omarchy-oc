@@ -55,6 +55,31 @@ test("a profile is described by the built-in it is closest to", () => {
   assert.equal(M.profileBase({ profiles: [coTest] }, coTest), null, "no built-ins: nothing to compare with")
 })
 
+test("a profile that sets something is never called empty, whatever it sets", () => {
+  const st = status()
+  const row = (name, tune) => {
+    const h = M.homeProfiles({ ...st, profiles: builtins.concat([profile(name, tune)]) }, null)
+    return h.mine.concat(h.copies)[0]
+  }
+  const dense = row("custom", { cpu: { max_mhz_dense: 3000 } })
+  assert.equal(dense.effect, "Stock + Zen 4c ≤ 3000 MHz")
+  assert.match(dense.tip, /Zen 4c ≤ 3000 MHz/)
+  assert.equal(row("mine", { smu: { soc_tdc_a: 40, soc_edc_a: 60 } }).effect, "Stock + SoC TDC 40 A, SoC EDC 60 A")
+  assert.equal(row("mine", { gpu: { power_window_ms: 28 } }).effect, "Stock + GPU window 28 ms")
+  // More differences than the comparison lists, none of them one of the words a profile goes by.
+  const many = { smu: { tctl_c: 85, tdc_a: 60, edc_a: 90, soc_tdc_a: 40 }, cpu: { min_mhz: 1200, smt: false, idle_max: "C1" } }
+  assert.equal(row("custom", many).effect, "Tctl 85 °C · TDC 60 A")
+  assert.equal(row("custom", {}).effect, "same as Stock")
+  // SMT switched off and on again: a setting, and what stock is.
+  const back = row("custom", { cpu: { smt: true } })
+  assert.equal(back.effect, "no changes")
+  assert.match(back.tip, /Everything at stock/)
+  // The search writes an offset for every core, 0 where it found none.
+  assert.equal(M.profileSummary(profile("auto-co", { smu: { co_cores: { 0: -10, 1: 0, 2: 0 } } })), "CO on 1 core")
+  // A core held at 0 under an all-core offset is a setting of its own.
+  assert.equal(row("mine", { smu: { co_all: -5, co_cores: { 3: 0 } } }).effect, "Stock + CO all −5 (1 per core)")
+})
+
 test("flatTune leaves out what is unset and treats Curve Optimizer 0 as unset", () => {
   assert.deepEqual(M.flatTune({ cpu: { boost: null, epp: "" }, smu: { co_all: 0, co_cores: { 0: 0, 1: -5 } }, fans: { curves: {} } }),
     { "smu.co_cores.1": -5 })
