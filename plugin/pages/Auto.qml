@@ -48,20 +48,8 @@ import "../components"
 // on is in the accent (DECISION LOG), the master switch and the others
 // alike. root.pageArgs `{ section: "automation" }` opens the
 // Automation section on arrival (Home's Automation line).
-Column {
+Page {
   id: page
-
-  required property var root
-  // Every dereference guards on `st` itself, never on `alive` (see Panel.qml).
-  readonly property var st: root.status
-  readonly property bool alive: root.alive
-  readonly property var strings: root.strings
-  readonly property color fg: root.fg
-  readonly property color dim: root.dim
-  readonly property color accent: root.accent
-  readonly property color urgent: root.urgent
-  readonly property string fontFamily: root.fontFamily
-  readonly property string sans: root.sansFamily
 
   readonly property bool autoOn: !!(st && st.auto_switch)
   readonly property var wd: st && st.watchdog ? st.watchdog : null
@@ -296,19 +284,12 @@ Column {
   // control that hides itself when activated (Add a rule, Cancel) hands
   // the cursor to the next one; hidden controls (watchdog off, section
   // closed) are skipped.
-  property int cursor: -1
-  readonly property var focusables: [
+  focusables: [
     watchdogToggle, cpuTripStepper, gpuTripStepper, vramTripStepper, secondsStepper, errorsToggle, fallbackPick,
     confirmSeg, bootPick
   ].concat(autoSection.keys([
     autoToggle, ruleRepeater, addButton, filterField, addProfileSeg, pickFlow, cancelButton
   ]))
-  readonly property var focused: Focus.current(focusables, cursor)
-  function tabRequested(direction) {
-    cursor = Focus.next(focusables, cursor, direction)
-    Focus.enter(Focus.current(focusables, cursor))
-  }
-  function stepFocused(dx) { Focus.step(focused, dx) }
   function activate() {
     Focus.activate(focused)
     if (cursor >= 0 && Focus.current(focusables, cursor) === null) cursor = Focus.next(focusables, cursor, 1)

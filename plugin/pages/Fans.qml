@@ -47,20 +47,9 @@ import "../lib/qathode"
 // st.fans.fans every tick, the board sensors, the profiles); `fst` is
 // omarchy-fand's full status (curves, sensors, calibration), polled every
 // 2 s while the panel is open.
-Column {
+Page {
   id: page
 
-  required property var root
-  // Every dereference guards on `st` itself, never on `alive` (see Panel.qml).
-  readonly property var st: root.status
-  readonly property bool alive: root.alive
-  readonly property var strings: root.strings
-  readonly property color fg: root.fg
-  readonly property color dim: root.dim
-  readonly property color accent: root.accent
-  readonly property color urgent: root.urgent
-  readonly property string fontFamily: root.fontFamily
-  readonly property string sans: root.sansFamily
   // The mockup's hint size (12 at the 13 px small size): the card's hint
   // line, the picker's "follows" line, the rpm unit.
   readonly property int typeHint: Math.round(root.typeSmall * 12 / 13)
@@ -372,18 +361,10 @@ Column {
   // the re-test buttons of PWM-deaf fans, the card's curve switch on a fan
   // with two curves, the curve's points, Sensors, Calibrate, the BIOS
   // switch.
-  property int cursor: -1
-  readonly property var focusables: [fandCard, presetTabs, fanPicker, retestStop, curveSwitch, curveEditor]
+  focusables: [fandCard, presetTabs, fanPicker, retestStop, curveSwitch, curveEditor]
     .concat(smoothSection.keys([upStepper, downStepper, holdStepper]))
     .concat(sensorsSection.keys([]))
     .concat([calibrateButton, biosToggle])
-  readonly property var focused: Focus.current(focusables, cursor)
-  function tabRequested(direction) {
-    cursor = Focus.next(focusables, cursor, direction)
-    Focus.enter(Focus.current(focusables, cursor))
-  }
-  function stepFocused(dx) { Focus.step(focused, dx) }
-  function activate() { Focus.activate(focused) }
 
   // The keyboard help ("?" on a focused control, Panel.toggleHelp): an
   // invisible mark at the top of a block carries the block's help prose;

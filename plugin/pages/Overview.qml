@@ -28,15 +28,8 @@ import "../components"
 // Keyboard: the strip (←/→ walk its cells), the list (↑/↓ walk its rows,
 // and leave it at either end) and the copies' buttons are cursor stops;
 // Enter activates the one under the cursor.
-Column {
+Page {
   id: page
-
-  required property var root
-  // Every dereference guards on `st` itself, not on `alive`: the two are
-  // not re-evaluated in a fixed order on disconnect (see Panel.qml).
-  readonly property var st: root.status
-  readonly property bool alive: root.alive
-  readonly property var strings: root.strings
 
   readonly property var profiles: Model.homeProfiles(st, strings.t)
 
@@ -111,8 +104,7 @@ Column {
   onAliveChanged: if (!alive) { armed = ""; deleting = "" }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, the arrows and Enter here) ----
-  property int cursor: -1
-  readonly property var focusables: {
+  focusables: {
     var out = [strip, list, copiesToggle, cleanUp]
     if (copiesOpen)
       for (var j = 0; j < copyRepeater.count; j++) {
@@ -121,12 +113,6 @@ Column {
       }
     return out
   }
-  readonly property var focused: Focus.current(focusables, cursor)
-  function tabRequested(direction) {
-    cursor = Focus.next(focusables, cursor, direction)
-    Focus.enter(Focus.current(focusables, cursor))
-  }
-  function stepFocused(dx) { Focus.step(focused, dx) }
   // ↑/↓ (Panel.qml asks before it moves the cursor): true when the list
   // took the key and moved its row; false at either end, so the cursor
   // goes on to the next stop.
@@ -137,7 +123,6 @@ Column {
     list.keyIndex = next
     return true
   }
-  function activate() { Focus.activate(focused) }
 
   // One row of the list; `at` is its place in the list's keyboard order.
   component ListRow: ProfileRow {

@@ -40,20 +40,9 @@ import "../components"
 // themselves while any of them is off stock. The bottom slot (PageFoot)
 // sits at the foot of the panel: no box at rest, the Apply bar
 // while changes wait.
-Column {
+Page {
   id: page
 
-  required property var root
-  // Every dereference guards on `st` itself, never on `alive` (see Panel.qml).
-  readonly property var st: root.status
-  readonly property bool alive: root.alive
-  readonly property var strings: root.strings
-  readonly property color fg: root.fg
-  readonly property color dim: root.dim
-  readonly property color accent: root.accent
-  readonly property color urgent: root.urgent
-  readonly property string fontFamily: root.fontFamily
-  readonly property string sans: root.sansFamily
   readonly property int small: root.typeSmall
   readonly property int noteSize: Math.max(Commons.Style.font.caption, root.typeSmall - 1)
 
@@ -253,20 +242,12 @@ Column {
   // Top to bottom as drawn: the chart, the power state, the clocks, the
   // limits, the Curve Optimizer grid and its stepper, the two links, then
   // the bottom bar's Discard and Apply while changes wait.
-  property int cursor: -1
   property var limitItems: []
   property var clockItems: []
-  readonly property var focusables: [].concat(
+  focusables: [].concat(
     [chartBox, stateMore, modeSeg, governorSeg, boostSeg, eppSeg, smtSeg, cstateSeg],
     clockItems, [limitMore], limitItems,
     [coreBox, coStepper, testRow, searchRow, slot.discardItem, slot.applyItem])
-  readonly property var focused: Focus.current(focusables, cursor)
-  function tabRequested(direction) {
-    cursor = Focus.next(focusables, cursor, direction)
-    Focus.enter(Focus.current(focusables, cursor))
-  }
-  function stepFocused(dx) { Focus.step(focused, dx) }
-  function activate() { Focus.activate(focused) }
   // Esc: a picked core lets go first.
   function cancel() {
     if (coPick !== "") { coPick = ""; return true }

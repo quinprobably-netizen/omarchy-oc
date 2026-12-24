@@ -5,7 +5,6 @@ import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/test.js" as T
 import "../lib/optimize.js" as Opt
-import "../lib/focus.js" as Focus
 import "../lib/gpu.js" as Gpu
 import "../lib/chart.js" as ChartLib
 import "../lib/tokens.js" as Tokens
@@ -55,20 +54,9 @@ import "../lib/qathode"
 //   omarchy-shell qqq.oc.test start cpu-per-core 10   10 minutes per core
 //   omarchy-shell qqq.oc.test stop
 //   omarchy-shell qqq.oc.test set             stage the suggested CO value
-Column {
+Page {
   id: page
 
-  required property var root
-  // Every dereference guards on `st` itself, never on `alive` (see Panel.qml).
-  readonly property var st: root.status
-  readonly property bool alive: root.alive
-  readonly property var strings: root.strings
-  readonly property color fg: root.fg
-  readonly property color dim: root.dim
-  readonly property color accent: root.accent
-  readonly property color urgent: root.urgent
-  readonly property string fontFamily: root.fontFamily
-  readonly property string sans: root.sansFamily
   readonly property color okColor: root.okColor
 
   readonly property var stress: st && st.stress ? st.stress : null
@@ -336,15 +324,7 @@ Column {
   // The card's controls in reading order (the tabs and the length drop out
   // while a test runs; Stop takes Start's place), the suggestion's Set,
   // then the live trace.
-  property int cursor: -1
-  readonly property var focusables: [kindTabs, lengthSeg, actionButton, stopButton, setButton, traceChart].concat(optCard.focusItems)
-  readonly property var focused: Focus.current(focusables, cursor)
-  function tabRequested(direction) {
-    cursor = Focus.next(focusables, cursor, direction)
-    Focus.enter(Focus.current(focusables, cursor))
-  }
-  function stepFocused(dx) { Focus.step(focused, dx) }
-  function activate() { Focus.activate(focused) }
+  focusables: [kindTabs, lengthSeg, actionButton, stopButton, setButton, traceChart].concat(optCard.focusItems)
 
   // Line widths for T.resultLines, at the small sans the lines are set in.
   FontMetrics { id: captionMetrics; font.family: page.sans; font.pixelSize: page.root.typeSmall }

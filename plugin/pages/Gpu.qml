@@ -5,7 +5,6 @@ import "../Model.js" as Model
 import "../lib/gpu.js" as Gpu
 import "../lib/cpu.js" as CpuLib
 import "../lib/chart.js" as ChartLib
-import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 import "../components"
 
@@ -33,25 +32,14 @@ import "../components"
 // in urgent ("throttling: PL1"), nothing while it does not. The memory
 // temperature is in the Temp readout only (no second line). The bottom
 // slot is the CPU page's (PageFoot).
-Column {
+Page {
   id: page
 
-  required property var root
-  // Every dereference guards on `st` itself, never on `alive` (see Panel.qml).
-  readonly property var st: root.status
-  readonly property bool alive: root.alive
-  readonly property var strings: root.strings
   // A GPU write the daemon reported failed (sysfs, Client.keyErrors):
   // the row says "not applied" instead of its usual tail.
   readonly property var rowErrors: root.keyErrors
   function rowError(key) { return rowErrors && Object.prototype.hasOwnProperty.call(rowErrors, key) ? rowErrors[key] : "" }
   readonly property string failedWord: strings.t("cpu.limit.failed")
-  readonly property color fg: root.fg
-  readonly property color dim: root.dim
-  readonly property color accent: root.accent
-  readonly property color urgent: root.urgent
-  readonly property string fontFamily: root.fontFamily
-  readonly property string sans: root.sansFamily
   readonly property int small: root.typeSmall
   readonly property int noteSize: Math.max(Commons.Style.font.caption, root.typeSmall - 1)
 
@@ -144,15 +132,7 @@ Column {
   function edit(key, value, shown) { slot.edit(key, value, shown) }
 
   // ---- keyboard (lib/focus.js; Panel.qml routes Tab, ←/→ and Enter here) ----
-  property int cursor: -1
-  readonly property var focusables: [chartBox, powerSlider, maxSlider, minSlider, profileSeg, testRow, slot.discardItem, slot.applyItem]
-  readonly property var focused: Focus.current(focusables, cursor)
-  function tabRequested(direction) {
-    cursor = Focus.next(focusables, cursor, direction)
-    Focus.enter(Focus.current(focusables, cursor))
-  }
-  function stepFocused(dx) { Focus.step(focused, dx) }
-  function activate() { Focus.activate(focused) }
+  focusables: [chartBox, powerSlider, maxSlider, minSlider, profileSeg, testRow, slot.discardItem, slot.applyItem]
 
   function fetchInfo() {
     root.client.request("info", null, function(ok, r) {

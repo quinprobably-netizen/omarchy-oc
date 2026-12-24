@@ -216,7 +216,7 @@ test("the pages: every control kept, the keyboard follows the drawn order", () =
     assert.match(cpu, new RegExp(id.replace(".", "\\.")), "CPU keeps " + id)
   for (const key of ["cpu.pstate_mode", "cpu.governor", "cpu.epp", "cpu.boost", "cpu.smt", "cpu.idle_max"])
     assert.ok(cpu.includes("\"" + key + "\""), "CPU edits " + key)
-  const order = cpu.slice(cpu.indexOf("readonly property var focusables"), cpu.indexOf("readonly property var focused"))
+  const order = cpu.match(/^  focusables: [^]*?\]\)$/m)[0]
   assert.ok(order.indexOf("chartBox") < order.indexOf("modeSeg") && order.indexOf("limitItems") < order.indexOf("coreBox")
     && order.indexOf("searchRow") < order.indexOf("slot.applyItem"), "top to bottom")
   const gpu = read("pages/Gpu.qml")

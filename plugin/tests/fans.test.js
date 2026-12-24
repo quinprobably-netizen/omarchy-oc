@@ -74,7 +74,7 @@ test("fans copy: no y axis title (the ticks end in %), the BIOS switch in words,
     if (k.indexOf("fans.") === 0 && typeof strings[k] === "string") assert.ok(!/fan profile|curve profile/i.test(strings[k]), k + " must say curve, not fan profile")
   }
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")
-  const order = page.match(/readonly property var focusables: \[(.*)\]/)[1].split(",").map(s => s.trim())
+  const order = page.match(/^  focusables: \[(.*)\]/m)[1].split(",").map(s => s.trim())
   assert.deepEqual(order, ["fandCard", "presetTabs", "fanPicker", "retestStop", "curveSwitch", "curveEditor"], "Tab walks the page top to bottom: the curve sets, the fan picker (over the chart) and its re-test, the card's curve switch and points")
   assert.match(page, /\.concat\(smoothSection\.keys\(\[upStepper, downStepper, holdStepper\]\)\)\s*\.concat\(sensorsSection\.keys\(\[\]\)\)\s*\.concat\(\[calibrateButton, biosToggle\]\)/,
     "then Smoothing and its steppers, Sensors, Calibrate and the BIOS switch")
