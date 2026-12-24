@@ -904,7 +904,9 @@ Item {
       compare(shownTexts(page, line).length, 1)
       Oc.Client.flushLive()
       editReply(sentMessages().filter(function(m) { return m.cmd === "edit" })[0], "custom-2")
-      Oc.Client.socket.deliver(Object.assign(forkStatus("custom-2", ["custom", "custom-2"]), { message: "Applied \"custom-2\"" }))
+      var s = Object.assign(forkStatus("custom-2", ["custom", "custom-2"]), { message: "Applied \"custom-2\"" })
+      s.profiles.filter(function(p) { return p.name === "custom-2" })[0].tune = { [data.tag]: { max_mhz: 2200 } }
+      Oc.Client.socket.deliver(s)
       compare(shownTexts(page, line).length, 1, "still there")
       Oc.Client.socket.deliver(Object.assign(forkStatus("eco", ["custom", "custom-2"]), { message: "Applied \"eco\"" }))
       compare(shownTexts(page, line).length, 0)
@@ -3479,6 +3481,15 @@ Item {
       compare([answer(130, no), answer(131, no)], ["", ""])
       compare(slider.shownValue, 120)
       compare(answer(132, yes), "Power (PL1) → 132 W · saved to Custom")
+      // Nor one that was taken back later (a Revert, another client): the
+      // daemon's message can read the same again.
+      var holds = function(watts) {
+        s = JSON.parse(JSON.stringify(s))
+        s.profiles[1].tune.gpu.power_w = watts
+        Oc.Client.socket.deliver(s)
+        return findText(mon1.currentPage, /saved to/)
+      }
+      compare([holds(132), holds(125)], ["Power (PL1) → 132 W · saved to Custom", ""])
       mon1.close()
     }
 

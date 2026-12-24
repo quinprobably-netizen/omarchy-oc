@@ -60,9 +60,6 @@ QtObject {
   // Those the daemon has answered. The next status has the last word on
   // them: a Revert or a rule may have taken them back since.
   property var landedChanges: ({})
-  // How many live changes did not go into the profile after all: a page
-  // that called one saved takes that back.
-  property int dropped: 0
   // The staged values an Apply put in the profile, until a status shows
   // them: the pages keep showing these, not the ones from before it.
   property var appliedChanges: ({})
@@ -259,10 +256,7 @@ QtObject {
     request("edit", { profile: target, changes: sent }, function(ok, r) {
       // A refused batch never reaches the tune: forget it now.
       if (ok) client.landedChanges = Model.addInflight(client.landedChanges, sent)
-      else {
-        client.dropped++
-        client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
-      }
+      else client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
       client.requestDone(ok, r)
     })
   }
@@ -281,10 +275,7 @@ QtObject {
   // Risky keys wait in `staged` until applyStaged() sends them with apply:true.
   // What the same control set on its way there no longer goes live.
   function stageEdit(key, value) {
-    if (Model.stagedHas(liveChanges, key)) {
-      liveChanges = Model.clearInflight(liveChanges, [key])
-      dropped++
-    }
+    if (Model.stagedHas(liveChanges, key)) liveChanges = Model.clearInflight(liveChanges, [key])
     staged = Model.stage(staged, target, key, value)
   }
 
