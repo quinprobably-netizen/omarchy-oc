@@ -102,6 +102,27 @@ fn read_status() -> Value {
     live_file(&run_dir().join("status.json")).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| call(json!({"cmd": "status"})))
 }
 
+/// What the daemon says of an apply: what did not go on, and its notes.
+fn show_report(r: &Value) {
+    let lines = |k: &str| r["report"][k].as_array().cloned().unwrap_or_default();
+    for e in lines("errors") {
+        eprintln!("  error: {}", e.as_str().unwrap_or(""));
+    }
+    for n in lines("notes") {
+        println!("  note: {}", n.as_str().unwrap_or(""));
+    }
+}
+
+/// The reply to a changed profile: the running one was applied with it.
+fn show_reapplied(r: &Value, done: &str) {
+    show_report(r);
+    if r["kind"] == "confirm" {
+        println!("{done}; it stays until reboot and confirms by itself if the machine stays up.");
+    } else if r["pending"] == json!(true) {
+        println!("{done}; confirm within the revert window: omarchy-oc confirm");
+    }
+}
+
 /// status `mem.timings` as the CLI prints it (umc.rs); nothing from a
 /// daemon too old to send it.
 fn timing_lines(t: &Value) -> Vec<String> {
@@ -752,13 +773,13 @@ fn run_editor(editor: &str, file: &Path) -> bool {
 
 /// Save what the editor left in `tmp`; the file goes only once the daemon
 /// has taken it.
-fn save_edit(tmp: &Path, save: impl FnOnce(Value) -> Result<Value, String>) -> Result<(), String> {
-    serde_json::from_slice(&std::fs::read(tmp).unwrap_or_default())
+fn save_edit(tmp: &Path, save: impl FnOnce(Value) -> Result<Value, String>) -> Result<Value, String> {
+    let r = serde_json::from_slice(&std::fs::read(tmp).unwrap_or_default())
         .map_err(|_| "not valid JSON; nothing saved".to_string())
         .and_then(save)
         .map_err(|e| format!("{e} (your text is still in {})", tmp.display()))?;
     let _ = std::fs::remove_file(tmp);
-    Ok(())
+    Ok(r)
 }
 
 /// `omarchy-oc csv | head`: end with the reader, as other commands do. Rust
@@ -770,11 +791,14 @@ fn end_with_the_reader() {
 
 fn main() {
     end_with_the_reader();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    command(&std::env::args().skip(1).collect::<Vec<_>>());
+}
+
+fn command(args: &[String]) {
     let cmd = args.first().cloned().unwrap_or_default();
     let rest = &args[args.len().min(1)..];
     let json_out = args.iter().any(|a| a == "--json");
-    if let Some(e) = joined_flag(&args) {
+    if let Some(e) = joined_flag(args) {
         die(&e);
     }
     match cmd.as_str() {
@@ -804,12 +828,7 @@ fn main() {
             for c in r["report"]["changed"].as_array().cloned().unwrap_or_default() {
                 println!("  {}", c.as_str().unwrap_or(""));
             }
-            for e in r["report"]["errors"].as_array().cloned().unwrap_or_default() {
-                eprintln!("  error: {}", e.as_str().unwrap_or(""));
-            }
-            for n in r["report"]["notes"].as_array().cloned().unwrap_or_default() {
-                println!("  note: {}", n.as_str().unwrap_or(""));
-            }
+            show_report(&r);
             if r["pending"] == json!(true) {
                 if rest.iter().any(|a| a == "--keep") {
                     call(json!({"cmd": "confirm"}));
@@ -832,9 +851,7 @@ fn main() {
         "revert" => {
             let r = call(json!({"cmd": "revert"}));
             println!("Reverted.");
-            for n in r["report"]["notes"].as_array().cloned().unwrap_or_default() {
-                println!("  note: {}", n.as_str().unwrap_or(""));
-            }
+            show_report(&r);
         }
         "show" => {
             let p = rest.first().unwrap_or_else(|| die("show <profile>"));
@@ -843,11 +860,7 @@ fn main() {
         }
         "set" => {
             let r = call(set_request(rest).unwrap_or_else(|| die("set <profile> <key> <value|stock>")));
-            if r["kind"] == "confirm" {
-                println!("Set and re-applied; it stays until reboot and confirms by itself if the machine stays up.");
-            } else if r["pending"] == json!(true) {
-                println!("Set and re-applied; confirm within the revert window: omarchy-oc confirm");
-            }
+            show_reapplied(&r, "Set and re-applied");
         }
         "copy" | "rename" => {
             let (Some(a), Some(b)) = (rest.first(), rest.get(1)) else { die(&format!("{cmd} <from> <to>")) };
@@ -870,8 +883,9 @@ fn main() {
             let v: Value = serde_json::from_slice(&std::fs::read(file).unwrap_or_else(|e| die(&e.to_string()))).unwrap_or_else(|_| die("not JSON"));
             let name = rest.get(1).cloned().or_else(|| v["name"].as_str().map(String::from)).unwrap_or_else(|| die("name it: import <file> <name>"));
             let tune = if v.get("tune").is_some() { v["tune"].clone() } else { v };
-            call(json!({"cmd": "save", "profile": name, "tune": tune}));
+            let r = call(json!({"cmd": "save", "profile": name, "tune": tune}));
             println!("Imported \"{name}\".");
+            show_reapplied(&r, "Re-applied");
         }
         "edit" => {
             let p = rest.first().unwrap_or_else(|| die("edit <profile>"));
@@ -881,8 +895,9 @@ fn main() {
             if !run_editor(&std::env::var("EDITOR").unwrap_or_else(|_| "nvim".into()), &tmp) {
                 die("editor failed");
             }
-            save_edit(&tmp, |tune| try_call(json!({"cmd": "save", "profile": p, "tune": tune}))).unwrap_or_else(|e| die(&e));
+            let r = save_edit(&tmp, |tune| try_call(json!({"cmd": "save", "profile": p, "tune": tune}))).unwrap_or_else(|e| die(&e));
             println!("Saved \"{p}\".");
+            show_reapplied(&r, "Re-applied");
         }
         "boot" => {
             call(json!({"cmd": "boot", "enabled": on_off(rest.first())}));
@@ -1011,6 +1026,59 @@ mod tests {
         d
     }
 
+    /// `args` as a command in a process of its own (this binary once more,
+    /// at the test `name`), with `answer` for the daemon: what it prints.
+    /// The test itself starts with `if is_command() { return }`.
+    fn says(name: &str, args: &[&str], answer: fn(&str) -> Value) -> String {
+        let d = dir(&format!("says-{}", args[0]));
+        let socket = std::os::unix::net::UnixListener::bind(d.join("control.sock")).unwrap();
+        std::thread::spawn(move || {
+            for mut s in socket.incoming().map_while(Result::ok) {
+                let mut req = String::new();
+                let _ = BufReader::new(&s).read_line(&mut req);
+                let req: Value = serde_json::from_str(&req).unwrap();
+                let _ = writeln!(s, "{}", json!({"ok": true, "result": answer(req["cmd"].as_str().unwrap())}));
+            }
+        });
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("tests::{name}"), "--nocapture"])
+            .envs([("OC_TEST_COMMAND", args.join("\n")), ("OMARCHY_OC_RUN", d.display().to_string()), ("EDITOR", "true".into())])
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+    }
+
+    fn is_command() -> bool {
+        let Ok(args) = std::env::var("OC_TEST_COMMAND") else { return false };
+        assert!(std::env::var_os("OMARCHY_OC_RUN").is_some(), "never the real daemon");
+        command(&args.lines().map(String::from).collect::<Vec<_>>());
+        true
+    }
+
+    // Only `apply` named what the daemon could not put on, and only `apply`
+    // and `set` said that it all goes back unless it is kept.
+    #[test]
+    fn every_apply_says_what_failed_and_what_is_on_trial() {
+        if is_command() {
+            return;
+        }
+        let file = dir("import").join("mine.json");
+        std::fs::write(&file, "{}").unwrap();
+        for args in [vec!["apply", "mine"], vec!["set", "mine", "smu.fast_w", "100"], vec!["edit", "mine"], vec!["import", file.to_str().unwrap(), "mine"], vec!["revert"]] {
+            let out = says("every_apply_says_what_failed_and_what_is_on_trial", &args, |cmd| match cmd {
+                "export" => json!({"name": "mine", "tune": {}}),
+                "status" => json!({"confirm_seconds": 20}),
+                _ => json!({"profile": "mine", "pending": cmd != "revert", "kind": if cmd == "revert" { Value::Null } else { json!("keep") },
+                            "report": {"changed": [], "errors": ["fast: refused"], "notes": ["the fans wait"]}}),
+            });
+            assert!(out.contains("error: fast: refused") && out.contains("note: the fans wait"), "{args:?}: {out}");
+            assert_eq!(out.contains("omarchy-oc confirm"), args != ["revert"], "{args:?}: {out}");
+        }
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
     // The file outlives the daemon: `status` and `watch` showed the last
     // readings, and the last profile, as if they were live.
     #[test]
@@ -1117,7 +1185,7 @@ mod tests {
         std::fs::write(&f, r#"{"smu": {"co_all": -90}}"#).unwrap();
         let e = save_edit(&f, |_| Err("co_all: -90 is out of range".into())).unwrap_err();
         assert!(f.exists() && e.contains("out of range") && e.contains(f.to_str().unwrap()), "{e}");
-        assert_eq!(save_edit(&f, |t| Ok(t["smu"]["co_all"].clone())), Ok(()));
+        assert_eq!(save_edit(&f, |t| Ok(t["smu"]["co_all"].clone())), Ok(json!(-90)));
         assert!(!f.exists());
         std::fs::write(&f, "{").unwrap();
         assert!(save_edit(&f, |_| unreachable!()).unwrap_err().contains(f.to_str().unwrap()));
