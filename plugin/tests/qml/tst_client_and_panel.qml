@@ -1133,12 +1133,13 @@ Item {
       compare(edits()[1], 'apply {"smu.fast_w":90}')
       editReply(sentMessages()[1], "mine")
 
+      // The older value of the same setting does not go out at all.
       Oc.Client.edit("gpu.power_w", 145)
       Oc.Client.edit("gpu.power_w", 170)
       Oc.Client.applyStaged()
       editReply(sentMessages()[2], "mine")
       wait(300)
-      compare(edits().slice(2).join(", "), 'live {"gpu.power_w":145}, apply {"gpu.power_w":170}')
+      compare(edits().slice(2).join(", "), 'apply {"gpu.power_w":170}')
       Oc.Client.discardStaged()
     }
 
