@@ -3414,6 +3414,24 @@ Item {
       mon1.close()
     }
 
+    // The profile's newest CPU run may be the per-core one: its verdict, a
+    // failed core above all, stood there as the all-core test's.
+    function test_108_the_cpu_page_names_the_test_that_ran() {
+      connectWithStatus("custom")
+      mon1.open()
+      mon1.openPage("cpu")
+      var says = [["cpu", true], ["cpu-per-core", true], ["cpu-per-core", false]].map(function(t) {
+        var s = forkStatus("custom", ["custom"])
+        s.cpu.cores = [{ core: 0, cpu: 0, tier: "fast" }]
+        s.profiles[1].cpu_test = { kind: t[0], time: 400, seconds: 600, passed: t[1], errors: t[1] ? 0 : 3 }
+        Oc.Client.socket.deliver(s)
+        var line = findItem(mon1.currentPage, function(i) { return i.visible && /core test (passed|failed)/.test(i.text || "") })
+        return line ? line.text : ""
+      })
+      compare(says, ["All-core test passed · 10 min", "Per-core test passed · 10 min", "Per-core test failed · 10 min"])
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

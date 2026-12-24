@@ -162,6 +162,8 @@
   "cpu.co.core_field": "Curve Optimizer core %1",
   "cpu.test.pass": "All-core test passed · %1",
   "cpu.test.fail": "All-core test failed · %1",
+  "cpu.test.percore.pass": "Per-core test passed · %1",
+  "cpu.test.percore.fail": "Per-core test failed · %1",
   "cpu.test.staged": "staged edits untested",
   "core.pass": "passed its own test",
   "core.fail": "failed its own test",

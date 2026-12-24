@@ -1089,10 +1089,12 @@ function fmtMhz(mhz) {
 }
 
 // The profile's last CPU test as one line under the core grid:
-// {state: "pass"|"fail"|"", duration: "10 min", errors}. "" when untested.
+// {state: "pass"|"fail"|"", perCore, duration: "10 min", errors}. "" when
+// untested; `perCore` when it was the per-core one.
 function cpuTestSummary(cpuTest) {
-  if (!cpuTest || typeof cpuTest !== "object") return { state: "", duration: "", errors: 0 }
-  return { state: cpuTest.passed ? "pass" : "fail", duration: fmtDuration(cpuTest.seconds), errors: num(cpuTest.errors) || 0 }
+  if (!cpuTest || typeof cpuTest !== "object") return { state: "", perCore: false, duration: "", errors: 0 }
+  return { state: cpuTest.passed ? "pass" : "fail", perCore: isPerCoreRun(cpuTest), duration: fmtDuration(cpuTest.seconds),
+    errors: num(cpuTest.errors) || 0 }
 }
 
 // "42 s", "10 min", "1.5 h"; "" when unknown.

@@ -863,15 +863,15 @@ Page {
         font.pixelSize: page.noteSize
       }
     }
-    // The profile's all-core result (one per profile), only when there is
-    // one; staged edits run ahead of it.
+    // The profile's newest CPU result, all-core or per-core, only when
+    // there is one; staged edits run ahead of it.
     Item { visible: gridLine.visible; width: 1; height: Commons.Style.space(4) }
     Caption {
       id: gridLine
       visible: page.alive && page.tiles.length > 0 && page.testLine.state !== ""
       text: page.testLine.state === ""
         ? ""
-        : page.strings.t(page.testLine.state === "pass" ? "cpu.test.pass" : "cpu.test.fail")
+        : page.strings.t("cpu.test." + (page.testLine.perCore ? "percore." : "") + page.testLine.state)
             .arg(page.testLine.duration).replace(/ · $/, "")
           + (Model.stagedSmu(page.stagedChanges) ? " · " + page.strings.t("cpu.test.staged") : "")
       color: page.testLine.state === "fail" ? page.urgent : page.dim

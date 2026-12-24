@@ -308,11 +308,12 @@ test("fmtDuration", () => {
   assert.equal(M.fmtDuration(null), "")
 })
 
-test("cpuTestSummary: the profile's one all-core result", () => {
+test("cpuTestSummary: the profile's newest CPU result", () => {
   assert.deepEqual(M.cpuTestSummary({ time: 1, seconds: 600.4, passed: true, errors: 0, detail: "" }),
-    { state: "pass", duration: "10 min", errors: 0 })
-  assert.deepEqual(M.cpuTestSummary({ seconds: 41.9, passed: false, errors: 3 }), { state: "fail", duration: "42 s", errors: 3 })
-  assert.deepEqual(M.cpuTestSummary(null), { state: "", duration: "", errors: 0 })
+    { state: "pass", perCore: false, duration: "10 min", errors: 0 })
+  assert.deepEqual(M.cpuTestSummary({ kind: "cpu-per-core", seconds: 41.9, passed: false, errors: 3 }),
+    { state: "fail", perCore: true, duration: "42 s", errors: 3 })
+  assert.deepEqual(M.cpuTestSummary(null), { state: "", perCore: false, duration: "", errors: 0 })
 })
 
 test("coreTiles: staged changes overlay the profile", () => {
