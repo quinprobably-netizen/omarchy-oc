@@ -35,7 +35,7 @@ profiles
   omarchy-oc export <profile> [file]  | import <file> [name]
 
 automation
-  omarchy-oc boot on|off              apply the chosen profile at boot (tested profiles only)
+  omarchy-oc boot on|off              apply the chosen profile at boot (an overclock only once kept)
   omarchy-oc base <profile>           choose the boot profile without applying it
                                       (an apply by hand also chooses it)
   omarchy-oc auto on|off              switch profiles by running programs
