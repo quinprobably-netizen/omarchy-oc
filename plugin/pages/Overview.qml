@@ -216,8 +216,13 @@ Page {
     function keyEnter() {
       for (var i = 0; i < page.listRows.length; i++) if (page.listRows[i].on) keyIndex = i
     }
+    function keyItem() {
+      var own = page.profiles.mine.length
+      return keyAt < own ? mineRepeater.itemAt(keyAt) : copyRepeater.itemAt(keyAt - own)
+    }
 
     Repeater {
+      id: mineRepeater
       model: page.profiles.mine
       ListRow {}
     }

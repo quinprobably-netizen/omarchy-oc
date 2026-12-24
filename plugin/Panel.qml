@@ -425,10 +425,10 @@ Ui.Panel {
     else if (bottom > scroller.contentY + scroller.height)
       scroller.contentY = Math.max(0, Math.min(scroller.contentHeight - scroller.height, top, bottom - scroller.height))
   }
+  // The control under the cursor, of a list the row the cursor is on.
   function revealCursor() {
-    var p = currentPage
-    if (barCursor >= 0 || !p || !scroller) return
-    if (p.focused) ensureVisible(p.focused)
+    var f = barCursor < 0 && currentPage ? currentPage.focused : null
+    if (f) ensureVisible(typeof f.keyItem === "function" ? f.keyItem() : f)
   }
 
   // "?" (or F1) holds open the InfoTip nearest above the focused control
@@ -592,6 +592,7 @@ Ui.Panel {
         }
         if (root.focusedTakesArrows()) {
           p.stepFocused(dx)
+          Qt.callLater(root.revealCursor)
           return
         }
         root.clearPageCursor()

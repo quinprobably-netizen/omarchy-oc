@@ -836,12 +836,15 @@ Page {
         var r = page.rules[keyAt]
         if (r) page.togglePick(r.index)
       }
+      function keyItem() { return itemAt(keyAt) }
 
       RuleRow {
         required property var modelData
         required property int index
         width: parent.width
         hasCursor: page.focused === ruleRepeater && ruleRepeater.keyAt === index
+        // The picker unfolds below the row: the page follows.
+        onHeightChanged: if (hasCursor && picking) Qt.callLater(page.root.revealCursor)
         label: modelData.label
         profile: modelData.profile
         profileLabel: Auto.optionLabel(page.profiles, modelData.profile)

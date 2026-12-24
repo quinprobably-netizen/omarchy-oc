@@ -17,6 +17,8 @@
 //   keyStep(dx)              Left/Right, dx −1 or 1
 //   keyActivate()            Enter/Space; without it a `clicked` signal
 //   keyEnter()               called when the cursor lands on it
+//   keyItem()                of a list, the row the cursor is on: the page
+//                            scrolls to it
 //
 // "?" on a focused control opens the help of the section it belongs to:
 // helpFor() finds the InfoTip (an item with `isInfoTip`) nearest above

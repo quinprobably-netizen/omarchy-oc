@@ -1525,6 +1525,48 @@ Item {
       mon1.close()
     }
 
+    // A list is one stop for the keyboard. The page scrolled to the list,
+    // not to its row: in a long one the cursor walked out of view.
+    function test_53_the_page_follows_the_cursor_through_a_list_data() {
+      return [{ tag: "profiles", rows: 26, dx: 0, dy: 1 }, { tag: "rules", rows: 16, dx: 1, dy: 0 }]
+    }
+    function test_53_the_page_follows_the_cursor_through_a_list(data) {
+      var copies = ["custom"], rules = []
+      for (var n = 2; n <= 26; n++) copies.push("custom-" + n)
+      for (n = 1; n <= 16; n++) rules.push({ matcher: "process:p" + n, profile: "custom" })
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(Object.assign(forkStatus("custom", copies), { rules: rules }))
+      mon1.open()
+      if (data.tag === "rules") mon1.openPage("safety", { section: "automation" })
+      var page = mon1.currentPage, view = mon1.scroller
+      if (data.tag === "profiles") page.copiesOpen = true
+      tryVerify(function() { return view.contentHeight > view.height + 100 }, 2000, "the page scrolls")
+      var inView = function(find, what) {
+        tryVerify(function() {
+          var item = find(), top = item ? item.mapToItem(view, 0, 0).y : -1
+          return top >= 0 && top + item.height <= view.height
+        }, 2000, what + " is in view")
+      }
+      var row = function() { return findItem(page, function(i) { return i.hasCursor === true && i.width === page.width }) }
+      var keys = findItem(mon1, function(i) { return i.moveRequested !== undefined })
+      var list = findItem(page, function(i) { return i.keyAt !== undefined && (i.keyCount || i.count) === data.rows })
+      while (page.focused !== list) keys.moveRequested(0, 1)
+      inView(row, "the first row")
+      while (list.keyAt < data.rows - 1) keys.moveRequested(data.dx, data.dy)
+      inView(row, "the last row")
+      while (list.keyAt > 0) keys.moveRequested(-data.dx, -data.dy)
+      inView(row, "the first row again")
+      if (data.tag === "rules") {
+        while (list.keyAt < 8) keys.moveRequested(1, 0)
+        inView(row, "row 9")
+        keys.activateRequested()
+        var strip = function() { return findItem(page, function(i) { return i.shownValue !== undefined && i.options.length === 27 && i.visible }) }
+        tryVerify(function() { return strip() && strip().parent.height >= strip().y + strip().height }, 2000, "the picker is open")
+        inView(strip, "the picker")
+      }
+      mon1.close()
+    }
+
     // The programs come after the form has opened, and make it longer.
     function test_52_the_add_form_shows_whole() {
       openRules(["a", "b", "c", "d", "e", "f"].map(function(n) { return { matcher: "process:" + n, profile: "custom" } }))
