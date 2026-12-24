@@ -255,13 +255,13 @@ impl Default for Config {
 }
 
 impl Config {
-    /// The saved config, or the defaults. A config that does not parse is
-    /// moved aside to `<name>.bad-<unix time>` first, so the next save
-    /// cannot overwrite the user's profiles for good.
+    /// The saved config, or the defaults. A config that cannot be read or
+    /// does not parse is moved aside to `<name>.bad-<unix time>` first, so
+    /// the next save cannot overwrite the user's profiles for good.
     pub fn load(path: &Path) -> Config {
-        let mut c: Config = match std::fs::read(path) {
-            Err(_) => Config::default(),
-            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+        let read = std::fs::read(path).and_then(|b| Ok(serde_json::from_slice(&b)?));
+        let mut c: Config = read.unwrap_or_else(|e| {
+            if e.kind() != std::io::ErrorKind::NotFound {
                 let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let bad = path.with_file_name(format!("{name}.bad-{secs}"));
@@ -269,9 +269,9 @@ impl Config {
                     Ok(()) => eprintln!("omarchy-ocd: {}: {e}; moved it to {} and started from defaults", path.display(), bad.display()),
                     Err(re) => eprintln!("omarchy-ocd: {}: {e}; could not move it aside ({re}); using defaults", path.display()),
                 }
-                Config::default()
-            }),
-        };
+            }
+            Config::default()
+        });
         let b = builtins();
         c.profiles.retain(|k, _| !b.contains_key(k));
         if !c.profile_exists(&c.base) {
@@ -404,10 +404,15 @@ mod tests {
         let stamp = bad[0].file_name().to_string_lossy()["config.json.bad-".len()..].to_string();
         assert!(!stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit()), "{stamp}");
         assert_eq!(std::fs::read(bad[0].path()).unwrap(), junk, "original bytes kept");
+        // Nor one that cannot be read (here: a link to itself).
+        let u = dir.join("unread.json");
+        std::os::unix::fs::symlink(&u, &u).unwrap();
+        assert_eq!(Config::load(&u).base, "stock");
+        assert!(u.symlink_metadata().is_err(), "moved aside too");
         // A missing config is simply the defaults, nothing moved.
         let q = dir.join("none.json");
         assert_eq!(Config::load(&q).base, "stock");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
