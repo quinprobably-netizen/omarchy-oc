@@ -26,6 +26,9 @@ pub const PER_CORE_ALL_SECONDS: u32 = 120;
 /// How long after the child's exit to wait for the end of its output
 /// before giving up on it (something else may hold the pipe open).
 const EOF_GRACE: Duration = Duration::from_secs(2);
+/// How long a tester may take to end once it was asked to. On a core past
+/// its limit it can hang, and then only a kill ends it.
+const STOP_GRACE: Duration = Duration::from_secs(15);
 /// The single-core phases' workload in every per-core run the daemon starts
 /// (`--load`, see `stress::LoadMode`): light, bursty single-thread work at
 /// the top of the boost curve, where Curve Optimizer faults show on Zen 4.
@@ -45,7 +48,8 @@ pub struct TestRun {
     errors: u64,
     /// When the child was first seen to have exited.
     exited: Option<Instant>,
-    stopped: bool,
+    /// When it was asked to stop.
+    stopped: Option<Instant>,
 }
 
 /// The child command for `kind`: `cores` is the number of physical cores,
@@ -133,7 +137,7 @@ impl TestRun {
                 }
             }
         });
-        Ok(TestRun { kind: kind.to_string(), child, lines, eof: false, done: None, errors: 0, exited: None, stopped: false })
+        Ok(TestRun { kind: kind.to_string(), child, lines, eof: false, done: None, errors: 0, exited: None, stopped: None })
     }
 
     /// Every progress line received since the last call, each tagged with
@@ -167,15 +171,15 @@ impl TestRun {
     }
 
     /// Ask the tester to stop (SIGINT): it finishes the block in hand and
-    /// prints its done line.
+    /// prints its done line. [`TestRun::finished`] kills one that does not.
     pub fn stop(&mut self) {
-        self.stopped = true;
+        self.stopped.get_or_insert_with(Instant::now);
         unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGINT) };
     }
 
     /// True once [`TestRun::stop`] was called.
     pub fn stopped(&self) -> bool {
-        self.stopped
+        self.stopped.is_some()
     }
 
     /// Once the child has exited and its output is fully read: the final
@@ -183,7 +187,12 @@ impl TestRun {
     /// A child that exits without a done line yields a failed verdict with
     /// the errors it had counted and the message `tester exited with code N`.
     pub fn finished(&mut self) -> Option<Value> {
-        let status = self.child.try_wait().ok().flatten()?;
+        let Some(status) = self.child.try_wait().ok().flatten() else {
+            if self.stopped.is_some_and(|at| at.elapsed() > STOP_GRACE) {
+                let _ = self.child.kill();
+            }
+            return None;
+        };
         let exited = *self.exited.get_or_insert_with(Instant::now);
         if !self.eof && exited.elapsed() < EOF_GRACE {
             return None; // the last lines may still be on their way
@@ -195,7 +204,7 @@ impl TestRun {
         let mut v = self.done.take().unwrap_or_else(|| {
             json!({
                 "kind": self.kind, "done": true, "passed": false, "errors": self.errors,
-                "interrupted": self.stopped, "message": format!("tester exited with code {code}"),
+                "interrupted": self.stopped(), "message": format!("tester exited with code {code}"),
             })
         });
         v["exit"] = json!(code);
@@ -285,7 +294,7 @@ impl Drop for TestRun {
     /// The daemon is going away (or dropped the run): stop the tester rather
     /// than leave it loading the machine with nobody to record the result.
     fn drop(&mut self) {
-        if !self.stopped && matches!(self.child.try_wait(), Ok(None)) {
+        if !self.stopped() && matches!(self.child.try_wait(), Ok(None)) {
             self.stop();
         }
     }
@@ -331,6 +340,24 @@ mod tests {
         assert_eq!(core_seconds_for(240, 8), 30);
         assert_eq!(core_seconds_for(30, 8), 10);
         assert_eq!(core_seconds_for(60, 0), 60);
+    }
+
+    // A core past its limit can hang the tester, and a stopped search then
+    // kept its offset on: nothing else is applied while a test runs.
+    #[test]
+    fn a_tester_that_hangs_is_killed_after_a_stop() {
+        let mut c = Command::new("sh");
+        c.args(["-c", "trap '' INT; echo '{}'; exec sleep 20"]).stdout(Stdio::piped());
+        let mut t = TestRun::spawn("cpu", c).unwrap();
+        while t.poll().is_empty() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        t.stop();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(t.finished(), None, "it has some time to end by itself");
+        t.stopped = t.stopped.and_then(|at| at.checked_sub(STOP_GRACE));
+        let end = (0..100).find_map(|_| t.finished().or_else(|| { std::thread::sleep(Duration::from_millis(50)); None })).unwrap();
+        assert_eq!((&end["exit"], &end["interrupted"], &end["errors"]), (&json!(128 + libc::SIGKILL), &json!(true), &json!(0)));
     }
 
     #[test]
