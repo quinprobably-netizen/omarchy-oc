@@ -3363,6 +3363,30 @@ Item {
       mon1.close()
     }
 
+    // The answer about a rule goes into the last status. The page took that
+    // for the next one: a limit set just before went back to its old value
+    // for up to a second, and the next step counted from there.
+    function test_106_a_watchdog_limit_stays_when_a_rule_changes() {
+      var rules = ["a", "b"].map(function(n) { return { matcher: "process:" + n, profile: "custom" } })
+      var st = Object.assign(forkStatus("custom", ["custom"]), { rules: rules,
+        watchdog: { enabled: true, cpu_max_c: 80, gpu_max_c: 90, seconds: 5, on_errors: true, fallback: "stock" } })
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(st)
+      mon1.ipc.page("safety")
+      var page = mon1.currentPage
+      var stepper = findItem(page, function(i) { return i.visible && i.stepBy !== undefined })
+      var asked = function(cmd) { return sentMessages().filter(function(m) { return m.cmd === cmd }) }
+      Oc.Client.socket.clearWritten()
+      page.stepWatchdog("cpu_max_c", 81)
+      tryVerify(function() { return asked("watchdog").length === 1 }, 2000, "the step goes out")
+      Oc.Client.socket.deliver({ id: asked("watchdog")[0].id, ok: true, result: {} })
+      page.ruleRequest("rule-del", { index: 0 })
+      Oc.Client.socket.deliver({ id: asked("rule-del")[0].id, ok: true, result: { rules: rules.slice(1) } })
+      compare(page.rules.length, 1)
+      compare(stepper.valueText, "81 °C")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

@@ -107,9 +107,14 @@ Page {
   // the daemon's answer, which has them or what was set since ----
   property var wdEdits: ({})
   property int wdAsked: 0
+  Connections {
+    target: page.root.client
+    function onEvent(ev) {
+      if (ev.event === "status" && page.wdAsked === 0 && !wdTimer.running) page.wdEdits = {}
+    }
+  }
 
   onStChanged: {
-    if (wdAsked === 0 && !wdTimer.running) wdEdits = {}
     var nextRules = Auto.ruleRows(st)
     if (Auto.listChanged(rules, nextRules)) {
       // The open picker stays on its rule while only a profile changed.
