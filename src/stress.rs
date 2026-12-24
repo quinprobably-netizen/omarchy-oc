@@ -324,12 +324,18 @@ impl Bursts {
 }
 
 pub fn pin(cpu: u32) {
+    #[cfg(test)]
+    tests::break_down(cpu);
     unsafe {
         let mut set: libc::cpu_set_t = std::mem::zeroed();
         libc::CPU_SET(cpu as usize, &mut set);
         libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set);
     }
 }
+
+/// A worker looks for its stop between blocks, a few ms apart at most (the
+/// light load idles for 0.4 s): one that takes this long hangs.
+const HANG: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
 
 #[derive(Default)]
 pub struct Counters {
@@ -498,9 +504,10 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
             let c = Arc::new(Counters::default());
             per.push((*core, c.clone()));
             for cpu in use_cpus {
+                let counters = c.clone();
                 let (c, s) = (c.clone(), pstop.clone());
                 let inject = plan.inject_fault;
-                handles.push(match load {
+                let worker = match load {
                     LoadMode::Heavy => {
                         let g = gold.clone();
                         std::thread::spawn(move || worker(cpu, w, g, c, s, inject))
@@ -509,14 +516,15 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
                         let g = light_gold.clone();
                         std::thread::spawn(move || light_worker(cpu, lw, g, c, s, inject))
                     }
-                });
+                };
+                handles.push((counters, worker));
             }
         }
         let ps = Instant::now();
         let phase_started = crate::util::now();
         let mut prev_blocks = 0;
         let mut prev_t = 0.0;
-        while ps.elapsed().as_secs_f64() < secs && !stop.load(Ordering::Relaxed) {
+        while ps.elapsed().as_secs_f64() < secs && !stop.load(Ordering::Relaxed) && !handles.iter().all(|(_, h)| h.is_finished()) {
             std::thread::sleep(Duration::from_millis(250));
             let el = ps.elapsed().as_secs_f64();
             if el - prev_t < 1.0 && el < secs {
@@ -547,8 +555,16 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
             last = p;
         }
         pstop.store(true, Ordering::Relaxed);
-        for h in handles {
-            let _ = h.join();
+        // One that died of a panic or does not come back got an index or a
+        // loop count wrong: an error of its core like any other.
+        let late = Instant::now() + HANG;
+        for (c, h) in handles {
+            while !h.is_finished() && Instant::now() < late {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if !h.is_finished() || h.join().is_err() {
+                c.errors.fetch_add(1, Ordering::Relaxed);
+            }
         }
         let el = ps.elapsed().as_secs_f64();
         for (core, c) in &per {
@@ -675,6 +691,33 @@ mod tests {
         assert!("medium".parse::<LoadMode>().unwrap_err().contains("heavy or light"));
         assert_eq!(LoadMode::default(), LoadMode::Light);
         assert_eq!(serde_json::to_value(LoadMode::Heavy).unwrap(), serde_json::json!("heavy"));
+    }
+
+    /// CPU numbers on which a worker breaks down ([`pin`]).
+    const PANICS: u32 = 9990;
+    const HANGS: u32 = 9991;
+
+    pub(super) fn break_down(cpu: u32) {
+        match cpu {
+            PANICS => panic!("as over an index that came out wrong"),
+            HANGS => loop {
+                std::thread::sleep(Duration::from_secs(1));
+            },
+            _ => {}
+        }
+    }
+
+    // An index or a loop count that comes out wrong is a fault of the core
+    // like any other. A worker that panicked over one was passed over, and
+    // the run called the core stable; one that hung kept it from ending.
+    #[test]
+    fn a_worker_that_breaks_down_is_an_error_of_its_core() {
+        for (broken, core_load) in [(PANICS, LoadMode::Light), (PANICS, LoadMode::Heavy), (HANGS, LoadMode::Light)] {
+            let plan = Plan { cores: vec![(0, vec![0]), (1, vec![broken])], seconds: 0.0, per_core: true, per_core_seconds: 0.5, inject_fault: false, core_load };
+            let r = run(&plan, Arc::new(AtomicBool::new(false)), |_| {});
+            assert_eq!((r.passed, r.cores[0].errors, r.cores[1].errors), (Some(false), 0, 1), "{:?}", r.message);
+            assert!(r.message.unwrap().contains("core 1"));
+        }
     }
 
     #[test]

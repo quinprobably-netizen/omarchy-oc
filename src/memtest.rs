@@ -613,7 +613,9 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
     let mut last_report = Instant::now();
     let mut low_memory: Option<u64> = None;
     let deadline = |ts: &Option<(Instant, f64, u64)>| ts.is_some_and(|(i, _, _)| i.elapsed().as_secs_f64() >= plan.seconds);
-    while !stop.load(Ordering::Relaxed) && !deadline(&test_started) {
+    // A thread ends before it is told to only when it panicked: its own
+    // numbers came out of the memory wrong.
+    while !stop.load(Ordering::Relaxed) && !deadline(&test_started) && !handles.iter().any(|h| h.is_finished()) {
         std::thread::sleep(Duration::from_millis(250));
         if test_started.is_none() && counters.iter().all(|c| c.ready.load(Ordering::Relaxed)) {
             let b = bytes();
@@ -644,7 +646,9 @@ pub fn run(plan: &Plan, stop: Arc<AtomicBool>, mut report: impl FnMut(&Progress)
     }
     tstop.store(true, Ordering::Relaxed);
     for h in handles {
-        let _ = h.join();
+        if h.join().is_err() {
+            shared.errors.fetch_add(1, Ordering::Relaxed);
+        }
     }
     let avg = test_started.map_or(0.0, |(i, _, b0)| (bytes() - b0) as f64 / i.elapsed().as_secs_f64().max(0.001) / 1e9);
     let mut p = snapshot("done", crate::util::now(), avg);
@@ -908,6 +912,15 @@ mod tests {
         assert!(seen.iter().all(|(_, s)| s.is_some()), "{seen:?}");
         let at = |name: &str| seen.iter().find(|(n, _)| n == name).and_then(|(_, s)| *s).unwrap();
         assert!(at("allocate") <= at("test") && at("test") + 1.0 <= at("done"));
+    }
+
+    // The other thread went on, and the run passed.
+    #[test]
+    fn a_thread_that_panics_is_an_error() {
+        // stress.rs `tests::PANICS`
+        let plan = Plan { cpus: vec![None, Some(9990)], mib: 16, seconds: 1.0, inject_fault: false, floor_mib: 0 };
+        let r = run(&plan, Arc::new(AtomicBool::new(false)), |_| {});
+        assert_eq!((r.passed, r.errors), (Some(false), 1), "{:?}", r.message);
     }
 
     #[test]
