@@ -224,7 +224,7 @@ impl Core {
             self.opt_drop_step_record();
         }
         let res = rec.map(|v| &v["result"]);
-        let detail = r["detail"].as_str().unwrap_or("");
+        let detail = res.unwrap_or(r)["detail"].as_str().unwrap_or("");
         if r["exit"].as_i64() == Some(2) {
             self.opt_pause(&format!("the tester could not run ({detail})"), true);
             return;

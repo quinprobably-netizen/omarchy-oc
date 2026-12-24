@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 /// A tester that takes its verdict from the first line of `$OUT/plan`
 /// (and drops it): `pass`, `fail` (errors blamed on core 1), `wait` (runs
-/// until SIGINT), `cut` (someone else stops it), anything else exits 2
-/// without a done line (could not run). Each call's arguments are appended
-/// to `$OUT/calls`.
+/// until SIGINT), `cut` (someone else stops it), `late` (passes once
+/// `$OUT/go` is there), anything else exits 2 without a done line (could
+/// not run). Each call's arguments are appended to `$OUT/calls`.
 ///
 /// The trap comes first: bash drops a SIGINT that lands while it waits for
 /// a foreground child (the `head`) which itself carries on.
@@ -24,8 +24,9 @@ const TESTER: &str = r#"trap 'kill $SLP 2>/dev/null; echo "{\"t\":1,\"done\":tru
 echo "$@" >> "$OUT/calls"
 V=$(head -n 1 "$OUT/plan" 2>/dev/null)
 sed -i 1d "$OUT/plan" 2>/dev/null
+[ "$V" = late ] && until [ -e "$OUT/go" ]; do sleep 0.02; done
 case "$V" in
-pass)
+pass|late)
   echo '{"t":1,"phase":"core 0","blocks":5,"errors":0,"done":false}'
   echo '{"t":2,"phase":"done","blocks":10,"errors":0,"done":true,"passed":true,"isa":"Avx2"}' ;;
 fail)
@@ -530,6 +531,25 @@ fn a_step_cut_short_from_outside_is_no_pass() {
     assert_eq!(st["optimize"]["current"]["offset"], json!(-5));
     call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
     tick_until(&mut c, "the stop", |st| st["stress"].is_null());
+}
+
+// The SMU forgets the offset over a suspend: a step whose offset it refused
+// after it ran on at stock, passed, and the search went on from there.
+#[test]
+fn a_step_whose_offset_did_not_come_back_after_a_suspend_is_no_pass() {
+    let (f, mut c, smu) = setup("opt-suspend");
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    plan(&f, &["pass", "late", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    smu.state().always.insert(cmd::CO_PER_CORE, 0xFF);
+    c.sleep_for(3600.0);
+    c.tick();
+    fs::write(f.dir.join("go"), "").unwrap();
+    let st = tick_until(&mut c, "its end", |st| st["optimize"]["current"]["offset"] != json!(-5));
+    let o = &st["optimize"];
+    assert_eq!((trials(o, 0), &o["state"]), (vec![(0, true)], &json!("paused")), "{o}");
+    assert_eq!(o["message"], json!("the tester was cut short (the SMU refused part of \"auto-co\" after a suspend)"));
 }
 
 #[test]

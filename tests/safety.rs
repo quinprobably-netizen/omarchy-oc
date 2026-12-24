@@ -1634,6 +1634,31 @@ fn an_undervolt_the_smu_refused_is_not_tested() {
     call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
 }
 
+// The SMU forgets its settings over a suspend. What it refused after it was
+// off for the rest of the run, and the run passed.
+#[test]
+fn a_cpu_test_does_not_cover_what_the_smu_refused_after_a_suspend() {
+    let (_f, mut c, fake) = core_8500g("test-suspend");
+    save(&mut c, "p", json!({"smu": {"co_all": -20}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let mut run = |refuses: bool, errors: u64| {
+        fake.state().always.clear();
+        apply(&mut c, "p");
+        call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
+        if refuses {
+            fake.state().always.insert(cmd::CO_ALL, 0xFF);
+        }
+        c.sleep_for(60.0);
+        c.tick();
+        let end = json!({"cmd": "stress-end", "kind": "cpu", "passed": errors == 0, "errors": errors, "seconds": 60.0});
+        (call(&mut c, end).unwrap()["recorded"].clone(), profile_status(&c, "p")["cpu_test"]["passed"].clone())
+    };
+    assert_eq!(run(true, 0), (json!(false), Value::Null));
+    assert_eq!(run(true, 2), (json!(true), json!(false)), "an error counts all the same");
+    assert_eq!(run(false, 0), (json!(true), json!(true)));
+}
+
 #[test]
 fn a_test_is_refused_during_a_confirm_window_without_offering_revert() {
     let (_f, mut c, _fake) = core_8500g("held-no-test");

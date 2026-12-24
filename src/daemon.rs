@@ -1379,11 +1379,16 @@ impl Core {
         let (m, g) = self.health.counts();
         let hw_errors = (m - self.health_base.0) + if kind == "gpu" { g - self.health_base.1 } else { 0 };
         let errors = r.get("errors").and_then(Value::as_u64).unwrap_or(0) + hw_errors;
-        let completed = r.get("completed").and_then(Value::as_bool).unwrap_or(true);
+        let mut completed = r.get("completed").and_then(Value::as_bool).unwrap_or(true);
         let passed = r.get("passed").and_then(Value::as_bool).unwrap_or(false) && hw_errors == 0;
         let mut detail = r.get("detail").and_then(Value::as_str).unwrap_or("").to_string();
         if hw_errors > 0 {
             detail = format!("{detail} {hw_errors} kernel-reported hardware error(s)").trim().to_string();
+        }
+        if passed && kind.starts_with("cpu") && !self.smu_on() {
+            // It was on at the start; the SMU forgets it over a suspend.
+            completed = false;
+            detail = format!("the SMU refused part of \"{}\" after a suspend", st.profile);
         }
         // A CLI per-core run says "cpu"; its per-core phases tell.
         let per_core = kind == "cpu-per-core" || (kind != "gpu" && !run_load(r, &st).cores.is_empty());
@@ -1518,6 +1523,7 @@ impl Core {
         let ev = match &rec {
             Ok(v) => {
                 let recorded = v["recorded"] == json!(true);
+                let interrupted = interrupted || !recorded;
                 let res = &v["result"];
                 self.message = format!(
                     "{} test {} on \"{}\"",
