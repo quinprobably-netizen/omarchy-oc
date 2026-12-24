@@ -2119,6 +2119,32 @@ fn no_overclock_goes_on_without_its_crash_marker() {
     assert!(!f.dir.join("started").exists() && c.status(1)["stress"].is_null());
 }
 
+/// A kept one needs the marker for the apply only: it goes once `running`
+/// names the profile. For a moment there was neither, and a crash then left
+/// no trace.
+#[test]
+fn an_overclock_is_never_on_without_a_marker() {
+    let (f, mut c) = with_max_kept("marker-gap", "mine");
+    let (dirty, running) = (f.dir.join("state/dirty"), f.dir.join("state/running"));
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let (f, done) = (&f, &done);
+    std::thread::scope(|s| {
+        let watch = s.spawn(move || {
+            let mut unmarked = 0;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let named = || std::fs::read_to_string(&running).is_ok_and(|s| s.starts_with("max\n"));
+                if r(&f.root, GPU_PL) == "190000000" && !dirty.exists() && !named() {
+                    unmarked += 1;
+                }
+            }
+            unmarked
+        });
+        apply(&mut c, "max");
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(watch.join().unwrap(), 0, "times seen without one");
+    });
+}
+
 #[test]
 fn the_crash_marker_is_there_before_a_test_loads_the_machine() {
     let f = Fake::new("marker-first");

@@ -809,8 +809,9 @@ impl Core {
         }
         let deadline = boot + self.cfg.confirm_seconds as f64;
         self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, deadline, stays }));
-        self.save_cfg();
+        // First: the save takes the dirty marker away.
         self.write_running();
+        self.save_cfg();
         let pending = self.pending_json();
         let out = json!({"profile": name, "pending": self.pending.is_some(), "kind": pending["kind"], "report": report_json(&r)});
         self.last_report = out.clone();
