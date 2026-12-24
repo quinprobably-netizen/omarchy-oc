@@ -127,6 +127,14 @@ fn show_reapplied(r: &Value, done: &str) {
     }
 }
 
+/// Keep the settings on trial; an error when the daemon kept nothing.
+fn keep() {
+    let r = call(json!({"cmd": "confirm"}));
+    if r["kept"] == json!(false) {
+        die(&format!("\"{}\" stays on but is not kept: the SMU refused part of it", r["profile"].as_str().unwrap_or("")));
+    }
+}
+
 /// status `mem.timings` as the CLI prints it (umc.rs); nothing from a
 /// daemon too old to send it.
 fn timing_lines(t: &Value) -> Vec<String> {
@@ -835,7 +843,7 @@ fn command(args: &[String]) {
             show_report(&r);
             if r["pending"] == json!(true) {
                 if rest.iter().any(|a| a == "--keep") {
-                    call(json!({"cmd": "confirm"}));
+                    keep();
                     println!("Applied and kept \"{p}\".");
                 } else if r["kind"] == "confirm" {
                     // The notes above say what stays and when it confirms.
@@ -849,7 +857,7 @@ fn command(args: &[String]) {
             }
         }
         "confirm" => {
-            call(json!({"cmd": "confirm"}));
+            keep();
             println!("Kept.");
         }
         "revert" => {
@@ -1032,8 +1040,8 @@ mod tests {
 
     /// `args` as a command in a process of its own (this binary once more,
     /// at the test `name`), with `answer` for the daemon (null: refused):
-    /// what it prints. The test itself starts with `if is_command() {
-    /// return }`.
+    /// what it prints and its exit code. The test itself starts with
+    /// `if is_command() { return }`.
     fn says(name: &str, args: &[&str], answer: fn(&str) -> Value) -> String {
         let d = dir(&format!("says-{}", args[0]));
         std::fs::write(d.join("status.json"), r#"{"active": "a second ago"}"#).unwrap();
@@ -1053,8 +1061,7 @@ mod tests {
             .output()
             .unwrap();
         std::fs::remove_dir_all(&d).unwrap();
-        assert!(out.status.success(), "{out:?}");
-        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+        format!("{}exit {}", String::from_utf8([out.stdout, out.stderr].concat()).unwrap(), out.status.code().unwrap())
     }
 
     fn is_command() -> bool {
@@ -1082,8 +1089,23 @@ mod tests {
             });
             assert!(out.contains("error: fast: refused") && out.contains("note: the fans wait"), "{args:?}: {out}");
             assert_eq!(out.contains("omarchy-oc confirm"), args != ["revert"], "{args:?}: {out}");
+            assert!(out.ends_with("exit 0"), "{args:?}: {out}");
         }
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_keep_that_kept_nothing_is_no_success() {
+        if is_command() {
+            return;
+        }
+        for (args, done) in [(vec!["confirm"], "Kept."), (vec!["apply", "p", "--keep"], "Applied and kept \"p\".")] {
+            let says = |answer| says("a_keep_that_kept_nothing_is_no_success", &args, answer);
+            let yes = says(|_| json!({"profile": "p", "pending": true, "kept": true}));
+            let no = says(|_| json!({"profile": "p", "pending": true, "kept": false}));
+            assert!(yes.contains(done) && yes.ends_with("exit 0"), "{yes}");
+            assert!(no.contains("\"p\" stays on but is not kept") && !no.contains(done) && no.ends_with("exit 1"), "{no}");
+        }
     }
 
     // `rule del 0; rules` listed the rules from before, `apply eco; status`
@@ -1095,7 +1117,7 @@ mod tests {
         }
         let status = |answer| says("a_status_is_not_a_second_old", &["status"], answer);
         let (now, refused) = (status(|_| json!({"active": "eco"})), status(|_| Value::Null));
-        assert!(now.contains("profile eco") && refused.contains("profile a second ago"), "{now}{refused}");
+        assert!(now.contains("profile eco") && refused.contains("profile a second ago") && refused.ends_with("exit 0"), "{now}{refused}");
     }
 
     // The file outlives the daemon: `status` and `watch` showed the last

@@ -402,6 +402,15 @@ impl Core {
         names.iter().all(|n| self.smu_done.iter().any(|d| d == n))
     }
 
+    /// Whether the SMU refused nothing the running profile sets. A Keep and
+    /// a CPU test say nothing about a setting that was refused.
+    fn smu_on(&self) -> bool {
+        let t = &self.running.smu;
+        let set: Vec<&str> = t.limits().into_iter().filter(|(_, v)| v.is_some()).map(|(name, _)| name).collect();
+        let co = t.co_all.is_some() || !t.co_cores.is_empty();
+        self.smu.is_none() || (self.went_on(&set) && !(co && self.co_again))
+    }
+
     /// Refuse an edit of a profile about to be applied that would drop a
     /// limit the firmware holds and cannot give up before a reboot.
     fn check_clears(&self, before: &Tune, after: &Tune) -> Result<(), String> {
@@ -811,18 +820,21 @@ impl Core {
     /// `survived`: a confirm window ran out with the machine still up.
     fn confirm(&mut self, survived: bool) -> Result<Value, String> {
         let p = self.take_pending().ok_or("nothing to confirm")?;
-        if let Some(t) = self.cfg.profile(&p.profile) {
+        let kept = self.smu_on();
+        if kept && let Some(t) = self.cfg.profile(&p.profile) {
             let s = self.cfg.stability_mut(&p.profile, &t);
             s.confirmed = true;
             s.crashes = 0;
         }
         self.save_cfg();
-        self.message = if survived {
+        self.message = if !kept {
+            format!("\"{}\" stays on but is not kept: the SMU refused part of it", p.profile)
+        } else if survived {
             format!("Confirmed \"{}\": the machine stayed up", p.profile)
         } else {
             format!("Kept \"{}\"", p.profile)
         };
-        Ok(json!({"profile": p.profile}))
+        Ok(json!({"profile": p.profile, "kept": kept}))
     }
 
     fn revert(&mut self, why: &str) -> Result<Value, String> {
@@ -1267,13 +1279,16 @@ impl Core {
     // ---- stability tests -----------------------------------------------------
 
     /// A test starts on the active profile: refuse while settings are
-    /// pending or another test runs; set the dirty marker so a crash under
-    /// test counts against the profile.
+    /// pending, a CPU setting is not on or another test runs; set the dirty
+    /// marker so a crash under test counts against the profile.
     fn begin_test(&mut self, kind: &str, seconds: Option<u32>, pid: Option<u32>) -> Result<Value, String> {
         if self.stress.is_some() {
             return Err("a test is already running".into());
         }
         self.no_pending()?;
+        if kind.starts_with("cpu") && !self.smu_on() {
+            return Err(format!("the SMU refused part of \"{}\": apply it again before a CPU test", self.active));
+        }
         self.set_dirty(&self.active)?;
         self.stress = Some(StressState {
             kind: kind.to_string(),

@@ -1525,6 +1525,55 @@ fn a_re_apply_the_smu_refuses_after_sleep_ends_the_window_unconfirmed() {
     assert!(!f.dir.join("state/dirty").exists());
 }
 
+/// The SMU refuses a command now and then (another program in its mailbox).
+/// A Keep then covered an undervolt that had never been on, and the next
+/// boot put it on with nobody there.
+#[test]
+fn a_keep_does_not_cover_what_the_smu_refused() {
+    let (f, mut c, fake) = core_8500g("keep-refused");
+    save(&mut c, "p", json!({"smu": {"fast_w": 100, "co_all": -20}}));
+    fake.state().script.insert(cmd::CO_ALL, [0xFF].into());
+    let res = apply(&mut c, "p");
+    assert_eq!((&res["pending"], res["report"]["errors"].as_array().unwrap().len()), (&json!(true), 1), "{res}");
+    let r = call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let st = c.status(1);
+    assert_eq!((&st["active"], &st["pending"], &st["smu"]["applied"]["fast_w"]), (&json!("p"), &Value::Null, &json!(100)), "what went on stays");
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false), "{}", st["message"]);
+    assert_eq!(r["kept"], json!(false));
+    drop(c);
+    f.reboot();
+    let mut c = f.core();
+    assert_eq!(c.active, "stock");
+    // Applied again, all of it is on and can be kept.
+    c.set_smu(Box::new(fake.clone()), Some(stock_8500g()));
+    assert_eq!(apply(&mut c, "p")["report"]["errors"], json!([]));
+    assert_eq!(call(&mut c, json!({"cmd": "confirm"})).unwrap()["kept"], json!(true));
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(true));
+}
+
+/// Nor does a CPU test: it ran at the voltage from before, and the profile
+/// read as tested.
+#[test]
+fn an_undervolt_the_smu_refused_is_not_tested() {
+    let (_f, mut c, fake) = core_8500g("test-refused");
+    save(&mut c, "p", json!({"smu": {"co_all": -20}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    apply(&mut c, "balanced");
+    fake.state().script.insert(cmd::CO_ALL, [0xFF].into());
+    let res = apply(&mut c, "p");
+    assert_eq!((&res["pending"], res["report"]["errors"].as_array().unwrap().len()), (&json!(false), 1), "{res}");
+    for kind in ["cpu", "cpu-per-core"] {
+        let e = call(&mut c, json!({"cmd": "stress-begin", "kind": kind})).unwrap_err();
+        assert!(e.contains("the SMU refused part of \"p\""), "{e}");
+    }
+    // The GPU's test says nothing about it either way.
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+    call(&mut c, json!({"cmd": "stress-end", "kind": "gpu", "passed": true, "errors": 0})).unwrap();
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
+}
+
 #[test]
 fn a_test_is_refused_during_a_confirm_window_without_offering_revert() {
     let (_f, mut c, _fake) = core_8500g("held-no-test");
