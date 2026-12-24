@@ -484,7 +484,6 @@ Page {
   // profile's own, named after it); in the card, the fan picker over the
   // chart picks the fan whose curve the chart shows.
   Column {
-    id: curveBlock
     visible: page.fansAlive && (page.tab !== null || page.columns.length > 0)
     width: parent.width
     spacing: 0
@@ -665,10 +664,10 @@ Page {
           // The re-test buttons of the fans that ignored PWM, one keyboard
           // stop (←/→ between them, Enter re-tests). The columns come
           // and go with the fans, so the stop keeps fan ids, not
-          // delegates.
-          QtObject {
+          // delegates. It has a place, for the page to scroll to.
+          Item {
             id: retestStop
-            readonly property bool visible: pickerBlock.visible && curveBlock.visible
+            anchors.fill: parent
             readonly property var deafIds: page.fansAlive
               ? page.columns.filter(function(r) { return Fans.ignoresPwm(r) }).map(function(r) { return String(r.id) })
               : []

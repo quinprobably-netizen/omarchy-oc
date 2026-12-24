@@ -1933,6 +1933,31 @@ Item {
       mon1.close()
     }
 
+    // The re-test buttons of the fans that ignore PWM are one stop for the
+    // keyboard. The page did not scroll to it, and "?" brought no help.
+    function test_75_the_page_follows_the_cursor_to_a_re_test() {
+      connectWithStatus("custom")
+      mon1.ipc.page("fans")
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "fans" })[0] }
+      tryVerify(function() { return asked() !== undefined }, 2000, "the page asks omarchy-fand")
+      var fst = fandStatus()
+      fst.fans[1].responsive = false
+      Oc.Client.socket.deliver({ id: asked().id, ok: true, result: fst })
+      var page = mon1.currentPage, view = mon1.scroller
+      findItems(page, function(i) { return i.expanded === false }).forEach(function(s) { s.expanded = true })
+      tryVerify(function() { return view.contentHeight > view.height + 100 }, 2000, "the page scrolls")
+      failOnWarning(/TypeError/)
+      var keys = findItem(mon1, function(i) { return i.moveRequested !== undefined })
+      var button = findItem(page, function(i) { return i.visible && i.text === mon1.strings.t("fans.retest") && i.hasCursor !== undefined })
+      while (!button.hasCursor) keys.moveRequested(0, -1)
+      view.contentY = view.contentHeight - view.height
+      verify(button.mapToItem(view, 0, 0).y < 0, "scrolled past it")
+      tryVerify(function() { return button.mapToItem(view, 0, 0).y >= 0 }, 2000, "the button is in view")
+      mon1.toggleHelp()
+      compare(mon1.helpTip ? mon1.helpTip.text : "", mon1.strings.t("fans.fans.info"))
+      mon1.close()
+    }
+
     // The programs come after the form has opened, and make it longer.
     function test_52_the_add_form_shows_whole() {
       openRules(["a", "b", "c", "d", "e", "f"].map(function(n) { return { matcher: "process:" + n, profile: "custom" } }))
