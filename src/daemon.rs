@@ -954,6 +954,7 @@ impl Core {
             if let Some(tn) = self.cfg.profile(&self.active.clone()) {
                 let mut r = self.apply_tune(&tn);
                 self.apply_fans(&tn.fans, true, &mut r);
+                self.last_report["report"] = report_json(&r);
                 self.message = format!("Re-applied \"{}\" after resume{}", self.active, if r.errors.is_empty() { "" } else { " (with errors)" });
             }
             self.restart_confirm_window();

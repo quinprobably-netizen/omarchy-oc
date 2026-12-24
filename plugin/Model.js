@@ -1765,42 +1765,6 @@ function rowErrors(report) {
   return out
 }
 
-// The rows one sent key speaks for: itself and every row its daemon field
-// maps to (cpu.max_mhz also covers cpu.max_mhz_dense).
-function errorKeyGroup(key) {
-  var k = String(key)
-  var out = [k]
-  for (var f in ERROR_ROWS) {
-    var rows = ERROR_ROWS[f]
-    if (rows.indexOf(k) < 0) continue
-    for (var i = 0; i < rows.length; i++) if (out.indexOf(rows[i]) < 0) out.push(rows[i])
-  }
-  return out
-}
-
-// The per-row failures the CPU page shows ("not applied"), kept across
-// replies so a later, unrelated edit does not wipe them. `sent` is the
-// keys the request carried: those rows clear unless the report names them
-// again (an applied or reset key is no longer failed); the rest stay. A
-// request that applies a whole profile (sent null) replaces the map.
-// A reply without a report changes nothing.
-function mergeKeyErrors(prev, report, sent) {
-  if (!report || typeof report !== "object") return prev || {}
-  var fresh = rowErrors(report)
-  var out = {}
-  var k
-  if (Array.isArray(sent)) {
-    var cleared = {}
-    for (var i = 0; i < sent.length; i++) {
-      var g = errorKeyGroup(sent[i])
-      for (var j = 0; j < g.length; j++) cleared[g[j]] = true
-    }
-    for (k in prev || {}) if (!cleared[k]) out[k] = prev[k]
-  }
-  for (k in fresh) out[k] = fresh[k]
-  return out
-}
-
 // After an Apply whose report lists failed writes: clear ONLY submitted,
 // successful keys whose current staged value still strictly equals the
 // submitted value. Concurrent edits (keys added while Apply was in flight or
@@ -2541,7 +2505,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     pendingKey: pendingKey, KEEP_GUARD_MS: KEEP_GUARD_MS, keepAllowed: keepAllowed,
     barFocusAfter: barFocusAfter, barFocusStep: barFocusStep, barFocusClamp: barFocusClamp,
-    pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, mergeKeyErrors: mergeKeyErrors, keepFailedStaged: keepFailedStaged,
+    pendingFraction: pendingFraction, OCD_START: OCD_START, FAND_START: FAND_START, keepFailedStaged: keepFailedStaged,
     RETRY_MS: RETRY_MS, PAGES: PAGES, pageSource: pageSource,
     PAGE_ALIASES: PAGE_ALIASES, pageKey: pageKey, pageKeyOrEmpty: pageKeyOrEmpty, pageEntry: pageEntry,
     backTarget: backTarget,

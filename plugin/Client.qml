@@ -52,9 +52,10 @@ QtObject {
   // them: the pages keep showing these, not the ones from before it.
   property var appliedChanges: ({})
   property string error: ""
-  // Per-row failures ("not applied" on a CPU row), keyed like edit keys
-  // (Model.rowErrors / Model.mergeKeyErrors).
-  property var keyErrors: ({})
+  // Per-row failures ("not applied" on a CPU or GPU row), keyed like edit
+  // keys: what the last apply could not put on, whoever asked for it. Each
+  // one writes the whole profile, so its report names every such row.
+  readonly property var keyErrors: Model.rowErrors(status && status.last_report ? status.last_report.report : null)
 
   signal event(var ev)
 
@@ -163,22 +164,17 @@ QtObject {
 
   // A dropped connection fails in-flight requests with Model.DISCONNECTED;
   // the offline card covers that, so it never becomes a footer error line.
-  // `sent`: the keys the request carried (null: a whole profile).
-  function requestDone(ok, r, sent) {
+  function requestDone(ok, r) {
     error = Model.requestError(ok, r)
-    if (!ok || !r || typeof r !== "object") return
-    if (r.report !== undefined) keyErrors = Model.mergeKeyErrors(keyErrors, r.report, sent === undefined ? null : sent)
+    if (!ok || !r || typeof r !== "object" || !status) return
     // The last status is up to a second old, and the next click goes by it:
     // a rule by its place in the list, the boot picker by what differs. So
-    // what a reply says of these goes in at once.
-    if (!status) return
+    // what a reply says of these goes in at once, as does an apply's report.
     var told = {}
     for (var key of ["rules", "base", "boot_apply"]) if (r[key] !== undefined) told[key] = r[key]
+    if (r.report !== undefined && r.applied !== false) told.last_report = r
     if (Object.keys(told).length > 0) status = Object.assign({}, status, told)
   }
-
-  // Whole-profile requests: their report replaces the per-row failures.
-  function wholeDone(ok, r) { requestDone(ok, r, null) }
 
   // Safe keys: coalesce everything changed within 250 ms into one edit.
   // Refused immediately when disconnected so live mutations never queue across
@@ -225,7 +221,7 @@ QtObject {
       // A refused batch never reaches the tune: forget it now.
       if (ok) client.landedChanges = Model.addInflight(client.landedChanges, sent)
       else client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
-      client.requestDone(ok, r, Object.keys(sent))
+      client.requestDone(ok, r)
     })
   }
 
@@ -279,7 +275,7 @@ QtObject {
       // To the profile the edits were staged on (a fork's, after one).
       var req = Model.applyRequest({ profile: client.staged.profile, changes: submitted }, client.target)
       client.request("edit", req, function(ok, r) {
-        client.requestDone(ok, r, keys)
+        client.requestDone(ok, r)
         if (!ok) return
         var failed = Model.rowErrors(r ? r.report : null)
         if (r && r.applied !== false) client.appliedChanges = Model.addInflight(client.appliedChanges, Model.clearInflight(submitted, Object.keys(failed)))
@@ -300,17 +296,17 @@ QtObject {
     answeredWindow = open
     var done = function(ok, r) {
       if (!ok) client.answeredWindow = null
-      client.wholeDone(ok, r)
+      client.requestDone(ok, r)
     }
     if (cmd === "revert") switchTo(cmd, null, done)
     else request(cmd, null, done)
   }
   function keep() { endWindow("confirm") }
   function revert() { endWindow("revert") }
-  function clearAlert() { request("clear-alert", null, wholeDone) }
+  function clearAlert() { request("clear-alert", null, requestDone) }
 
   function applyProfile(name) {
-    if (name) switchTo("apply", { profile: String(name) }, wholeDone)
+    if (name) switchTo("apply", { profile: String(name) }, requestDone)
   }
 
   // Opens a profile, or goes back to one. What is staged from here on is

@@ -239,7 +239,7 @@ Page {
       client.inTurn(function() {
         client.request("edit", { profile: client.target, changes: changes }, function(ok, r) {
           // The footer and per-key report, as for any live edit.
-          client.requestDone(ok, r, Object.keys(changes))
+          client.requestDone(ok, r)
           if (!page) return
           page.busy = false
           page.editSeq++

@@ -580,6 +580,30 @@ fn a_refused_curve_optimizer_is_sent_again_with_the_next_apply() {
     }
 }
 
+/// The panel marks the rows the last report names, so each report names
+/// every setting that is not on, not only what changed with it.
+#[test]
+fn a_report_names_every_setting_that_is_not_on() {
+    let (_f, mut c, fake) = core_8500g("full-report");
+    save(&mut c, "p", json!({"smu": {"fast_w": 60, "co_all": -5, "co_cores": {"1": -10}}}));
+    for id in [cmd::FAST_LIMIT, cmd::CO_ALL, cmd::CO_PER_CORE] {
+        fake.state().always.insert(id, 0xFF);
+    }
+    let named = |answer: &Value| -> Vec<String> {
+        let errors = answer["report"]["errors"].as_array().unwrap();
+        errors.iter().map(|e| e.as_str().unwrap().split(':').next().unwrap().to_string()).collect()
+    };
+    assert_eq!(named(&apply(&mut c, "p")), ["fast", "co_all", "co[1]"]);
+    let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"cpu.epp": "power"}})).unwrap();
+    assert_eq!(named(&res), ["fast", "co_all", "co[1]"], "an edit of something else");
+    // A resume from suspend puts everything on again.
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    fake.state().always.remove(&cmd::CO_ALL);
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!((c.active.as_str(), named(&c.status(1)["last_report"])), ("p", vec!["fast".into(), "co[1]".into()]), "after a resume");
+}
+
 /// What core `core` was set to after each Curve Optimizer command.
 fn offsets_of(fake: &FakeSmu, core: u32) -> Vec<i32> {
     let value = |arg: u32| ((arg << 12) as i32) >> 12;

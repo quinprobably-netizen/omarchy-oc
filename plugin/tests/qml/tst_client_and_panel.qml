@@ -84,7 +84,6 @@ Item {
       Oc.Client.disconnect()
       Oc.Client.discardStaged()
       Oc.Client.error = ""
-      Oc.Client.keyErrors = ({})
       Oc.Client.socket.clearWritten()
     }
 
@@ -93,7 +92,6 @@ Item {
       Oc.Client.disconnect()
       Oc.Client.discardStaged()
       Oc.Client.error = ""
-      Oc.Client.keyErrors = ({})
       Oc.Client.socket.clearWritten()
       Oc.Client.connect()
       Oc.Client.socket.deliver({
@@ -594,7 +592,7 @@ Item {
       connectWithStatus("custom")
       mon1.ipc.page("cpu")
       compare(shownTexts(mon1.bodyItem, "not applied").length, 0)
-      Oc.Client.keyErrors = ({ "cpu.boost": "boost: Permission denied" })
+      Oc.Client.socket.deliver(Object.assign({}, Oc.Client.status, { last_report: { profile: "custom", report: { errors: ["boost: Permission denied"] } } }))
       tryVerify(function() { return shownTexts(mon1.bodyItem, "not applied").length === 1 }, 2000, "boost says not applied")
       // The GPU page shows its rows only with the card's knobs.
       Oc.Client.socket.deliver({
@@ -604,12 +602,40 @@ Item {
         gpu: { name: "Arc A580", stock_power_w: 150, reading: { act_mhz: 2400, temp: 52, power_w: 40 },
           knobs: { max_mhz: 1800, min_mhz: 600, power_profile: "base", power_profiles: ["base", "power_saving"],
             power_w: 100, power_window_ms: 28000, rp0_mhz: 2400, rpe_mhz: 700, rpn_mhz: 300 } },
-        profiles: [{ name: "stock", tune: {} }, { name: "custom", tune: {} }]
+        profiles: [{ name: "stock", tune: {} }, { name: "custom", tune: {} }],
+        last_report: { profile: "custom", report: { errors: ["max_freq: Invalid argument", "power_profile: EINVAL"] } }
       })
       mon1.ipc.page("gpu")
-      Oc.Client.keyErrors = ({ "gpu.max_mhz": "max_freq: Invalid argument", "gpu.power_profile": "power_profile: EINVAL" })
       tryVerify(function() { return shownTexts(mon1.bodyItem, "not applied").length === 2 }, 2000, "max clock and power profile say not applied")
-      Oc.Client.keyErrors = ({})
+      mon1.close()
+    }
+
+    // Every apply writes the whole profile, and its report names each
+    // setting that did not go on. So the marked rows are those of the last
+    // one, whoever asked for it: this page, a rule or the CLI.
+    function test_66_the_marked_rows_are_those_of_the_last_apply() {
+      connectWithStatus("custom")
+      mon1.ipc.page("cpu")
+      var marks = function() { return shownTexts(mon1.bodyItem, "not applied").length }
+      var edit = function(key, value, errors) {
+        Oc.Client.liveEdit(key, value)
+        Oc.Client.flushLive()
+        var sent = sentMessages()
+        Oc.Client.socket.deliver({ id: sent[sent.length - 1].id, ok: true,
+          result: { profile: "custom", pending: false, report: { changed: [], errors: errors, notes: [] } } })
+      }
+      var applied = function(profile, errors) {
+        Oc.Client.socket.deliver(Object.assign({}, Oc.Client.status, { active: profile,
+          last_report: { profile: profile, pending: false, report: { changed: [], errors: errors, notes: [] } } }))
+      }
+      edit("cpu.boost", false, ["boost: Permission denied"])
+      compare(marks(), 1, "before a status says so")
+      edit("cpu.epp", "power", [])
+      compare(marks(), 0, "the next edit's apply put it on")
+      applied("custom", ["boost: Permission denied"])
+      compare(marks(), 1, "the CLI's apply")
+      applied("stock", [])
+      compare(marks(), 0, "a rule's profile went on whole")
       mon1.close()
     }
 
