@@ -885,7 +885,7 @@ fn command(args: &[String]) {
         "export" => {
             let p = rest.first().unwrap_or_else(|| die("export <profile> [file]"));
             let r = serde_json::to_string_pretty(&call(json!({"cmd": "export", "profile": p}))).unwrap_or_default();
-            match rest.get(1) {
+            match rest.get(1).filter(|a| !a.starts_with("--")) {
                 Some(file) => std::fs::write(file, r + "\n").unwrap_or_else(|e| die(&e.to_string())),
                 None => println!("{r}"),
             }
@@ -1106,6 +1106,17 @@ mod tests {
             assert!(yes.contains(done) && yes.ends_with("exit 0"), "{yes}");
             assert!(no.contains("\"p\" stays on but is not kept") && !no.contains(done) && no.ends_with("exit 1"), "{no}");
         }
+    }
+
+    // `--json` as with `status`: it went into a file of that name.
+    #[test]
+    fn export_takes_no_flag_for_a_file() {
+        if is_command() {
+            return;
+        }
+        let out = says("export_takes_no_flag_for_a_file", &["export", "mine", "--json"], |_| json!({"name": "mine", "tune": {}}));
+        let _ = std::fs::remove_file("--json");
+        assert!(out.contains("\"name\": \"mine\""), "{out}");
     }
 
     // `rule del 0; rules` listed the rules from before, `apply eco; status`
