@@ -3093,6 +3093,35 @@ Item {
       mon1.close()
     }
 
+    // Each status, so once a second, was taken for a new test: the marks
+    // went, and the next line put the old errors at its own time.
+    function test_95_a_tests_error_marks_stay() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.time = 1000
+      s.stress = { kind: "cpu", profile: "custom", started: 990, seconds: 100 }
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("test")
+      var bar = findItem(mon1.currentPage, function(i) { return i.visible && i.errorTicks !== undefined })
+      var line = function(t, errors) {
+        Oc.Client.socket.deliver({ event: "test-progress", kind: "cpu", phase: "all cores", t: t, errors: errors, cores: [{ core: 0, blocks: 1, errors: errors }] })
+      }
+      var told = function() { return [bar.errorTicks.join(), bar.errorTips.join(), bar.failed].join("|") }
+      line(10, 0)
+      line(20, 1)
+      var first = "0.2|error at 0:20 \u00b7 core 0|false"
+      compare(told(), first)
+      Oc.Client.socket.deliver(s)
+      compare(told(), first, "a status")
+      line(30, 1)
+      compare(told(), first, "the next line")
+      Oc.Client.socket.deliver({ event: "test-done", kind: "cpu", passed: false, errors: 1, recorded: true, detail: "" })
+      Oc.Client.socket.deliver(Object.assign({}, s, { stress: null }))
+      compare(told(), first, "after the test")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

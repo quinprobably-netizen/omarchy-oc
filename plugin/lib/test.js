@@ -161,12 +161,13 @@ var MAX_EVENTS = 64
 // no per-core state for it. A line after the done event, or of another
 // kind, starts a new test. Returns a new array; other events leave the
 // list as it is.
-// Whether `ev` starts a new test on top of `events` (pushEvent's rule): no
-// lines yet, the last one was the verdict, or another kind of test.
+// Whether `ev` starts a new test on top of `events` (pushEvent's rule): a
+// test's line with none before it, after the verdict, or of another kind.
 function startsRun(events, ev) {
+  if (!isProgress(ev) && !isDone(ev)) return false
   var list = events || []
   var last = list.length > 0 ? list[list.length - 1] : null
-  return last === null || isDone(last) || String(last.kind) !== String(ev ? ev.kind : "")
+  return last === null || isDone(last) || String(last.kind) !== String(ev.kind)
 }
 
 function pushEvent(events, ev) {

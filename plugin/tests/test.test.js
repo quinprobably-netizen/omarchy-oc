@@ -563,6 +563,8 @@ test("logErrors / errorShares: an error's time is the line whose count rose", ()
   assert.equal(T.startsRun([line], { ...line, t: 40, errors: 1 }), false)
   assert.equal(T.startsRun([line, { event: "test-done", kind: "cpu" }], line), true)
   assert.equal(T.startsRun([line], { ...line, kind: "gpu" }), true)
+  // The daemon's other events ("pending", "alert") start none.
+  assert.equal(T.startsRun([line], { event: "alert", text: "" }), false)
   assert.deepEqual(T.errorShares([40], null), [])
 })
 
