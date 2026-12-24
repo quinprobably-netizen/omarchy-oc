@@ -415,6 +415,15 @@ fn begin_tracking(kind: &str, json_out: bool) -> Result<Value, String> {
     tracked
 }
 
+/// What the daemon hears of a finished CPU run. An error counts on any core;
+/// a pass is the profile's only when no core was left out (`--cores`).
+fn cpu_end(res: &stress::Progress, every_core: bool, load: &omarchy_oc::testrun::LoadWindow) -> Value {
+    let bad: Vec<String> = res.cores.iter().filter(|c| c.errors > 0).map(|c| c.core.to_string()).collect();
+    let detail = if bad.is_empty() { format!("{:?}, {} blocks", res.isa, res.blocks) } else { format!("errors on core {}", bad.join(", ")) };
+    json!({"cmd": "stress-end", "kind": "cpu", "passed": res.passed == Some(true), "errors": res.errors, "seconds": res.t,
+           "detail": detail, "completed": every_core && res.message.as_deref() != Some("stopped before the end"), "load": load})
+}
+
 fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
     let seconds: f64 = number(args, "--seconds").unwrap_or(120.0);
     let per_core = args.iter().any(|a| a == "--per-core");
@@ -429,6 +438,7 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
         cores.entry(t.core).or_default().push(t.cpu);
     }
     // `--cores 2,3`: only those physical cores (the auto-optimizer's step).
+    let all = cores.len();
     if let Some(list) = flag(args, "--cores") {
         let want: Vec<u32> = list.split(',').map(|s| s.trim().parse().unwrap_or_else(|_| die(&format!("--cores: \"{s}\" is not a core number")))).collect();
         cores.retain(|c, _| want.contains(c));
@@ -436,6 +446,7 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
             die("--cores: none of those cores is online");
         }
     }
+    let every_core = cores.len() == all;
     // `--load heavy|light`: the single-core phases' workload (light by
     // default: bursty scalar/SSE at top boost; the all-core phase is heavy).
     let core_load: stress::LoadMode = flag(args, "--load").map(|s| s.parse().unwrap_or_else(|e: String| die(&e))).unwrap_or_default();
@@ -486,10 +497,10 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
     });
     let passed = res.passed == Some(true);
     if tracked.is_ok() {
-        let bad: Vec<String> = res.cores.iter().filter(|c| c.errors > 0).map(|c| c.core.to_string()).collect();
-        let detail = if bad.is_empty() { format!("{:?}, {} blocks", res.isa, res.blocks) } else { format!("errors on core {}", bad.join(", ")) };
-        let _ = try_call(json!({"cmd": "stress-end", "kind": "cpu", "passed": passed, "errors": res.errors, "seconds": res.t,
-                                "detail": detail, "completed": res.message.as_deref() != Some("stopped before the end"), "load": load}));
+        let _ = try_call(cpu_end(&res, every_core, &load));
+        if passed && !every_core && !json_out {
+            eprintln!("note: result not recorded (some cores were left out)");
+        }
     }
     (passed, res.errors)
 }
@@ -1171,6 +1182,23 @@ mod tests {
         assert_eq!(verdict(false, 0, true), "STOPPED");
         assert_eq!(verdict(false, 3, true), "FAILED");
         assert_eq!(verdict(false, 0, false), "FAILED");
+    }
+
+    // `stress cpu --per-core --cores 2`: one core held its offset, and the
+    // profile read "per-core cpu test passed".
+    #[test]
+    fn a_pass_on_some_cores_is_no_pass_of_the_profile() {
+        let nothing = stress::Plan { cores: vec![(2, vec![2])], seconds: 0.0, per_core: false, per_core_seconds: 0.0, inject_fault: false, core_load: Default::default() };
+        let mut run = stress::run(&nothing, Default::default(), |_| {});
+        (run.passed, run.message) = (Some(true), None);
+        let counts = |run: &stress::Progress, every_core| {
+            let r = cpu_end(run, every_core, &Default::default());
+            r["completed"] == json!(true) || r["errors"] != json!(0)
+        };
+        assert!(counts(&run, true) && !counts(&run, false));
+        (run.passed, run.errors, run.cores[0].errors) = (Some(false), 1, 1);
+        assert!(counts(&run, false), "an error is one on any core");
+        assert_eq!(cpu_end(&run, false, &Default::default())["detail"], "errors on core 2");
     }
 
     // `pkill omarchy-oc-gpustress`, or a mistyped --mode: "gpu test FAILED"
