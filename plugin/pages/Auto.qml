@@ -194,14 +194,16 @@ Page {
       page.procsLoading = false
       page.procsFailed = !ok
       page.procs = ok ? r : null
+      revealAdd.restart()
     })
     // The filter takes the keyboard at once: the page cursor goes to it
     // (onFocusedChanged gives it the active focus).
     cursor = focusables.indexOf(filterField)
     revealAdd.restart()
   }
-  // After the form has laid out: scroll it into view.
-  Timer { id: revealAdd; interval: 30; onTriggered: if (typeof page.root.ensureVisible === "function") page.root.ensureVisible(addForm) }
+  // After the form has laid out, and again with its programs in it: scroll
+  // it into view.
+  Timer { id: revealAdd; interval: 30; onTriggered: if (page.adding && typeof page.root.ensureVisible === "function") page.root.ensureVisible(addForm) }
 
   // The keyboard goes back to the panel before the form hides (a hidden
   // field would take the active focus with it and leave no key handler).

@@ -1525,6 +1525,23 @@ Item {
       mon1.close()
     }
 
+    // The programs come after the form has opened, and make it longer.
+    function test_52_the_add_form_shows_whole() {
+      openRules(["a", "b", "c", "d", "e", "f"].map(function(n) { return { matcher: "process:" + n, profile: "custom" } }))
+      var page = mon1.currentPage, view = mon1.scroller
+      waitForStill(findNamed(page, "bootPick"))
+      page.openAdd()
+      wait(100)
+      var asked = sentMessages().filter(function(m) { return m.cmd === "processes" })[0]
+      var before = view.contentHeight, names = []
+      for (var n = 0; n < 40; n++) names.push({ name: "some-program-" + n })
+      Oc.Client.socket.deliver({ id: asked.id, ok: true, result: names })
+      tryVerify(function() { return view.contentHeight > before + 100 }, 1000, "the programs are in")
+      var cancel = shownTexts(page, page.strings.t("auto.add.cancel"))[0]
+      tryVerify(function() { return cancel.mapToItem(view, 0, cancel.height).y <= view.height }, 1000, "the form's end is in view")
+      mon1.close()
+    }
+
     // A name can be 32 characters long. It ran over the rule's ✕ and pushed
     // the end of the CPU and GPU pages' first line off the page.
     function test_51_a_long_name_makes_room() {
