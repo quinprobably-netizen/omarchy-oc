@@ -2257,6 +2257,21 @@ fn a_rule_that_ended_while_the_daemon_was_down_ends() {
     assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("max", "190000000"));
 }
 
+// Automation was switched on while config.json could not be saved, and the
+// daemon died: back with automation off, the rule's profile was on for good.
+#[test]
+fn a_rules_profile_ends_when_automation_comes_back_off() {
+    let (f, mut c) = with_max_kept("rule-unsaved", "balanced");
+    let blocked = unwritable(&f, "config.json");
+    on_a_rule(&f, &mut c, "mine");
+    drop(c);
+    std::fs::remove_dir(blocked).unwrap();
+    let mut c = f.core();
+    assert_eq!((c.active.as_str(), c.cfg.auto_switch), ("mine", false));
+    next_rule_check(&mut c);
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("balanced", "150000000"));
+}
+
 #[test]
 fn automation_cannot_be_switched_off_under_a_running_test() {
     let f = Fake::new("auto-off-test");

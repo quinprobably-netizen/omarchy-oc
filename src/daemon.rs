@@ -1075,16 +1075,19 @@ impl Core {
     }
 
     fn auto_switch(&mut self) {
-        if !self.cfg.auto_switch || self.pending.is_some() || self.stress.is_some() {
+        if self.pending.is_some() || self.stress.is_some() {
             return;
         }
+        // Off with a rule's profile on: the switch was never saved, and the
+        // daemon died.
+        let rules: &[Rule] = if self.cfg.auto_switch { &self.cfg.rules } else { &[] };
         // The last rule deleted with its profile on: back to the base, but
         // not to an overclock for that.
-        if self.cfg.rules.is_empty() && (self.auto_profile.is_none() || self.base_is_risky()) {
+        if rules.is_empty() && (self.auto_profile.is_none() || self.base_is_risky()) {
             return;
         }
-        let procs = processes(&self.sys, self.cfg.rules.iter().any(|r| r.matcher == "gamemode"));
-        let want = self.cfg.rules.iter().find(|r| rule_matches(r, &procs)).map(|r| r.profile.clone());
+        let procs = processes(&self.sys, rules.iter().any(|r| r.matcher == "gamemode"));
+        let want = rules.iter().find(|r| rule_matches(r, &procs)).map(|r| r.profile.clone());
         if want == self.auto_profile {
             return;
         }
