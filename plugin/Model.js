@@ -1858,9 +1858,16 @@ function tooltip(st, alive, favourites) {
   var g = st.gpu
   if (g && g.reading) lines.push(plain(g.name || "GPU") + " " + fmt(g.reading.act_mhz, 0, " MHz") + " · " + fmt(g.reading.temp, 0, " °C") + " · " + fmt(g.reading.power_w, 0, " W"))
   if (st.alert) lines.push("Alert: " + plain(st.alert))
-  var favs = String(favourites || "").split(",").map(function(x) { return x.trim() }).filter(function(x) { return x !== "" })
+  var favs = favouriteNames(favourites, st)
   if (favs.length > 1) lines.push("Right-click: next of " + favs.map(function(n) { return plain(profileLabel(n)) }).join(" → "))
   return lines.join("\n")
+}
+
+// The profiles in the favourites setting (a csv). One the daemon does not
+// have (deleted, misspelt) is left out: it would refuse it, and the next
+// right click would ask for the same one again.
+function favouriteNames(csv, st) {
+  return String(csv || "").split(",").map(function(s) { return s.trim() }).filter(function(s) { return s !== "" && (!st || profileEntry(st, s) !== null) })
 }
 
 // What the bar's right click does with the next favourite: {action, name}.
@@ -1868,13 +1875,13 @@ function tooltip(st, alive, favourites) {
 // profile needs a second click: the panel opens on Home with that row
 // armed, "apply"), or "none" with no favourites.
 function barRightClick(st, favourites) {
-  var name = nextFavourite(favourites, st ? st.active : "")
+  var name = nextFavourite(favourites, st ? st.active : "", st)
   if (name === "") return { action: "none", name: "" }
   return { action: rowAction(st, name, ""), name: name }
 }
 
-function nextFavourite(csv, active) {
-  var names = String(csv || "").split(",").map(function(s) { return s.trim() }).filter(function(s) { return s !== "" })
+function nextFavourite(csv, active, st) {
+  var names = favouriteNames(csv, st)
   if (names.length === 0) return ""
   var i = names.indexOf(active)
   return names[(i + 1) % names.length]

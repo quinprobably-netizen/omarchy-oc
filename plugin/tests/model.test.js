@@ -164,6 +164,13 @@ test("nextFavourite cycles and wraps", () => {
   assert.equal(M.nextFavourite("", "custom"), "")
 })
 
+test("a favourite the daemon has no profile for is passed over", () => {
+  const st = { ...status, active: "balanced" }
+  assert.deepEqual(M.barRightClick(st, "balanced,gone,performance"), { action: "apply", name: "performance" })
+  assert.deepEqual(M.barRightClick(st, "gone"), { action: "none", name: "" })
+  assert.match(M.tooltip(st, true, "balanced,gone,performance"), /next of Balanced → Perf$/m)
+})
+
 test("daemon messages name profiles by their label", () => {
   const st = { ...status, profiles: [...status.profiles, { name: "co-test", builtin: false }] }
   assert.equal(M.daemonMessage(st, 'Applied "performance"'), "Applied Perf")
@@ -1121,7 +1128,7 @@ test("requestError: a successful apply with failed writes is reported", () => {
 })
 
 test("tooltip: names the right-click favourites", () => {
-  const st = { active: "stock", profiles: [], cpu: {}, gpu: null }
+  const st = { active: "stock", profiles: ["eco", "balanced", "performance"].map((name) => ({ name })), cpu: {}, gpu: null }
   assert.match(M.tooltip(st, true, "eco,balanced,performance"), /Right-click: next of Eco → Balanced → Perf/)
   assert.doesNotMatch(M.tooltip(st, true, ""), /Right-click/)
 })
