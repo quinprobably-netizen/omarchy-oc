@@ -1,8 +1,6 @@
 import QtQuick
-import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/focus.js" as Focus
-import "../lib/qathode"
 
 // The panel's one set of card tabs: the fan curves on the Fans page
 // (Quiet … Full, then the active profile's own, named after it) and the test

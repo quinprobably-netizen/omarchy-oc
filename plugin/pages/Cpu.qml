@@ -1,5 +1,4 @@
 import QtQuick
-import qs.Ui as Ui
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/focus.js" as Focus

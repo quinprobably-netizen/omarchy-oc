@@ -1,7 +1,5 @@
 import QtQuick
-import qs.Ui as Ui
 import qs.Commons as Commons
-import "../lib/qathode"
 
 // The one place help prose lives: a small "?" in dim (root.dim, not the
 // fainter dim2, so it is findable) that shows `text` on

@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Ui as Ui
-import Quickshell.Io
 import qs.Commons as Commons
 import "../Model.js" as Model
 import "../lib/auto.js" as Auto

@@ -1,8 +1,6 @@
 import QtQuick
-import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
-import "../lib/qathode"
 
 // One collapsible settings section (the A+B design): a summary line, the
 // section's name on the left and what it is set to now on the right, with

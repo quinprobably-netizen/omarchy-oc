@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons as Commons
-import qs.Ui as Ui
 import "../lib/qathode"
 
 // The panel's one button: the kit's plain-word action, Start test.

@@ -1,5 +1,4 @@
 import QtQuick
-import qs.Ui as Ui
 import qs.Commons as Commons
 import "../lib/tokens.js" as Tokens
 import "../lib/qathode"

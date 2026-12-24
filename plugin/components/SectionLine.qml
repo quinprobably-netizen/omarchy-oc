@@ -1,5 +1,4 @@
 import QtQuick
-import qs.Ui as Ui
 import qs.Commons as Commons
 
 // A section's line on the CPU and GPU pages, over its always-open
