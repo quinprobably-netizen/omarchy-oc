@@ -320,7 +320,7 @@ test("Safety page layout: the watchdog card, two sentences, then Automation; the
   assert.ok(!/bootToggle/.test(page), "no separate boot switch: Stock is off")
   assert.match(page, /id: bootPick[\s\S]*live: page\.bootValue[\s\S]*onPicked: function\(v\) \{ page\.pickBoot\(v\) \}/)
   assert.match(page, /readonly property string bootValue: Auto\.bootProfile\(st\)/)
-  assert.match(page, /function pickBoot\(v\) \{\s*var list = Auto\.bootRequests\(st, v\)/)
+  assert.match(page, /function pickBoot\(v\) \{\s*var list = Auto\.bootRequests\(bootPicks > 0 \? [^\n]* : st, v\)/)
   const bootPickBody = page.slice(page.indexOf("id: bootPick"), page.indexOf("// ---- automation"))
   assert.ok(!/applyProfile/.test(bootPickBody), "the boot picker never applies a profile")
   for (const k of ["auto.otherwise", "auto.confirm", "auto.watchdog.errors", "auto.safety", "auto.watchdog.trips"]) {

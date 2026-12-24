@@ -1684,9 +1684,10 @@ Item {
     }
 
     // The boot picker asks only for what differs from the settings it
-    // knows. Those were the last status's, up to a second old: a pick taken
-    // back in that time asked for nothing, and the profile picked first
-    // stayed the one boot applies.
+    // knows. Those were the last status's, up to a second old, or from
+    // before a pick the daemon had not answered yet: a pick taken back in
+    // that time asked for nothing, and the profile picked first stayed the
+    // one boot applies.
     function test_34_a_boot_pick_taken_back_at_once_counts() {
       var boot = { base: "stock", boot_apply: false }
       connectWithStatus("custom")
@@ -1698,8 +1699,8 @@ Item {
       var pick = findItem(mon1.currentPage, function(i) { return i.objectName === "bootPick" })
       // The daemon's side: carries out what the page asked and replies.
       var answered = sentMessages().length
-      var step = function(dx) {
-        pick.keyStep(dx)
+      var steps = function(all) {
+        all.forEach(function(dx) { pick.keyStep(dx) })
         for (var sent = sentMessages(); answered < sent.length; sent = sentMessages()) {
           var m = sent[answered++]
           if (m.cmd === "base") boot.base = m.profile
@@ -1710,8 +1711,9 @@ Item {
         }
         return boot.base + (boot.boot_apply ? " at boot" : ", nothing at boot")
       }
-      compare(step(1), "eco at boot")
-      compare(step(-1), "stock, nothing at boot")
+      compare(steps([1]), "eco at boot")
+      compare(steps([-1]), "stock, nothing at boot")
+      compare(steps([1, -1]), "stock, nothing at boot", "before the answer")
       mon1.close()
     }
 
