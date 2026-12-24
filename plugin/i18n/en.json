@@ -397,6 +397,7 @@
   "safety.boot.untested": "untested",
   "safety.boot.percore": "per-core untested",
   "safety.boot.failed": "✗ failed test",
+  "safety.boot.crashed": "✗ crashed",
   "safety.automation": "Automation",
   "safety.rules": {
     "one": "%1 rule",

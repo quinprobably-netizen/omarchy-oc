@@ -236,6 +236,10 @@ test("watchdogNote / tripLine / automationSummary / bootHint: the Safety page's 
   assert.deepEqual(h, { kind: "failed", text: "kept · ✗ failed test" })
   assert.equal(A.bootHintStyled(h, t, "#f00"), "kept · <font color=\"#f00\">✗ failed test</font>", "the ✗ in urgent")
   assert.equal(A.bootHintStyled({ kind: "untested", text: "kept · untested" }, t, "#f00"), "kept · untested")
+  // The machine went down under it: no test failed.
+  const crashed = A.bootHint(t, boot("co-test", prof("co-test", { crashes: 1, gpu_test: passed })), M.tileVerdict)
+  assert.deepEqual(crashed, { kind: "crashed", text: "kept · ✗ crashed" })
+  assert.equal(A.bootHintStyled(crashed, t, "#f00"), "kept · <font color=\"#f00\">✗ crashed</font>")
   const co = prof("co", { tune: { smu: { co_all: -10 } }, cpu_test: { ...passed, kind: "cpu" } })
   assert.deepEqual(A.bootHint(t, boot("co", co), M.tileVerdict), { kind: "partial", text: "kept · per-core untested" })
   // The fallback hint is the sentence's, only where limits stick.

@@ -240,6 +240,7 @@ function automationSummary(t, tn, st, autoLabel) {
 //   "untested" "kept · untested"             (no stability test)
 //   "partial"  "kept · per-core untested"    (CO without a per-core pass)
 //   "failed"   "kept · ✗ failed test"        (the ✗ part a real fault)
+//   "crashed"  "kept · ✗ crashed"            (the machine went down under it)
 // `verdict` is Model.tileVerdict (this file cannot import Model.js);
 // `t` is strings.t.
 function bootHint(t, st, verdict) {
@@ -252,7 +253,7 @@ function bootHint(t, st, verdict) {
   var v = verdict ? verdict(p) : null
   var kind = v && v.kind ? String(v.kind) : ""
   var kept = String(t("safety.boot.kept"))
-  if (kind === "failed" || kind === "crashed") return { kind: "failed", text: kept + " · " + String(t("safety.boot.failed")) }
+  if (kind === "failed" || kind === "crashed") return { kind: kind, text: kept + " · " + String(t("safety.boot." + kind)) }
   if (kind === "partial") return { kind: "partial", text: kept + " · " + String(t("safety.boot.percore")) }
   if (kind === "") return { kind: "untested", text: kept + " · " + String(t("safety.boot.untested")) }
   return none
@@ -300,8 +301,8 @@ function bootRequests(st, pick) {
 function bootHintStyled(hint, t, urgent) {
   var h = hint || { kind: "", text: "" }
   var esc = function(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
-  if (h.kind !== "failed") return esc(h.text)
-  var fault = String(t("safety.boot.failed"))
+  if (h.kind !== "failed" && h.kind !== "crashed") return esc(h.text)
+  var fault = String(t("safety.boot." + h.kind))
   var at = h.text.lastIndexOf(fault)
   if (at < 0) return esc(h.text)
   return esc(h.text.substring(0, at)) + "<font color=\"" + String(urgent).replace(/["&<>]/g, "") + "\">" + esc(fault) + "</font>"
