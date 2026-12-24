@@ -1733,6 +1733,17 @@ fn an_offset_for_core_2048_in_the_config_file_never_reaches_core_0() {
 }
 
 #[test]
+fn a_restart_does_not_leave_a_vanished_profile_on() {
+    let f = Fake::new("file-gone");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    // The daemon dies here, and starts again without its config.
+    drop(c);
+    let c = core_with_config(&f, &json!({}));
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"));
+}
+
+#[test]
 fn the_watchdog_goes_to_stock_when_its_fallback_cannot_be_applied() {
     let f = Fake::new("wd-bad-fallback");
     let mut c = core_with_config(&f, &json!({"watchdog": {"fallback": "low", "gpu_max_c": 60.0, "seconds": 1}, "profiles": {"low": {"gpu": {"power_w": 1.0}}}}));

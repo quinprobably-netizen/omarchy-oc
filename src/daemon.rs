@@ -498,6 +498,7 @@ impl Core {
         let mut crashed = false;
         // Same boot: the daemon itself restarted; carry on where it was.
         let same_boot_active = marker(self.paths.run("active")).map(|(p, _)| p);
+        let same_boot = same_boot_active.is_some();
         let by_rule = std::fs::read_to_string(self.paths.run("active")).is_ok_and(|s| s.lines().nth(2) == Some("rule"));
         if let Some((profile, boot)) = marker(self.paths.state("dirty")) {
             if boot == self.boot_id {
@@ -567,9 +568,10 @@ impl Core {
                 Err(e) => self.message = e,
             }
         }
-        if self.active == "stock" && self.needs_reboot.is_empty() && !self.smu_applied.is_empty() {
-            // Nothing was applied, and the last stop could not put these
-            // back: once more, and whatever stays on shows.
+        if self.active == "stock" && self.needs_reboot.is_empty() && (same_boot || !self.smu_applied.is_empty()) {
+            // Nothing was applied, and what ran before may still be on (no
+            // `restore`, or it could not put a limit back): once more, and
+            // whatever stays on shows.
             let _ = self.apply_tune(&Tune::default());
         }
         self.write_running();
