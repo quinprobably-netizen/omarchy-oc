@@ -383,7 +383,7 @@
     "one": "%1 machine check",
     "other": "%1 machine checks"
   },
-  "safety.watchdog.errors.since": "%1 since boot",
+  "safety.watchdog.errors.since": "%1 since the daemon started",
   "safety.watchdog.fallback": "fall back to",
   "safety.watchdog.note": "The CPU holds itself at %1 °C under load, so a trip above that fires only if that limit fails.",
   "safety.revert": "Revert a risky profile after",
@@ -514,7 +514,7 @@
     "one": "%1 GPU reset",
     "other": "%1 GPU resets"
   },
-  "home.status.errors.detail": "Hardware errors since boot",
+  "home.status.errors.detail": "Hardware errors since the daemon started",
   "home.status.trip": "Watchdog stepped in %1",
   "home.status.trip.detail": "Switched from %1 to %2",
   "home.status.crashed.once": "%1 crashed once",

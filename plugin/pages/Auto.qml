@@ -16,12 +16,13 @@ import "../components"
 //                       [98 °C] / or the GPU stays above [100 °C] / or the
 //                       GPU memory stays above [95 °C] / for [5 s] / or the
 //                       hardware reports an error [on] (under it the
-//                       kernel's count, "0 machine checks since boot",
-//                       urgent above 0) / fall back to [Stock ⌄]" (under
-//                       its words "power limits stay until reboot" while
-//                       some profile sets them and the chip cannot read its
-//                       stock limits back) — and one dim paragraph on why
-//                       the trip sits above the throttle point. The card
+//                       kernel's count, "0 machine checks since the
+//                       daemon started", urgent above 0) / fall back to
+//                       [Stock ⌄]" (under its words "power limits stay
+//                       until reboot" while some profile sets them and the
+//                       chip cannot read its stock limits back) — and one
+//                       dim paragraph on why the trip sits above the
+//                       throttle point. The card
 //                       sits in the content column (one inset for cards,
 //                       as on Fans and Test), its words and controls inset
 //                       inside it.
@@ -59,8 +60,8 @@ Page {
   // the kernel's error counts ({mce, gpu} or null): newer daemons only.
   readonly property var lastTrip: Auto.lastTrip(wd, st ? st.time : null, Model.profileLabel)
   readonly property var health: Auto.healthCounts(st)
-  // "0 machine checks since boot" under the hardware-error row ({text,
-  // urgent}; null from a daemon that sends no counts).
+  // "0 machine checks since the daemon started" under the hardware-error
+  // row ({text, urgent}; null from a daemon that sends no counts).
   readonly property var errorsLine: Auto.errorsLine(strings.t, strings.tn, health)
   // Repeater models. Every status tick is a new object, so these are
   // replaced only when their content changes (Auto.listChanged); otherwise
@@ -620,8 +621,8 @@ Page {
         }
         // What the daemon counts as an error is the line's tooltip. Under
         // the words, the kernel's live count (status.health): "0 machine
-        // checks since boot", dim; above 0 a real fault, in urgent ("1
-        // machine check · 2 GPU resets since boot").
+        // checks since the daemon started", dim; above 0 a real fault, in
+        // urgent ("1 machine check · 2 GPU resets since …").
         Sentence {
           text: page.strings.t("safety.watchdog.errors")
           tooltipText: page.strings.t("safety.watchdog.errors.tip")

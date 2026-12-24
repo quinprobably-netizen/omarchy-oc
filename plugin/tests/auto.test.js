@@ -525,19 +525,16 @@ test("the watchdog card sits in the content column, its rows inset inside it", (
   assert.match(card, /id: cardBody\s*x: card\.hpad\s*width: card\.width - 2 \* card\.hpad/)
 })
 
-test("errorsLine: the kernel's counts since boot under the hardware-error row, urgent above 0", () => {
-  const words = {
-    "safety.watchdog.errors.since": "%1 since boot"
-  }
-  const plural = {
-    "safety.watchdog.errors.mce": ["%1 machine check", "%1 machine checks"],
-    "auto.health.gpu": ["%1 GPU reset", "%1 GPU resets"]
-  }
+// The daemon reads the kernel log from its own start on (src/health.rs). A
+// machine check a crash left for the next boot is logged before that, so
+// "0 since boot" could be wrong.
+test("errorsLine: the counts since the daemon started under the hardware-error row, urgent above 0", () => {
+  const words = require("../i18n/en.json")
   const t = (k) => words[k]
-  const tn = (k, n) => plural[k][n === 1 ? 0 : 1]
-  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 0, mce: 0 } })), { text: "0 machine checks since boot", urgent: false })
-  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 0, mce: 1 } })), { text: "1 machine check since boot", urgent: true })
-  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 2, mce: 0 } })), { text: "0 machine checks · 2 GPU resets since boot", urgent: true })
+  const tn = (k, n) => words[k][n === 1 ? "one" : "other"]
+  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 0, mce: 0 } })), { text: "0 machine checks since the daemon started", urgent: false })
+  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 0, mce: 1 } })), { text: "1 machine check since the daemon started", urgent: true })
+  assert.deepEqual(A.errorsLine(t, tn, A.healthCounts({ health: { gpu_hangs: 2, mce: 0 } })), { text: "0 machine checks · 2 GPU resets since the daemon started", urgent: true })
   assert.equal(A.errorsLine(t, tn, A.healthCounts({})), null, "an older daemon sends no counts: no line")
 })
 

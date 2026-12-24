@@ -2298,7 +2298,7 @@ function homeStatus(st, t, tn, mem) {
     var errs = []
     if (mce > 0) errs.push(count("home.status.mce", mce, "%1 machine check", "%1 machine checks"))
     if (hangs > 0) errs.push(count("home.status.hangs", hangs, "%1 GPU reset", "%1 GPU resets"))
-    item("errors", "fail", errs.join(" · "), w("home.status.errors.detail", "Hardware errors since boot"), door("safety"))
+    item("errors", "fail", errs.join(" · "), w("home.status.errors.detail", "Hardware errors since the daemon started"), door("safety"))
   }
 
   // The watchdog: a trip in the last day, or switched off.

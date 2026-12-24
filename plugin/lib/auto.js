@@ -474,14 +474,12 @@ function healthCounts(st) {
   return { mce: n(h.mce), gpu: n(h.gpu_hangs) }
 }
 
-// The "On errors" row's counts: only a count above 0 is shown (urgent);
-// with none (or no health block) null, and the row keeps its plain hint
-// ("MCE or GPU reset under an overclock"). {mce, gpu}, either may be 0.
-// The hardware-error row's line under its words, the kernel's counts since
-// boot (status.health): "0 machine checks since boot", "2 machine checks ·
-// 1 GPU reset since boot" (GPU resets only once there is one). {text,
-// urgent: any count above 0 — a real fault}, or null from a daemon that
-// sends no counts. `t`/`tn` are strings.t / strings.tn.
+// The hardware-error row's line under its words, what the kernel reported
+// while the daemon ran (status.health): "0 machine checks since the daemon
+// started", "2 machine checks · 1 GPU reset since the daemon started" (GPU
+// resets only once there is one). {text, urgent: any count above 0 — a
+// real fault}, or null from a daemon that sends no counts. `t`/`tn` are
+// strings.t / strings.tn.
 function errorsLine(t, tn, health) {
   if (!health) return null
   var mce = health.mce > 0 ? health.mce : 0, gpu = health.gpu > 0 ? health.gpu : 0

@@ -175,6 +175,7 @@ test("Home's status: the memory's test, the watchdog and the kernel's errors", (
     smu: { applied: {}, needs_reboot: ["fast"] } }), null, null, { state: "", mts: null, record: null })
   assert.deepEqual(s.items.map(i => i.key), ["errors", "trip", "held", "memory"])
   assert.equal(s.items[0].title, "1 machine check · 2 GPU resets")
+  assert.equal(s.items[0].detail, "Hardware errors since the daemon started")
   assert.equal(s.items[1].title, "Watchdog stepped in 4 min ago")
   assert.equal(s.items[1].detail, "Switched from auto-co to Stock")
   assert.equal(s.ok, "Watchdog on, last tripped 4 min ago")
