@@ -1425,6 +1425,46 @@ Item {
       mon1.close()
     }
 
+    // The boot picker and "fall back to" open on a click and close when the
+    // pointer leaves. The open strip can stand lower than the click: under
+    // the words it does not fit beside, or in a row grown taller as they
+    // wrap. That counted as leaving, and it closed again at once.
+    function test_50_a_clicked_picker_stays_open_data() {
+      return [
+        { tag: "boot", copies: ["custom", "quiet", "night", "summer", "movies", "limits"] },
+        { tag: "fallback", copies: ["custom", "custom-2", "custom-3", "limits"] }
+      ]
+    }
+    function test_50_a_clicked_picker_stays_open(data) {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", data.copies)
+      s.profiles[data.copies.length].tune = { smu: { fast_w: 80 } }
+      Oc.Client.socket.deliver(Object.assign(s, { base: "custom", boot_apply: true, rules: [],
+        watchdog: { enabled: true, cpu_max_c: 95, gpu_max_c: 90, seconds: 5, on_errors: true, fallback: "custom" } }))
+      mon1.open()
+      mon1.openPage("safety")
+      var page = mon1.currentPage
+      var picker = findItem(page, function(i) { return i.stripOptions !== undefined && (i.objectName === "bootPick") === (data.tag === "boot") })
+      var pointAt = function(item) {
+        waitForStill(item)
+        var at = item.mapToItem(page, item.width / 2, item.height / 2)
+        mouseMove(page, at.x, at.y)
+        return at
+      }
+      var at = pointAt(picker)
+      mouseClick(page, at.x, at.y)
+      wait(100)
+      verify(picker.picking, "open after the click")
+
+      // Onto the strip and off it: closed.
+      pointAt(picker)
+      wait(100)
+      verify(picker.picking)
+      mouseMove(page, 5, 5)
+      tryVerify(function() { return !picker.picking }, 1000, "closed when the pointer leaves")
+      mon1.close()
+    }
+
     // A GPU power limit up to stock goes out at once, but its slider went by
     // the last status: the knob jumped back to the old value for up to a
     // second, and quick wheel notches all counted from there.

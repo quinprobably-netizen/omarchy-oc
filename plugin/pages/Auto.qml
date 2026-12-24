@@ -312,9 +312,10 @@ Page {
     // row ("An error is a machine check or …").
     property string tooltipText: ""
     width: parent ? parent.width : 0
-    HoverHandler { id: sentenceHover; enabled: sentence.tooltipText !== "" }
+    readonly property alias hovered: sentenceHover.hovered
+    HoverHandler { id: sentenceHover }
     LazyTip {
-      shown: sentenceHover.hovered && sentence.tooltipText !== ""
+      shown: sentence.hovered && sentence.tooltipText !== ""
       delay: 400
       text: sentence.tooltipText
       maxWidth: Commons.Style.space(320)
@@ -627,11 +628,13 @@ Page {
         // power limits whose stock values are unknown, the caption under
         // it says what a fallback cannot put back.
         Sentence {
+          id: fallbackRow
           text: page.strings.t("safety.watchdog.fallback")
           hint: page.limitsStick ? page.strings.t("auto.watchdog.fallback.hint") : ""
           ProfilePick {
             id: fallbackPick
             hasCursor: page.focused === fallbackPick
+            hovered: fallbackRow.hovered
             options: page.fallbackProfiles
             live: page.fallback
             foreground: page.fg; accent: page.accent
@@ -753,6 +756,7 @@ Page {
       x: bootRow.width - width
       y: bootRow.pickBelow ? bootRow.lineHeight : (bootRow.lineHeight - height) / 2
       hasCursor: page.focused === bootPick
+      hovered: bootHover.hovered
       options: page.profiles
       stripOptions: page.profileNames
       live: page.bootValue

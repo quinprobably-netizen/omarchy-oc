@@ -7,7 +7,8 @@ import "../lib/qathode"
 
 // The Safety page's one compact "pick a profile" control: a pill showing
 // the current choice and a chevron. A click swaps the pick-one strip into
-// its place; a pick, Esc, Enter or the pointer leaving puts the pill back.
+// its place; a pick, Esc, Enter or the pointer leaving the row (`hovered`)
+// puts the pill back.
 // Keyboard (lib/focus.js): Enter opens and closes the strip, Left/Right
 // step the choice whether it is open or not.
 //
@@ -34,6 +35,9 @@ Item {
   property real fontSize: Commons.Style.font.caption
   property string glyphFamily: Commons.Style.font.family
   property bool hasCursor: false
+  // The pointer is on the pick's row. Not on the pick itself: the open strip
+  // can take another place than the pill, away from the click that opened it.
+  property bool hovered: false
   property bool warnMarks: false
   property real pressScale: Tokens.PRESS_SCALE
   // The pill's and the open strip's height when set (> 0): the panel's
@@ -67,7 +71,7 @@ Item {
     var v = Focus.optionStep(Focus.optionValues(options), shown, dx)
     if (v !== null) choose(v)
   }
-  HoverHandler { onHoveredChanged: if (!hovered) pick.picking = false }
+  onHoveredChanged: if (!hovered) picking = false
 
   Rectangle {
     id: pill
