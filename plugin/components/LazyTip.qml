@@ -43,7 +43,11 @@ Item {
       visible: true
       delay: tip.delay
       text: tip.text
-      width: tip.maxWidth > 0 ? Math.min(implicitWidth, tip.maxWidth) : implicitWidth
+      // Capped here, not in `width`: the tooltip centres itself by it.
+      implicitWidth: {
+        var w = implicitContentWidth + leftPadding + rightPadding
+        return tip.maxWidth > 0 ? Math.min(w, tip.maxWidth) : w
+      }
       Binding on x { when: typeof tip.tipX === "function"; value: typeof tip.tipX === "function" ? tip.tipX(width) : 0 }
       Binding on y { when: !isNaN(tip.tipY); value: tip.tipY }
     }

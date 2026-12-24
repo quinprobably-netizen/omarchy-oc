@@ -2940,6 +2940,21 @@ Item {
       mon1.close()
     }
 
+    function test_88_a_long_tooltip_is_over_its_item() {
+      connectWithStatus("custom")
+      mon1.open()
+      mon1.openPage("cpu")
+      var line = findItem(mon1.currentPage, function(i) { return i.lead !== undefined })
+      waitForStill(line)
+      mouseMove(line, 20, 5)
+      mouseMove(line, 21, 5)
+      var tip = null
+      tryVerify(function() { tip = findItem(line, function(i) { return i.wanted === true && !!i.popup && i.popup.visible }); return tip !== null }, 2000)
+      compare(tip.popup.width, tip.maxWidth, "its text needs more than one line")
+      compare(tip.popup.x, (line.width - tip.popup.width) / 2)
+      mouseMove(line, 20, -50)
+      mon1.close()
+    }
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
