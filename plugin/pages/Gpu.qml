@@ -356,7 +356,7 @@ Page {
       SegCaption {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(0, parent.width - profileSeg.width - Commons.Style.space(16))
+        width: Math.max(0, parent.width - profileSeg.width - Commons.Style.space(8))
         horizontalAlignment: Text.AlignRight
         elide: Text.ElideRight
         color: page.rowError("gpu.power_profile") !== "" ? page.urgent : page.root.dim2

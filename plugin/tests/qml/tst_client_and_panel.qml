@@ -1377,6 +1377,22 @@ Item {
       mon1.close()
     }
 
+    // The line by the power profiles lost its end ("lower fl…") for want of
+    // a few pixels, with room to spare before the switch.
+    function test_59_the_power_profile_line_is_whole() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.caps.gpu = true
+      s.gpu.knobs = { power_w: 140, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400, power_profile: "base", power_profiles: ["base", "power_saving"] }
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("gpu")
+      var line = shownTexts(mon1.currentPage, mon1.strings.t("gpu.profile.line"))[0]
+      waitForStill(line)
+      compare(line.truncated, false)
+      mon1.close()
+    }
+
     // The tooltip of `item` (hovered `x` px from its left edge) is still the
     // same one after `status`: a new one shows only after its delay again.
     function tipStays(page, item, x, status) {
