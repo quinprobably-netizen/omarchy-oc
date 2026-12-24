@@ -227,7 +227,9 @@ var OC_SHARED = (function () {
     function onDisconnected() {
       var cbs = callbacks
       callbacks = {}
-      for (var id in cbs) cbs[id](false, DISCONNECTED)
+      // Each hears of it, also when one before it failed: Client.qml counts
+      // what is under way by its replies.
+      for (var id in cbs) try { cbs[id](false, DISCONNECTED) } catch (e) { onError(String(e)) }
     }
 
     return {

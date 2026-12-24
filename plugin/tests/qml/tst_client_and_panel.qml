@@ -1270,6 +1270,34 @@ Item {
       mon1.close()
     }
 
+    // A daemon that goes away with requests unanswered: every one of them
+    // hears of it. The first page that failed at that, being on its way out
+    // itself, kept it from the rest: an unanswered apply counted as under
+    // way for good, and nothing was applied any more once the daemon was
+    // back.
+    function test_71_a_lost_daemon_ends_every_request_data() {
+      return [{ tag: "fans" }, { tag: "fans command" }, { tag: "test" }]
+    }
+    function test_71_a_lost_daemon_ends_every_request(data) {
+      connectOnEco(["custom", "mine"])
+      mon1.ipc.page(data.tag.split(" ")[0])
+      var page = mon1.currentPage
+      if (data.tag === "fans") { page.refresh(); page.refresh() }
+      else if (data.tag === "fans command") page.setBios(true)
+      else page.start("cpu")
+      Oc.Client.applyProfile("mine")
+      compare(sentMessages().pop().cmd, "apply")
+      Oc.Client.disconnect()
+      wait(0)
+      Oc.Client.connect()
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom", "mine"]))
+      Oc.Client.socket.clearWritten()
+      Oc.Client.applyProfile("mine")
+      compare(sentMessages().filter(function(m) { return m.cmd === "apply" }).length, 1, "sent")
+      editReply(sentMessages().pop(), "mine")
+      mon1.close()
+    }
+
     // Fans that ignore PWM are re-tested at every start of omarchy-fand. The
     // step ran from one fan's column over the next one's, and off the card.
     function test_57_a_re_test_stays_in_its_fans_column() {

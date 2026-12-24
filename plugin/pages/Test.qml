@@ -197,12 +197,6 @@ Page {
   // once the daemon is back.
   onAliveChanged: if (alive) { startError = ""; optError = "" }
 
-  function requestFailure(ok, r) {
-    if (ok) return ""
-    if (r === Model.DISCONNECTED) return page.strings.t("offline.reason").arg(page.root.socketPath)
-    return Model.requestError(ok, r)
-  }
-
   // Hands a refusal to `refused`, and returns it too when it came at once
   // (e.g. daemon disconnected). The answer can come after the page is gone
   // (`page` is null then): the client outlives it, and shows a refusal on
@@ -212,7 +206,7 @@ Page {
     var syncError = ""
     client.request(cmd, args, function(ok, r) {
       if (!page) { if (!ok) client.requestDone(ok, r); return }
-      if (!ok) refused(syncError = page.requestFailure(ok, r))
+      if (!ok) refused(syncError = r === Model.DISCONNECTED ? page.strings.t("offline.reason").arg(page.root.socketPath) : Model.requestError(ok, r))
       else if (accepted) accepted()
     })
     return syncError

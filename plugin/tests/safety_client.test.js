@@ -266,6 +266,16 @@ test("createRequestRouter fails all disconnected requests immediately and never 
   assert.deepEqual(inflightResult, { ok: false, res: M.DISCONNECTED })
   assert.equal(router.pendingCount(), 0)
 
+  // Each callback hears of it, also after one that failed: a request that
+  // counts as under way for good would hold up every later one.
+  connected = true
+  const heard = []
+  router.request("fans", null, () => { throw new TypeError("its page is gone") })
+  router.request("apply", null, (ok, res) => heard.push(res))
+  connected = false
+  router.onDisconnected()
+  assert.deepEqual(heard, [M.DISCONNECTED])
+
   // Reconnecting again sends ONLY subscribe (never replays test-start).
   sent.length = 0
   connected = true

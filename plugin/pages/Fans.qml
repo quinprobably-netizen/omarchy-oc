@@ -177,7 +177,9 @@ Page {
     polling = true
     var seq = busy ? -1 : sent
     root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
-      if (!page) return
+      // Without the daemon the page is gone, or going: no function of it
+      // can be called any more.
+      if (!page || r === Model.DISCONNECTED) return
       page.polling = false
       page.polled = true
       if (ok && r && typeof r === "object" && Array.isArray(r.fans)) {
@@ -248,7 +250,7 @@ Page {
         client.request("edit", { profile: client.target, changes: changes }, function(ok, r) {
           // The footer and per-key report, as for any live edit.
           client.requestDone(ok, r)
-          if (!page) return
+          if (!page || r === Model.DISCONNECTED) return
           page.busy = false
           if (ok && r && r.profile) {
             if (page.pendingFans) page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
@@ -268,7 +270,7 @@ Page {
     sent++
     client.inTurn(function() {
       client.request("fans", { req: job.fand }, function(ok, r) {
-        if (!page) { if (!ok) client.requestDone(ok, r); return }
+        if (!page || r === Model.DISCONNECTED) { if (!ok) client.requestDone(ok, r); return }
         page.busy = false
         page.fansError = Model.requestError(ok, r)
         page.refresh()
