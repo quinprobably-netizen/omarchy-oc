@@ -2681,6 +2681,78 @@ Item {
       mon1.close()
     }
 
+    // A profile that is opened moves the rows: the daemon's message comes in
+    // above them, a Keep window goes, a copy leaves the folded ones. The
+    // second half of a double click then lies on another profile.
+    function test_79_a_double_click_opens_one_profile_data() {
+      return [
+        { tag: "the message comes", from: "quick", name: "slow", then: { message: "Applied \"slow\"" } },
+        { tag: "the Keep window goes", from: "custom", name: "stock", first: { pending: { profile: "custom", previous: "stock", remaining: 15, kind: "keep" } } },
+        { tag: "a copy is no longer folded", from: "custom", name: "custom-4" },
+      ]
+    }
+    function test_79_a_double_click_opens_one_profile(data) {
+      var state = function(active, more) {
+        var s = Object.assign(forkStatus(active, ["custom", "custom-2", "custom-3", "custom-4", "custom-5", "quick", "slow"]), more)
+        s.profiles.unshift({ name: "stock", builtin: true, tune: {} })
+        return s
+      }
+      resetOffline()
+      Oc.Client.connect()
+      Oc.Client.socket.deliver(state(data.from, data.first))
+      mon1.open()
+      var page = mon1.currentPage
+      page.copiesOpen = true
+      var row = findItem(page, function(i) { return i.armedNote !== undefined && i.modelData && i.modelData.name === data.name })
+      waitForStill(row)
+      var at = row.mapToItem(stage, 60, 15)
+      Oc.Client.socket.clearWritten()
+      var layOut = function(item) {
+        for (var i = 0; i < item.children.length; i++) layOut(item.children[i])
+        if (typeof item.forceLayout === "function") item.forceLayout()
+      }
+      var asked = []
+      var answer = function() {
+        var m = sentMessages()
+        if (m.length === 0) return
+        Oc.Client.socket.clearWritten()
+        asked.push(m[0].cmd + " " + m[0].profile)
+        editReply(m[0], m[0].profile)
+        Oc.Client.socket.deliver(state(m[0].profile, data.then))
+        layOut(mon1.bodyItem)
+      }
+      Oc.Client.socket.writtenChanged.connect(answer)
+      mouseDoubleClickSequence(stage, at.x, at.y)
+      Oc.Client.socket.writtenChanged.disconnect(answer)
+      compare(asked.join(", "), "apply " + data.name)
+      mon1.close()
+    }
+
+    // "Click again to delete", "click again": the second half of a double
+    // click comes before anyone has read that.
+    function test_81_a_double_click_answers_no_question() {
+      resetOffline()
+      Oc.Client.connect()
+      var s = forkStatus("eco", ["custom", "custom-2", "custom-3"])
+      s.profiles.unshift({ name: "max", builtin: true, risky: true, tune: { smu: { stapm_w: 110 } } })
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      var page = mon1.currentPage
+      page.copiesOpen = true
+      var bin = findItem(page, function(i) { return i.deleteItem !== undefined && i.modelData && i.modelData.name === "custom-2" }).deleteItem
+      waitForStill(bin)
+      Oc.Client.socket.clearWritten()
+      mouseDoubleClickSequence(bin)
+      compare(page.deleting, "custom-2")
+      var max = findItem(page, function(i) { return i.armedNote !== undefined && i.modelData && i.modelData.name === "max" })
+      mouseDoubleClickSequence(max)
+      compare(page.armed, "max")
+      compare(sentMessages().length, 0)
+      mouseClick(max)
+      compare(sentMessages().map(function(m) { return m.cmd + " " + m.profile }).join(", "), "apply max")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

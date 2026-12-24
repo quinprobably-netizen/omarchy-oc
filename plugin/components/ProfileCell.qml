@@ -84,6 +84,8 @@ Rectangle {
     hoverEnabled: true
     cursorShape: cell.active ? Qt.ArrowCursor : Qt.PointingHandCursor
     onClicked: cell.clicked()
+    // One click, as on a ProfileRow.
+    onDoubleClicked: {}
     LazyTip {
       shown: cell.tooltipText !== "" && (mouse.containsMouse || cell.hasCursor)
       delay: 400

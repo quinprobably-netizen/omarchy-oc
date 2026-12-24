@@ -171,6 +171,10 @@ Item {
     hoverEnabled: true
     cursorShape: row.active ? Qt.ArrowCursor : Qt.PointingHandCursor
     onClicked: row.clicked()
+    // A double click is one click. The rows move when a profile is opened:
+    // its second half would open another one. And it answers no question
+    // (`armed`) nobody has read yet.
+    onDoubleClicked: {}
   }
 
   // The trash button, over the row's own click area.
@@ -202,6 +206,7 @@ Item {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: row.deleteClicked()
+      onDoubleClicked: {}
       LazyTip {
         shown: row.deleteTip !== "" && trashMouse.containsMouse
         delay: 400
