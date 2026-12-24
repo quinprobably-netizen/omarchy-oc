@@ -715,6 +715,17 @@ fn set_request(rest: &[String]) -> Option<Value> {
     Some(json!({"cmd": "set", "profile": rest.first()?, "key": rest.get(1)?, "value": rest.get(2)?}))
 }
 
+/// Save what the editor left in `tmp`; the file goes only once the daemon
+/// has taken it.
+fn save_edit(tmp: &Path, save: impl FnOnce(Value) -> Result<Value, String>) -> Result<(), String> {
+    serde_json::from_slice(&std::fs::read(tmp).unwrap_or_default())
+        .map_err(|_| "not valid JSON; nothing saved".to_string())
+        .and_then(save)
+        .map_err(|e| format!("{e} (your text is still in {})", tmp.display()))?;
+    let _ = std::fs::remove_file(tmp);
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().cloned().unwrap_or_default();
@@ -829,9 +840,7 @@ fn main() {
             if !ok {
                 die("editor failed");
             }
-            let tune: Value = serde_json::from_slice(&std::fs::read(&tmp).unwrap_or_default()).unwrap_or_else(|_| die("not valid JSON; nothing saved"));
-            let _ = std::fs::remove_file(&tmp);
-            call(json!({"cmd": "save", "profile": p, "tune": tune}));
+            save_edit(&tmp, |tune| try_call(json!({"cmd": "save", "profile": p, "tune": tune}))).unwrap_or_else(|e| die(&e));
             println!("Saved \"{p}\".");
         }
         "boot" => {
@@ -998,5 +1007,19 @@ mod tests {
     fn a_forgotten_value_clears_nothing() {
         assert_eq!(set_request(&words("mine gpu.power_w 190")).unwrap()["value"], "190");
         assert_eq!(set_request(&words("mine gpu.power_w")), None);
+    }
+
+    #[test]
+    fn a_refused_edit_is_not_lost() {
+        let d = dir("edit");
+        let f = d.join("mine.json");
+        std::fs::write(&f, r#"{"smu": {"co_all": -90}}"#).unwrap();
+        let e = save_edit(&f, |_| Err("co_all: -90 is out of range".into())).unwrap_err();
+        assert!(f.exists() && e.contains("out of range") && e.contains(f.to_str().unwrap()), "{e}");
+        assert_eq!(save_edit(&f, |t| Ok(t["smu"]["co_all"].clone())), Ok(()));
+        assert!(!f.exists());
+        std::fs::write(&f, "{").unwrap();
+        assert!(save_edit(&f, |_| unreachable!()).unwrap_err().contains(f.to_str().unwrap()));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
