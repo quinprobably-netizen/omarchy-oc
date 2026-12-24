@@ -1659,6 +1659,26 @@ fn a_cpu_test_does_not_cover_what_the_smu_refused_after_a_suspend() {
     assert_eq!(run(false, 0), (json!(true), json!(true)));
 }
 
+/// Nor do 30 minutes without a crash.
+#[test]
+fn a_crash_count_stays_while_part_of_the_overclock_is_off() {
+    let (f, mut c, fake) = core_8500g("count-refused");
+    save(&mut c, "p", json!({"smu": {"co_all": -20}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    drop(c);
+    f.reboot();
+    let mut c = f.core();
+    c.set_smu(Box::new(fake.clone()), Some(stock_8500g()));
+    for (refuses, crashes) in [(true, 1), (false, 0)] {
+        fake.state().always = if refuses { [(cmd::CO_ALL, 0xFF)].into() } else { Default::default() };
+        apply(&mut c, "p");
+        c.run_for(1801.0);
+        c.tick();
+        assert_eq!(profile_status(&c, "p")["crashes"], json!(crashes));
+    }
+}
+
 #[test]
 fn a_test_is_refused_during_a_confirm_window_without_offering_revert() {
     let (_f, mut c, _fake) = core_8500g("held-no-test");

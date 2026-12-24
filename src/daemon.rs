@@ -1019,9 +1019,12 @@ impl Core {
         if self.pending.as_ref().is_some_and(|p| p.window == Window::Confirm && boot >= p.deadline) {
             let _ = self.confirm(true);
         }
-        // A risky profile that ran 30 min without a crash clears its count.
+        // A risky profile that ran 30 min without a crash clears its count,
+        // all of it on.
         if let Some(since) = self.risky_since {
-            if mono - since > 1800.0 {
+            if !self.smu_on() {
+                self.risky_since = Some(mono);
+            } else if mono - since > 1800.0 {
                 self.risky_since = None;
                 if let Some(tn) = self.cfg.profile(&self.active) {
                     let s = self.cfg.stability_mut(&self.active.clone(), &tn);
