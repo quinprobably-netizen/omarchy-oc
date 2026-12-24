@@ -427,6 +427,35 @@ fn stopping_a_paused_search_leaves_the_profile_alone() {
     assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores.values().copied().collect::<Vec<_>>(), [0, 0], "and auto-co holds safe values only");
 }
 
+// Too hot, so Stop: the watchdog steps in before the search is off the
+// hardware. Its way back then put the overclock from before on in the same
+// second.
+#[test]
+fn the_way_back_from_a_search_does_not_undo_the_watchdog() {
+    let temp = "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/hwmon/hwmon2/temp2_input";
+    for (name, tester) in [("opt-stop-heat", "wait"), ("opt-broken-heat", "broken")] {
+        let (f, mut c, _) = setup(name);
+        call(&mut c, json!({"cmd": "apply", "profile": "max"})).unwrap();
+        call(&mut c, json!({"cmd": "confirm"})).unwrap();
+        call(&mut c, json!({"cmd": "watchdog", "gpu_max_c": 60, "seconds": 1})).unwrap();
+        plan(&f, &["pass", tester]);
+        start(&mut c);
+        tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+        std::thread::sleep(Duration::from_millis(500));
+        common::w(&f.root, temp, "70000");
+        if tester == "wait" {
+            call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+        }
+        c.tick();
+        common::w(&f.root, temp, "50000");
+        c.tick();
+        let st = c.status(1);
+        assert_eq!(st["watchdog"]["last_trip"]["to"], json!("stock"));
+        assert_eq!(st["active"], json!("stock"), "{tester}: {}", st["message"]);
+        assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores[&0], 0, "and the untested −5 left the profile");
+    }
+}
+
 /// A paused search writes no step: what its profile is given meanwhile
 /// stays, all but the offsets.
 #[test]

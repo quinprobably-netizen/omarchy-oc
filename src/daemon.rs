@@ -910,6 +910,12 @@ impl Core {
             self.finish_test(&kind, r, false);
         }
         let _ = self.apply_profile(&fb, Origin::Watchdog);
+        // A search that is over but not off the hardware yet would go back
+        // to the profile before it. After a machine check it may: that was
+        // its offset.
+        if kind != "mce" && self.opt.as_ref().is_some_and(|j| j.restore) {
+            self.opt_restore(Some(&fb));
+        }
         self.set_alert(format!("Watchdog: {reason}. Switched from \"{prev}\" to \"{fb}\"{}.", self.with_errors()));
         self.message = self.alert.clone().unwrap_or_default();
     }

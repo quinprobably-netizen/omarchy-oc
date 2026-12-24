@@ -86,7 +86,7 @@ impl Core {
             return;
         }
         if job.restore {
-            self.opt_restore();
+            self.opt_restore(None);
         }
         self.opt_settle();
         let Some(job) = &self.opt else { return };
@@ -95,14 +95,14 @@ impl Core {
         }
         if self.pending.is_some() {
             self.opt_pause("Settings are waiting to be kept or confirmed; resume after", true);
-            self.opt_restore();
+            self.opt_restore(None);
             return;
         }
         let Some(step) = job.next_step(now()) else { return };
         if let Err(e) = self.opt_start_step(step) {
             // Off the step's settings at once.
             self.opt_pause(&e, true);
-            self.opt_restore();
+            self.opt_restore(None);
         }
     }
 
@@ -186,13 +186,15 @@ impl Core {
 
     /// Back to the profile that was active when the job started: never an
     /// unkept overclock (that needs Keep/Revert), one that would be refused
-    /// or the job's own profile; stock then.
-    fn opt_restore(&mut self) {
+    /// or the job's own profile; stock then. Or to `stay`, where the
+    /// watchdog has just gone.
+    pub(super) fn opt_restore(&mut self, stay: Option<&str>) {
         let Some(job) = self.opt.as_mut() else { return };
         job.restore = false;
         let from = job.from.clone();
-        let target = match self.cfg.profile(&from) {
-            Some(t) if from != PROFILE && self.check_tune(&t).is_ok() && (!self.risky(&t) || self.cfg.stable(&from, &t).is_some_and(|s| s.confirmed)) => from,
+        let target = match (stay, self.cfg.profile(&from)) {
+            (Some(stay), _) => stay.to_string(),
+            (_, Some(t)) if from != PROFILE && self.check_tune(&t).is_ok() && (!self.risky(&t) || self.cfg.stable(&from, &t).is_some_and(|s| s.confirmed)) => from,
             _ => "stock".to_string(),
         };
         if self.active != target {
