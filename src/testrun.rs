@@ -363,6 +363,22 @@ mod tests {
         assert_eq!((&end["exit"], &end["interrupted"], &end["errors"]), (&json!(128 + libc::SIGKILL), &json!(true), &json!(0)));
     }
 
+    // Its load would go on with nobody to record the result.
+    #[test]
+    fn a_dropped_run_stops_its_tester() {
+        let mut c = Command::new("sleep");
+        c.arg("20").stdout(Stdio::piped());
+        let t = TestRun::spawn("cpu", c).unwrap();
+        let cmdline = format!("/proc/{}/cmdline", t.child.id());
+        let soon = |runs: bool| (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            std::fs::read(&cmdline).is_ok_and(|c| !c.is_empty()) == runs
+        });
+        assert!(soon(true));
+        drop(t);
+        assert!(soon(false));
+    }
+
     #[test]
     fn load_window_skips_reference_and_splits_cores() {
         let line = |phase: &str, started: f64| {

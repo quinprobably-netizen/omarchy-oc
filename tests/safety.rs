@@ -1718,8 +1718,8 @@ fn a_keep_does_not_cover_what_the_smu_refused() {
     let r = call(&mut c, json!({"cmd": "confirm"})).unwrap();
     let st = c.status(1);
     assert_eq!((&st["active"], &st["pending"], &st["smu"]["applied"]["fast_w"]), (&json!("p"), &Value::Null, &json!(100)), "what went on stays");
-    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false), "{}", st["message"]);
-    assert_eq!(r["kept"], json!(false));
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false));
+    assert_eq!((&r["kept"], &st["message"]), (&json!(false), &json!("\"p\" stays on but is not kept: the SMU refused part of it")));
     drop(c);
     f.reboot();
     let mut c = f.core();
@@ -2357,6 +2357,35 @@ fn settings_that_could_not_be_saved_are_saved_as_soon_as_they_can_be() {
     assert_eq!(c.status(1)["alert"], Value::Null);
 }
 
+// The daemon can be killed at any time: what it has answered is on disk.
+#[test]
+fn every_setting_is_saved_with_its_answer() {
+    let f = Fake::new("saved");
+    let mut c = f.core();
+    let config = || std::fs::read(f.dir.join("state/config.json")).ok();
+    for req in [
+        json!({"cmd": "save", "profile": "a", "tune": {"gpu": {"power_w": 100}}}),
+        json!({"cmd": "set", "profile": "a", "key": "gpu.power_w", "value": "110"}),
+        json!({"cmd": "edit", "profile": "a", "changes": {"gpu.power_w": 120}}),
+        json!({"cmd": "copy", "from": "a", "to": "b"}),
+        json!({"cmd": "rename", "from": "b", "to": "c"}),
+        json!({"cmd": "base", "profile": "c"}),
+        json!({"cmd": "boot", "enabled": false}),
+        json!({"cmd": "auto", "enabled": true}),
+        json!({"cmd": "rule-add", "matcher": "steam-game", "profile": "a"}),
+        json!({"cmd": "rule-set", "index": 0, "profile": "c"}),
+        json!({"cmd": "rule-del", "index": 0}),
+        json!({"cmd": "delete", "profile": "a"}),
+        json!({"cmd": "watchdog", "cpu_max_c": 80}),
+        json!({"cmd": "metrics", "listen": "127.0.0.1:9878"}),
+        json!({"cmd": "confirm-seconds", "seconds": 30}),
+    ] {
+        let before = config();
+        call(&mut c, req.clone()).unwrap();
+        assert_ne!(config(), before, "{req}");
+    }
+}
+
 // ---- automation: what a rule puts on, and what comes after it ----------------
 
 /// A running program for the rules to match.
@@ -2445,6 +2474,26 @@ fn nothing_goes_on_by_itself_once_that_is_switched_off() {
     assert_eq!(c.active, "stock", "not for its program");
 }
 
+// A switch then would end the trial without an answer, or change what a
+// test loads.
+#[test]
+fn no_rule_takes_its_turn_during_a_window_or_a_test() {
+    let (f, mut c) = with_max_kept("rule-waits", "mine");
+    apply(&mut c, "wild");
+    program(&f, "blender");
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "auto", "enabled": true})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "wild");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "mine");
+    call(&mut c, json!({"cmd": "stress-end", "kind": "gpu", "passed": true})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "max");
+}
+
 fn next_rule_check(c: &mut Core) {
     std::thread::sleep(std::time::Duration::from_millis(2050));
     c.tick();
@@ -2502,6 +2551,8 @@ fn a_refused_rule_does_not_keep_the_one_before_it_on() {
 #[test]
 fn a_rule_does_not_bring_back_what_the_watchdog_left() {
     let (f, mut c) = with_max_kept("trip-then-rule", "max");
+    // Whichever is picked for the boot.
+    call(&mut c, json!({"cmd": "base", "profile": "mine"})).unwrap();
     call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
     program(&f, "blender");
     call(&mut c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": "max"})).unwrap();
