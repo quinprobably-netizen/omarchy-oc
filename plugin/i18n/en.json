@@ -429,6 +429,8 @@
   "test.results.short.tip": "Under 30 min: a longer run finds rarer errors",
   "test.results.percore.untested": "per-core untested",
   "test.results.percore": "Per-core untested: run the per-core test for Curve Optimizer",
+  "test.results.percore.failed": "per-core failed",
+  "test.results.percore.failed.tip": "The per-core test failed on these settings",
   "test.safe": "%1 needs no test",
   "test.safe.mem.untested": "memory untested",
   "test.safe.mem.partial": "memory partly tested",

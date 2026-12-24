@@ -509,11 +509,12 @@ function profileCrashes(st, name) {
   return 0
 }
 
-// One recorded result as the page lists it. `coHint`: an all-core CPU
+// One recorded result as the page lists it. `coUntested`: an all-core CPU
 // pass on a profile with Curve Optimizer set and no per-core pass
 // (perCoreUntested) says little about the per-core margins, so the page
-// points at the per-core test; the Results cell then says "per-core
-// untested" after its ✓ and length (`coUntested`, resultCell). `cell` is the
+// points at the per-core test and the Results cell says "per-core
+// untested" after its ✓ and length (resultCell). `perCoreFailed`: the
+// per-core run kept apart from a later all-core pass failed. `cell` is the
 // length. `peaks`: peaksLine ("" for a result recorded without them).
 function resultRow(p, kind, r, now, labelFn) {
   var short = isShort(r.seconds)
@@ -521,8 +522,8 @@ function resultRow(p, kind, r, now, labelFn) {
   // A memory run's peaks are the CPU's, which say nothing about the DIMM:
   // its line is the tester's figure alone.
   var pk = kind === "mem" ? null : r.peaks
-  var co = kind === "cpu" && hasCo(p.tune)
-  var untested = co && passed && perCoreUntested(p)
+  var perCore = kind === "cpu" && passed ? p.cpu_per_core_test : null
+  var perCoreFailed = !!perCore && perCore.passed === false
   return {
     // The profile's display name ("Max", "Perf") when the page passes
     // Model.profileLabel; the raw name otherwise.
@@ -536,9 +537,8 @@ function resultRow(p, kind, r, now, labelFn) {
     length: fmtLength(r.seconds),
     ago: fmtAgo(now, r.time),
     short: short,
-    // (not when the per-core run kept apart failed: "untested" would be wrong)
-    coHint: untested && !(p.cpu_per_core_test && p.cpu_per_core_test.passed === false),
-    coUntested: untested,
+    coUntested: kind === "cpu" && passed && !perCoreFailed && perCoreUntested(p),
+    perCoreFailed: perCoreFailed,
     // The cell's figure, the length ("short" / "per-core untested" follow
     // it as words: resultCell).
     cell: fmtLength(r.seconds),
@@ -571,7 +571,7 @@ function resultsTable(st, active, labelFn) {
     var gpu = p.gpu_test && typeof p.gpu_test === "object" ? resultRow(p, "gpu", p.gpu_test, now, labelFn) : null
     var isActive = String(p.name) === String(active)
     var risky = p.risky === true
-    var failed = (cpu !== null && !cpu.passed) || (gpu !== null && !gpu.passed)
+    var failed = (cpu !== null && (!cpu.passed || cpu.perCoreFailed)) || (gpu !== null && !gpu.passed)
     if (!risky && !failed) continue
     var newest = [cpu, gpu].reduce(function(a, r) { return r !== null && (a === null || r.time > a.time) ? r : a }, null)
     out.push({
@@ -636,13 +636,15 @@ function doneHeadline(done, seconds, elapsed, words) {
 //                                        words.coUntested)
 //   "✓ 2 min short · per-core untested"  both (the page may set the last
 //                                        on a line of its own)
+//   "✓ 2 min short · per-core failed"    the per-core run before it failed
+//                                        (`perCoreFailed`)
 //   "✗ 3 errors" / "✗ 2 min"             a failure (the watchdog stepped in)
 //   "untested"                           no result for that part
 //                                        (words.untested)
 // `tone`: "ok" a pass, "urgent" a failure, "none" no result. `tip` says
-// what the words mean (words.shortTip, words.percore; one a line).
-// `words` {errors(n): the "%1 errors" form, short, shortTip, coUntested,
-// percore, untested}.
+// what the words mean (words.shortTip, words.percore, words.failedTip; one
+// a line). `words` {errors(n): the "%1 errors" form, short, shortTip,
+// coUntested, percore, perCoreFailed, failedTip, untested}.
 function resultCell(r, words) {
   var w = words || {}
   if (!r) return { glyph: "", text: String(w.untested || "untested"), note: "", notes: [], tone: "none", tip: "" }
@@ -660,6 +662,10 @@ function resultCell(r, words) {
   if (r.coUntested) {
     notes.push(String(w.coUntested || "per-core untested"))
     if (w.percore) tips.push(String(w.percore))
+  }
+  if (r.perCoreFailed) {
+    notes.push(String(w.perCoreFailed || "per-core failed"))
+    if (w.failedTip) tips.push(String(w.failedTip))
   }
   return { glyph: "✓", text: len, note: notes.join(" · "), notes: notes, tone: "ok", tip: tips.join("\n") }
 }

@@ -322,22 +322,29 @@ test("Results on a CO profile: an all-core pass says 'per-core untested' until a
   // The profile's CPU and GPU result as the Results table has them.
   const results = (st) => { const r = T.resultsTable(st, "co-test").find(x => x.name === "co-test"); return [r.cpu, r.gpu] }
   const [cpu, gpu] = results(resultsStatus)
-  assert.deepEqual([cpu.cell, cpu.coUntested, cpu.coHint], ["2 min", true, true])
-  assert.deepEqual([gpu.cell, gpu.coUntested, gpu.coHint], ["1 min", false, false], "a GPU run is just its length")
+  assert.deepEqual([cpu.cell, cpu.coUntested], ["2 min", true])
+  assert.deepEqual([gpu.cell, gpu.coUntested], ["1 min", false], "a GPU run is just its length")
   const co = resultsStatus.profiles[1]
   const with_ = (p) => ({ ...resultsStatus, profiles: [{ ...co, ...p }] })
   // A long all-core pass is still per-core untested.
-  assert.equal(results(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }))[0].coHint, true)
+  assert.equal(results(with_({ cpu_test: { ...co.cpu_test, seconds: 3600 } }))[0].coUntested, true)
   // The per-core pass: named, ✓ in okColor, no hint.
   const pc = { ...co.cpu_test, kind: "cpu-per-core", seconds: 1800 }
   const r = results(with_({ cpu_test: pc }))[0]
-  assert.deepEqual([r.cell, r.coUntested, r.coHint], ["30 min", false, false])
+  assert.deepEqual([r.cell, r.coUntested], ["30 min", false])
   // Kept apart under a later all-core pass: the all-core cell is no longer dim.
   const apart = results(with_({ cpu_per_core_test: { ...pc, time: 1 } }))[0]
-  assert.deepEqual([apart.cell, apart.coUntested, apart.coHint], ["2 min", false, false])
-  // A failed per-core run kept apart: the all-core pass stays dim, no "untested" hint.
-  const bad = results(with_({ cpu_per_core_test: { ...pc, passed: false, time: 1 } }))[0]
-  assert.deepEqual([bad.coUntested, bad.coHint], [true, false])
+  assert.deepEqual([apart.cell, apart.coUntested], ["2 min", false])
+  // A failed per-core run kept apart: said as such, never "untested".
+  const failed = { ...pc, passed: false, errors: 2, time: 1 }
+  const bad = results(with_({ cpu_per_core_test: failed }))[0]
+  const cell = T.resultCell(bad, { failedTip: "The per-core test failed on these settings" })
+  assert.deepEqual([cell.glyph, cell.text, cell.note, cell.tip], ["✓", "2 min", "short · per-core failed", "The per-core test failed on these settings"])
+  assert.equal(bad.coUntested, false)
+  assert.equal(T.resultCell(results(with_({ cpu_test: failed, cpu_per_core_test: failed }))[0]).note, "", "the failed run itself is the cell's ✗")
+  // On a profile that needs no test it is the reason the line is there.
+  const safe = { name: "stock", risky: false, tune: null, cpu_test: co.cpu_test, cpu_per_core_test: failed }
+  assert.deepEqual(T.resultsTable({ time: 1, profiles: [safe] }, "stock").map(l => [l.name, l.cpu.perCoreFailed]), [["stock", true]])
   // Older records: a per-core run told by its peaks.
   assert.equal(Shared.isPerCoreRun({ peaks: { cpu_mhz_series: "cpu_mhz_max" } }), true)
   assert.equal(Shared.isPerCoreRun({ peaks: { cpu_mhz_series: "cpu_mhz" } }), false)

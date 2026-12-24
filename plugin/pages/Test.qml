@@ -342,7 +342,8 @@ Page {
   // One Results cell (T.resultCell): every pass its ✓ (okColor) and its
   // length in fg, then what limits it as visible dim words: "✓ 2 min
   // short", "✓ 2 min short · per-core untested" (a Curve Optimizer
-  // profile's all-core pass); the tooltip says what they mean. When the
+  // profile's all-core pass; "per-core failed" in urgent when that run
+  // came first and failed); the tooltip says what they mean. When the
   // words do not fit the column, the last goes on a line of its own under
   // the figure ("✓ 2 min short" over "per-core untested"). "✗ 3 errors" /
   // "✗ 2 min" in urgent for a failure; a dim "untested" for none. The
@@ -356,6 +357,8 @@ Page {
       shortTip: page.strings.t("test.results.short.tip"),
       coUntested: page.strings.t("test.results.percore.untested"),
       percore: page.strings.t("test.results.percore"),
+      perCoreFailed: page.strings.t("test.results.percore.failed"),
+      failedTip: page.strings.t("test.results.percore.failed.tip"),
       untested: page.strings.t("test.results.untested")
     })
     readonly property bool failed: shown.tone === "urgent"
@@ -367,6 +370,8 @@ Page {
       + lengthText.implicitWidth + (notes.length ? cellRow.spacing + noteMetrics.advanceWidth : 0)
     readonly property bool wrapNote: notes.length > 0 && fullWidth > width
     readonly property string lineNote: wrapNote ? notes.slice(0, -1).join(" · ") : shown.note
+    // The last words: urgent when they name a failure.
+    readonly property color lastColor: !!result && result.perCoreFailed ? page.urgent : page.dim
     implicitWidth: cellRow.implicitWidth
     implicitHeight: cellColumn.implicitHeight
     TextMetrics { id: noteMetrics; font.family: page.sans; font.pixelSize: page.root.typeSmall; text: cell.shown.note }
@@ -409,7 +414,7 @@ Page {
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: cell.lineNote
-          color: page.dim
+          color: cell.wrapNote ? page.dim : cell.lastColor
           font.family: page.sans
           font.pixelSize: page.root.typeSmall
         }
@@ -422,7 +427,7 @@ Page {
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: cell.wrapNote ? cell.notes[cell.notes.length - 1] : ""
-        color: page.dim
+        color: cell.lastColor
         font.family: page.sans
         font.pixelSize: page.root.typeSmall
       }
@@ -927,7 +932,7 @@ Page {
               }
             }
             Note {
-              visible: lastRun.modelData.coHint
+              visible: lastRun.modelData.coUntested
               text: page.strings.t("test.last.cohint")
             }
             CoreGrid {

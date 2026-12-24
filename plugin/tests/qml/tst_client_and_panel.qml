@@ -1323,6 +1323,9 @@ Item {
         var run = { passed: true, errors: 0, seconds: seconds, time: 1000 }
         return { name: seconds === 600 ? "custom" : "custom-2", risky: true, tune: { smu: { co_all: -10 } }, cpu_test: run, gpu_test: run }
       })
+      // Its per-core run failed before the all-core one passed.
+      s.profiles.push(Object.assign({}, s.profiles[0], { name: "custom-3",
+        cpu_per_core_test: { kind: "cpu-per-core", passed: false, errors: 2, seconds: 600, time: 900 } }))
       Oc.Client.socket.deliver(s)
       mon1.open()
       mon1.openPage("test")
@@ -1330,6 +1333,10 @@ Item {
       compare(notes.length, 2)
       waitForStill(notes[1])
       compare(notes.map(function(n) { return n.truncated }).join(), "false,false")
+      var failed = shownTexts(mon1.currentPage, mon1.strings.t("test.results.percore.failed"))
+      compare(failed.length, 1)
+      compare(failed[0].truncated, false)
+      verify(Qt.colorEqual(failed[0].color, mon1.urgent))
       mon1.close()
     }
 
