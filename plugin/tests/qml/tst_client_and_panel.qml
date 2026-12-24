@@ -3387,6 +3387,28 @@ Item {
       mon1.close()
     }
 
+    // A change that waits for the answer to the one before it was meant for
+    // the copy that one made of a built-in. After the next status it went to
+    // the built-in again: a second copy, which took over from the first.
+    function test_107_a_waiting_fan_change_goes_into_the_copy() {
+      connectOnEco([])
+      mon1.ipc.page("fans")
+      var asked = function(cmd) { return sentMessages().filter(function(m) { return m.cmd === cmd && !(m.req && m.req.cmd === "status") }) }
+      tryVerify(function() { return sentMessages().some(function(m) { return m.cmd === "fans" }) }, 2000, "the page asks omarchy-fand")
+      Oc.Client.socket.deliver({ id: sentMessages().filter(function(m) { return m.cmd === "fans" })[0].id, ok: true, result: fandStatus() })
+      Oc.Client.socket.clearWritten()
+      var page = mon1.currentPage
+      page.saveCurve([[40, 20], [60, 60], [80, 100]])
+      page.setBios(true)
+      page.chooseCurve("silent")
+      compare(asked("edit").length, 1)
+      editReply(asked("edit")[0], "custom")
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom"]))
+      Oc.Client.socket.deliver({ id: asked("fans")[0].id, ok: true, result: {} })
+      compare(asked("edit").map(function(m) { return m.profile }), ["eco", "custom"])
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

@@ -276,8 +276,11 @@ Page {
         if (!ok || !r || !r.profile) {
           page.pendingFans = null
           page.askedSet = null
-        } else if (page.pendingFans && page.pendingFans.profile === job.profile) {
-          page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
+        } else {
+          // What was meant for a built-in goes into the copy this made.
+          page.queue.forEach(function(j) { if (j.profile === job.profile) j.profile = String(r.profile) })
+          if (page.pendingFans && page.pendingFans.profile === job.profile)
+            page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
         }
         page.fansError = ""
         page.answered()
