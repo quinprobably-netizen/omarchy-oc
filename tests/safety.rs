@@ -701,18 +701,37 @@ fn no_core_is_left_out_when_each_is_set_by_itself() {
     assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({"0": 5, "1": -20}));
 }
 
-const BOOST: &str = "/sys/devices/system/cpu/cpufreq/boost";
+/// One command, what boost, the amd-pstate mode and SMT were then, and the
+/// two cores' offsets before and after it.
+#[derive(Clone)]
+struct Sent {
+    id: u32,
+    cpu: [String; 3],
+    before: [i32; 2],
+    after: [i32; 2],
+}
 
-/// A mailbox that notes with each command whether the boost clocks are on.
+/// A mailbox that notes them.
+#[derive(Clone)]
 struct Watched {
     smu: FakeSmu,
     root: std::path::PathBuf,
-    seen: std::sync::Arc<std::sync::Mutex<Vec<(u32, u32, bool)>>>,
+    log: std::sync::Arc<std::sync::Mutex<Vec<Sent>>>,
 }
 
 impl SmuIo for Watched {
     fn mp1_raw(&self, id: u32, arg0: u32) -> u32 {
-        self.seen.lock().unwrap().push((id, arg0, r(&self.root, BOOST) == "1"));
+        let mut log = self.log.lock().unwrap();
+        let before = log.last().map_or([0, 0], |s| s.after);
+        let mut after = before;
+        let v = ((arg0 << 12) as i32) >> 12;
+        match id {
+            cmd::CO_ALL => after = [v, v],
+            cmd::CO_PER_CORE => after[(arg0 >> 20) as usize] = v,
+            _ => {}
+        }
+        let cpu = ["cpufreq/boost", "amd_pstate/status", "smt/control"].map(|p| r(&self.root, &format!("/sys/devices/system/cpu/{p}")));
+        log.push(Sent { id, cpu, before, after });
         self.smu.mp1_raw(id, arg0)
     }
 
@@ -722,26 +741,21 @@ impl SmuIo for Watched {
 }
 
 impl Watched {
-    /// Go through the commands from the offsets `on`: under the boost
-    /// clocks or a new power limit no core is deeper than in `next`.
-    #[track_caller]
-    fn check(&self, mut on: [i32; 2], next: [i32; 2]) {
-        let mut up = false;
-        for (id, arg, boost) in self.seen.lock().unwrap().drain(..) {
-            up |= boost || id == cmd::FAST_LIMIT;
-            let before = on;
-            let v = ((arg << 12) as i32) >> 12;
-            match id {
-                cmd::CO_ALL => on = [v, v],
-                cmd::CO_PER_CORE => on[(arg >> 20) as usize] = v,
-                _ => {}
-            }
-            for on in [before, on] {
-                assert!(!up || on[0] >= next[0] && on[1] >= next[1], "{on:?} on the way to {next:?}");
-            }
-        }
-        assert_eq!(on, next);
+    fn log(&self) -> Vec<Sent> {
+        self.log.lock().unwrap().clone()
     }
+}
+
+/// On a kept profile that is stable at −40 and −30 only without boost.
+fn undervolted(name: &str) -> (Fake, Core, Watched) {
+    let (f, mut c, smu) = core_8500g(name);
+    let watch = Watched { smu, root: f.root.clone(), log: Default::default() };
+    c.set_smu(Box::new(watch.clone()), Some(stock_8500g()));
+    save(&mut c, "quiet", json!({"cpu": {"boost": false}, "smu": {"fast_w": 30, "co_all": -40, "co_cores": {"1": -30}}}));
+    apply(&mut c, "quiet");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    assert_eq!(watch.log().last().unwrap().after, [-40, -30]);
+    (f, c, watch)
 }
 
 // An undervolt that is stable at low clocks was still on when the clocks and
@@ -749,31 +763,43 @@ impl Watched {
 // machine, on Revert and on the watchdog's way out too.
 #[test]
 fn an_undervolt_goes_before_the_clocks_and_limits_it_went_with() {
-    let (f, mut c, smu) = core_8500g("ease");
-    let dev = || Watched { smu: smu.clone(), root: f.root.clone(), seen: Default::default() };
-    let watch = dev();
-    let mailbox = || Box::new(Watched { seen: watch.seen.clone(), ..dev() });
-    c.set_smu(mailbox(), Some(stock_8500g()));
-    save(&mut c, "quiet", json!({"cpu": {"boost": false}, "smu": {"fast_w": 30, "co_all": -40, "co_cores": {"1": -30}}}));
+    let (f, mut c, watch) = undervolted("ease");
     save(&mut c, "loud", json!({"smu": {"fast_w": 120, "co_all": -20, "co_cores": {"1": -5}}}));
     save(&mut c, "sick", json!({"smu": {"fast_w": 120, "co_cores": {"0": 10, "1": -20}}}));
-    let quiet = |c: &mut Core| {
-        apply(c, "quiet");
-        call(c, json!({"cmd": "confirm"})).ok();
-        assert_eq!(r(&f.root, BOOST), "0");
-        watch.seen.lock().unwrap().clear();
+    // From the first command under the new clocks or a new power limit on.
+    let check = |from: usize, next: [i32; 2]| {
+        let log = watch.log().split_off(from);
+        let new = log.iter().position(|s| s.cpu[0] == "1" || s.id == cmd::FAST_LIMIT).unwrap();
+        for on in log[new..].iter().flat_map(|s| [s.before, s.after]) {
+            assert!(on[0] >= next[0] && on[1] >= next[1], "{on:?} on the way to {next:?}");
+        }
+        assert_eq!(log.last().unwrap().after, next);
     };
     for (next, offsets) in [("loud", [-20, -5]), ("sick", [10, -20]), ("stock", [0, 0])] {
-        quiet(&mut c);
+        let from = watch.log().len();
         apply(&mut c, next);
-        watch.check([-40, -30], offsets);
+        check(from, offsets);
+        apply(&mut c, "quiet");
     }
     // The daemon died: `restore` runs without it.
-    quiet(&mut c);
+    let from = watch.log().len();
     drop(c);
-    let out = omarchy_oc::daemon::restore_with(omarchy_oc::util::Sys::new(&f.root), f.paths(), |_| Ok(mailbox()));
-    assert_eq!(r(&f.root, BOOST), "1", "{out:?}");
-    watch.check([-40, -30], [0, 0]);
+    omarchy_oc::daemon::restore_with(omarchy_oc::util::Sys::new(&f.root), f.paths(), |_| Ok(Box::new(watch.clone())));
+    check(from, [0, 0]);
+}
+
+// A new amd-pstate driver starts with boost on and without clock limits, and
+// threads that come online have none either.
+#[test]
+fn no_undervolt_is_on_while_the_clocks_are_set_up_anew() {
+    for (name, key, value, i, now) in [("ease-mode", "cpu.pstate_mode", "passive", 1, "passive"), ("ease-smt", "cpu.smt", "false", 2, "off")] {
+        let (_f, mut c, watch) = undervolted(name);
+        call(&mut c, json!({"cmd": "edit", "profile": "quiet", "changes": {key: value}})).unwrap();
+        let log = watch.log();
+        let new = log.iter().find(|s| s.cpu[i] == now).unwrap();
+        assert_eq!(new.before, [0, 0], "{key}");
+        assert_eq!(log.last().unwrap().after, [-40, -30], "{key}");
+    }
 }
 
 #[test]

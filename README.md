@@ -68,7 +68,7 @@ The CPU's power-management firmware, not the kernel. The daemon talks to the SMU
 - `co_all`: Curve Optimizer for every core, −50…30 (negative is an undervolt)
 - `co_cores.<n>`: Curve Optimizer per physical core, in place of `co_all`
 
-Everything set here is volatile: the SMU forgets it on reboot and on suspend (the daemon re-applies after resume). If the SMU is unavailable (no root, lockdown, unsupported CPU) the panel disables these controls and shows why. A limit whose stock value the PM table could not supply can only be restored by a reboot; the daemon says so (`needs_reboot`), the CPU page warns before you move a slider, and clearing such a limit from the active profile is refused. The Curve Optimizer always goes back to 0. From one profile to the next a milder offset goes on before the new clocks and limits, a deeper one after them.
+Everything set here is volatile: the SMU forgets it on reboot and on suspend (the daemon re-applies after resume). If the SMU is unavailable (no root, lockdown, unsupported CPU) the panel disables these controls and shows why. A limit whose stock value the PM table could not supply can only be restored by a reboot; the daemon says so (`needs_reboot`), the CPU page warns before you move a slider, and clearing such a limit from the active profile is refused. The Curve Optimizer always goes back to 0. From one profile to the next a milder offset goes on before the new clocks and limits, a deeper one after them, and no undervolt is on while the amd-pstate mode or SMT changes.
 
 ### GPU (`gpu.*`)
 

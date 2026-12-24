@@ -89,13 +89,22 @@ impl Applier {
         }
     }
 
+    /// The value `w` still has to write, if any.
+    fn due(&self, w: &Write) -> Option<String> {
+        let want = w.value.clone().or_else(|| self.originals.get(&self.key(&w.path)).cloned())?;
+        let cur = self.read(&w.path)?; // offline CPU, missing knob
+        (cur != want).then_some(want)
+    }
+
+    /// Whether `writes` set the CPU's clocks up anew: a new amd-pstate
+    /// driver, or threads that come online, start without limits.
+    pub fn renews_clocks(&self, writes: &[Write]) -> bool {
+        writes.iter().any(|w| w.global && self.due(w).is_some())
+    }
+
     /// Ok(Some(value)) written, Ok(None) nothing to do, Err(reason).
     fn try_write(&self, w: &Write) -> Result<Option<String>, String> {
-        let Some(want) = w.value.clone().or_else(|| self.originals.get(&self.key(&w.path)).cloned()) else { return Ok(None) };
-        let Some(cur) = self.read(&w.path) else { return Ok(None) }; // offline CPU, missing knob
-        if cur == want {
-            return Ok(None);
-        }
+        let Some(want) = self.due(w) else { return Ok(None) };
         match self.sys.write(&w.path, &want) {
             Ok(()) => {
                 if w.global {

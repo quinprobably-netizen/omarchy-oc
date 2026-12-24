@@ -645,6 +645,12 @@ impl Core {
     }
 
     pub fn apply_tune(&mut self, t: &Tune) -> Report {
+        let mut writes = self.cpu.plan(&t.cpu);
+        if let Some(g) = &self.gpu {
+            writes.extend(g.plan(&t.gpu));
+        }
+        writes.extend(self.platform.plan(&t.platform));
+        let renewed = self.applier.renews_clocks(&writes);
         if let Some(smu) = &self.smu {
             // On record before it is sent: if the daemon is killed in the
             // middle, `restore` has to know what may be on.
@@ -652,17 +658,12 @@ impl Core {
             if on != self.smu_applied {
                 self.write_smu_applied(&on);
             }
-            crate::smu::ease(smu.as_ref(), &t.smu, &self.smu_applied, &self.cpu.cores());
+            crate::smu::ease(smu.as_ref(), &t.smu, &self.smu_applied, &self.cpu.cores(), renewed);
         }
-        let mut writes = self.cpu.plan(&t.cpu);
-        if let Some(g) = &self.gpu {
-            writes.extend(g.plan(&t.gpu));
-        }
-        writes.extend(self.platform.plan(&t.platform));
         let mut r = self.applier.execute(&writes);
         match &self.smu {
             Some(smu) => {
-                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again);
+                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again || renewed);
                 self.co_again = rep.co_failed;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);
@@ -2172,7 +2173,7 @@ pub fn restore_with(sys: Sys, paths: Paths, open: impl Fn(&Sys) -> Result<Box<dy
     let supported = crate::smu::supported(&cpu.ident.vendor, cpu.ident.family, cpu.ident.model_id).is_some();
     let smu = (supported && !applied.is_empty()).then(|| open(&sys));
     if let Some(Ok(smu)) = &smu {
-        crate::smu::ease(smu.as_ref(), &SmuTune::default(), &applied, &cpu.cores());
+        crate::smu::ease(smu.as_ref(), &SmuTune::default(), &applied, &cpu.cores(), false);
     }
     let mut a = Applier::load(&sys, paths.run("original.json"));
     let r = a.restore_all();

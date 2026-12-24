@@ -289,11 +289,14 @@ pub struct SmuReport {
 
 /// The first step from `prev` to `t`: a core whose offset gets milder has it
 /// before the clocks and limits of `t` go on, which the old one may be too
-/// deep for. [`apply_on`] sends it again and tells of a refusal; here the
-/// first one is the end, so a dead mailbox does not hold up the rest.
-pub fn ease(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, cores: &[u32]) {
-    let mut milder = cores.iter().filter(|c| t.offset(**c) > prev.offset(**c));
-    let _ = milder.try_for_each(|c| mp1(dev, cmd::CO_PER_CORE, co_core_arg(*c, t.offset(*c))));
+/// deep for. `free`: the clocks have no limit at all in between, so no
+/// undervolt stays on. [`apply_on`] sends them all and tells of a refusal;
+/// here the first one is the end, for a dead mailbox must not hold up the
+/// rest.
+pub fn ease(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, cores: &[u32], free: bool) {
+    let to = |core| if free { t.offset(core).max(0) } else { t.offset(core) };
+    let mut milder = cores.iter().filter(|c| to(**c) > prev.offset(**c));
+    let _ = milder.try_for_each(|c| mp1(dev, cmd::CO_PER_CORE, co_core_arg(*c, to(*c))));
 }
 
 /// Send every set field of `t`. For fields set before (in `prev`) but
