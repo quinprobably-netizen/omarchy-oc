@@ -3257,6 +3257,23 @@ Item {
       mon1.close()
     }
 
+    // A row over the page opens the test it names also when the Test page is
+    // open already, on a tab picked by hand.
+    function test_104_a_row_picks_its_test_on_the_open_page() {
+      connectWithStatus("custom")
+      mon1.ipc.page("test")
+      var page = mon1.currentPage
+      var tab = findItem(page, function(i) { return i.visible && i.text === "GPU" })
+      waitForStill(tab)
+      mouseClick(tab)
+      compare(page.shownKind, "gpu")
+      var row = findItem(mon1.bodyItem, function(i) { return i.visible && /^Memory not tested/.test(i.text || "") })
+      verify(row, "the row shows")
+      mouseClick(row)
+      compare(page.shownKind, "mem")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

@@ -152,6 +152,14 @@ Page {
   // The user's pick (or the opener's, root.pageArgs.kind); until there is
   // one, the kind the profile calls for.
   property string pickedKind: T.kindArg(root.pageArgs) || Opt.viewArg(root.pageArgs)
+  // A row of the glance can ask while the page is open.
+  Connections {
+    target: page.root
+    function onPageArgsChanged() {
+      var asked = T.kindArg(page.root.pageArgs) || Opt.viewArg(page.root.pageArgs)
+      if (asked !== "" && !page.running) page.pickedKind = asked
+    }
+  }
   readonly property string kind: pickedKind !== "" ? pickedKind : T.defaultKind(tune)
   property string startError: ""
   readonly property var kindOptions: T.KINDS.map(function(k) { return { value: k, label: strings.t("test.kind." + k) } })
