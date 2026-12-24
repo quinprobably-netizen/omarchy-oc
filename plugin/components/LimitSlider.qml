@@ -102,10 +102,7 @@ Item {
   property color dim2: Qt.rgba(dim.r, dim.g, dim.b, 0.78)
   property bool dragging: false
   property real liveValue: 0
-  // The last value a key sent: held key repeats step from it, not from a
-  // `value` the daemon has not echoed yet. Dropped shortly after.
-  property var keyValue: null
-  readonly property var shownValue: dragging ? liveValue : keyValue !== null ? keyValue : Model.num(value)
+  readonly property var shownValue: dragging ? liveValue : Model.num(value)
   readonly property bool hasValue: shownValue !== null
   readonly property real range: Math.max(0.0001, to - from)
   readonly property real knobSize: Commons.Style.space(12)
@@ -127,12 +124,8 @@ Item {
     if (!active) return
     var base = baseValue()
     var v = snap(base + (dx < 0 ? -step : step))
-    if (v === base) return
-    keyValue = v
-    keyHold.restart()
-    moved(v)
+    if (v !== base) moved(v)
   }
-  Timer { id: keyHold; interval: 1500; onTriggered: slider.keyValue = null }
 
   // Where the knob sits with no value of its own: the stock tick.
   readonly property real ghostValue: Model.num(stock) !== null ? Number(stock) : from
@@ -140,7 +133,7 @@ Item {
   readonly property bool stagingNow: dragging && Model.num(stagedFrom) !== null && Number(liveValue) > Number(stagedFrom) - (Number(stagedFrom) === from ? 1 : 0)
   readonly property bool stagedNow: staged || stagingNow
   // A drag shows the value it will set: off stock is accent at once.
-  readonly property bool hot: stagedNow || (dragging || keyValue !== null
+  readonly property bool hot: stagedNow || (dragging
     ? Model.num(stock) === null || Math.abs(Number(shownValue) - Number(stock)) >= step / 2
     : changed)
   readonly property color tone: tailKind === "held" ? urgent : hot ? accent : foreground
@@ -242,7 +235,6 @@ Item {
       property bool fromUnset: false
       property real pressX: 0
       onPressed: function(m) {
-        slider.keyValue = null
         fromUnset = Model.num(slider.value) === null
         pressX = m.x
         slider.dragging = true
@@ -274,9 +266,7 @@ Item {
         notch = notch * d < 0 ? d : notch + d
         if (Math.abs(notch) < 120) return
         notch = 0
-        var base = slider.baseValue()
-        var v = slider.snap(base + (d > 0 ? slider.step : -slider.step))
-        if (v !== base) slider.moved(v)
+        slider.keyStep(d)
       }
     }
   }
@@ -284,8 +274,7 @@ Item {
   // The readout: figure (mono) · unit · tail, one baseline, right-aligned.
   FontMetrics { id: monoMetrics; font.family: slider.fontFamily; font.pixelSize: slider.valueSize; font.weight: Font.Medium }
   FontMetrics { id: sansMetrics; font.family: slider.sansFamily; font.pixelSize: slider.labelSize }
-  readonly property string shownFigure: (dragging || keyValue !== null) && hasValue ? Model.fmt(shownValue, 0) : figure
-  readonly property bool tailLive: !(dragging || keyValue !== null)
+  readonly property string shownFigure: dragging && hasValue ? Model.fmt(shownValue, 0) : figure
   readonly property real figureNeed: {
     void (monoMetrics.height)
     return Math.max(monoMetrics.advanceWidth(figure), monoMetrics.advanceWidth(Model.fmt(from, 0)), monoMetrics.advanceWidth(Model.fmt(to, 0)))
@@ -324,7 +313,7 @@ Item {
     Text {
       id: tailText
       y: readout.ascent - sansMetrics.ascent
-      visible: slider.tail !== "" && slider.tailLive
+      visible: slider.tail !== "" && !slider.dragging
       textFormat: Text.PlainText
       text: slider.tail
       readonly property bool resets: slider.shows.reset && (slider.tailKind === "was" || slider.tailKind === "heldOwn")

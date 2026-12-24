@@ -3236,6 +3236,27 @@ Item {
       mon1.close()
     }
 
+    // A key step showed its own value for 1.5 s, whatever the page had made
+    // of it: a Min clock at the Max ran on, the way back did nothing until
+    // it was down again, and a wheel notch counted from it as well.
+    function test_103_a_key_step_starts_from_what_is_set() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.caps.gpu = true
+      s.gpu.knobs = { power_w: 140, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 700, max_mhz: 800 }
+      s.profiles[1].tune.gpu = { min_mhz: 700, max_mhz: 800 }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("gpu")
+      var min = findItems(mon1.currentPage, function(i) { return i.ghostValue !== undefined && i.keyStep !== undefined })[2]
+      compare(min.shownValue, 700)
+      for (var i = 0; i < 5; i++) min.keyStep(1)
+      compare(min.shownValue, 800, "no higher than the Max")
+      min.keyStep(-1)
+      compare(min.shownValue, 750)
+      Oc.Client.revert()
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
