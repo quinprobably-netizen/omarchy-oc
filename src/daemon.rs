@@ -540,7 +540,9 @@ impl Core {
                 self.set_alert(format!(
                     "omarchy-ocd stopped unexpectedly while \"{profile}\" was unconfirmed or under test. Started at stock settings."
                 ));
-                self.tripped.push(profile);
+                if profile != "stock" {
+                    self.tripped.push(profile);
+                }
             } else {
                 crashed = true;
                 if let Some(t) = self.cfg.profile(&profile) {

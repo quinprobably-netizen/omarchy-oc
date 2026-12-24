@@ -331,6 +331,21 @@ fn same_boot_crash_under_test_starts_at_stock() {
     assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
 }
 
+/// Stock is where the daemon starts then: never what it keeps off.
+#[test]
+fn a_crash_under_a_test_of_stock_does_not_keep_stock_off() {
+    let f = Fake::new("sameboot-stock");
+    {
+        let mut c = f.core();
+        call(&mut c, json!({"cmd": "watchdog", "fallback": "eco"})).unwrap();
+        call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
+    }
+    let mut c = f.core();
+    on_a_rule(&f, &mut c, "balanced");
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
+}
+
 #[test]
 fn resume_refuses_unconfirmed_risky_profile() {
     let f = Fake::new("resume-refuse");
