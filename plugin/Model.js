@@ -1704,7 +1704,7 @@ function cpuClockView(st, which, tune, liveChanges, inflight, stagedChanges) {
     tick: spec !== null ? spec : stock,
     min: Math.min(lo, hi),
     max: hi,
-    set: tuneV !== null,
+    set: (pend !== undefined ? pend : tuneV) !== null,
     staged: stagedHas(stagedChanges, c.key)
   }
 }

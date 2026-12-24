@@ -522,6 +522,10 @@ test("cpuClockView: the hardware range, the stock floor, and the value's sources
   assert.equal(M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, {}, { "cpu.max_mhz": 4200 }, null).value, 4200)
   // A pending reset shows the stock value.
   assert.equal(M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, { "cpu.max_mhz": null }, {}, null).value, 5273)
+  // Set from the edit on, not from the status after it: the row offers its way back by that.
+  assert.equal(M.cpuClockView(clockSt, "max", null, { "cpu.max_mhz": 4000 }, {}, null).set, true)
+  assert.equal(M.cpuClockView(clockSt, "max", null, {}, { "cpu.max_mhz": 4000 }, null).set, true)
+  assert.equal(M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, {}, { "cpu.max_mhz": null }, null).set, false)
   assert.equal(M.cpuClockView(clockSt, "min", null, {}, {}, { "cpu.min_mhz": 1000 }).staged, true)
   // No knobs: a fallback range, nothing shown.
   const none = M.cpuClockView(null, "max", null, {}, {}, null)

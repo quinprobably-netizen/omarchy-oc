@@ -2657,6 +2657,30 @@ Item {
       mon1.close()
     }
 
+    // The same on a clock that was at stock until a moment ago: no status
+    // has shown the change yet.
+    function test_80_a_clock_just_changed_goes_back_with_a_click() {
+      resetOffline()
+      Oc.Client.connect()
+      var s = forkStatus("custom", ["custom"])
+      s.cpu.knobs = { hw_min_mhz: 400, hw_max_mhz: 5000, nonlinear_mhz: 2400, min_mhz: 2400, max_mhz: 5000 }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("cpu")
+      var row = findItem(mon1.currentPage, function(i) { return i.showRange === true && i.stock === 5000 })
+      waitForStill(row)
+      Oc.Client.socket.clearWritten()
+      mouseWheel(row, row.width / 2, row.height / 2, 0, -120, Qt.NoButton, Qt.ShiftModifier)
+      Oc.Client.flushLive()
+      editReply(sentMessages()[0], "custom")
+      var tail = findItem(row, function(i) { return i.visible && i.resets !== undefined })
+      compare(tail.text, "(stock 5000)")
+      waitForStill(tail)
+      mouseClick(tail)
+      Oc.Client.flushLive()
+      compare(sentMessages().map(function(m) { return JSON.stringify(m.changes) }).join(" "), "{\"cpu.max_mhz\":4900} {\"cpu.max_mhz\":null}")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
