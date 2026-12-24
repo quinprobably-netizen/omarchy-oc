@@ -12,13 +12,15 @@ fn esc(s: &str) -> String {
 }
 
 pub fn render(st: &Value) -> String {
-    let mut o = String::new();
+    // Each metric's name and lines: the format wants them in one group.
+    let mut groups: Vec<(String, String)> = Vec::new();
     let mut g = |name: &str, help: &str, labels: &str, v: Option<f64>| {
         if let Some(v) = v.filter(|v| v.is_finite()) {
-            if !o.contains(&format!("# TYPE omarchy_oc_{name} ")) {
-                o.push_str(&format!("# HELP omarchy_oc_{name} {help}\n# TYPE omarchy_oc_{name} gauge\n"));
-            }
-            o.push_str(&format!("omarchy_oc_{name}{labels} {v}\n"));
+            let i = groups.iter().position(|(n, _)| n == name).unwrap_or_else(|| {
+                groups.push((name.into(), format!("# HELP omarchy_oc_{name} {help}\n# TYPE omarchy_oc_{name} gauge\n")));
+                groups.len() - 1
+            });
+            groups[i].1.push_str(&format!("omarchy_oc_{name}{labels} {v}\n"));
         }
     };
     let f = |v: &Value| v.as_f64();
@@ -96,7 +98,7 @@ pub fn render(st: &Value) -> String {
     g("gpu_hangs_total", "GPU hangs/resets seen since daemon start", "", f(&st["health"]["gpu_hangs"]));
     let prof = st["active"].as_str().unwrap_or("");
     g("profile_info", "Active profile", &format!("{{profile=\"{}\"}}", esc(prof)), Some(1.0));
-    o
+    groups.into_iter().map(|(_, lines)| lines).collect()
 }
 
 /// Serve the latest rendering on `addr` (loopback only).
@@ -126,4 +128,23 @@ pub fn serve(addr: &str, latest: Arc<Mutex<String>>) -> std::io::Result<()> {
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The text format asks for all lines of a metric in one group, under
+    /// its one TYPE line.
+    #[test]
+    fn the_lines_of_a_metric_stand_together() {
+        let threads = json!([{"cpu": 0, "mhz": 4000.0, "util": 5.0}, {"cpu": 1, "mhz": 3000.0, "util": 7.0}]);
+        let text = render(&json!({"active": "stock", "cpu": {"reading": {"temp": 50.0, "threads": threads}}, "smu": {"limits": {"fast_limit": 88.0, "fast_value": 20.0, "slow_limit": 80.0, "slow_value": 21.0}}}));
+        let mut names: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).map(|l| l.split(['{', ' ']).next().unwrap()).collect();
+        assert_eq!(names.iter().filter(|n| **n == "omarchy_oc_cpu_thread_frequency_mhz").count(), 2);
+        names.dedup();
+        let kinds: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("# TYPE ")).map(|l| l.split(' ').next().unwrap()).collect();
+        assert_eq!(names, kinds);
+    }
 }
