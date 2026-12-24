@@ -744,6 +744,12 @@ fn set_request(rest: &[String]) -> Option<Value> {
     Some(json!({"cmd": "set", "profile": rest.first()?, "key": rest.get(1)?, "value": rest.get(2)?}))
 }
 
+/// $EDITOR may carry options (Omarchy sets `omarchy-launch-editor
+/// --inline`), so it goes through a shell, as with git.
+fn run_editor(editor: &str, file: &Path) -> bool {
+    std::process::Command::new("sh").args(["-c", &format!("{editor} \"$1\""), "sh"]).arg(file).status().is_ok_and(|s| s.success())
+}
+
 /// Save what the editor left in `tmp`; the file goes only once the daemon
 /// has taken it.
 fn save_edit(tmp: &Path, save: impl FnOnce(Value) -> Result<Value, String>) -> Result<(), String> {
@@ -864,9 +870,7 @@ fn main() {
             let r = call(json!({"cmd": "export", "profile": p}));
             let tmp = std::env::temp_dir().join(format!("omarchy-oc-{p}-{}.json", std::process::id()));
             std::fs::write(&tmp, serde_json::to_string_pretty(&r["tune"]).unwrap_or_default()).unwrap_or_else(|e| die(&e.to_string()));
-            let editor = std::env::var("EDITOR").unwrap_or_else(|_| "nvim".into());
-            let ok = std::process::Command::new(&editor).arg(&tmp).status().map(|s| s.success()).unwrap_or(false);
-            if !ok {
+            if !run_editor(&std::env::var("EDITOR").unwrap_or_else(|_| "nvim".into()), &tmp) {
                 die("editor failed");
             }
             save_edit(&tmp, |tune| try_call(json!({"cmd": "save", "profile": p, "tune": tune}))).unwrap_or_else(|e| die(&e));
@@ -1065,6 +1069,17 @@ mod tests {
     fn a_forgotten_value_clears_nothing() {
         assert_eq!(set_request(&words("mine gpu.power_w 190")).unwrap()["value"], "190");
         assert_eq!(set_request(&words("mine gpu.power_w")), None);
+    }
+
+    #[test]
+    fn an_editor_with_options_is_run() {
+        let d = dir("editor with options");
+        let f = d.join("mine.json");
+        std::fs::write(&f, "190").unwrap();
+        assert!(run_editor("sed -i s/190/180/", &f));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "180");
+        assert!(!run_editor("false", &f));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
