@@ -2305,6 +2305,38 @@ fn a_rule_does_not_bring_back_what_the_watchdog_left() {
     assert_eq!(c.active, "max");
 }
 
+// The overclock chosen by hand came back with nobody there as soon as some
+// rule's program had started and ended.
+#[test]
+fn the_end_of_a_rule_does_not_bring_back_what_the_watchdog_left() {
+    let trip = |c: &mut Core| {
+        c.health_note("mce: [Hardware Error]: Machine check events logged");
+        c.tick();
+        assert_eq!(c.active, "stock");
+    };
+    let (f, mut c) = with_max_kept("trip-then-base", "max");
+    trip(&mut c);
+    on_a_rule(&f, &mut c, "eco");
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
+    // Nor when it was on for a rule itself.
+    let (f, mut c) = with_max_kept("trip-under-rule", "max");
+    on_a_rule(&f, &mut c, "max");
+    next_rule_check(&mut c);
+    assert_eq!(c.status(1)["auto_profile"], json!("max"));
+    trip(&mut c);
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
+    // Applied by hand it is the chosen one again.
+    apply(&mut c, "max");
+    call(&mut c, json!({"cmd": "rule-set", "index": 0, "profile": "eco"})).unwrap();
+    program(&f, "blender");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "eco");
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "max");
+}
+
 #[test]
 fn a_rule_that_ends_goes_to_stock_when_the_base_was_deleted() {
     let (f, mut c) = with_max_kept("rule-base-gone", "mine");
