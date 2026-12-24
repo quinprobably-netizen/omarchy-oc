@@ -141,6 +141,9 @@ test("editStrip: a Curve Optimizer profile is not tested until a per-core run pa
   // A per-core run that failed, under a later all-core pass: failed.
   const pcFail = { ...pc, passed: false, errors: 2 }
   assert.equal(C.editStrip(with_({ cpu_per_core_test: pcFail }), "co-test", w, M.profileLabel, u).state, "fail")
+  // The time is the failed run's, not a later pass'.
+  const later = { cpu_test: { passed: true, seconds: 120, errors: 0, time: now - 60 }, cpu_per_core_test: { ...pcFail, time: now - 3 * 86400 } }
+  assert.equal(C.editStrip(with_(later), "co-test", w, M.profileLabel, u).verdict, "test failed 3 d ago")
   // A profile without CO keeps the plain words; so does a caller without the rule.
   assert.equal(C.editStrip(with_({ tune: { smu: {} } }), "co-test", w, M.profileLabel, u).verdict, "kept and tested 7 h ago")
   assert.equal(C.editStrip(status, "co-test", w).verdict, "kept and tested 7 h ago")

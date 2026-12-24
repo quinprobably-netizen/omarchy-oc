@@ -108,16 +108,17 @@ function editStrip(st, active, words, label, untested) {
   var say = function(key, arg) { return String(w[key] || key).replace("%1", arg === undefined ? "" : arg).trim() }
   var named = function(n, builtin) { return profileName(n, builtin, label) }
   if (p.builtin) return { active: named(p.name, true), target: named(forkName(st)), fork: true, verdict: "", state: "" }
-  var newest = null
+  // The newest run, and the newest that failed.
+  var newest = null, failed = null
   var tests = [p.cpu_test, p.gpu_test, p.cpu_per_core_test]
-  var failed = false
+  var after = function(r, than) { return than === null || (num(r.time) || 0) > (num(than.time) || 0) }
   for (var i = 0; i < tests.length; i++) {
     var r = tests[i]
     if (!r || typeof r !== "object") continue
-    if (!r.passed) failed = true
-    if (newest === null || (num(r.time) || 0) > (num(newest.time) || 0)) newest = r
+    if (!r.passed && after(r, failed)) failed = r
+    if (after(r, newest)) newest = r
   }
-  var when = newest ? ago(newest.time, st.time) : ""
+  var when = newest ? ago((failed || newest).time, st.time) : ""
   var out = { active: named(p.name), target: named(p.name), fork: false, verdict: "", state: "" }
   if (failed) { out.verdict = say("failed", when); out.state = "fail" }
   else if (newest && typeof untested === "function" && untested(p)) out.verdict = say("perCoreUntested")
