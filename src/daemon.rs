@@ -1735,6 +1735,8 @@ impl Core {
                         *name = "stock".into();
                     }
                 }
+                self.tripped.retain(|n| *n != p);
+                self.auto_blocked.take_if(|n| *n == p);
                 self.save_cfg();
                 Ok(json!({}))
             }

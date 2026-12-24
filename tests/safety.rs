@@ -2565,6 +2565,41 @@ fn after_the_watchdog_a_rules_profile_waits_for_the_next_match() {
     assert_eq!(c.active, "max");
 }
 
+// What was held against a deleted profile stayed with its name.
+#[test]
+fn a_new_profile_is_not_held_off_for_the_one_before_it() {
+    // Left by the watchdog.
+    let temp = &format!("{GPU_DEV}/hwmon/hwmon2/temp2_input");
+    let (f, mut c) = with_max_kept("name-again", "mine");
+    call(&mut c, json!({"cmd": "watchdog", "gpu_max_c": 60, "seconds": 1})).unwrap();
+    w(&f.root, temp, "90000");
+    c.tick();
+    assert_eq!(c.active, "stock");
+    w(&f.root, temp, "40000");
+    call(&mut c, json!({"cmd": "delete", "profile": "mine"})).unwrap();
+    save(&mut c, "mine", json!({"gpu": {"power_w": 120.0}}));
+    on_a_rule(&f, &mut c, "mine");
+    // Refused to a rule.
+    let (f, mut c) = with_max_kept("name-again-rule", "mine");
+    program(&f, "blender");
+    w(&f.root, "/proc/701/comm", "game");
+    w(&f.root, "/proc/701/cmdline", "/usr/bin/game\0");
+    for (matcher, profile) in [("process:blender", "wild"), ("process:game", "eco")] {
+        call(&mut c, json!({"cmd": "rule-add", "matcher": matcher, "profile": profile})).unwrap();
+    }
+    call(&mut c, json!({"cmd": "auto", "enabled": true})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "mine", "\"wild\" was never kept");
+    call(&mut c, json!({"cmd": "delete", "profile": "wild"})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "eco");
+    save(&mut c, "wild", json!({"gpu": {"power_w": 120.0}}));
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": "wild"})).unwrap();
+    std::fs::remove_dir_all(f.root.join("proc/701")).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "wild");
+}
+
 // Switching apply-at-boot off does nothing for an overclock a rule puts on:
 // it came back with its program after every hang.
 #[test]
