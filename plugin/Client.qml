@@ -259,7 +259,10 @@ QtObject {
     request("edit", { profile: target, changes: sent }, function(ok, r) {
       // A refused batch never reaches the tune: forget it now.
       if (ok) client.landedChanges = Model.addInflight(client.landedChanges, sent)
-      else client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
+      else {
+        client.dropped++
+        client.inflightChanges = Model.clearInflight(client.inflightChanges, Object.keys(sent))
+      }
       client.requestDone(ok, r)
     })
   }

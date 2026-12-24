@@ -3455,6 +3455,33 @@ Item {
       mon1.close()
     }
 
+    // The line at the foot of the CPU and GPU pages calls the last change
+    // saved. It went on saying so when the daemon had refused the change
+    // (a stability test runs) and the slider was back at the old value.
+    function test_110_a_refused_change_is_not_called_saved() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.caps.gpu = true
+      s.gpu.knobs = { power_w: 120, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 600, max_mhz: 2400 }
+      s.profiles[1].tune.gpu = { power_w: 120 }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("gpu")
+      var slider = findItem(mon1.currentPage, function(i) { return i.stagedFrom === 150 })
+      var answer = function(watts, reply) {
+        Oc.Client.socket.clearWritten()
+        slider.moved(watts)
+        Oc.Client.flushLive()
+        Oc.Client.socket.deliver(Object.assign({ id: sentMessages()[0].id }, reply))
+        return findText(mon1.currentPage, /saved to/)
+      }
+      var no = { ok: false, error: "stop the test first (a cpu stability test is running)" }
+      var yes = { ok: true, result: { profile: "custom", report: { changed: [], errors: [], notes: [] } } }
+      compare([answer(130, no), answer(131, no)], ["", ""])
+      compare(slider.shownValue, 120)
+      compare(answer(132, yes), "Power (PL1) → 132 W · saved to Custom")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
