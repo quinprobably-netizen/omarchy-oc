@@ -372,6 +372,7 @@ function isShort(seconds) {
 // Shared Curve Optimizer & per-core test rules (lib/shared.js).
 function hasCo(tune) { return Shared.hasCo(tune) }
 function perCoreUntested(p) { return Shared.perCoreUntested(p) }
+function perCoreResult(p) { return Shared.perCoreResult(p) }
 
 // The test picked by default for a profile: the per-core one when the
 // profile sets any Curve Optimizer value (that is the test that checks
@@ -967,7 +968,7 @@ if (typeof module !== "undefined") {
     KINDS: KINDS, LENGTHS: LENGTHS, MIN_CORE_SECONDS: MIN_CORE_SECONDS, CORE_LENGTHS: CORE_LENGTHS, DEFAULT_CORE_SECONDS: DEFAULT_CORE_SECONDS,
     PER_CORE_ALL_SECONDS: PER_CORE_ALL_SECONDS, perCoreTotal: perCoreTotal, phaseSeconds: phaseSeconds, fmtApprox: fmtApprox, coverage: coverage, MAX_EVENTS: MAX_EVENTS, SHORT_SECONDS: SHORT_SECONDS,
     DEFAULT_SECONDS: DEFAULT_SECONDS, defaultKind: defaultKind,
-    isShort: isShort, hasCo: hasCo, perCoreUntested: perCoreUntested,
+    isShort: isShort, hasCo: hasCo, perCoreUntested: perCoreUntested, perCoreResult: perCoreResult,
     fmtClock: fmtClock, fmtLength: fmtLength, fmtCo: fmtCo, totalSeconds: totalSeconds, phaseCore: phaseCore,
     perCoreSeconds: perCoreSeconds, fmtDetail: fmtDetail, fmtAgo: fmtAgo,
     pushEvent: pushEvent, testView: testView, tileStates: tileStates, coFor: coFor,

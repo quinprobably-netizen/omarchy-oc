@@ -1297,6 +1297,8 @@ Item {
       show({ cpu_test: { time: 900, passed: true, seconds: 120, kind: "cpu" } })
       compare(says("Saved as auto-co · per-core untested"), true, "the search's own run is no per-core test")
       compare(says("Use auto-co"), true)
+      show({ cpu_per_core_test: { time: 940, passed: false, errors: 2, seconds: 300, kind: "cpu-per-core" } })
+      compare(says("Saved as auto-co · per-core failed"), true, "a failed test is a test")
       show({ cpu_per_core_test: { time: 950, passed: true, seconds: 3600, kind: "cpu-per-core" } })
       compare(says("Saved as auto-co · per-core untested"), false, "tested since")
       compare(says("Saved as auto-co"), true)

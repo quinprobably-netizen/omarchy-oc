@@ -445,6 +445,7 @@
   "opt.saves": "Candidate offsets save to auto-co",
   "opt.saved": "Saved as %1 · per-core untested",
   "opt.saved.tested": "Saved as %1",
+  "opt.saved.failed": "Saved as %1 · per-core failed",
   "opt.saved.gone": "%1 no longer exists",
   "opt.start": "Start search",
   "opt.stop": "Stop",

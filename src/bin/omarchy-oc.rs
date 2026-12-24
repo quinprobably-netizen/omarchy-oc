@@ -701,7 +701,9 @@ fn optimize(rest: &[String], json_out: bool) {
         head.push_str(&format!(" · up to {} left", span(o["eta"].as_f64().unwrap_or(0.0))));
     }
     println!("{head}");
-    if let Some(m) = o["message"].as_str().filter(|m| !m.is_empty()) {
+    let found = search_result(&o, &read_status()["profiles"]);
+    let holds = found.as_ref().is_none_or(|(holds, _)| *holds);
+    if let Some(m) = o["message"].as_str().filter(|m| holds && !m.is_empty()) {
         println!("  {m}");
     }
     for c in o["cores"].as_array().cloned().unwrap_or_default() {
@@ -714,11 +716,26 @@ fn optimize(rest: &[String], json_out: bool) {
             .collect();
         println!("  core {:>2}  {:<8} {:>4}   {}", c["core"], c["state"].as_str().unwrap_or(""), co(&c["offset"]), tried.join(" "));
     }
-    if let Some(r) = o["result"].as_object() {
-        let list: Vec<String> = r.iter().map(|(k, v)| format!("{k}:{}", co(v))).collect();
-        let p = o["profile"].as_str().unwrap_or("");
-        println!("Candidate offsets in \"{p}\": {}. Per-core untested: apply it (omarchy-oc apply {p}), keep it, then run the per-core test.", list.join(" "));
+    if let Some((_, line)) = found {
+        println!("{line}");
     }
+}
+
+/// What a finished search left, and whether its own message ("… per-core
+/// untested") still holds. `profiles` is the status' list.
+fn search_result(o: &Value, profiles: &Value) -> Option<(bool, String)> {
+    let list: Vec<String> = o["result"].as_object()?.iter().map(|(k, v)| format!("{k}:{}", co(v))).collect();
+    let (list, p) = (list.join(" "), o["profile"].as_str().unwrap_or(""));
+    let Some(saved) = profiles.as_array().and_then(|l| l.iter().find(|x| x["name"] == p)) else {
+        return Some((false, format!("Candidate offsets: {list}. \"{p}\" no longer exists.")));
+    };
+    let tested = saved["cpu_per_core_test"]["passed"].as_bool();
+    let next = match tested {
+        Some(true) => String::new(),
+        Some(false) => " The per-core test FAILED on them.".into(),
+        None => format!(" Per-core untested: apply it (omarchy-oc apply {p}), keep it, then run the per-core test."),
+    };
+    Some((tested.is_none(), format!("Candidate offsets in \"{p}\": {list}.{next}")))
 }
 
 /// `set <profile> <key> <value>`: all three, as the daemon reads an empty
@@ -1062,6 +1079,21 @@ mod tests {
         std::fs::write(&f, "{").unwrap();
         assert!(save_edit(&f, |_| unreachable!()).unwrap_err().contains(f.to_str().unwrap()));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // It asked for the per-core test for good, also after that had passed
+    // and with the profile deleted.
+    #[test]
+    fn a_finished_search_goes_by_its_profile() {
+        let o = json!({"state": "done", "profile": "auto-co", "result": {"0": -20, "1": -15}});
+        let says = |profile: Value| search_result(&o, &json!([{"name": "mine"}, profile])).unwrap();
+        let (holds, line) = says(json!({"name": "auto-co", "cpu_per_core_test": null}));
+        assert!(holds && line.contains("in \"auto-co\": 0:−20 1:−15. Per-core untested"), "{line}");
+        let (holds, line) = says(json!({"name": "auto-co", "cpu_per_core_test": {"passed": false}}));
+        assert!(!holds && line.ends_with("0:−20 1:−15. The per-core test FAILED on them."), "{line}");
+        assert_eq!(says(json!({"name": "auto-co", "cpu_per_core_test": {"passed": true}})), (false, "Candidate offsets in \"auto-co\": 0:−20 1:−15.".into()));
+        assert_eq!(says(json!({"name": "other"})), (false, "Candidate offsets: 0:−20 1:−15. \"auto-co\" no longer exists.".into()));
+        assert_eq!(search_result(&json!({"state": "running", "result": null}), &json!([])), None);
     }
 
     #[test]

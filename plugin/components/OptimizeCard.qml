@@ -24,7 +24,7 @@ import "../lib/qathode"
 //   done             "✓ Candidate offsets · all-core check passed", the tiles
 //                    with each core's candidate (one step back from its
 //                    deepest pass, "pass −25" under it), "per-core
-//                    untested" until that test passed, Use auto-co (the
+//                    untested" until that test ran, Use auto-co (the
 //                    normal Keep/Revert apply; not once it is deleted) and
 //                    Search again. The search never counts as the per-core
 //                    test: its steps are minutes long and one step deeper
@@ -42,8 +42,11 @@ Item {
   // search on top).
   property var coreTiles: []
   property bool hasDense: true
-  // The finished search's profile (Opt.savedProfile), null once it is gone.
+  // The finished search's profile (Opt.savedProfile), null once it is gone,
+  // and what the card says of it.
   property var saved: null
+  readonly property string savedKey: !saved ? "opt.saved.gone" : !T.perCoreUntested(saved) ? "opt.saved.tested"
+    : T.perCoreResult(saved) ? "opt.saved.failed" : "opt.saved"
   property bool canUse: false
   property string error: ""
   property var cursor: null
@@ -215,8 +218,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: undefined
         text: card.searchState === "running" ? card.strings.t("test.wait")
-          : card.searchState === "done"
-            ? card.strings.t(!card.saved ? "opt.saved.gone" : T.perCoreUntested(card.saved) ? "opt.saved" : "opt.saved.tested").arg(card.profileName)
+          : card.searchState === "done" ? card.strings.t(card.savedKey).arg(card.profileName)
           : card.live || card.searchState === "failed" ? ""
           : card.strings.t("opt.saves")
       }
