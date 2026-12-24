@@ -329,6 +329,12 @@ fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
+/// A finished run in a word. One stopped early without an error has not
+/// passed, whatever its tester says (gpustress keeps "passed").
+fn verdict(passed: bool, errors: u64, stopped: bool) -> &'static str {
+    if stopped && errors == 0 { "STOPPED" } else if passed { "PASSED" } else { "FAILED" }
+}
+
 static STOP: AtomicBool = AtomicBool::new(false);
 extern "C" fn on_sigint(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
@@ -406,7 +412,7 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
         } else if p.done {
             println!(
                 "\ncpu: {} — {} blocks, {} errors in {:.0} s ({:?}{}){}",
-                if p.passed == Some(true) { "PASSED" } else { "FAILED" },
+                verdict(p.passed == Some(true), p.errors, p.message.as_deref() == Some("stopped before the end")),
                 p.blocks,
                 p.errors,
                 p.t,
@@ -488,7 +494,7 @@ fn stress_mem(args: &[String], json_out: bool) -> (bool, u64) {
         } else if p.done {
             println!(
                 "\nmem: {} — {}{}",
-                if p.passed == Some(true) { "PASSED" } else if p.interrupted && p.errors == 0 { "STOPPED" } else { "FAILED" },
+                verdict(p.passed == Some(true), p.errors, p.interrupted),
                 memtest::detail(p),
                 p.message.as_ref().filter(|_| p.errors > 0).map(|m| format!("\n  {m}")).unwrap_or_default()
             );
@@ -546,6 +552,7 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
         }
         unsafe { libc::kill(pid, libc::SIGINT) };
     });
+    let word = |v: &Value| verdict(v["passed"] == json!(true), v["errors"].as_u64().unwrap_or(0), v["interrupted"] == json!(true));
     let mut last = Value::Null;
     let mut load = omarchy_oc::testrun::LoadWindow::default();
     if let Some(out) = child.stdout.take() {
@@ -558,7 +565,7 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
             } else if v["done"] == json!(true) {
                 println!(
                     "\ngpu: {} — {} iterations, {} errors{}",
-                    if v["passed"] == json!(true) { "PASSED" } else { "FAILED" },
+                    word(&v),
                     v["iterations"],
                     v["errors"],
                     v["message"].as_str().map(|m| format!("\n  {m}")).unwrap_or_default()
@@ -579,7 +586,7 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
         }
     }
     let status = child.wait().ok().and_then(|s| s.code()).unwrap_or(2);
-    let passed = status == 0 && last["passed"] == json!(true);
+    let passed = status == 0 && word(&last) == "PASSED";
     let errors = last["errors"].as_u64().unwrap_or(0);
     if tracked.is_ok() {
         let detail = last["message"].as_str().map(String::from).unwrap_or_else(|| {
@@ -904,5 +911,21 @@ fn main() {
             std::process::exit(if ok { 0 } else { 1 });
         }
         other => die(&format!("unknown command \"{other}\" (see omarchy-oc --help)")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // gpustress calls a stopped run without errors passed: Ctrl-C in the
+    // first seconds printed PASSED and the command succeeded.
+    #[test]
+    fn a_test_stopped_early_has_not_passed() {
+        assert_eq!(verdict(true, 0, false), "PASSED");
+        assert_eq!(verdict(true, 0, true), "STOPPED");
+        assert_eq!(verdict(false, 0, true), "STOPPED");
+        assert_eq!(verdict(false, 3, true), "FAILED");
+        assert_eq!(verdict(false, 0, false), "FAILED");
     }
 }
