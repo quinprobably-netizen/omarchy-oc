@@ -243,7 +243,7 @@ function pcieNote(link, cpuModelName) {
   if (gen === "" || width === null) return ""
   var name = "PCIe " + gen + " ×" + width
   var cpu = cpuGpuLanes(cpuModelName)
-  if (cpu && width <= cpu.lanes) return name + ": the " + cpu.part + "'s lane limit, not a fault"
+  if (cpu && width === cpu.lanes) return name + ": the " + cpu.part + "'s lane limit, not a fault"
   if (maxWidth !== null && width < maxWidth) return name + ": the card can do ×" + maxWidth
   return ""
 }

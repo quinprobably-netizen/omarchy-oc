@@ -144,6 +144,8 @@ test("pcieNote: the CPU's lane limit, a link narrower than the card, else nothin
   const x4 = { speed: "16.0 GT/s PCIe", width: 4, max_width: 4 }
   assert.equal(G.pcieNote(x4, "AMD Ryzen 5 8500G w/ Radeon 740M Graphics"), "PCIe 4.0 ×4: the 8500G's lane limit, not a fault")
   assert.equal(G.pcieNote({ ...x4, max_width: 16 }, "AMD Ryzen 7 7700X"), "PCIe 4.0 ×4: the card can do ×16")
+  assert.equal(G.pcieNote({ ...x4, width: 1, max_width: 16 }, "AMD Ryzen 5 8500G"), "PCIe 4.0 ×1: the card can do ×16",
+    "narrower than the CPU's lanes: a bad contact, say")
   assert.equal(G.pcieNote({ ...x4, width: 16, max_width: 16 }, "AMD Ryzen 5 8500G"), "", "a full link: nothing to explain")
   assert.equal(G.pcieNote(x4, "AMD Ryzen 7 7700X"), "")
   assert.equal(G.pcieNote(null, "8500G"), "")
