@@ -1583,7 +1583,7 @@ Item {
       mon1.close()
     }
 
-    // The second click of a double click is refused, as the first one has
+    // A second click before the answer is refused, as the first one has
     // started the search. The refusal stood under it for as long as it ran.
     function test_33_a_refused_second_click_goes_once_the_search_runs() {
       var status = function(state) {
@@ -1599,7 +1599,9 @@ Item {
       var start = findItem(page, function(i) { return i.visible && i.primary === true && i.text === page.strings.t("opt.start") })
       waitForStill(start)
       Oc.Client.socket.clearWritten()
-      mouseDoubleClickSequence(start)
+      mouseClick(start)
+      wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+      mouseClick(start)
       var asked = sentMessages().filter(function(m) { return m.cmd === "optimize-start" })
       compare(asked.length, 2)
       Oc.Client.socket.deliver({ id: asked[0].id, ok: true, result: {} })
@@ -2815,6 +2817,35 @@ Item {
       pick.pickingChanged.disconnect(opened)
       compare(sentMessages().map(function(m) { return m.cmd }).join(", "), "")
       verify(pick.picking, "the names are open")
+      mon1.close()
+    }
+
+    // The same for a button that asks: "Clean up" ("Delete 1?") on Home and
+    // "Calibrate fans" on the Fans page.
+    function test_84_a_double_click_does_not_answer_a_button_data() {
+      return [{ tag: "clean up" }, { tag: "calibrate" }]
+    }
+    function test_84_a_double_click_does_not_answer_a_button(data) {
+      fanWorld({ a: ownFans(30) }, "a")
+      var asking
+      if (data.tag === "clean up") {
+        var s = forkStatus("a", ["a", "custom-2", "custom-3", "custom-4"])
+        s.profiles[2].tune = {}   // what the built-in sets
+        Oc.Client.socket.deliver(s)
+        mon1.ipc.page("home")
+        asking = function() { return mon1.currentPage.deleting === "*" }
+      } else asking = function() { return mon1.currentPage.confirmCalibrate }
+      var words = mon1.strings.t(data.tag === "clean up" ? "home.copies.clean" : "fans.calibrate")
+      var button = findItem(mon1.currentPage, function(i) { return i.primary !== undefined && i.text === words })
+      mon1.ensureVisible(button)
+      waitForStill(button)
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "delete" || m.cmd === "fans" && m.req.cmd === "calibrate" }).length }
+      mouseDoubleClickSequence(button)
+      compare(asked(), 0)
+      verify(asking(), "the question stands")
+      wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+      mouseClick(button)
+      compare(asked(), 1)
       mon1.close()
     }
 

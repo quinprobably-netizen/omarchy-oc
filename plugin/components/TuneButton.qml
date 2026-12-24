@@ -66,9 +66,12 @@ Item {
       labelInk: action.primary ? Phos.accentText : Phos.ink
       focused: action.hasCursor
       actionEnabled: action.enabled
-      onClicked: action.clicked()
+      // The second half of a double click is no click of its own: it would
+      // answer the question the first one asked ("Delete 2?").
+      onClicked: if (!doubleClick.running) { doubleClick.start(); action.clicked() }
     }
   }
+  Timer { id: doubleClick; interval: Qt.styleHints.mouseDoubleClickInterval }
 
   LazyTip {
     shown: action.tooltipText !== "" && hover.hovered
