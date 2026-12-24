@@ -40,11 +40,6 @@ fn short(path: &str) -> String {
 
 const MODE: &str = "/sys/devices/system/cpu/amd_pstate/status";
 
-/// The knobs a cpufreq driver starts with a choice of its own for.
-fn per_driver(path: &str) -> bool {
-    path.ends_with("/scaling_governor") || path.ends_with("/energy_performance_preference")
-}
-
 impl Applier {
     pub fn load(sys: &Sys, file: PathBuf) -> Applier {
         let originals = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -63,10 +58,10 @@ impl Applier {
 
     /// The name a knob is kept under in `originals`. amd-pstate has one
     /// driver for active mode and one for passive and guided, and
-    /// "powersave" holds the lowest clock in the second: what each starts
-    /// with is kept apart (no file has the longer name).
+    /// "powersave" holds the lowest clock in the second: the governor each
+    /// starts with is kept apart (no file has the longer name).
     fn key(&self, path: &str) -> String {
-        let other = per_driver(path) && self.originals.get(MODE).is_some_and(|m| (m == "active") != (self.read(MODE).as_deref() == Some("active")));
+        let other = path.ends_with("/scaling_governor") && self.originals.get(MODE).is_some_and(|m| (m == "active") != (self.read(MODE).as_deref() == Some("active")));
         if other { format!("{path} (other driver)") } else { path.into() }
     }
 
@@ -301,6 +296,28 @@ mod tests {
             over.store(true, Ordering::Relaxed);
             assert_eq!(got, ["powersave", "schedutil", "performance", "schedutil", "powersave"]);
         });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only the governor is each driver's own: a preference that outlives the
+    /// switch is the last profile's, not what the machine started with.
+    #[test]
+    fn an_epp_left_by_a_profile_is_no_stock_value() {
+        let dir = std::env::temp_dir().join(format!("oc-epp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cpu = dir.join("sys/devices/system/cpu");
+        let epp = cpu.join("cpu0/cpufreq/energy_performance_preference");
+        std::fs::create_dir_all(cpu.join("amd_pstate")).unwrap();
+        std::fs::create_dir_all(epp.parent().unwrap()).unwrap();
+        for (p, v) in [(&cpu.join("possible"), "0"), (&cpu.join("amd_pstate/status"), "active"), (&epp, "balance_performance")] {
+            std::fs::write(p, v).unwrap();
+        }
+        let sys = Sys::new(&dir);
+        let c = crate::cpu::Cpu::detect(&sys);
+        let mut a = Applier::load(&sys, dir.join("orig.json"));
+        a.execute(&c.plan(&crate::tune::CpuTune { epp: Some("power".into()), ..Default::default() }));
+        a.execute(&c.plan(&crate::tune::CpuTune { pstate_mode: Some("guided".into()), ..Default::default() }));
+        assert_eq!(std::fs::read_to_string(&epp).unwrap(), "balance_performance");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
