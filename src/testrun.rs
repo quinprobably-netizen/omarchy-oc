@@ -185,7 +185,9 @@ impl TestRun {
     /// Once the child has exited and its output is fully read: the final
     /// `done:true` line with `"exit"` added (the exit code, or 128 + signal).
     /// A child that exits without a done line yields a failed verdict with
-    /// the errors it had counted and the message `tester exited with code N`.
+    /// the errors it had counted and the message `tester exited with code N`;
+    /// one that was killed (SIGKILL only comes from outside, as from the
+    /// kernel when memory runs out) was cut short like one that was stopped.
     pub fn finished(&mut self) -> Option<Value> {
         let Some(status) = self.child.try_wait().ok().flatten() else {
             if self.stopped.is_some_and(|at| at.elapsed() > STOP_GRACE) {
@@ -201,10 +203,11 @@ impl TestRun {
             use std::os::unix::process::ExitStatusExt;
             128 + status.signal().unwrap_or(0)
         });
+        let killed = code == 128 + libc::SIGKILL;
         let mut v = self.done.take().unwrap_or_else(|| {
             json!({
-                "kind": self.kind, "done": true, "passed": false, "errors": self.errors,
-                "interrupted": self.stopped(), "message": format!("tester exited with code {code}"),
+                "kind": self.kind, "done": true, "passed": false, "errors": self.errors, "interrupted": self.stopped() || killed,
+                "message": if killed && !self.stopped() { "the tester was killed (out of memory?)".into() } else { format!("tester exited with code {code}") },
             })
         });
         v["exit"] = json!(code);

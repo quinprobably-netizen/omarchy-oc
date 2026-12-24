@@ -749,6 +749,25 @@ fn test_mem_errors_fail_and_low_memory_is_no_verdict() {
     assert_eq!(d.core.lock().unwrap().status(1)["stress"], Value::Null);
 }
 
+// The memory test offers itself to the kernel's OOM killer, and then read
+// as memory that fails.
+#[test]
+fn a_tester_killed_from_outside_is_no_verdict() {
+    let d = Daemon::start("test-killed");
+    set_meminfo(&d, 15591, 7330);
+    d.fake.tester("omarchy-oc", "echo '{\"t\":4,\"phase\":\"test\",\"errors\":0,\"done\":false}'\nkill -9 $$\n");
+    let mut c = d.connect();
+    subscribe(&mut c);
+    c.send(json!({"id": 2, "cmd": "test-start", "kind": "mem", "seconds": 60}));
+    c.recv_ok();
+    let done = d.events_until(&mut c, "test-done", Duration::from_secs(10)).pop().unwrap();
+    assert_eq!((&done["interrupted"], &done["recorded"]), (&json!(true), &json!(false)), "{done}");
+    assert!(done["detail"].as_str().unwrap().contains("killed"), "{done}");
+    let st = d.core.lock().unwrap().status(1);
+    assert_eq!((&st["mem"]["test"], &st["mem"]["verdict"]["state"]), (&Value::Null, &json!("untested")));
+    assert_eq!(d.profile("stock")["mem_test"], Value::Null);
+}
+
 /// The metrics listener stays where it came up until a restart: an address
 /// asked for later is not served yet, and the reply says so.
 #[test]
