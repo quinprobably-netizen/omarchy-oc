@@ -108,6 +108,15 @@ test("the tier recorder: one sample per tick, read back at the history's times",
   assert.deepEqual(L.tierHistory([996.5, 997.5, 998.5, 999.5]), { fast: [NaN, 5000, NaN, 5100], dense: [NaN, 3000, NaN, NaN] })
   L.reset()
   assert.deepEqual(L.tierHistory([1, 2]), { fast: [NaN, NaN], dense: [NaN, NaN] })
+  // The clock set back by an hour: what comes after it is recorded and found.
+  L.record(5000, 4100, null)
+  L.record(5001, 4200, null)
+  L.record(1401, 4300, null)
+  L.record(1402, 4400, null)
+  assert.deepEqual(L.tierHistory([5000, 5001, 1401, 1402]).fast, [NaN, NaN, 4300, 4400])
+  // Set forward: both sides of the step are there.
+  L.record(9000, 4500, null)
+  assert.deepEqual(L.tierHistory([1401, 1402, 9000]).fast, [4300, 4400, 4500])
 })
 
 test("the bottom slot at rest: the page's last edit until something else happens", () => {
