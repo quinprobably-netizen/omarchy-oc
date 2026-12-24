@@ -1763,6 +1763,72 @@ fn a_typo_in_the_config_file_does_not_switch_off_the_watchdog_or_the_keep_window
     assert_eq!((c.cfg.confirm_seconds, c.cfg.watchdog.gpu_max_c), (3, 50.0));
 }
 
+// ---- a full or read-only disk ------------------------------------------------
+
+/// `file` in the state folder cannot be written until the returned path is
+/// removed: a folder is in the way of its temp file.
+fn unwritable(f: &Fake, file: &str) -> std::path::PathBuf {
+    let tmp = f.paths().state_dir.join(file).with_extension("tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    tmp
+}
+
+#[test]
+fn no_overclock_goes_on_without_its_crash_marker() {
+    let f = Fake::new("no-marker");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    drop(c);
+    f.reboot();
+    let blocked = unwritable(&f, "dirty");
+    let mut c = f.core();
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"), "at boot");
+    let refused = |c: &mut Core, cmd: Value| {
+        let e = call(c, cmd).unwrap_err();
+        assert!(e.contains("crash marker"), "{e}");
+    };
+    refused(&mut c, json!({"cmd": "apply", "profile": "mine"}));
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"), "by hand");
+    apply(&mut c, "performance");
+    std::fs::remove_dir(&blocked).unwrap();
+    apply(&mut c, "mine");
+    assert_eq!(r(&f.root, GPU_PL), "180000000");
+
+    // An edit or a test that is refused changes nothing.
+    std::fs::create_dir(&blocked).unwrap();
+    refused(&mut c, json!({"cmd": "edit", "profile": "mine", "changes": {"gpu.power_w": 200}, "apply": true}));
+    refused(&mut c, json!({"cmd": "set", "profile": "mine", "key": "gpu.power_w", "value": "200"}));
+    refused(&mut c, json!({"cmd": "save", "profile": "mine", "tune": {"gpu": {"power_w": 200}}}));
+    assert_eq!((profile_status(&c, "mine")["tune"]["gpu"]["power_w"].clone(), r(&f.root, GPU_PL)), (json!(180.0), "180000000".to_string()));
+    f.tester("omarchy-oc", "touch $OUT/started");
+    refused(&mut c, json!({"cmd": "test-start", "kind": "cpu"}));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!f.dir.join("started").exists() && c.status(1)["stress"].is_null());
+}
+
+#[test]
+fn the_crash_marker_is_there_before_a_test_loads_the_machine() {
+    let f = Fake::new("marker-first");
+    f.tester("omarchy-oc", "[ -e $OUT/state/dirty ] && touch $OUT/marked; touch $OUT/started; sleep 5");
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "test-start", "kind": "cpu"})).unwrap();
+    while !f.dir.join("started").exists() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(f.dir.join("marked").exists());
+    call(&mut c, json!({"cmd": "test-stop"})).unwrap();
+}
+
+#[test]
+fn a_test_that_cannot_start_leaves_no_crash_marker() {
+    let f = Fake::new("no-tester");
+    let mut c = f.core();
+    let e = call(&mut c, json!({"cmd": "test-start", "kind": "cpu"})).unwrap_err();
+    assert!(e.contains("cannot start the cpu test"), "{e}");
+    assert!(!f.dir.join("state/dirty").exists() && c.status(1)["stress"].is_null());
+    apply(&mut c, "performance");
+}
+
 // ---- automation: what a rule puts on, and what comes after it ----------------
 
 /// A running program for the rules to match.

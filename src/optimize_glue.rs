@@ -141,7 +141,7 @@ impl Core {
         self.cfg.profiles.insert(PROFILE.into(), tune);
         let kind = if step.phase == Phase::Final { "cpu" } else { "cpu-per-core" };
         // The test state first, so the apply below leaves the marker set.
-        self.set_dirty(PROFILE);
+        self.set_dirty(PROFILE)?;
         self.stress = Some(StressState {
             kind: kind.into(),
             started: now(),

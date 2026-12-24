@@ -404,6 +404,15 @@ impl Core {
         if stuck.is_empty() { Ok(()) } else { Err(format!("{} cannot return to stock until reboot", stuck.join(", "))) }
     }
 
+    /// Whether `after` may go on in the place of `before`, asked before the
+    /// profile is stored: a refusal changes nothing.
+    fn check_apply(&self, name: &str, before: &Tune, after: &Tune) -> Result<(), String> {
+        self.check_tune(after)?;
+        self.check_clears(before, after)?;
+        self.no_test_running()?;
+        if self.risky(after) { self.set_dirty(name) } else { Ok(()) }
+    }
+
     fn save_cfg(&self) {
         if let Err(e) = self.cfg.save(&self.paths.state("config.json")) {
             eprintln!("omarchy-ocd: saving config: {e}");
@@ -531,11 +540,11 @@ impl Core {
                 Err(e) if origin == Origin::Resume => {
                     // Still on the hardware if `restore` did not run.
                     let _ = self.apply_tune(&Tune::default());
-                    self.message = e;
-                    let why = match self.cfg.profile(&p).map(|t| self.check_tune(&t)) {
-                        Some(Err(e)) => format!("was active, but {e}"),
-                        _ => "was active but never kept".into(),
+                    let why = match e.split_once(" is not applied: ") {
+                        Some((_, e)) => format!("was active, but {e}"),
+                        None => "was active but never kept".into(),
                     };
+                    self.message = e;
                     self.set_alert(format!("omarchy-ocd restarted while \"{p}\" {why}. Started at stock settings."));
                 }
                 Err(e) => self.message = e,
@@ -559,16 +568,11 @@ impl Core {
         let _ = write_atomic(&self.paths.run("active"), body.as_bytes(), 0o644);
     }
 
-    fn set_dirty(&self, profile: &str) {
+    /// On disk (`write_atomic` syncs) before anything risky happens: a
+    /// crash the next boot does not know of would bring the overclock back.
+    fn set_dirty(&self, profile: &str) -> Result<(), String> {
         let body = format!("{profile}\n{}\n", self.boot_id);
-        let _ = write_atomic(&self.paths.state("dirty"), body.as_bytes(), 0o644);
-        // Make sure it is on disk before anything risky happens.
-        if let Ok(f) = std::fs::File::open(self.paths.state("dirty")) {
-            let _ = f.sync_all();
-        }
-        if let Ok(d) = std::fs::File::open(&self.paths.state_dir) {
-            let _ = d.sync_all();
-        }
+        write_atomic(&self.paths.state("dirty"), body.as_bytes(), 0o644).map_err(|e| format!("the crash marker could not be written: {e}"))
     }
 
     fn clear_dirty(&self) {
@@ -668,7 +672,11 @@ impl Core {
             None => (self.active.clone(), self.cfg.base.clone(), self.running.clone(), self.auto_profile.clone()),
         };
         if risky {
-            self.set_dirty(name);
+            let guarded = self.set_dirty(name);
+            // Going back to one is safer than staying.
+            if !matches!(origin, Origin::Revert | Origin::Optimize) {
+                guarded.map_err(|e| format!("\"{name}\" is not applied: {e}"))?;
+            }
         }
         if origin == Origin::User {
             // Before the apply, which may raise an alert of its own.
@@ -1201,7 +1209,7 @@ impl Core {
             return Err("a test is already running".into());
         }
         self.no_pending()?;
-        self.set_dirty(&self.active.clone());
+        self.set_dirty(&self.active)?;
         self.stress = Some(StressState {
             kind: kind.to_string(),
             started: now(),
@@ -1453,9 +1461,7 @@ impl Core {
                 let before = t.clone();
                 t.set_key(&key, &val)?;
                 if self.active == p {
-                    self.check_tune(&t)?;
-                    self.check_clears(&before, &t)?;
-                    self.no_test_running()?;
+                    self.check_apply(&p, &before, &t)?;
                 }
                 self.cfg.profiles.insert(p.clone(), t);
                 self.save_cfg();
@@ -1485,10 +1491,8 @@ impl Core {
                 let target = if forked { self.fork_name() } else { p };
                 let applies = forked || !risky.is_empty() || self.active == target;
                 if applies {
-                    self.check_tune(&t)?;
-                    self.check_clears(&before, &t)?;
-                }
-                if apply || applies {
+                    self.check_apply(&target, &before, &t)?;
+                } else if apply {
                     self.no_test_running()?;
                 }
                 self.cfg.profiles.insert(target.clone(), t);
@@ -1513,9 +1517,7 @@ impl Core {
                 let t: Tune = serde_json::from_value(req.get("tune").cloned().unwrap_or_default()).map_err(|e| format!("tune: {e}"))?;
                 t.validate()?;
                 if self.active == p {
-                    self.check_tune(&t)?;
-                    self.check_clears(&self.cfg.profile(&p).unwrap_or_default(), &t)?;
-                    self.no_test_running()?;
+                    self.check_apply(&p, &self.cfg.profile(&p).unwrap_or_default(), &t)?;
                 }
                 self.cfg.profiles.insert(p.clone(), t);
                 self.save_cfg();
@@ -1746,18 +1748,22 @@ impl Core {
                     .and_then(Value::as_u64)
                     .filter(|_| kind == "cpu-per-core")
                     .map(|v| v.clamp(testrun::MIN_CORE_SECONDS as u64, testrun::MAX_CORE_SECONDS as u64) as u32);
-                // Ours, or a CLI run that reported in with stress-begin.
-                if self.test.is_some() || self.stress.is_some() {
+                if self.test.is_some() {
                     return Err("a test is already running".into());
                 }
-                self.no_pending()?;
-                let cores = self.physical_cores().len();
-                let (seconds, run) = match core_seconds {
-                    Some(cs) => (testrun::PER_CORE_ALL_SECONDS, TestRun::spawn(&kind, testrun::per_core_command(cs, &self.paths.bin_dir))),
-                    None => (seconds, TestRun::start(&kind, seconds, cores, &self.paths.bin_dir)),
-                };
-                let run = run.map_err(|e| format!("cannot start the {kind} test: {e}"))?;
+                let seconds = if core_seconds.is_some() { testrun::PER_CORE_ALL_SECONDS } else { seconds };
+                // The marker is on disk before the load starts.
                 let r = self.begin_test(&kind, Some(seconds), None)?;
+                let cores = self.physical_cores().len();
+                let run = match core_seconds {
+                    Some(cs) => TestRun::spawn(&kind, testrun::per_core_command(cs, &self.paths.bin_dir)),
+                    None => TestRun::start(&kind, seconds, cores, &self.paths.bin_dir),
+                };
+                let run = run.map_err(|e| {
+                    self.stress = None;
+                    self.clear_dirty();
+                    format!("cannot start the {kind} test: {e}")
+                })?;
                 let core_seconds = (kind == "cpu-per-core").then(|| core_seconds.unwrap_or_else(|| testrun::core_seconds_for(seconds, cores)));
                 if let Some(st) = self.stress.as_mut() {
                     st.core_seconds = core_seconds;
