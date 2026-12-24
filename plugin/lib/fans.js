@@ -166,10 +166,16 @@ function retestRunning(st, fanId) {
   return !!c && c.kind === "retest" && (!fanId || (c.fans || []).indexOf(fanId) >= 0)
 }
 
+// How far omarchy-fand's calibration or re-test is: "25 %".
+function progressText(st) {
+  var c = st && st.calibration
+  return Math.round(Number(c && c.progress || 0) * 100) + " %"
+}
+
 // Lower case: it sits mid-sentence in the caption.
 function modeLabel(st, alive) {
   if (!st || !alive) return "offline"
-  if (st.calibration) return (st.calibration.kind === "retest" ? "re-testing " : "calibrating ") + Math.round(Number(st.calibration.progress || 0) * 100) + " %"
+  if (st.calibration) return (st.calibration.kind === "retest" ? "re-testing " : "calibrating ") + progressText(st)
   if (st.mode === "auto") return "BIOS"
   return "curve"
 }
@@ -366,8 +372,7 @@ function capitalise(s) {
 function calibrationText(st) {
   var c = st && st.calibration
   if (!c) return ""
-  var pct = Math.round(Number(c.progress || 0) * 100) + " %"
-  return c.step ? plain(c.step) + " · " + pct : capitalise(modeLabel(st, true))
+  return c.step ? plain(c.step) + " · " + progressText(st) : capitalise(modeLabel(st, true))
 }
 
 // The chart's x axis title: the sensor driving the selected curve (the
@@ -901,7 +906,7 @@ if (typeof module !== "undefined") {
     plain: plain, sensor: sensor, formatTemp: formatTemp, connectedFans: connectedFans,
     curveTabs: curveTabs, findTab: findTab, interp: interp, clonePoints: clonePoints, movePoint: movePoint,
     addPoint: addPoint, removePoint: removePoint,
-    ignoresPwm: ignoresPwm, hasMax: hasMax, fanHint: fanHint, retestRunning: retestRunning, modeLabel: modeLabel,
+    ignoresPwm: ignoresPwm, hasMax: hasMax, fanHint: fanHint, retestRunning: retestRunning, progressText: progressText, modeLabel: modeLabel,
     profileLabel: profileLabel, profileShort: profileShort, caption: caption, calibrationText: calibrationText,
     curveOptions: curveOptions, curveValue: curveValue, curveChoice: curveChoice, curveEdit: curveEdit, overlayFans: overlayFans, fansSettled: fansSettled,
     fanRows: fanRows, rpmText: rpmText, percentText: percentText,

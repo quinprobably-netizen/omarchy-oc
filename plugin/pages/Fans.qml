@@ -637,10 +637,11 @@ Page {
                       primary: false
                       compact: true
                       // The panel's plain secondary button; the glyph only
-                      // turns while the re-test runs.
+                      // turns while the re-test runs. Its step, too long for
+                      // a column, is the calibrate button's.
                       iconText: fanCol.retesting ? "󰑓" : ""
                       iconSpinning: fanCol.retesting
-                      text: fanCol.retesting ? Fans.calibrationText(page.fst) : page.strings.t("fans.retest")
+                      text: fanCol.retesting ? Fans.progressText(page.fst) : page.strings.t("fans.retest")
                       tooltipText: page.strings.t("fans.retest.tip")
                       foreground: page.fg
                       accent: page.accent

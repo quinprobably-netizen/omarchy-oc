@@ -1142,6 +1142,32 @@ Item {
       mon1.close()
     }
 
+    // Fans that ignore PWM are re-tested at every start of omarchy-fand. The
+    // step ran from one fan's column over the next one's, and off the card.
+    function test_57_a_re_test_stays_in_its_fans_column() {
+      connectWithStatus("custom")
+      mon1.ipc.page("fans")
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "fans" })[0] }
+      tryVerify(function() { return asked() !== undefined }, 2000, "the page asks omarchy-fand")
+      var fst = fandStatus()
+      fst.fans = [1, 2, 3].map(function(n) { return Object.assign({}, fst.fans[0], { id: "fan" + n, label: "System fan " + n, responsive: false }) })
+      fst.calibration = { kind: "retest", step: "re-test: full speed", progress: 0.25, fans: ["fan1", "fan2", "fan3"] }
+      Oc.Client.socket.deliver({ id: asked().id, ok: true, result: fst })
+      var columns = findItems(mon1.currentPage, function(i) { return i.isPicked !== undefined && i.retesting === true })
+      compare(columns.length, 3)
+      waitForStill(columns[2])
+      columns.forEach(function(c) {
+        var button = findItem(c, function(i) { return i.visible && i.iconSpinning === true })
+        verify(button.width <= c.width, button.text + ": " + button.width + " px in " + c.width)
+      })
+      failOnWarning(/TypeError/)
+      Oc.Client.socket.clearWritten()
+      mon1.currentPage.refresh()
+      Oc.Client.socket.deliver({ id: asked().id, ok: true, result: Object.assign({}, fst, { calibration: null }) })
+      compare(shownTexts(mon1.currentPage, mon1.strings.t("fans.retest")).length > 0, true, "over")
+      mon1.close()
+    }
+
     // The first item under `item` for which `test` holds.
     function findItem(item, test) {
       if (!item) return null
