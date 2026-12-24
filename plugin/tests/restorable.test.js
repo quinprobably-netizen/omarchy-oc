@@ -151,10 +151,6 @@ test("OC-1: a confirm window counts down to a confirmation, with nothing to reve
   const t = (k) => k
   assert.equal(M.pendingLine(info, false, t), "STAPM stays until reboot · confirms in 9 s")
   assert.equal(M.pendingLine(info, true, t), "STAPM stays · confirms in 9 s")
-  const home = M.homeStatus(st, t, null, null)
-  assert.equal(home.eyebrow, "Trying out")
-  assert.equal(home.sub, "STAPM stays until reboot · confirms in 9 s")
-  assert.notEqual(home.pending.frac, null)
 })
 
 test("OC-1: several limits that stay take the plural", () => {
@@ -341,7 +337,6 @@ test("en.json carries every new sentence, worded as Model's fallbacks", () => {
   for (const st of [only, many, mixed, plain]) {
     const info = M.pendingInfo(st)
     for (const compact of [false, true]) assert.equal(M.pendingLine(info, compact, t), M.pendingLine(info, compact, (k) => k))
-    assert.equal(M.homeStatus(st, t, null, null).sub, M.homeStatus(st, (k) => k, null, null).sub)
   }
   assert.equal(strings["home.row.held"].replace("%1", "STAPM"), "STAPM stays until reboot")
   assert.equal(strings["home.row.armed"].replace("%1", "STAPM"), "click again to apply · STAPM stays until reboot")

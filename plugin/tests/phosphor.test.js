@@ -88,7 +88,7 @@ test("glance: a failed test is a fault; calm says what is fine", () => {
   assert.deepEqual(ok.alerts, [])
   assert.equal(ok.alarm, false)
   assert.notEqual(ok.calm, "")
-  assert.equal(ok.headline, "ECO")
+  assert.equal(M.headline(ok.name, 12), "ECO")
   const failed = status({ active: "fast", profiles: status().profiles.map(p => p.name !== "fast" ? p
     : Object.assign({}, p, { cpu_test: { passed: false, errors: 3, seconds: 120, time: 900 } })) })
   const f = M.glanceView(failed, t, null, { state: "pass" })

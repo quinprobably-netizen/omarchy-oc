@@ -107,28 +107,23 @@ test("Home's list: the built-ins as cells, named profiles as rows, three or more
 
 test("Home's status: what is running, then what needs the owner, failures first", () => {
   let s = M.homeStatus(status(), null, null, pass)
-  assert.equal(s.eyebrow, "", "the name alone says what is running")
   assert.equal(s.name, "co-test")
-  assert.equal(s.risky, true)
-  assert.equal(s.sub, "Stock + CO all −5 · applies at boot")
   assert.deepEqual(s.items.map(i => i.key), ["test"])
   assert.equal(s.items[0].title, "Per-core test not run")
   assert.equal(s.items[0].detail, "The 30 s all-core pass does not prove the offset")
-  assert.deepEqual(s.items[0].action, { label: "Run test", kind: "test", door: "test" })
+  assert.deepEqual(s.items[0].action, { kind: "test", door: "test" })
   assert.equal(s.ok, "Watchdog on, never tripped · no hardware errors · memory passed")
 
   // Nothing to do on a safe profile with the memory tested.
   s = M.homeStatus(status({ active: "balanced", base: "balanced" }), null, null, pass)
   assert.deepEqual(s.items, [])
-  assert.equal(s.sub, "everyday · Normal curve · applies at boot", "a built-in in the strip's words")
-  assert.equal(s.risky, false)
   assert.equal(M.homeStatus(null), null)
 })
 
 test("Home's status: limits an earlier profile left say their value when the daemon knows it", () => {
   const held = { stock: null, applied: {}, needs_reboot: ["stapm", "fast", "slow", "tctl"] }
   let s = M.homeStatus(status({ active: "balanced", smu: held }), null, null, pass)
-  assert.deepEqual(s.items.map(i => [i.key, i.icon, i.title]), [["held", "reboot", "CPU limits left by an earlier profile"]])
+  assert.deepEqual(s.items.map(i => [i.key, i.title]), [["held", "CPU limits left by an earlier profile"]])
   assert.equal(s.items[0].detail, "Back to stock when you reboot")
   assert.equal(s.items[0].action.door, "cpu")
   s = M.homeStatus(status({ active: "balanced", smu: Object.assign({}, held, { applied: { fast_w: 120 } }) }), null, null, pass)
@@ -164,7 +159,7 @@ test("Home's status: the memory's test, the watchdog and the kernel's errors", (
   assert.equal(s.ok, "Watchdog on, last tripped 3 d ago · no hardware errors · memory passed")
 })
 
-test("Home's status: a failed test, a crash, and the Keep window", () => {
+test("Home's status: a failed test, a crash, and a profile never tested", () => {
   const failed = Object.assign({}, coTest, { cpu_test: { kind: "cpu-per-core", passed: false, errors: 2, seconds: 600, time: 400 }, crashes: 2 })
   let s = M.homeStatus(status({ profiles: builtins.concat([failed]) }), null, null, pass)
   assert.deepEqual(s.items.map(i => [i.key, i.tone]), [["crashed", "fail"], ["test", "fail"]])
@@ -172,11 +167,6 @@ test("Home's status: a failed test, a crash, and the Keep window", () => {
   assert.equal(s.items[1].title, "co-test failed its per-core test")
   assert.equal(s.items[1].detail, "10 min ago")
 
-  s = M.homeStatus(status({ active: "auto-co", pending: { profile: "auto-co", remaining: 7 } }), null, null, pass)
-  assert.equal(s.eyebrow, "Trying out")
-  // No PM table: Curve Optimizer reverts, the limits auto-co sets do not.
-  assert.equal(s.sub, "Reverts in 7 s unless you keep it · PPT fast, PPT slow, STAPM, Temp limit stays until reboot")
-  assert.deepEqual(s.pending, { remaining: 7, frac: 0.7 })
   assert.equal(M.homeStatus(status({ active: "auto-co" }), null, null, pass).items[0].title, "auto-co has no stability test")
 })
 

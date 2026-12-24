@@ -507,14 +507,6 @@
   },
   "home.copies.confirm": "click again to delete",
   "home.copies.delete.tip": "Delete this copy",
-  "home.status.trying": "Trying out",
-  "home.status.reverts": "Reverts in %1 s unless you keep it",
-  "home.status.reverts.stays": "%1 stays until reboot",
-  "home.status.boot": "applies at boot",
-  "home.status.go.safety": "Safety",
-  "home.status.go.test": "Run test",
-  "home.status.go.cpu": "CPU",
-  "home.status.go.memtest": "Test",
   "home.status.mce": {
     "one": "%1 machine check",
     "other": "%1 machine checks"

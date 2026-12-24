@@ -2270,17 +2270,10 @@ function homeProfiles(st, t) {
 }
 
 // Home's status block: what is running and what needs the owner.
-//   eyebrow   "Trying out" during a Keep/Revert window, else ""
-//   name      the active profile's label; `risky` puts the overclock mark
-//             by it
-//   sub       what it does (profileDescription), "· applies at boot" when
-//             it is the boot profile; during the Keep window "Reverts in
-//             7 s unless you keep it"
-//   pending   null, or {remaining, frac (0..1 of the window left)}
+//   name      the active profile's label
 //   items     what needs attention, failures first:
-//             {key, tone: "fail" | "todo", icon: "cross" | "ring" | "reboot",
-//              title, detail, action: {label, kind: "test" | "memtest" |
-//              "door", door}}
+//             {key, tone: "fail" | "todo", title, detail,
+//              action: {kind: "test" | "memtest" | "door", door}}
 //               errors    the kernel reported machine checks or GPU resets
 //               trip      the watchdog stepped in during the last day
 //               crashed   the machine went down under the active profile
@@ -2303,30 +2296,12 @@ function homeStatus(st, t, tn, mem) {
   }
   var p = profileEntry(st, st.active)
   var label = p ? homeLabel(p.name) : plain(st.active || "")
-  var out = { eyebrow: "", name: label, risky: !!(p && p.risky), sub: "", pending: null, items: [], ok: "" }
+  var out = { name: label, items: [], ok: "" }
 
-  var rem = pendingRemaining(st)
-  var trying = rem >= 0 && String(st.pending.profile || "") === String(st.active)
-  if (trying) {
-    out.eyebrow = w("home.status.trying", "Trying out")
-    var pi = pendingInfo(st)
-    out.pending = { remaining: rem, frac: pendingFraction(st) }
-    out.sub = pi.confirm ? pendingLine(pi, false, tt)
-      : w("home.status.reverts", "Reverts in %1 s unless you keep it").replace("%1", rem)
-        + (pi.stays !== "" ? " · " + w("home.status.reverts.stays", "%1 stays until reboot").replace("%1", pi.stays) : "")
-  } else if (p) {
-    // A built-in in the strip's words ("everyday"), then its fan curve.
-    var curve = fanEffect(p.tune ? p.tune.fans : null, label)
-    var sub = p.builtin ? [builtinSub(p, tt), curve] : [profileDescription(st, p, descWords(w)).text]
-    if (st.boot_apply && String(st.base || "") === String(p.name)) sub.push(w("home.status.boot", "applies at boot"))
-    out.sub = sub.filter(function(s) { return s !== "" }).join(" · ")
+  var item = function(key, tone, title, detail, action) {
+    out.items.push({ key: key, tone: tone, title: title, detail: detail, action: action })
   }
-
-  var item = function(key, tone, icon, title, detail, action) {
-    out.items.push({ key: key, tone: tone, icon: icon, title: title, detail: detail, action: action })
-  }
-  var door = function(page, text) { return { label: text, kind: "door", door: page } }
-  var safetyDoor = door("safety", w("home.status.go.safety", "Safety"))
+  var door = function(page) { return { kind: "door", door: page } }
 
   // The kernel's error counts since the daemon started.
   var h = st.health && typeof st.health === "object" ? st.health : null
@@ -2335,7 +2310,7 @@ function homeStatus(st, t, tn, mem) {
     var errs = []
     if (mce > 0) errs.push(count("home.status.mce", mce, "%1 machine check", "%1 machine checks"))
     if (hangs > 0) errs.push(count("home.status.hangs", hangs, "%1 GPU reset", "%1 GPU resets"))
-    item("errors", "fail", "cross", errs.join(" · "), w("home.status.errors.detail", "Hardware errors since boot"), safetyDoor)
+    item("errors", "fail", errs.join(" · "), w("home.status.errors.detail", "Hardware errors since boot"), door("safety"))
   }
 
   // The watchdog: a trip in the last day, or switched off.
@@ -2345,33 +2320,33 @@ function homeStatus(st, t, tn, mem) {
   var tripAgo = trip ? ago(trip.time, st.time) : ""
   if (trip && tripAge !== null && tripAge < TRIP_RECENT_SECONDS) {
     var from = trip.from ? homeLabel(trip.from) : "", to = trip.to ? homeLabel(trip.to) : ""
-    item("trip", "fail", "cross", w("home.status.trip", "Watchdog stepped in %1").replace("%1", tripAgo),
+    item("trip", "fail", w("home.status.trip", "Watchdog stepped in %1").replace("%1", tripAgo),
       from !== "" && to !== "" ? w("home.status.trip.detail", "Switched from %1 to %2").replace("%1", from).replace("%2", to) : "",
-      safetyDoor)
+      door("safety"))
   }
 
   // The active profile: a crash, then its test.
-  var testAction = { label: w("home.status.go.test", "Run test"), kind: "test", door: "test" }
+  var testAction = { kind: "test", door: "test" }
   if (p) {
     var crashes = num(p.crashes) || 0
     if (crashes > 0)
-      item("crashed", "fail", "cross",
+      item("crashed", "fail",
         (crashes === 1 ? w("home.status.crashed.once", "%1 crashed once") : w("home.status.crashed.many", "%1 crashed %2×").replace("%2", crashes)).replace("%1", label),
         w("home.status.crashed.detail", "The machine went down while it was running"), testAction)
     var s = profileTestState(p)
     if (s && s.state === "fail") {
       var f = s.failed
       var kind = setsCo(p) && f.kind === "cpu" ? (f.perCore ? "per-core" : "all-core") : TEST_KIND_WORDS[f.kind]
-      item("test", "fail", "cross", w("home.status.test.failed", "%1 failed its %2 test").replace("%1", label).replace("%2", kind),
+      item("test", "fail", w("home.status.test.failed", "%1 failed its %2 test").replace("%1", label).replace("%2", kind),
         f.time !== null ? ago(f.time, st.time) : "", testAction)
     } else if (s && s.state === "partial") {
       var passed = profileTests(p).filter(function(x) { return x.kind === "cpu" && x.passed && !x.perCore })[0]
       var d = passed ? fmtDuration(passed.seconds) : ""
-      item("test", "todo", "ring", w("home.status.test.percore", "Per-core test not run"),
+      item("test", "todo", w("home.status.test.percore", "Per-core test not run"),
         (d !== "" ? w("home.status.test.percore.detail", "The %1 all-core pass does not prove the offset").replace("%1", d)
           : w("home.status.test.percore.bare", "An all-core pass does not prove the offset")), testAction)
     } else if (s && s.state === "untested") {
-      item("test", "todo", "ring", w("home.status.test.none", "%1 has no stability test").replace("%1", label),
+      item("test", "todo", w("home.status.test.none", "%1 has no stability test").replace("%1", label),
         w("home.status.test.none.detail", "It changes voltage or power limits"), testAction)
     }
   }
@@ -2384,34 +2359,34 @@ function homeStatus(st, t, tn, mem) {
     var heldStems = ["fast", "slow", "stapm"]
     for (var hs = 0; hs < heldStems.length && watts === null; hs++)
       if (heldList.indexOf(heldStems[hs]) >= 0) watts = num(applied[heldStems[hs] + "_w"])
-    item("held", "todo", "reboot",
+    item("held", "todo",
       watts !== null ? w("home.status.held.watts", "CPU power limit still %1 W").replace("%1", watts)
         : w("home.status.held", "CPU limits left by an earlier profile"),
       w("home.status.held.detail", "Back to stock when you reboot"),
-      door("cpu", w("home.status.go.cpu", "CPU")))
+      door("cpu"))
   }
 
   // The memory's own test.
   var m = mem && typeof mem === "object" ? mem : { state: "", mts: null, record: null }
   var mts = num(m.mts)
   var at = mts !== null ? w("home.status.mem.at", "at %1 MT/s").replace("%1", mts) : ""
-  var memAction = { label: w("home.status.go.memtest", "Test"), kind: "memtest", door: "test" }
+  var memAction = { kind: "memtest", door: "test" }
   if (m.state === "fail") {
     var r = m.record && typeof m.record === "object" ? m.record : null
-    item("memory", "fail", "cross", w("home.status.mem.failed", "Memory test failed"),
+    item("memory", "fail", w("home.status.mem.failed", "Memory test failed"),
       [at, r ? ago(r.time, st.time) : ""].filter(function(x) { return x !== "" }).join(" · "), memAction)
   } else if (m.state === "partial") {
     var rec = m.record && typeof m.record === "object" ? m.record : null
     var cov = rec && num(rec.mib) !== null && num(rec.total_mib) !== null
       ? w("home.status.mem.coverage", "%1 of %2 GiB covered").replace("%1", gib(rec.mib)).replace("%2", gib(rec.total_mib)) : at
-    item("memory", "todo", "ring", w("home.status.mem.partial", "Memory only partly tested"), cov, memAction)
+    item("memory", "todo", w("home.status.mem.partial", "Memory only partly tested"), cov, memAction)
   } else if (m.state !== "pass") {
-    item("memory", "todo", "ring", w("home.status.mem.none", "Memory not tested"), at, memAction)
+    item("memory", "todo", w("home.status.mem.none", "Memory not tested"), at, memAction)
   }
 
   if (wd && !wd.enabled)
-    item("watchdog", "todo", "ring", w("home.status.wd.off", "Watchdog is off"),
-      w("home.status.wd.off.detail", "Nothing steps in if a profile runs too hot"), safetyDoor)
+    item("watchdog", "todo", w("home.status.wd.off", "Watchdog is off"),
+      w("home.status.wd.off.detail", "Nothing steps in if a profile runs too hot"), door("safety"))
 
   // Failures before to-dos, each in the order found.
   var fails = out.items.filter(function(i) { return i.tone === "fail" })
@@ -2449,13 +2424,12 @@ function glanceLevelOf(item) {
   return GLANCE_WARN[item.key] ? "warn" : "note"
 }
 
-// {headline, name, sub, alerts: [{key, level, text, action}], alarm, calm}:
-// `alarm` when any row is a fault, `calm` the "what is fine" line for when
-// there are no rows. The headline here assumes 12 letters; the panel cuts
-// `name` to its own width with headline().
+// {name, alerts: [{key, level, text, action}], alarm, calm}: `alarm` when
+// any row is a fault, `calm` the "what is fine" line for when there are no
+// rows. The panel cuts `name` to its own width with headline().
 function glanceView(st, t, tn, mem) {
   var hs = homeStatus(st, t, tn, mem)
-  if (!hs) return { headline: "", name: "", sub: "", alerts: [], alarm: false, calm: "" }
+  if (!hs) return { name: "", alerts: [], alarm: false, calm: "" }
   var rank = { fault: 0, warn: 1, note: 2 }
   var alerts = hs.items.map(function(it, i) {
     return { key: it.key, level: glanceLevelOf(it), text: it.detail ? it.title + " · " + it.detail : it.title,
@@ -2463,7 +2437,7 @@ function glanceView(st, t, tn, mem) {
   })
   alerts.sort(function(a, b) { return rank[a.level] - rank[b.level] || a.order - b.order })
   return {
-    headline: headline(hs.name, 12), name: hs.name, sub: hs.sub, alerts: alerts,
+    name: hs.name, alerts: alerts,
     alarm: alerts.some(function(a) { return a.level === "fault" }), calm: hs.ok
   }
 }
