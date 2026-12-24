@@ -701,7 +701,7 @@ Page {
         unitText: ro.unit
         tail: failed ? page.strings.t("cpu.limit.failed") : ro.tail
         tailKind: failed ? "fail" : ro.kind
-        tailTip: reset.tip !== "" ? reset.tip
+        tailTip: wayBack.tip !== "" ? wayBack.tip
           : view.stockSpec && Model.num(view.stock) !== null ? page.strings.t("cpu.readout.spec_tip").arg(Model.fmt(view.stock, 0) + modelData.unit) : ""
         changed: ro.changed
         // A set limit has a way back to the firmware default: a cleared
@@ -709,8 +709,9 @@ Page {
         // daemon has no stock value to send back for (Model.limitReset):
         // the clear would leave it in the firmware, so the tail's tooltip
         // says it comes back after a reboot instead.
-        readonly property var reset: Model.limitReset(page.st, modelData.key, view.set, page.resetWords)
-        resetText: reset.text
+        // (Not named "reset": that would hide the slider's signal.)
+        readonly property var wayBack: Model.limitReset(page.st, modelData.key, view.set, page.resetWords)
+        resetText: wayBack.text
         onReset: page.edit(modelData.key, null)
         // Every SMU limit stages: a drag is accent from the start.
         stagedFrom: from

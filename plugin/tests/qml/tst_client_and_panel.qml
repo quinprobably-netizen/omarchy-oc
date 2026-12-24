@@ -2413,6 +2413,30 @@ Item {
       compare(sentMessages().map(function(m) { return m.cmd }).join(" "), "confirm revert confirm")
     }
 
+    // The dim "(stock 88)" after a limit the profile sets is the way back:
+    // a click on it did nothing on the CPU page.
+    function test_72_a_click_on_a_limits_stock_value_clears_it() {
+      resetOffline()
+      Oc.Client.connect()
+      var s = forkStatus("custom", ["custom"])
+      s.profiles[1].tune = { smu: { fast_w: 65 } }
+      s.smu = { applied: { fast_w: 65 }, limits: { fast_limit: 65 }, stock: { fast_limit: 88 }, needs_reboot: [] }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("cpu")
+      var tail = findItem(mon1.currentPage, function(i) { return i.visible && i.resets === true })
+      verify(tail, "the row offers its way back")
+      waitForStill(tail)
+      failOnWarning(/TypeError/)
+      Oc.Client.socket.clearWritten()
+      mouseClick(tail)
+      Oc.Client.flushLive()
+      var edits = sentMessages().filter(function(m) { return m.cmd === "edit" })
+      compare(edits.length, 1)
+      compare(edits[0].profile, "custom")
+      compare(JSON.stringify(edits[0].changes), "{\"smu.fast_w\":null}")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
