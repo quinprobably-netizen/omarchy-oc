@@ -1131,6 +1131,27 @@ fn fan_smoothing_edit_forks_into_custom_and_runs_with_the_curves() {
     assert_eq!(fand.lock().unwrap().log.len(), sent, "omarchy-fand never saw them");
 }
 
+#[test]
+fn a_boot_profile_gets_its_fans_when_omarchy_fand_comes_up_later() {
+    let f = Fake::new("late-fand");
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "base", "profile": "eco"})).unwrap();
+    call(&mut c, json!({"cmd": "boot", "enabled": true})).unwrap();
+    c.shutdown();
+    drop(c);
+    f.reboot();
+    let mut c = f.core();
+    assert_eq!(c.active, "eco");
+    // systemd starts the two side by side: this one was faster.
+    let fand = fake_fand(&f.root);
+    c.tick();
+    assert_eq!(fand.lock().unwrap().profile, "silent");
+    // Once: what is picked there afterwards stays.
+    fand.lock().unwrap().profile = "full".into();
+    c.tick();
+    assert_eq!(fand.lock().unwrap().profile, "full");
+}
+
 // ---- limits only a reboot can put back ----------------------------------------
 
 /// The 8500G's stock set as plugin/tests/restorable.test.js has it: STAPM

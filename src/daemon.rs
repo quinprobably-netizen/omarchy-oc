@@ -23,7 +23,7 @@ use crate::mem::Mem;
 use crate::platform::Platform;
 use crate::smu::{PmLimits, Smu, SmuIo};
 use crate::testrun::{self, LoadWindow, TestRun};
-use crate::tune::{SmuTune, Tune, key_is_risky, value_text};
+use crate::tune::{FanTune, SmuTune, Tune, key_is_risky, value_text};
 use crate::util::{Sys, now, round1, write_atomic};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -132,6 +132,9 @@ pub struct Core {
     pub mem: Mem,
     pub platform: Platform,
     pub fans: Fans,
+    /// The fan part of the last apply, while omarchy-fand is not up: at boot
+    /// the two start side by side.
+    fans_due: Option<FanTune>,
     applier: Applier,
     smu: Option<Box<dyn SmuIo>>,
     smu_family: Option<String>,
@@ -266,6 +269,7 @@ impl Core {
             mem,
             platform,
             fans,
+            fans_due: None,
             applier,
             smu,
             smu_family,
@@ -651,6 +655,7 @@ impl Core {
             }
             None => {}
         }
+        self.fans_due = None;
         if t.fans.profile.is_some() {
             self.fans.sample();
             if self.fans.available() {
@@ -661,7 +666,8 @@ impl Core {
                     Err(e) => r.errors.push(e),
                 }
             } else {
-                r.notes.push("omarchy-fand is not running; fan profile skipped".into());
+                self.fans_due = Some(t.fans.clone());
+                r.notes.push("omarchy-fand is not running; the fan profile waits for it".into());
             }
         }
         r
@@ -906,6 +912,11 @@ impl Core {
         }
         if !self.manage {
             return;
+        }
+        if let Some(due) = self.fans_due.take_if(|_| self.fans.available())
+            && let Err(e) = self.fans.apply(&due)
+        {
+            eprintln!("omarchy-ocd: {e}");
         }
         self.poll_test();
         self.reap_cli_test();
