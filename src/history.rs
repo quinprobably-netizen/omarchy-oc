@@ -97,7 +97,7 @@ impl History {
             if SPARSE.contains(name) && rows.iter().all(|r| r.1[i].is_none()) {
                 continue;
             }
-            let v: Vec<Value> = rows.iter().map(|r| r.1[i].map(|x| json!((x * 10.0).round() / 10.0)).unwrap_or(Value::Null)).collect();
+            let v: Vec<Value> = rows.iter().map(|r| r.1[i].map(|x| json!((x as f64 * 10.0).round() / 10.0)).unwrap_or(Value::Null)).collect();
             series.insert(name.to_string(), Value::Array(v));
         }
         json!({"t": t, "series": series})
@@ -195,6 +195,17 @@ mod tests {
         let csv = h.csv(None);
         assert!(csv.starts_with("time,cpu_mhz,"));
         assert_eq!(csv.lines().count(), 4);
+    }
+
+    #[test]
+    fn tail_rounds_to_one_decimal() {
+        let mut h = History::new(2);
+        let mut v = [None; SERIES.len()];
+        v[0] = Some(4512.3);
+        v[3] = Some(45.26);
+        h.push(7.0, v);
+        let t = h.tail(1).to_string();
+        assert!(t.contains("\"cpu_mhz\":[4512.3]") && t.contains("\"cpu_temp\":[45.3]"), "{t}");
     }
 
     #[test]
