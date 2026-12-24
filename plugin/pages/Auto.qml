@@ -103,11 +103,13 @@ Page {
   property bool procsFailed: false
   onProcsChanged: refreshMatchers()
 
-  // ---- watchdog steppers: edits overlay the status until it catches up ----
+  // ---- watchdog steppers: edits overlay the status until the one after
+  // the daemon's answer, which has them or what was set since ----
   property var wdEdits: ({})
+  property int wdAsked: 0
 
   onStChanged: {
-    wdEdits = Auto.watchdogSettled(wdEdits, wd)
+    if (wdAsked === 0 && !wdTimer.running) wdEdits = {}
     var nextRules = Auto.ruleRows(st)
     if (Auto.listChanged(rules, nextRules)) {
       // The open picker stays on its rule while only a profile changed.
@@ -278,7 +280,11 @@ Page {
     var any = false
     for (var k in wdEdits) { args[k] = wdEdits[k]; any = true }
     if (!any) return
-    request("watchdog", args, function(ok) { if (!ok) page.wdEdits = {} })
+    wdAsked++
+    request("watchdog", args, function(ok) {
+      page.wdAsked--
+      if (!ok) page.wdEdits = {}
+    })
   }
   Timer { id: wdTimer; interval: 250; onTriggered: page.sendWatchdog() }
 

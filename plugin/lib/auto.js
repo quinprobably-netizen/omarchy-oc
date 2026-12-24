@@ -111,8 +111,8 @@ function watchdogClamp(key, v) {
   return b ? Math.max(b[0], Math.min(b[1], n)) : n
 }
 
-// A stepper shows what the user asked for until the daemon's status agrees:
-// the status arrives once a second, and a held button steps from the shown
+// A stepper shows what the user asked for until a status can have it: the
+// status arrives once a second, and a held button steps from the shown
 // value.
 function watchdogShown(edits, wd, key) {
   if (edits && Object.prototype.hasOwnProperty.call(edits, key)) return watchdogClamp(key, edits[key])
@@ -323,17 +323,6 @@ function displayName(label) {
   return s === "custom" ? "Custom" : s
 }
 
-// The edits the daemon has not caught up with yet.
-function watchdogSettled(edits, wd) {
-  var out = {}
-  if (!edits) return out
-  for (var k in edits) {
-    if (wd && isFinite(Number(wd[k])) && watchdogClamp(k, wd[k]) === watchdogClamp(k, edits[k])) continue
-    out[k] = edits[k]
-  }
-  return out
-}
-
 // ---- profiles -------------------------------------------------------------
 
 // Options for a profile picker, in the daemon's order; `label` is
@@ -505,7 +494,7 @@ if (typeof module !== "undefined") {
     NAME_MAX: NAME_MAX, CONFIRM_OPTIONS: CONFIRM_OPTIONS, WATCHDOG_BOUNDS: WATCHDOG_BOUNDS, BUILTIN_MATCHERS: BUILTIN_MATCHERS,
     ruleLabel: ruleLabel, ruleRows: ruleRows, matcherOptions: matcherOptions, listChanged: listChanged,
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
-    hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown, watchdogSettled: watchdogSettled,
+    hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown,
     CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMax: cpuTripMax,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, limitsNoteShown: limitsNoteShown,
     setsSmuLimits: setsSmuLimits, anySetsSmuLimits: anySetsSmuLimits,

@@ -76,7 +76,6 @@ test("the VRAM trip: shown only from a daemon that has it", () => {
   assert.equal(A.hasVramTrip(wd), true)
   assert.equal(A.watchdogShown({}, wd, "vram_max_c"), 95)
   assert.equal(A.watchdogShown({ vram_max_c: 90 }, wd, "vram_max_c"), 90)
-  assert.deepEqual(A.watchdogSettled({ vram_max_c: 95 }, wd), {}, "the daemon caught up")
   // "VRAM" means its usage; its temperature is "GPU memory" on this page.
   assert.equal(A.tripCause({ reason: "vram_temp", value: 96.4 }), "GPU memory 96 °C")
   assert.equal(A.tripCause({ reason: "vram_temp" }), "GPU memory heat")
@@ -87,17 +86,13 @@ test("the VRAM trip: shown only from a daemon that has it", () => {
   assert.equal(strings["safety.watchdog.vram"], "or the GPU memory stays above")
 })
 
-test("watchdog edits overlay the status until it catches up", () => {
+test("watchdog edits overlay the status", () => {
   const wd = status.watchdog
   assert.equal(A.watchdogShown({}, wd, "cpu_max_c"), 98)
   assert.equal(A.watchdogShown({ cpu_max_c: 95 }, wd, "cpu_max_c"), 95)
   assert.equal(A.watchdogShown({ cpu_max_c: 95 }, wd, "gpu_max_c"), 100)
   assert.equal(A.watchdogShown({}, null, "cpu_max_c"), A.WATCHDOG_BOUNDS.cpu_max_c[0])
   assert.equal(A.watchdogShown(null, null, "seconds"), A.WATCHDOG_BOUNDS.seconds[0])
-  // Pruning: a key the daemon now reports at the edited value is dropped.
-  assert.deepEqual(A.watchdogSettled({ cpu_max_c: 95, seconds: 5 }, wd), { cpu_max_c: 95 })
-  assert.deepEqual(A.watchdogSettled({ cpu_max_c: 95 }, null), { cpu_max_c: 95 })
-  assert.deepEqual(A.watchdogSettled(null, wd), {})
 })
 
 test("watchdog steps are clamped to the daemon's bounds", () => {

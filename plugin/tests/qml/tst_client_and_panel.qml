@@ -2191,6 +2191,36 @@ Item {
       mon1.close()
     }
 
+    // The step was held until a status showed it. With another value set
+    // elsewhere in that second none ever did: the page kept a limit that was
+    // not in force, and sent it again with the next step on another one.
+    function test_74_a_watchdog_limit_set_elsewhere_at_the_same_time_shows() {
+      var limits = function(cpu) {
+        return Object.assign(forkStatus("custom", ["custom"]),
+          { watchdog: { enabled: true, cpu_max_c: cpu, gpu_max_c: 90, seconds: 5, on_errors: true, fallback: "stock" } })
+      }
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(limits(80))
+      mon1.ipc.page("safety")
+      var page = mon1.currentPage
+      var stepper = findItem(page, function(i) { return i.visible && i.stepBy !== undefined })
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "watchdog" }) }
+      Oc.Client.socket.clearWritten()
+      page.stepWatchdog("cpu_max_c", 81)
+      tryVerify(function() { return asked().length === 1 }, 2000, "the step goes out")
+      Oc.Client.socket.deliver(limits(80))
+      compare(stepper.valueText, "81 °C", "until it is answered")
+      Oc.Client.socket.deliver({ id: asked()[0].id, ok: true, result: {} })
+      compare(stepper.valueText, "81 °C")
+      Oc.Client.socket.deliver(limits(85))
+      compare(stepper.valueText, "85 °C")
+      page.stepWatchdog("gpu_max_c", 91)
+      tryVerify(function() { return asked().length === 2 }, 2000)
+      compare(asked()[1].gpu_max_c, 91)
+      compare(asked()[1].cpu_max_c, undefined)
+      mon1.close()
+    }
+
     // Opens the page `name`, and returns once the one before it is gone.
     function leaveFor(name) {
       var gone = false
