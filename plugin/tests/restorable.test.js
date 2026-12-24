@@ -149,15 +149,13 @@ test("OC-1: a confirm window counts down to a confirmation, with nothing to reve
   assert.match(tip, /STAPM stays until reboot/)
   assert.doesNotMatch(tip, /keep within|Revert|held until reboot/)
   const t = (k) => k
-  assert.equal(M.pendingLine(info, false, t), "STAPM stays until reboot · confirms in 9 s")
-  assert.equal(M.pendingLine(info, true, t), "STAPM stays · confirms in 9 s")
+  assert.equal(M.pendingLine(info, t), "STAPM stays until reboot · confirms in 9 s")
 })
 
 test("OC-1: several limits that stay take the plural", () => {
   const info = M.pendingInfo(confirming({ pending: { profile: "stapm-only", previous: "auto-co", remaining: 9, kind: "confirm", stays: ["stapm", "fast"] } }))
   const t = (k) => k
-  assert.equal(M.pendingLine(info, false, t), "STAPM, PPT fast stay until reboot · confirms in 9 s")
-  assert.equal(M.pendingLine(info, true, t), "STAPM, PPT fast stay · confirms in 9 s")
+  assert.equal(M.pendingLine(info, t), "STAPM, PPT fast stay until reboot · confirms in 9 s")
 })
 
 test("OC-1: the daemon says what stays in a Keep window", () => {
@@ -165,7 +163,7 @@ test("OC-1: the daemon says what stays in a Keep window", () => {
   // holds the new values, so only the daemon knows what Revert puts back.
   const back = status({ active: "stapm-only", pending: { profile: "stapm-only", previous: "stapm-only", remaining: 9, kind: "keep", stays: [] } })
   assert.equal(M.pendingInfo(back).stays, "")
-  assert.equal(M.pendingLine(M.pendingInfo(back), false, (k) => k), "Keep \"stapm-only\"? Reverts in 9 s · Enter keeps")
+  assert.equal(M.pendingLine(M.pendingInfo(back), (k) => k), "Keep \"stapm-only\"? Reverts in 9 s · Enter keeps")
   const mixed = status({ active: "max", pending: { profile: "max", previous: "max", remaining: 9, kind: "keep", stays: ["stapm"] } })
   assert.equal(M.pendingInfo(mixed).stays, "STAPM")
 })
@@ -174,7 +172,7 @@ test("OC-1: an older daemon's window (no kind) still reverts, so it reads as a K
   const st = status({ active: "stapm-only", pending: { profile: "stapm-only", previous: "auto-co", remaining: 9 } })
   const info = M.pendingInfo(st)
   assert.equal(info.confirm, false)
-  assert.equal(M.pendingLine(info, false, (k) => k), "Keep \"stapm-only\"? Reverts in 9 s; STAPM stays until reboot · Enter keeps")
+  assert.equal(M.pendingLine(info, (k) => k), "Keep \"stapm-only\"? Reverts in 9 s; STAPM stays until reboot · Enter keeps")
 })
 
 // ---- the active profile's own held limits ---------------------------------
@@ -231,7 +229,7 @@ test("OC-1: a mixed pending batch keeps the countdown and names what stays", () 
   assert.equal(M.barLabel(st, true, "Temps"), "KEEP 7s · STAPM stays")
   assert.notEqual(M.pendingFraction(st), null)
   const t = (k) => k
-  assert.equal(M.pendingLine(info, false, t), "Keep \"Max\"? Reverts in 7 s; STAPM stays until reboot · Enter keeps")
+  assert.equal(M.pendingLine(info, t), "Keep \"Max\"? Reverts in 7 s; STAPM stays until reboot · Enter keeps")
   assert.match(M.tooltip(st, true, ""), /keep within 7 s/)
   assert.match(M.tooltip(st, true, ""), /STAPM stays until reboot/)
 })
@@ -252,7 +250,7 @@ test("OC-1: a restorable batch (Curve Optimizer, readable PPT) keeps the plain c
     assert.equal(info.confirm, false, name)
     assert.equal(info.stays, "", name)
     assert.equal(M.barLabel(st, true, "Temps"), "KEEP 4s", name)
-    assert.equal(M.pendingLine(info, false, (k) => k), "Keep \"" + M.profileLabel(name) + "\"? Reverts in 4 s · Enter keeps")
+    assert.equal(M.pendingLine(info, (k) => k), "Keep \"" + M.profileLabel(name) + "\"? Reverts in 4 s · Enter keeps")
   }
 })
 
@@ -335,7 +333,7 @@ test("en.json carries every new sentence, worded as Model's fallbacks", () => {
   const plain = status({ active: "auto-co", pending: { profile: "auto-co", previous: "balanced", remaining: 4 } })
   for (const st of [only, many, mixed, plain]) {
     const info = M.pendingInfo(st)
-    for (const compact of [false, true]) assert.equal(M.pendingLine(info, compact, t), M.pendingLine(info, compact, (k) => k))
+    assert.equal(M.pendingLine(info, t), M.pendingLine(info, (k) => k))
   }
   assert.equal(strings["home.row.held"].replace("%1", "STAPM"), "STAPM stays until reboot")
   assert.equal(strings["home.row.armed"].replace("%1", "STAPM"), "click again to apply · STAPM stays until reboot")

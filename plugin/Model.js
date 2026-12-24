@@ -378,22 +378,21 @@ function applyOutcome(st, p, previous) {
 // "stays" for one limit named in `names`, "stay" for several.
 function staysVerb(names) { return String(names).indexOf(", ") >= 0 ? "stay" : "stays" }
 
-// The Keep/Revert bar's sentence for pendingInfo `info`; `compact` the
-// short form. `t` is strings.t. Keys: pending.bar / pending.short (the
-// countdown to a revert), .mixed (the same, and a limit that stays),
-// .confirm / .confirm.many (nothing to revert: a countdown to the
-// confirmation). %1 the profile, %2 seconds, %3 the limits that stay.
-function pendingLine(info, compact, t) {
+// The Keep/Revert bar's sentence for pendingInfo `info`. `t` is strings.t.
+// Keys: pending.bar (the countdown to a revert), .mixed (the same, and a
+// limit that stays), .confirm / .confirm.many (nothing to revert: a
+// countdown to the confirmation). %1 the profile, %2 seconds, %3 the
+// limits that stay.
+function pendingLine(info, t) {
   if (!info) return ""
   var tt = typeof t === "function" ? t : function(k) { return k }
   var w = function(k, fallback) { var s = String(tt(k)); return s === k ? fallback : s }
-  var base = compact ? "pending.short" : "pending.bar"
   var verb = staysVerb(info.stays)
   var text = info.confirm
-    ? w(base + ".confirm" + (verb === "stay" ? ".many" : ""), "%3 " + verb + (compact ? "" : " until reboot") + " · confirms in %2 s")
+    ? w("pending.bar.confirm" + (verb === "stay" ? ".many" : ""), "%3 " + verb + " until reboot · confirms in %2 s")
     : info.stays !== ""
-    ? w(base + ".mixed", compact ? "Keep \"%1\"? %2 s · %3 stays" : "Keep \"%1\"? Reverts in %2 s; %3 stays until reboot · Enter keeps")
-    : w(base, compact ? "Keep \"%1\"? %2 s" : "Keep \"%1\"? Reverts in %2 s · Enter keeps")
+    ? w("pending.bar.mixed", "Keep \"%1\"? Reverts in %2 s; %3 stays until reboot · Enter keeps")
+    : w("pending.bar", "Keep \"%1\"? Reverts in %2 s · Enter keeps")
   return text.replace("%1", info.label).replace("%2", String(info.remaining)).replace("%3", info.stays)
 }
 
@@ -2195,7 +2194,7 @@ function rowCaveat(st, p, stays, secs, t) {
   var held = stays !== "" ? w("home.row.held", "%1 stays until reboot").replace("%1", stays) : ""
   if (p.confirmed) return held
   var out = applyOutcome(st, p, st.active)
-  if (out.confirm) return pendingLine({ confirm: true, stays: limitNames(out.stays), remaining: secs }, false, t)
+  if (out.confirm) return pendingLine({ confirm: true, stays: limitNames(out.stays), remaining: secs }, t)
   return [w("home.row.keep", "%1 s to keep or revert").replace("%1", secs), held]
     .filter(function(s) { return s !== "" }).join(" · ")
 }

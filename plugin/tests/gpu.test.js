@@ -445,7 +445,6 @@ test("stock knobs: the clocks the card booted with (gpu.stock), else rp0 / rpe",
 
 test("fmtVolts: volts from millivolts, nothing at 0", () => {
   assert.equal(G.fmtVolts(653), "0.65 V")
-  assert.equal(G.fmtVolts(653, false), "0.65")
   assert.equal(G.fmtVolts(0), "")
   assert.equal(G.fmtVolts(null), "")
 })

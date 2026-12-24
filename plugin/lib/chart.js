@@ -15,14 +15,12 @@ function finite(v) {
   return isFinite(n) ? n : null
 }
 
-// The y range a series is drawn on: its own `min`/`max`, else the chart's
-// `minY`/`maxY`, else the real minimum and maximum of its finite samples.
-// Flat data gets a one-unit band each way; nothing to scale by gives null.
-function scaleOf(s, minY, maxY) {
+// The y range a series is drawn on: its own `min`/`max`, else the real
+// minimum and maximum of its finite samples. Flat data gets a one-unit
+// band each way; nothing to scale by gives null.
+function scaleOf(s) {
   var lo = finite(s ? s.min : null)
-  if (lo === null) lo = finite(minY)
   var hi = finite(s ? s.max : null)
-  if (hi === null) hi = finite(maxY)
   if (lo === null || hi === null) {
     var vals = s && s.values ? s.values : []
     var dataLo = Infinity, dataHi = -Infinity

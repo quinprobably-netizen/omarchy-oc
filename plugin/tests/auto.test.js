@@ -399,7 +399,7 @@ test("limitsStickOnFallback: true only when the SMU is there but its stock limit
 
 // ---- round 11: never-kept marks, picker filter, watchdog record, health ----
 
-test("profileOptions marks never-kept risky profiles: `warn`, and the ring after the label with `mark`", () => {
+test("profileOptions marks never-kept risky profiles: `warn`", () => {
   const st = { profiles: [
     { name: "stock", builtin: true, risky: false, confirmed: false },
     { name: "max", builtin: true, risky: true, confirmed: false },
@@ -407,9 +407,7 @@ test("profileOptions marks never-kept risky profiles: `warn`, and the ring after
   ] }
   const plain = A.profileOptions(st, M.profileLabel)
   assert.deepEqual(plain.map(o => o.warn), [false, true, false], "only risky and never kept")
-  assert.deepEqual(plain.map(o => o.label), ["Stock", "Max", "co-test"], "no mark without `mark`; a user profile as typed")
-  const marked = A.profileOptions(st, M.profileLabel, null, " ○")
-  assert.deepEqual(marked.map(o => o.label), ["Stock", "Max ○", "co-test"])
+  assert.deepEqual(plain.map(o => o.label), ["Stock", "Max", "co-test"], "a user profile as typed")
   assert.equal(A.displayName("co-test"), "co-test", "the owner's name as typed")
   assert.equal(A.displayName("custom"), "Custom", "the panel's own fork profile")
   assert.equal(A.displayName("Perf"), "Perf")

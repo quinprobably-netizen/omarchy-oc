@@ -139,22 +139,15 @@ function editTarget(st, active, label) {
   return profileName(p.builtin ? forkName(st) : p.name, false, label)
 }
 
-// What a change in an open Section does, its hint, in one grammar on the
-// CPU, GPU and Fans pages:
-//   live     "applies now · saves to Custom" (`target` editTarget's; just
-//            "applies now" without one). The CPU and GPU pages no longer
-//            say this on a live section (only the exceptions are said).
-//   staged   "needs Apply · reverts in 20 s unless kept" (`seconds` the
-//            daemon's confirm_seconds; "needs Apply" without it)
-// `words`: {live, liveBare, staged, stagedBare} with %1.
-function editHint(staged, target, seconds, words) {
+// What a staged change does, its section's hint on the CPU and GPU pages:
+// "needs Apply · reverts in 20 s unless kept" (`seconds` the daemon's
+// confirm_seconds; "needs Apply" without it). A live section says nothing.
+// `words`: {staged, stagedBare} with %1.
+function editHint(seconds, words) {
   var w = words || {}
-  if (staged) {
-    var s = num(seconds)
-    return s !== null && s > 0 ? String(w.staged || "needs Apply · reverts in %1 s unless kept").replace("%1", fmt(s, 0))
-      : String(w.stagedBare || "needs Apply")
-  }
-  return target ? String(w.live || "applies now · saves to %1").replace("%1", target) : String(w.liveBare || "applies now")
+  var s = num(seconds)
+  return s !== null && s > 0 ? String(w.staged || "needs Apply · reverts in %1 s unless kept").replace("%1", fmt(s, 0))
+    : String(w.stagedBare || "needs Apply")
 }
 
 // ---- the redesigned page (header line, chart, bottom slot) ------------------
@@ -192,9 +185,9 @@ function tuneDiff(a, b) {
 
 // The built-in a profile is closest to (the one a fork most likely came
 // from: the daemon copies the built-in, then the edit lands), as {name,
-// count}; null without built-ins or past `maxCount` (default 8) changes,
-// where "Perf + 12 changes" would say nothing.
-function closestBuiltin(st, name, maxCount) {
+// count}; null without built-ins or past 8 changes, where "Perf + 12
+// changes" would say nothing.
+function closestBuiltin(st, name) {
   var p = profileOf(st, name)
   if (!p) return null
   var list = st && Array.isArray(st.profiles) ? st.profiles : []
@@ -205,8 +198,7 @@ function closestBuiltin(st, name, maxCount) {
     var n = tuneDiff(p.tune, b.tune)
     if (best === null || n < best.count) best = { name: String(b.name), count: n }
   }
-  var cap = num(maxCount) !== null ? num(maxCount) : 8
-  return best && best.count <= cap ? best : null
+  return best && best.count <= 8 ? best : null
 }
 
 // The page subtitle after the part's name: what is active and where an

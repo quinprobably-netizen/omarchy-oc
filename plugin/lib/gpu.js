@@ -35,12 +35,12 @@ function fmt(v, digits, unit) {
   return n.toFixed(digits || 0) + (unit || "")
 }
 
-// A core voltage in volts, the CPU page's unit: 653 mV → "0.65 V"
-// (`unit` false: the figure alone, "0.65"); "" when unknown or 0.
-function fmtVolts(mv, unit) {
+// A core voltage in volts, the CPU page's unit: 653 mV → "0.65 V"; ""
+// when unknown or 0.
+function fmtVolts(mv) {
   var n = num(mv)
   if (n === null || n <= 0) return ""
-  return (n / 1000).toFixed(2) + (unit === false ? "" : " V")
+  return (n / 1000).toFixed(2) + " V"
 }
 
 function gpu(st) { return st && st.gpu ? st.gpu : null }

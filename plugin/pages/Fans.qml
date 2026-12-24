@@ -92,7 +92,7 @@ Page {
   readonly property var tab: picked ? Fans.roleTab(tabs, role, sensorFor[role]) : null
   readonly property var sensorOptions: Fans.sensorOptions(fst, tabs, role)
   readonly property string stopText: Fans.stopText(fst, tab)
-  readonly property string followsText: Fans.followsText(fst, tab)
+  readonly property string followsText: Fans.followsText(fst)
   // ---- the curves in the profile system ----
   // The fan edits sent and not yet in the status ({profile, changes}): the
   // tabs and caption show them at once (Fans.overlayFans).

@@ -113,14 +113,14 @@ function optionStep(values, value, dx) {
   return j === i ? null : values[j]
 }
 
-// A Repeater's delegates (or one property of each), for a page whose rows
-// are stable enough to list one by one.
-function items(rep, key) {
+// A Repeater's delegates, for a page whose rows are stable enough to list
+// one by one.
+function items(rep) {
   var out = []
   var n = rep && rep.count > 0 ? rep.count : 0
   for (var i = 0; i < n; i++) {
     var it = rep.itemAt(i)
-    if (it) out.push(key ? it[key] : it)
+    if (it) out.push(it)
   }
   return out
 }

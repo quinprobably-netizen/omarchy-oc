@@ -296,13 +296,12 @@ test("a role with several curves follows the highest; one dim line says so witho
   }
   const tabs = F.curveTabs(st)
   const both = "Case fans and the GPU fan follow whichever of their curves asks for more"
-  assert.equal(F.followsText(st, F.findTab(tabs, "gpu:gpu")), both, "the same line on every tab")
-  assert.equal(F.followsText(st, F.findTab(tabs, "cpu:cpu")), both)
+  assert.equal(F.followsText(st), both)
   const gpuOnly = { ...st, curves: { cpu: st.curves.cpu, gpu: st.curves.gpu, case: { cpu: [[1, 1]] } } }
-  assert.equal(F.followsText(gpuOnly, tabs[0]), "The GPU fan follows whichever of its curves asks for more", "a curve whose sensor is missing does not count")
+  assert.equal(F.followsText(gpuOnly), "The GPU fan follows whichever of its curves asks for more", "a curve whose sensor is missing does not count")
   const none = { ...st, curves: { cpu: st.curves.cpu } }
-  assert.equal(F.followsText(none, tabs[0]), "", "one curve each: nothing to say")
-  assert.equal(F.followsText(null, tabs[0]), "")
+  assert.equal(F.followsText(none), "", "one curve each: nothing to say")
+  assert.equal(F.followsText(null), "")
 })
 
 test("never-spinning uncalibrated headers are hidden", () => {

@@ -33,7 +33,7 @@ Column {
   readonly property bool shown: info !== null
   readonly property var fraction: Model.pendingFraction(root.status)
   readonly property bool confirming: !!(info && info.confirm)
-  readonly property string sentence: Model.pendingLine(info, false, root.strings.t)
+  readonly property string sentence: Model.pendingLine(info, root.strings.t)
 
   visible: shown
   spacing: Commons.Style.spacing.xs

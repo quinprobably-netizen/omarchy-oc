@@ -343,10 +343,8 @@ function watchdogSettled(edits, wd) {
 //
 // `warn` marks a risky profile never kept through its revert window
 // (neverKept): the daemon will not apply it from a rule or at boot until
-// it is. With `mark` (" ○", the Overview's never-kept ring) such a
-// profile's label carries it, for a pick-one strip that has no marker of
-// its own.
-function profileOptions(st, label, icon, mark) {
+// it is.
+function profileOptions(st, label, icon) {
   if (!st || !st.profiles || st.profiles.length === undefined) return []
   var out = []
   for (var i = 0; i < st.profiles.length; i++) {
@@ -355,9 +353,7 @@ function profileOptions(st, label, icon, mark) {
     if (name === "") continue
     var l = displayName(String(label ? label(name) : name).replace(/</g, "‹").replace(/>/g, "›"))
     if (icon && p.builtin === true) l = String(icon(name)) + " " + l
-    var warn = neverKept(p)
-    if (warn && mark) l += String(mark)
-    out.push({ value: name, label: l, warn: warn })
+    out.push({ value: name, label: l, warn: neverKept(p) })
   }
   return out
 }

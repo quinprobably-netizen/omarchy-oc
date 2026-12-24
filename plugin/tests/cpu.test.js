@@ -106,9 +106,9 @@ test("what a change does: only the exceptions are said (needs Apply); where an e
   const w = { staged: strings["cpu.hint.staged"], stagedBare: strings["cpu.hint.staged_bare"] }
   assert.equal(strings["cpu.hint.live"], undefined, "a live section says nothing: no 'applies now · saves to Custom'")
   assert.equal(strings["cpu.hint.staged_held"], "needs Apply · holds until reboot")
-  assert.equal(C.editHint(true, "", 20, w), "needs Apply · reverts in 20 s unless kept")
-  assert.equal(C.editHint(true, "", null, w), "needs Apply")
-  assert.equal(C.editHint(true, "x"), "needs Apply", "the defaults say the same")
+  assert.equal(C.editHint(20, w), "needs Apply · reverts in 20 s unless kept")
+  assert.equal(C.editHint(null, w), "needs Apply")
+  assert.equal(C.editHint(null), "needs Apply", "the defaults say the same")
   assert.equal(C.editTarget({ ...status, active: "balanced" }, "balanced", M.profileLabel), "Custom", "a built-in forks")
   assert.equal(C.editTarget(status, "co-test", M.profileLabel), "co-test", "the owner's own as typed")
   assert.equal(C.editTarget(status, "nope", M.profileLabel), "")

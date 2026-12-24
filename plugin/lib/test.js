@@ -897,7 +897,7 @@ function errorShares(times, total) {
 // temperature keeps the series' own colour, which the chart series turn
 // `tempHot` (urgent) near the limit, so a hot run shows in the trace.
 var TRACE_TEMP_FLOOR_C = 30
-function traceBands(series, gpu, colors, from) {
+function traceBands(series, colors, from) {
   var list = series || []
   var c = colors || {}
   var fromTpl = from !== undefined && from !== null ? String(from) : "from %1"

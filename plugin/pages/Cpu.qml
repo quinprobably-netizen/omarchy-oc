@@ -93,7 +93,7 @@ Page {
   // editHint); a live section says nothing: an edit there just applies.
   readonly property var hintWords: ({
     staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
-  readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
+  readonly property string stagedHint: CpuLib.editHint(st ? st.confirm_seconds : null, hintWords)
   // A power limit the firmware can't report back holds until reboot,
   // whatever Keep or Revert does (the owner's correction): every limit
   // with no PM table, else a staged one with no stock value above 0 or

@@ -469,12 +469,12 @@ test("traceBands: a hot run's temperature turns urgent (tempHot flows from the c
   const st = (temp) => ({ cpu: { model: "AMD Ryzen 5 8500G", reading: { temp }, knobs: { max_mhz: 5000 } },
     smu: { limits: { tctl_c: 95, fast_w: 88 } },
     history: { t: [1, 2, 3], series: { cpu_mhz: [4000, 4100, 4200], cpu_temp: [temp - 2, temp - 1, temp], cpu_ppt_w: [80, 82, 84] } } })
-  const tempOf = (s) => T.traceBands(M.cpuChartSeries(s, null, colors, {}), false, { clock: colors.clock }).find(b => b.key === "temp")
+  const tempOf = (s) => T.traceBands(M.cpuChartSeries(s, null, colors, {}), { clock: colors.clock }).find(b => b.key === "temp")
   assert.equal(tempOf(st(60)).color, "#dim", "cool: neutral")
   assert.equal(tempOf(st(94)).color, "#urgent", "within 5 °C of Tctl: urgent")
   // The page passes only the clock's colour; an old caller's temp colour no longer overrides.
   const hot = M.cpuChartSeries(st(94), null, colors, {})
-  assert.equal(T.traceBands(hot, false, { temp: "#dim", clock: "#data" }).find(b => b.key === "temp").color, "#urgent")
+  assert.equal(T.traceBands(hot, { temp: "#dim", clock: "#data" }).find(b => b.key === "temp").color, "#urgent")
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Test.qml"), "utf8")
   assert.ok(!/traceBands\([^)]*temp:/.test(page), "the Test page leaves the temperature's colour to the series")
 })
@@ -570,7 +570,7 @@ test("testView: elapsed and the planned total for the bar's ends", () => {
 test("traceBands: two bands, temperature and clock, floored so throttling shows; power is text", () => {
   const s = [{ key: "clock", min: 0, max: 5800, limitAt: 5273, color: "#c", extra: { color: "#c", values: [] } },
     { key: "temp", min: 0, max: 100, limitAt: 95, color: "#hot" }, { key: "power", values: [80, 84.4, NaN] }]
-  const b = T.traceBands(s, false, { temp: "#neutral", clock: "#data" })
+  const b = T.traceBands(s, { temp: "#neutral", clock: "#data" })
   assert.deepEqual(b.map(x => x.key), ["temp", "clock"], "no power band")
   assert.equal(b[0].min, T.TRACE_TEMP_FLOOR_C)
   assert.equal(T.TRACE_TEMP_FLOOR_C, 30)
@@ -580,7 +580,7 @@ test("traceBands: two bands, temperature and clock, floored so throttling shows;
   assert.deepEqual(b.map(x => x.fill), [false, false], "no fill on the bands")
   assert.equal(b[0].label, "from 30 °C", "no label of its own: the floor alone")
   assert.equal(b[1].label, "from 2600 MHz")
-  const named = T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 100, fill: true }, { key: "clock", label: "Clock · avg", min: 0, max: 5800, limitAt: 5273, fill: true }], false, null, "from %1")
+  const named = T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 100, fill: true }, { key: "clock", label: "Clock · avg", min: 0, max: 5800, limitAt: 5273, fill: true }], null, "from %1")
   assert.deepEqual(named.map(x => x.label), ["Temp from 30 °C", "Clock · avg from 2600 MHz"])
   assert.deepEqual(named.map(x => x.fill), [false, false])
   assert.equal(T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 20 }])[0].label, "Temp", "a floor not raised is not said")
@@ -589,7 +589,6 @@ test("traceBands: two bands, temperature and clock, floored so throttling shows;
   assert.equal(b[1].extra.color, "#data")
   assert.equal(s[0].min, 0, "the source series are left alone")
   assert.equal(s[0].extra.color, "#c")
-  assert.deepEqual(T.traceBands(s, true).map(x => x.key), ["temp", "clock"], "a GPU run: the same two")
   assert.equal(T.traceBands([{ key: "clock", min: 0, max: 2400 }])[0].min, 1200, "no ceiling: half the scale top")
   assert.equal(T.traceBands([{ key: "temp", min: 0, max: 20 }])[0].min, 0, "a scale under the floor keeps its own")
   assert.deepEqual(T.traceBands(null), [])

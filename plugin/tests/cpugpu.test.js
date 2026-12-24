@@ -90,7 +90,6 @@ test("tuneDiff and closestBuiltin: null, missing and empty are all 'not set'", (
   const st = status()
   st.profiles[2].tune = clone(perfTune)
   assert.deepEqual(C.closestBuiltin(st, "custom"), { name: "performance", count: 0 })
-  assert.equal(C.closestBuiltin(st, "custom", -1), null, "past the cap: nothing to say")
 })
 
 test("tierClocks: the daemon's tier_mhz, else each tier's threads", () => {

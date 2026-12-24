@@ -124,11 +124,10 @@ test("optionStep picks the neighbour and stops at the ends", () => {
   assert.equal(F.optionStep(["300", "600", "1800"], 600, 1), "1800")
 })
 
-test("items lists a Repeater's delegates or one property of each", () => {
-  const rows = [{ name: "a", button: "A" }, null, { name: "c", button: "C" }]
+test("items lists a Repeater's delegates", () => {
+  const rows = [{ name: "a" }, null, { name: "c" }]
   const rep = { count: 3, itemAt: (i) => rows[i] }
   assert.deepEqual(F.items(rep), [rows[0], rows[2]])
-  assert.deepEqual(F.items(rep, "button"), ["A", "C"])
   assert.deepEqual(F.items(null), [])
   assert.deepEqual(F.items({ count: 0, itemAt: () => null }), [])
 })

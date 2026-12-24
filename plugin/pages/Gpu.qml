@@ -108,7 +108,7 @@ Page {
   // (lib/cpu.js editHint).
   readonly property var hintWords: ({
     staged: strings.t("cpu.hint.staged"), stagedBare: strings.t("cpu.hint.staged_bare") })
-  readonly property string stagedHint: CpuLib.editHint(true, "", st ? st.confirm_seconds : null, hintWords)
+  readonly property string stagedHint: CpuLib.editHint(st ? st.confirm_seconds : null, hintWords)
 
   readonly property var editLabels: ({
     "gpu.power_w": strings.t("gpu.power"), "gpu.max_mhz": strings.t("gpu.max_clock"), "gpu.min_mhz": strings.t("gpu.min_clock"),

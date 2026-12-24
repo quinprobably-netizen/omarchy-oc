@@ -202,7 +202,7 @@ Rectangle {
         var s = list[si]
         var band = bandList[si]
         var vals = s.values || []
-        var sc = ChartLib.scaleOf(s, null, null)
+        var sc = ChartLib.scaleOf(s)
         var c = chart.markColor(s, typeof s.color === "string" && s.color !== "" ? Qt.color(s.color) : (s.color || fg))
         var top = band.top + chart.headerHeight, h = Math.max(0, band.height - chart.headerHeight)
         var yOf = function(v) { return ChartLib.bandY(v, sc, top, h, chart.padTop, chart.padBottom) }
@@ -297,7 +297,7 @@ Rectangle {
       required property var modelData
       required property int index
       readonly property var geom: index < chart.bandList.length ? chart.bandList[index] : ({ top: 0, height: 0 })
-      readonly property var scale: ChartLib.scaleOf(modelData, null, null)
+      readonly property var scale: ChartLib.scaleOf(modelData)
       readonly property color tone: modelData.color ? modelData.color : chart.foreground
 
       y: geom.top

@@ -481,7 +481,7 @@ function stopText(st, tab) {
 // reports the winning sensor as the fan's `reason`. For a role with more
 // than one curve: "Case fans and the GPU fan follow whichever of their
 // curves asks for more"; "" when every role has one curve.
-function followsText(st, tab) {
+function followsText(st) {
   // Shown under the tabs whatever tab is open: the two "Case ·" tabs read
   // as competing curves unless the page says how they combine.
   if (!st || !st.curves) return ""
