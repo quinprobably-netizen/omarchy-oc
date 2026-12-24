@@ -751,7 +751,7 @@ Page {
           keyWords: ({ select: page.strings.t("fans.curve.key.select"), temp: page.strings.t("fans.curve.key.temp"), duty: page.strings.t("fans.curve.key.duty") })
           curveKey: page.tab ? page.tab.key + " " + page.root.client.openings : ""
           points: page.tab ? page.tab.points : []
-          currentTemp: page.tab ? Number((Fans.sensor(page.fst, page.tab.sensor) || {}).held) : NaN
+          currentTemp: Fans.heldTemp(page.fst, page.tab)
           stopEnd: { var e = Fans.stopZoneEnd(page.tab ? page.tab.points : []); return e === null ? NaN : e }
           stopLabel: Fans.stopZoneLabel(page.fst, page.tab)
           // The live operating point's label at its dot, "48 °C → 43 %"

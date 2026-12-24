@@ -635,6 +635,15 @@ function roleTab(tabs, role, remembered) {
   return mine.length > 0 ? mine[0] : null
 }
 
+// The temperature `tab`'s curve is read at now, omarchy-fand's smoothed
+// (held) one; NaN for a sensor it cannot read, which runs no curve.
+function heldTemp(st, tab) {
+  var s = tab ? sensor(st, tab.sensor) : null
+  if (!s || s.ok === false) return NaN
+  var held = s.held !== undefined && s.held !== null ? s.held : s.temp
+  return held === null ? NaN : Number(held)
+}
+
 // The curve's live operating point, labelled beside its dot on the chart
 // (CurveEditor's live label, placed by liveLabelPos), as Segments parts:
 // [["51","n"],["°C","w"],["→","h"],["46","n"],["%","w"]]. It is the
@@ -644,10 +653,7 @@ function roleTab(tabs, role, remembered) {
 // tooltip (liveTip) says it is the smoothed reading, with the sensor's
 // instantaneous one. [] without a reading.
 function liveParts(st, tab, points) {
-  if (!tab) return []
-  var s = sensor(st, tab.sensor)
-  if (!s || s.ok === false) return []
-  var held = Number(s.held !== undefined && s.held !== null ? s.held : s.temp)
+  var held = heldTemp(st, tab)
   if (!isFinite(held)) return []
   var p = interp(points || tab.points, held)
   return [[String(Math.round(held)), "n"], ["°C", "w"], ["→", "h"], [String(Math.round(p)), "n"], ["%", "w"]]
@@ -917,7 +923,7 @@ if (typeof module !== "undefined") {
     KEY_MODES: KEY_MODES, KEY_STEP_C: KEY_STEP_C, KEY_STEP_PCT: KEY_STEP_PCT, nextKeyMode: nextKeyMode, nearestPoint: nearestPoint,
     nudgePoint: nudgePoint, keyReadoutText: keyReadoutText,
     roleTabs: roleTabs, fanColumns: fanColumns, roleTab: roleTab, headingAxis: headingAxis, curveHelp: curveHelp,
-    liveParts: liveParts, liveTip: liveTip, sensorOptions: sensorOptions, sensorList: sensorList, sensorSummary: sensorSummary, rpmParts: rpmParts,
+    heldTemp: heldTemp, liveParts: liveParts, liveTip: liveTip, sensorOptions: sensorOptions, sensorList: sensorList, sensorSummary: sensorSummary, rpmParts: rpmParts,
     CAPTION_WORDS: CAPTION_WORDS, editNotice: editNotice, liveLabelPos: liveLabelPos, pickerParts: pickerParts,
     TUNING_BOUNDS: TUNING_BOUNDS, TUNING_KEYS: TUNING_KEYS, SMOOTH_SECONDS: SMOOTH_SECONDS, smoothSeconds: smoothSeconds, smoothRate: smoothRate,
     smoothSteps: smoothSteps, smoothIndex: smoothIndex, smoothStep: smoothStep, secondsText: secondsText, tuningOf: tuningOf,

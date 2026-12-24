@@ -3216,6 +3216,26 @@ Item {
       compare(JSON.stringify(page.sent), both, "a click is no change")
     }
 
+    // A sensor that cannot be read keeps its last temperature in
+    // omarchy-fand's status, or has none: the live dot stood there, or at
+    // the chart's left edge, while the fan ran at full speed.
+    function test_102_a_lost_sensor_has_no_place_on_the_curve() {
+      connectWithStatus("custom")
+      mon1.ipc.page("fans")
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "fans" })[0] }
+      tryVerify(function() { return asked() !== undefined }, 2000, "the page asks omarchy-fand")
+      var page = mon1.currentPage
+      var ed = page.focusables.filter(function(f) { return f && f.draft !== undefined })[0]
+      var seen = [{}, { ok: false }, { ok: false, temp: null, held: null }].map(function(change) {
+        var st = fandStatus()
+        Object.assign(st.sensors[0], change)
+        page.fst = st
+        return String(ed.currentTemp)
+      })
+      compare(seen.join(), "50,NaN,NaN")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
