@@ -839,12 +839,15 @@ impl Core {
         if !Config::is_builtin(&p.previous) {
             self.cfg.profiles.insert(p.previous.clone(), p.previous_tune);
         }
-        let r = self.apply_profile(&p.previous, Origin::Revert);
         self.cfg.base = if self.cfg.profile_exists(&p.previous_base) { p.previous_base } else { p.previous.clone() };
         self.auto_profile = p.previous_auto.filter(|_| !self.base_is_risky());
-        self.save_cfg();
-        self.write_running();
-        self.message = format!("Reverted to \"{}\" ({why})", p.previous);
+        let mut to = p.previous;
+        if !self.cfg.auto_switch && self.auto_profile.take().is_some() {
+            // Automation was switched off meanwhile: that ends the rule.
+            to = self.safe_or_stock(&self.cfg.base);
+        }
+        let r = self.apply_profile(&to, Origin::Revert);
+        self.message = format!("Reverted to \"{to}\" ({why})");
         let held = self.hold(&p.stays);
         if let Some(held) = &held {
             self.message = format!("{}; {held}", self.message);
@@ -856,15 +859,18 @@ impl Core {
         Ok(r)
     }
 
-    /// Where the watchdog goes: the configured fallback while it exists, can
-    /// be applied and is safe, else stock (a fallback edited into an
-    /// overclock later is no refuge).
-    fn fallback_profile(&self) -> String {
-        let fb = &self.cfg.watchdog.fallback;
-        match self.cfg.profile(fb) {
-            Some(t) if !self.risky(&t) && self.check_tune(&t).is_ok() => fb.clone(),
+    /// `name` while it exists, can be applied and is safe, else stock.
+    fn safe_or_stock(&self, name: &str) -> String {
+        match self.cfg.profile(name) {
+            Some(t) if !self.risky(&t) && self.check_tune(&t).is_ok() => name.into(),
             _ => "stock".into(),
         }
+    }
+
+    /// Where the watchdog goes (a fallback edited into an overclock later is
+    /// no refuge).
+    fn fallback_profile(&self) -> String {
+        self.safe_or_stock(&self.cfg.watchdog.fallback)
     }
 
     /// Switch to the fallback profile. `kind` ("cpu_temp", "gpu_temp",

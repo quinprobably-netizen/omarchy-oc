@@ -2149,6 +2149,20 @@ fn a_revert_goes_back_under_the_rule() {
 }
 
 #[test]
+fn a_revert_does_not_go_back_to_a_rule_switched_off_meanwhile() {
+    let (f, mut c) = with_max_kept("rule-revert-off", "balanced");
+    on_a_rule(&f, &mut c, "max");
+    apply(&mut c, "wild");
+    // Without the window this went back to "balanced" at once.
+    call(&mut c, json!({"cmd": "auto", "enabled": false})).unwrap();
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("wild", "250000000"), "still on trial");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("balanced", "150000000"), "no rule would end \"max\" now");
+    let st = c.status(1);
+    assert_eq!((&st["auto_profile"], &st["base"]), (&Value::Null, &json!("balanced")));
+}
+
+#[test]
 fn a_rule_that_ended_while_the_daemon_was_down_ends() {
     let (f, mut c) = with_max_kept("rule-daemon-died", "balanced");
     on_a_rule(&f, &mut c, "max");
