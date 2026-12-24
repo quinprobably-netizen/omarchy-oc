@@ -336,7 +336,7 @@ test("limitView: no PM table draws the AMD spec tick and caps Tctl at Tjmax", ()
   const st = noTable()
   const fast = M.limitView(st, "fast", "smu.fast_w", null, null)
   // The track runs ¼× to 2× the spec, and past the spec tints urgent.
-  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 22, max: 176, warnFrom: 88, set: false, staged: false, held: false, heldOwn: false, now: 38.2, inForce: null })
+  assert.deepEqual(fast, { value: null, stock: 88, stockSpec: true, use: null, min: 22, max: 176, set: false, staged: false, held: false, heldOwn: false, now: 38.2, inForce: null })
   // The live draw: the PM table's, else RAPL package power on the PPT rows only.
   assert.equal(M.limitView(st, "tdc", "smu.tdc_a", null, null).now, null)
   assert.equal(M.limitView(st, "slow", "smu.slow_w", null, null).now, 38.2)
@@ -460,10 +460,10 @@ test("limitRange scales the track from the spec, clamped to the daemon's bounds"
 test("limitView: the 8500G's ranges and spec tints; a held value past the track still reads", () => {
   const st = noTable()
   const v = s => M.limitView(st, s, { fast: "smu.fast_w", slow: "smu.slow_w", stapm: "smu.stapm_w", tctl: "smu.tctl_c", tdc: "smu.tdc_a", edc: "smu.edc_a" }[s], null, null)
-  assert.deepEqual([v("tdc").min, v("tdc").max, v("tdc").warnFrom], [19, 150, 75])
-  assert.deepEqual([v("edc").min, v("edc").max, v("edc").warnFrom], [38, 250, 150])
-  assert.deepEqual([v("tctl").min, v("tctl").max, v("tctl").warnFrom], [60, 95, null])
-  assert.deepEqual([v("stapm").min, v("stapm").max, v("stapm").warnFrom], [10, 200, null])
+  assert.deepEqual([v("tdc").min, v("tdc").max], [19, 150])
+  assert.deepEqual([v("edc").min, v("edc").max], [38, 250])
+  assert.deepEqual([v("tctl").min, v("tctl").max], [60, 95])
+  assert.deepEqual([v("stapm").min, v("stapm").max], [10, 200])
   // 190 W held from an earlier profile: above the 176 W track end, the
   // value is still 190 (the slider pins the knob, the readout says 190 W).
   const held = M.limitView(noTable({ applied: { fast_w: 190 } }), "fast", "smu.fast_w", null, null)

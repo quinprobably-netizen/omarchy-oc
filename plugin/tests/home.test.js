@@ -83,7 +83,7 @@ test("Home's list: the built-ins as cells, named profiles as rows, three or more
   let h = M.homeProfiles(two)
   assert.deepEqual(h.builtins.map(c => c.label), ["Stock", "Eco", "Balanced", "Perf", "Max"])
   assert.equal(h.builtins[4].risky, true)
-  assert.equal(h.builtins[4].arms, true, "Max sets limits that stay until reboot: a two-click apply")
+  assert.equal(M.armBeforeApply(two, "max"), true, "Max sets limits that stay until reboot: a two-click apply")
   assert.deepEqual(h.mine.map(r => r.name), ["co-test", "custom", "custom-2"], "two forks stay in the list")
   assert.deepEqual(h.copies, [])
 

@@ -600,10 +600,9 @@ test("fan picker: the picked fan reads rpm and commanded duty, marked like the s
 
 test("live label: next to the dot, below-right where a rising curve leaves room, else above-left", () => {
   const plot = { left: 40, top: 8, right: 440, bottom: 206 }
-  assert.deepEqual(F.liveLabelPos(200, 100, 80, 14, plot, 8), { x: 208, y: 108, side: "below-right" })
-  assert.equal(F.liveLabelPos(200, 200, 80, 14, plot, 8).side, "above-left", "at 0 % there is no room below")
-  assert.deepEqual(F.liveLabelPos(200, 200, 80, 14, plot, 8), { x: 112, y: 178, side: "above-left" })
-  assert.equal(F.liveLabelPos(400, 100, 80, 14, plot, 8).side, "above-left", "near the right edge")
+  assert.deepEqual(F.liveLabelPos(200, 100, 80, 14, plot, 8), { x: 208, y: 108 }, "below-right")
+  assert.deepEqual(F.liveLabelPos(200, 200, 80, 14, plot, 8), { x: 112, y: 178 }, "above-left: at 0 % there is no room below")
+  assert.deepEqual(F.liveLabelPos(400, 100, 80, 14, plot, 8), { x: 312, y: 78 }, "above-left: near the right edge")
   const corner = F.liveLabelPos(42, 10, 80, 14, plot, 8)
   assert.ok(corner.x >= plot.left && corner.y >= plot.top, "clamped inside the plot as a last resort")
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Fans.qml"), "utf8")

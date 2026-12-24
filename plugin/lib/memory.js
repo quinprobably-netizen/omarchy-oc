@@ -105,14 +105,14 @@ function speedText(configured, max, rated) {
 // populated ones show size, type, the speed (what the BIOS reports, not
 // the kit's rating), part and vendor. `slot` is the long name, `short` the
 // channel-and-number one the page prints. `oc` marks a configured speed
-// above the speed in the part name (`rated`, null when the name carries
-// none). Every string is firmware text and goes through plain().
+// above the speed in the part name. Every string is firmware text and goes
+// through plain().
 function dimmRows(info) {
   var m = mem(info)
   var dimms = m && m.dimms ? m.dimms : []
   var names = slotNames(dimms), shorts = shortSlotNames(dimms)
   return dimms.map(function(d, i) {
-    if (!d.populated) return { slot: names[i], short: shorts[i], populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false, rated: null }
+    if (!d.populated) return { slot: names[i], short: shorts[i], populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false }
     var max = num(d.speed_mts), configured = num(d.configured_speed_mts)
     var rated = ratedFromPart(d.part_number)
     return {
@@ -124,8 +124,7 @@ function dimmRows(info) {
       speed: speedText(configured, max, rated),
       part: plain(d.part_number),
       vendor: plain(d.manufacturer),
-      oc: configured !== null && rated !== null && configured > rated,
-      rated: rated
+      oc: configured !== null && rated !== null && configured > rated
     }
   })
 }

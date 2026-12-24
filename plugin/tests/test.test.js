@@ -147,8 +147,6 @@ test("testView: GPU lines carry rates, no cores", () => {
   assert.equal(v.core, null)
   assert.equal(v.pct, 50)
   assert.equal(v.left, 30)
-  assert.equal(v.gpu.gflops, 9876.5)
-  assert.equal(v.gpu.vram_gbps, null)
   assert.equal(v.rate, "9877 GFLOPS")
   const vram = T.testView([Object.assign({}, ev[0], { phase: "vram", gflops: null, vram_gbps: 412.3 })], { kind: "gpu", seconds: 60, cores, tune: null })
   assert.equal(vram.rate, "412 GB/s")

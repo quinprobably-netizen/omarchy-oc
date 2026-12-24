@@ -72,11 +72,11 @@ test("dimmRows: empty without SMBIOS, one row per slot with SMBIOS", () => {
   assert.deepEqual(Mem.dimmRows(null), [])
   const rows = Mem.dimmRows(rootInfo)
   assert.equal(rows.length, 4)
-  assert.deepEqual(rows[0], { slot: "DIMM_A1", short: "A1", populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false, rated: null })
+  assert.deepEqual(rows[0], { slot: "DIMM_A1", short: "A1", populated: false, size: "", type: "", speed: "", part: "", vendor: "", oc: false })
   // The configured speed, and the SMBIOS maximum when it is higher; no unit (the header has it).
   assert.deepEqual(rows[1], {
     slot: "DIMM_A2", short: "A2", populated: true, size: "16 GiB", type: "DDR5",
-    speed: "4800 (max 6000)", part: "KF560C36-16", vendor: "Kingston", oc: false, rated: null,
+    speed: "4800 (max 6000)", part: "KF560C36-16", vendor: "Kingston", oc: false,
   })
   assert.equal(rows[3].vendor, "‹b›Kingston‹/b›")
 })
@@ -87,7 +87,6 @@ test("dimmRows: repeated locators get the channel in front; a configured speed a
   assert.deepEqual(rows.map(r => r.short), ["A0", "A1", "B0", "B1"])
   assert.equal(rows[1].speed, "6400", "above the part's rating: the tag names the rating, the cell stays the number")
   assert.equal(rows[1].oc, true)
-  assert.equal(rows[1].rated, 6000)
   assert.equal(rows[0].oc, false)
   assert.equal(Mem.widestSlot(rows, "Slot"), "Slot", "the header when the names are shorter")
   assert.equal(Mem.widestSlot([{ populated: true, short: "BANK 0 · DIMM 0" }], "Slot"), "BANK 0 · DIMM 0")

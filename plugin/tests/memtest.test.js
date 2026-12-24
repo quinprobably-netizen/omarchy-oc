@@ -31,7 +31,7 @@ test("testView: a memory run's size, passes and bandwidth; allocate then test", 
   assert.equal(v.rate, "", "no bandwidth while mapping the buffer in")
   ev = T.pushEvent(ev, memLine(30, "test", { passes: 4 }))
   v = T.testView(ev, { kind: "mem", seconds: 600, cores: [], running: true })
-  assert.deepEqual(v.mem, { mib: 5131, passes: 4, gbps: 38.4, allocating: false })
+  assert.deepEqual(v.mem, { mib: 5131, passes: 4, allocating: false })
   assert.equal(v.rate, "38 GB/s")
   assert.equal(v.pct, 5)
   assert.deepEqual(v.cores, [], "no core grid for a memory run")

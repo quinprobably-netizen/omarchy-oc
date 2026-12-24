@@ -75,18 +75,16 @@ function fmtVram(mib) {
 // total (reading.vram_total_mib, a newer daemon), else info.json's BAR
 // size when ReBAR maps all of it (the Memory page's VRAM total), else the
 // VRAM in use (the bars are then shares of what is resident), else null.
-// vramTotalInfo also says which: {mib, card} (`card` false for "in use").
-function vramTotalInfo(st, info) {
+function vramTotal(st, info) {
   var ig = info && info.gpu ? info.gpu : null
   var bar = ig && ig.resizable_bar ? num(ig.vram_bar_gib) : null
   var r = reading(st)
   var used = r ? num(r.vram_used_mib) : null
   var total = r ? num(r.vram_total_mib) : null
-  if (total !== null && total > 0 && (used === null || total >= used)) return { mib: total, card: true }
-  if (bar !== null && bar > 0 && (used === null || bar * 1024 >= used)) return { mib: bar * 1024, card: true }
-  return { mib: used !== null && used > 0 ? used : null, card: false }
+  if (total !== null && total > 0 && (used === null || total >= used)) return total
+  if (bar !== null && bar > 0 && (used === null || bar * 1024 >= used)) return bar * 1024
+  return used !== null && used > 0 ? used : null
 }
-function vramTotal(st, info) { return vramTotalInfo(st, info).mib }
 
 // The client rows: name | share bar | "VRAM · engine %". The bar is the
 // program's VRAM as a share of the card's (vramTotal; llama-server's
@@ -647,7 +645,7 @@ if (typeof module !== "undefined") {
     throttleHeader: throttleHeader,
     stockKnobs: stockKnobs,
     profileLabel: profileLabel,
-    CLIENTS_MAX: CLIENTS_MAX, clientList: clientList, clientRows: clientRows, vramTotal: vramTotal, vramTotalInfo: vramTotalInfo, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
+    CLIENTS_MAX: CLIENTS_MAX, clientList: clientList, clientRows: clientRows, vramTotal: vramTotal, fmtVram: fmtVram, powerRow: powerRow, clockRow: clockRow,
     clampClock: clampClock, shownClock: shownClock, clampClockEdit: clampClockEdit, clockSet: clockSet, clockNote: clockNote,
     pcieGen: pcieGen, gpuHeadline: gpuHeadline,
     isHot: isHot, tripC: tripC, chartSeries: chartSeries, TEMP_HOT_C: TEMP_HOT_C, TEMP_MAX_C: TEMP_MAX_C,

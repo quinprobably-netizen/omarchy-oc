@@ -244,8 +244,7 @@ function rateText(ev) {
 // null unknown), total (the planned length, null unknown), errors, rate, message,
 // cores:[{core, state:"ok"|"bad"|"run"|"idle", errors}], suggestion:{core,
 // errors, from, co}|null, done:{passed, errors, interrupted, recorded,
-// detail}|null, gpu:{iterations, gflops, vram_gbps}|null, mem:{mib, passes,
-// gbps, allocating}|null}.
+// detail}|null, gpu:{iterations}|null, mem:{mib, passes, allocating}|null}.
 //
 // A core is "bad" once it made an error, "run" while its phase runs (every
 // core in the all-core phase), "ok" once its last phase ended clean, else
@@ -306,10 +305,10 @@ function testView(events, ctx) {
   }
 
   var gpu = null
-  if (kind === "gpu" && last !== null) gpu = { iterations: num(last.iterations) || 0, gflops: num(last.gflops), vram_gbps: num(last.vram_gbps) }
+  if (kind === "gpu" && last !== null) gpu = { iterations: num(last.iterations) || 0 }
   var mem = null
   if (kind === "mem" && last !== null)
-    mem = { mib: num(last.mib), passes: num(last.passes) || 0, gbps: num(last.gbps), allocating: String(last.phase) === "allocate" }
+    mem = { mib: num(last.mib), passes: num(last.passes) || 0, allocating: String(last.phase) === "allocate" }
 
   return {
     running: running,

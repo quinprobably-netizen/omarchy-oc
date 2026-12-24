@@ -275,7 +275,6 @@ test("OC-1/OC-9: arming follows the per-field rule, not the table's presence", (
   assert.equal(M.rowAction(st, "max", ""), "arm")
   assert.equal(M.rowAction(st, "max", "max"), "apply")
   const row = M.homeProfiles(st, (k) => k).builtins.find((r) => r.name === "max")
-  assert.equal(row.arms, true)
   assert.match(row.tip, /STAPM stays until reboot/)
 })
 

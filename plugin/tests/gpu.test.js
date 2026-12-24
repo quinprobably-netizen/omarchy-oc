@@ -415,13 +415,13 @@ test("clientRows: the bar is each program's share of the card's VRAM, rows by VR
   assert.deepEqual(G.clientRows(null, null), [])
 })
 
-test("vramTotalInfo: the card's total, else the VRAM in use, else nothing", () => {
+test("vramTotal: the card's total, else the VRAM in use, else nothing", () => {
   // A newer daemon's own total wins over the BAR size.
   const fresh = { gpu: { reading: { vram_used_mib: 7733, vram_total_mib: 8128 } } }
-  assert.deepEqual(G.vramTotalInfo(fresh, info), { mib: 8128, card: true })
-  assert.deepEqual(G.vramTotalInfo(status, info), { mib: 8192, card: true })
-  assert.deepEqual(G.vramTotalInfo(status, null), { mib: status.gpu.reading.vram_used_mib, card: false }, "in use")
-  assert.deepEqual(G.vramTotalInfo(null, null), { mib: null, card: false })
+  assert.equal(G.vramTotal(fresh, info), 8128)
+  assert.equal(G.vramTotal(status, info), 8192)
+  assert.equal(G.vramTotal(status, null), status.gpu.reading.vram_used_mib, "in use")
+  assert.equal(G.vramTotal(null, null), null)
 })
 
 test("chartSeries: every band says how to print one of its samples (the hover readout)", () => {

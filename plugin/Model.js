@@ -1246,7 +1246,6 @@ function limitRange(stem, stock, tjmax) {
 //   stock      the stock tick: the PM table's, else AMD spec (stockSpec)
 //   min, max   the track (limitRange): scaled from the stock value, Tctl
 //              capped at the part's Tjmax
-//   warnFrom   past this the track tints urgent: the stock/spec value
 //   set        the active profile asks for a value (the reset link shows)
 //   staged     the shown value waits for Apply
 //   held       the SMU keeps a value no profile asks for (stock unknown or
@@ -1292,7 +1291,6 @@ function limitView(st, stem, key, tune, stagedChanges) {
     use: row.use,
     min: range[0],
     max: range[1],
-    warnFrom: stem === "tctl" ? null : stock,
     set: tuneV !== null,
     staged: staged,
     held: held,
@@ -2197,8 +2195,8 @@ function builtinSub(p, t) {
 
 // Home's profile list: {builtins, mine, copies, copiesNote, duplicates}.
 //   builtins    the strip's cells, the daemon's order: {name, label, on,
-//               risky, arms, tip}; what it does in a word or two
-//               (builtinSub) heads its tooltip
+//               risky, tip}; what it does in a word or two (builtinSub)
+//               heads its tooltip
 //   mine        the owner's named profiles as rows, and any fork that is
 //               active (the running profile is never folded away)
 //   copies      the panel's forks ("custom", "custom-N") when there are
@@ -2209,8 +2207,8 @@ function builtinSub(p, t) {
 //   duplicates  the names of copies that set exactly what a built-in does
 //               and are not running: safe to delete in one go
 // A row: {name, label, on, risky, effect (profileDescription), same, state
-// (homeRowState), arms (a two-click apply), stays (the limits only a
-// reboot undoes: "STAPM", for the armed note), tip, copy}.
+// (homeRowState), stays (the limits only a reboot undoes: "STAPM", for the
+// armed note), tip, copy}.
 // What applying risky profile `p` (not the active one) brings, for its
 // tooltip: the Keep window, the wait of a batch with nothing to revert, or,
 // once kept, no window at all. `stays` names its unrestorable limits.
@@ -2246,12 +2244,12 @@ function homeProfiles(st, t) {
     if (p.builtin) {
       var sub = builtinSub(p, tt)
       out.builtins.push({ name: p.name, label: homeLabel(p.name), on: on, risky: !!p.risky,
-        arms: arms, stays: stays, tip: tipLines(sub.charAt(0).toUpperCase() + sub.slice(1)) })
+        tip: tipLines(sub.charAt(0).toUpperCase() + sub.slice(1)) })
       return
     }
     var desc = profileDescription(st, p, words)
     var row = { name: p.name, label: homeLabel(p.name), on: on, risky: !!p.risky, effect: desc.text, same: desc.same,
-      state: homeRowState(p, on, desc.same, tt), arms: arms, stays: stays, tip: tipLines(), copy: isCopy(p.name),
+      state: homeRowState(p, on, desc.same, tt), stays: stays, tip: tipLines(), copy: isCopy(p.name),
       crashes: num(p.crashes) || 0 }
     if (row.copy && !on) folded.push(row)
     else out.mine.push(row)

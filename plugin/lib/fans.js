@@ -654,16 +654,15 @@ function liveParts(st, tab, points) {
 // temperature rises, so below-right of the dot is free of it (the curve
 // there is at or above the dot) and so is above-left: below-right first,
 // above-left when that leaves the plot, clamped inside it as a last
-// resort. {x, y, side: "below-right" | "above-left"} (the label's
-// top-left corner).
+// resort. {x, y} is the label's top-left corner.
 function liveLabelPos(dx, dy, w, h, plot, gap) {
   var g = Number(gap) || 0
   var p = plot || { left: 0, top: 0, right: 0, bottom: 0 }
   var clampX = function(x) { return Math.max(p.left, Math.min(p.right - w, x)) }
   var clampY = function(y) { return Math.max(p.top, Math.min(p.bottom - h, y)) }
   var x = dx + g, y = dy + g
-  if (x + w <= p.right && y + h <= p.bottom) return { x: x, y: y, side: "below-right" }
-  return { x: clampX(dx - g - w), y: clampY(dy - g - h), side: "above-left" }
+  if (x + w <= p.right && y + h <= p.bottom) return { x: x, y: y }
+  return { x: clampX(dx - g - w), y: clampY(dy - g - h) }
 }
 
 // The fan picker's readout for a fan: its rpm (rpmParts), and for the
