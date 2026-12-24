@@ -573,10 +573,13 @@ function homeAutomation(st, t, tn) {
 
 // What a click on the row for `name` does: "none" for the active profile
 // (applying it again changes nothing, and for a risky one would reopen
-// Keep/Revert), "arm" for the first click of a two-click apply
-// (armBeforeApply; `armed` is the row already waiting), else "apply".
+// Keep/Revert) unless part of it did not go on, "arm" for the first click
+// of a two-click apply (armBeforeApply; `armed` is the row already
+// waiting), else "apply".
 function rowAction(st, name, armed) {
-  if (!st || name === st.active) return "none"
+  if (!st) return "none"
+  var last = st.last_report
+  if (name === st.active && !(last && last.profile === name && last.report && (last.report.errors || []).length > 0)) return "none"
   if (armBeforeApply(st, name) && armed !== name) return "arm"
   return "apply"
 }

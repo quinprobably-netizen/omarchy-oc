@@ -115,6 +115,12 @@ test("armBeforeApply protects two-click apply for all SMU limits including soc_t
   assert.equal(M.armBeforeApply(st, "co-only"), false)
   assert.equal(M.rowAction(st, "co-only", ""), "apply")
   assert.equal(M.rowAction(st, "stock", ""), "none", "active profile never re-applies")
+  // Unless part of it did not go on: the daemon says "apply it again", and a
+  // click on its row did nothing.
+  const report = (profile, errors) => ({ ...st, active: "ppt", last_report: { profile, report: { changed: [], errors, notes: [] } } })
+  assert.equal(M.rowAction(report("ppt", ["fast: SMU command 0x15: failed"]), "ppt", ""), "apply")
+  assert.equal(M.rowAction(report("ppt", []), "ppt", ""), "none")
+  assert.equal(M.rowAction(report("stock", ["fast: SMU command 0x15: failed"]), "ppt", ""), "none", "that was the one before")
 
   // Readable PM table with stock snapshot needs no arming.
   const readable = { ...st, caps: { smu: true, pm_table: true }, smu: { stock: { fast_limit: 88, soc_tdc_limit: 35, soc_edc_limit: 50 } } }

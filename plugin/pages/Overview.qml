@@ -43,8 +43,8 @@ Page {
 
   spacing: 0
 
-  // The active row does nothing: applying it again changes nothing, and
-  // for a risky profile it would reopen Keep/Revert.
+  // The active row does nothing (Model.rowAction): applying it again changes
+  // nothing, unless part of it failed.
   function applyRow(name) {
     var action = Model.rowAction(root.statusNow(), name, armed)
     deleting = ""
