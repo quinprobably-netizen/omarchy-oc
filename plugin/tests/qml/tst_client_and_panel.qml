@@ -3315,6 +3315,30 @@ Item {
       mon1.close()
     }
 
+    // A change that waited while a rule opened another profile showed on
+    // that one until the status after its answer, and a step counted from it.
+    function test_105_a_rules_profile_shows_its_own_values() {
+      var on = function(active, max) {
+        var s = forkStatus(active, ["custom", "mine"])
+        s.caps.gpu = true
+        s.gpu.knobs = { power_w: 150, rpn_mhz: 300, rpe_mhz: 600, rp0_mhz: 2400, min_mhz: 300, max_mhz: max }
+        s.profiles[1].tune.gpu = { max_mhz: 2000 }
+        s.profiles[2].tune.gpu = { max_mhz: 2200 }
+        return s
+      }
+      connectOnEco(["custom", "mine"])
+      Oc.Client.socket.deliver(on("custom", 2000))
+      mon1.ipc.page("gpu")
+      var max = findItems(mon1.currentPage, function(i) { return i.ghostValue !== undefined && i.keyStep !== undefined })[1]
+      compare(max.shownValue, 2000)
+      max.keyStep(-1)
+      compare(max.shownValue, 1950)
+      Oc.Client.socket.deliver(on("mine", 2200))
+      compare(max.shownValue, 2200)
+      Oc.Client.discardStaged()
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

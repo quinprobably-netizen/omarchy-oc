@@ -81,9 +81,10 @@ QtObject {
         // makes, which what was staged is not meant for.
         if (Model.profileGone(client.staged.profile, client.status, msg)) client.discardStaged()
         // A rule or the watchdog opened another profile: what was changed
-        // before that goes into the one it was changed on.
+        // before that goes into the one it was changed on, and shows there.
         if (Model.activeProfile(msg) !== client.target && client.opening === "") {
           client.sendMade()
+          client.inflightChanges = {}
           client.openings++
         }
         client.status = msg
