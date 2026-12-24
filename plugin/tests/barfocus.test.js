@@ -73,3 +73,14 @@ test("Keep needs the window shown for KEEP_GUARD_MS", () => {
   assert.equal(M.keepAllowed(0, 5000), false)
   assert.equal(M.keepAllowed(5000, 1000), false)
 })
+
+// Enter or Space held down repeats (in Omarchy after 250 ms), and every
+// question the panel asks is answered by a second press. The shell's key
+// catcher passes a repeat on like a press, so Panel.qml takes the repeats
+// before the catcher sees them.
+test("Enter or Space held down counts once", () => {
+  const panel = require("node:fs").readFileSync(require("node:path").join(__dirname, "../Panel.qml"), "utf8")
+  const catcher = panel.slice(panel.indexOf("Ui.PanelKeyCatcher {"))
+  for (const key of ["Return", "Enter", "Space"])
+    assert.ok(catcher.includes(`Keys.on${key}Pressed: function(event) { event.accepted = event.isAutoRepeat }`), key)
+})

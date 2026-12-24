@@ -599,6 +599,12 @@ Ui.Panel {
         if (root.tabs) root.tabs.handleMove(dx)
       }
       onActivateRequested: root.enterKey()
+      // A key held down repeats (in Omarchy after 250 ms). Enter and Space
+      // count once a press: a repeat would answer the question the press
+      // has just asked ("click again to delete") and flip a switch back.
+      Keys.onReturnPressed: function(event) { event.accepted = event.isAutoRepeat }
+      Keys.onEnterPressed: function(event) { event.accepted = event.isAutoRepeat }
+      Keys.onSpacePressed: function(event) { event.accepted = event.isAutoRepeat }
       onCloseRequested: root.escapeKey()
       onTextKey: function(t, modifiers) {
         root.staleEnter = false
