@@ -164,9 +164,9 @@ pub struct Core {
     auto_profile: Option<String>,
     auto_blocked: Option<String>,
     /// What the watchdog stepped in on, unless it was on for a rule alone,
-    /// or what the daemon died under: no rule brings it back before the next
-    /// apply by hand.
-    tripped: Option<String>,
+    /// or what the daemon died under: no rule and no search brings them back
+    /// before the next apply by hand.
+    tripped: Vec<String>,
     pending: Option<Pending>,
     pub message: String,
     alert: Option<String>,
@@ -288,7 +288,7 @@ impl Core {
             running: Tune::default(),
             auto_profile: None,
             auto_blocked: None,
-            tripped: None,
+            tripped: Vec::new(),
             pending: None,
             message: String::new(),
             alert: None,
@@ -540,7 +540,7 @@ impl Core {
                 self.set_alert(format!(
                     "omarchy-ocd stopped unexpectedly while \"{profile}\" was unconfirmed or under test. Started at stock settings."
                 ));
-                self.tripped = Some(profile);
+                self.tripped.push(profile);
             } else {
                 crashed = true;
                 if let Some(t) = self.cfg.profile(&profile) {
@@ -797,7 +797,7 @@ impl Core {
             self.cfg.base = name.to_string();
             self.auto_profile = None;
             self.auto_blocked = None;
-            self.tripped = None;
+            self.tripped.clear();
         }
         let deadline = boot + self.cfg.confirm_seconds as f64;
         self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, deadline, stays }));
@@ -912,7 +912,7 @@ impl Core {
             self.auto_blocked = Some(a);
         }
         if self.auto_profile.is_none() || prev == self.cfg.base {
-            self.tripped = Some(prev.clone());
+            self.tripped.push(prev.clone());
         }
         // Saved with the config by the apply below.
         self.cfg.watchdog.last_trip = Some(Trip { time: round1(now()), reason: kind.to_string(), value: round1(value), from: prev.clone(), to: fb.clone() });
@@ -1135,7 +1135,7 @@ impl Core {
         }
         let mut refused = String::new();
         match &want {
-            Some(_) if [&self.auto_blocked, &self.tripped].contains(&&want) => {}
+            Some(p) if self.auto_blocked.as_ref() == Some(p) || self.tripped.contains(p) => {}
             Some(p) => match self.apply_profile(p, Origin::Rule) {
                 Ok(_) => {
                     self.message = format!("Auto: switched to \"{p}\"{}", self.with_errors());
@@ -1170,7 +1170,7 @@ impl Core {
     /// it. Returns where it went.
     fn leave_rule(&mut self) -> String {
         let base = self.cfg.base.clone();
-        if self.tripped.as_ref() == Some(&base) {
+        if self.tripped.contains(&base) {
             let fb = self.fallback_profile();
             let _ = self.apply_profile(&fb, Origin::Rule);
             return format!("\"{fb}\" (\"{base}\" stays off until it is applied by hand)");

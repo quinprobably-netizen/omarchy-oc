@@ -456,6 +456,28 @@ fn the_way_back_from_a_search_does_not_undo_the_watchdog() {
     }
 }
 
+// The profile a search started on can fail by itself while the search is
+// paused. It came back when the search was over, hours later.
+#[test]
+fn a_search_does_not_bring_back_what_the_watchdog_left() {
+    let (f, mut c, _) = setup("opt-tripped");
+    call(&mut c, json!({"cmd": "apply", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    plan(&f, &["broken", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the pause", |st| st["optimize"]["state"] == json!("paused") && st["active"] == json!("max"));
+    let mce = "mce: [Hardware Error]: Machine check events logged";
+    c.health_note(mce);
+    c.tick();
+    assert_eq!(c.active, "stock");
+    call(&mut c, json!({"cmd": "optimize-resume"})).unwrap();
+    tick_until(&mut c, "the step", |st| !st["optimize"]["current"].is_null());
+    // The step's own failure does not make the other one forgotten.
+    c.health_note(mce);
+    let st = tick_until(&mut c, "the end", |st| st["optimize"]["state"] == json!("failed") && st["stress"].is_null());
+    assert_eq!(st["active"], json!("stock"), "{}", st["message"]);
+}
+
 /// A paused search writes no step: what its profile is given meanwhile
 /// stays, all but the offsets.
 #[test]
