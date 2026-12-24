@@ -129,6 +129,16 @@ test("testView: a run stopped early keeps its progress and untested cores idle",
   assert.deepEqual(v.suggestion, { core: 2, errors: 3, from: -20, co: -15 }, "the suggestion survives the stop")
 })
 
+test("testView: the end of a per-core run is the end of its last core too", () => {
+  const run = [progress(30, "all cores")].concat(cores.map(c => progress(40 + 10 * c.core, "core " + c.core)))
+  const end = { event: "test-done", kind: "cpu-per-core", passed: true, errors: 0, interrupted: false, recorded: true, seconds: 90, detail: "" }
+  assert.deepEqual(T.testView(run.concat([end]), ctx).cores.map(c => c.state), ["ok", "ok", "ok", "ok", "ok", "ok"])
+  const cut = T.testView(run.concat([Object.assign({}, end, { passed: false, interrupted: true, recorded: false })]), ctx)
+  assert.deepEqual(cut.cores.map(c => c.state), ["ok", "ok", "ok", "ok", "ok", "idle"], "stopped in its phase")
+  const none = T.testView([progress(0, "reference", {}), Object.assign({}, end, { passed: false, errors: 1 })].map(e => Object.assign({}, e, { cores: [] })), ctx)
+  assert.deepEqual(none.cores.map(c => c.state), ["idle", "idle", "idle", "idle", "idle", "idle"], "failed before any core ran")
+})
+
 test("testView: a reference-phase failure (no line but the done one) is a clean failure", () => {
   const ev = [{ event: "test-done", kind: "gpu", passed: false, errors: 0, interrupted: false, recorded: false, seconds: 0.1, detail: "tester exited with code 2" }]
   const v = T.testView(ev, { kind: "gpu", seconds: 120, cores, tune: null })

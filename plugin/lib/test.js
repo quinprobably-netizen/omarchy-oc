@@ -249,9 +249,9 @@ function rateText(ev) {
 //
 // A core is "bad" once it made an error, "run" while its phase runs (every
 // core in the all-core phase), "ok" once its last phase ended clean, else
-// "idle". In a per-core run a core's own phase is over when it appeared in
-// an earlier line, or (page reloaded mid-test, one line only) when its
-// total seconds exceed the all-core phase.
+// "idle". In a per-core run a core's own phase is over when the whole run
+// is, when it appeared in an earlier line, or (page reloaded mid-test, one
+// line only) when its total seconds exceed the all-core phase.
 function testView(events, ctx) {
   var c = ctx || {}
   var list = events || []
@@ -292,7 +292,8 @@ function testView(events, ctx) {
       var r = byCore[String(id)] || null
       var errors = r ? num(r.errors) || 0 : 0
       var tested = r !== null && (num(r.blocks) || 0) > 0
-      var ownDone = perCore && (seenPhases["core " + id] === true || (r !== null && allSeconds !== null && (num(r.seconds) || 0) > allSeconds + 1))
+      var ownDone = perCore && ((done !== null && !done.interrupted && tested) || seenPhases["core " + id] === true
+        || (r !== null && allSeconds !== null && (num(r.seconds) || 0) > allSeconds + 1))
       var state
       if (errors > 0) state = "bad"
       else if (allPhase || runningCore === id) state = "run"
