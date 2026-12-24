@@ -1168,6 +1168,30 @@ Item {
       mon1.close()
     }
 
+    // The copy button says "Copied" for a moment. It kept room for that word
+    // in a smaller font and without the button's frame, so the command
+    // beside it moved with every copy.
+    function test_63_copying_a_command_moves_nothing() {
+      connectWithStatus("custom")
+      mon1.ipc.page("fans")
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "fans" })[0] }
+      tryVerify(function() { return asked() !== undefined }, 2000, "the page asks omarchy-fand")
+      Oc.Client.socket.deliver({ id: asked().id, ok: false, error: "omarchy-fand is not running" })
+      var card = findItem(mon1.currentPage, function(i) { return i.visible && i.copied !== undefined })
+      var button = shownTexts(card, mon1.strings.t("offline.copy"))[0]
+      var command = shownTexts(card, card.command)[0]
+      var widths = function() { return button.width + " + " + command.width }
+      waitForStill(button)
+      var before = widths()
+      Quickshell.detached = []
+      card.keyActivate()
+      compare(Quickshell.detached.length, 1, "copied by the stand-in")
+      compare(button.text, mon1.strings.t("offline.copied"))
+      waitForStill(button)
+      compare(widths(), before)
+      mon1.close()
+    }
+
     // The first item under `item` for which `test` holds.
     function findItem(item, test) {
       if (!item) return null

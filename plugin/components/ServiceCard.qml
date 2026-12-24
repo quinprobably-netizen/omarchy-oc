@@ -6,13 +6,12 @@ import qs.Commons as Commons
 // pending and stage bars) with the reason, the command that starts it on
 // its own line with a small Copy button, and a dim retry line.
 //
-//   omarchy-ocd is not running (no daemon at /run/omarchy-oc/control.sock).
-//   sudo systemctl enable --now omarchy-ocd                          [Copy]
-//   retrying every 2 s · 4 attempts
+//   omarchy-fand is not running.
+//   sudo systemctl enable --now omarchy-fand                         [Copy]
+//   retrying every 2 s
 //
-// Panel.qml shows one above every page while the control socket is down
-// (its Copy joins the top bars' keyboard ring as "copy"); the Fans page
-// uses one for omarchy-fand.
+// The Fans page's, for omarchy-fand. With omarchy-ocd away the whole panel
+// is NO CARRIER instead (Panel.qml).
 Rectangle {
   id: card
 
@@ -90,16 +89,16 @@ Rectangle {
       }
 
       // Wide enough for either word, so "Copied" never moves anything.
-      TextMetrics {
-        id: copyMetrics
-        font.family: card.fontFamily
-        font.pixelSize: Commons.Style.font.caption
+      TuneButton {
+        id: widest
+        visible: false
+        primary: false
         text: card.root.strings.t("offline.copied").length > card.root.strings.t("offline.copy").length
           ? card.root.strings.t("offline.copied") : card.root.strings.t("offline.copy")
       }
       TuneButton {
         id: copyButton
-        width: Math.max(implicitWidth, copyMetrics.advanceWidth)
+        width: Math.max(implicitWidth, widest.implicitWidth)
         anchors.verticalCenter: parent.verticalCenter
         primary: false
         hasCursor: card.copyCursor
