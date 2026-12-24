@@ -1922,6 +1922,41 @@ Item {
       mon1.close()
     }
 
+    // Opens the page `name`, and returns once the one before it is gone.
+    function leaveFor(name) {
+      var gone = false
+      mon1.currentPage.Component.destruction.connect(function() { gone = true })
+      mon1.ipc.page(name)
+      tryVerify(function() { return gone }, 2000, "the page is gone")
+      wait(0)
+    }
+
+    // Each step of a held arrow key is an edit of its own, which waits for
+    // the reply to the one before. The steps still waiting when the page
+    // closed were shown but never sent: the fans kept a value on the way.
+    function test_60_a_curve_moved_by_key_counts_when_the_page_goes() {
+      connectWithStatus("custom")
+      mon1.ipc.page("fans")
+      var asked = function(cmd) { return sentMessages().filter(function(m) { return m.cmd === cmd }) }
+      tryVerify(function() { return asked("fans").length > 0 }, 2000, "the page asks omarchy-fand")
+      Oc.Client.socket.deliver({ id: asked("fans")[0].id, ok: true, result: fandStatus() })
+      var page = mon1.currentPage
+      var ed = page.focusables.filter(function(f) { return f && f.draft !== undefined })[0]
+      ed.keyPoint = 1
+      ed.keyMode = "duty"
+      for (var i = 0; i < 3; i++) ed.keyStep(1)
+      var shown = ed.shown[1][1]
+      page.setBios(true)
+      compare(asked("edit").length, 1)
+      leaveFor("cpu")
+      for (i = 0; i < asked("edit").length; i++) editReply(asked("edit")[i], "custom")
+      var duties = asked("edit").map(function(m) { return m.changes["fans.curves"].cpu.cpu[1][1] })
+      compare(duties.length, 3)
+      compare(duties[2], shown)
+      compare(sentMessages().pop().req, { cmd: "mode", mode: "auto" }, "after the steps")
+      mon1.close()
+    }
+
     // An answer can come after its page is gone. A refusal then showed
     // nowhere, so the change looked made.
     function test_39_a_refusal_shows_when_its_page_is_gone() {

@@ -259,13 +259,20 @@ Page {
       return
     }
     busy = true
-    client.request("fans", { req: job.fand }, function(ok, r) {
-      if (!page) { if (!ok) client.requestDone(ok, r); return }
-      page.busy = false
-      page.fansError = Model.requestError(ok, r)
-      page.refresh()
-      page.pump()
+    client.inTurn(function() {
+      client.request("fans", { req: job.fand }, function(ok, r) {
+        if (!page) { if (!ok) client.requestDone(ok, r); return }
+        page.busy = false
+        page.fansError = Model.requestError(ok, r)
+        page.refresh()
+        page.pump()
+      })
     })
+  }
+  // The page can close while some still wait, as after a held arrow key:
+  // the client sends them in their turn.
+  Component.onDestruction: {
+    while (queue.length > 0) { busy = false; pump() }
   }
 
   // A curve tab: a live edit of the active profile (Fans.curveChoice), or
