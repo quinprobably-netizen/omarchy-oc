@@ -655,6 +655,8 @@ Page {
           ProfilePick {
             id: fallbackPick
             hasCursor: page.focused === fallbackPick
+            // The list unfolds below the row: the page follows.
+            onHeightChanged: if (hasCursor && picking) Qt.callLater(page.root.revealCursor)
             hovered: fallbackRow.hovered
             options: page.fallbackProfiles
             live: page.fallback
@@ -778,6 +780,7 @@ Page {
       x: bootRow.width - width
       y: bootRow.pickBelow ? bootRow.lineHeight : (bootRow.lineHeight - height) / 2
       hasCursor: page.focused === bootPick
+      onHeightChanged: if (hasCursor && picking) Qt.callLater(page.root.revealCursor)
       hovered: bootHover.hovered
       options: page.profiles
       stripOptions: page.profileNames

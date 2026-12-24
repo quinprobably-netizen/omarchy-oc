@@ -2042,6 +2042,35 @@ Item {
       mon1.close()
     }
 
+    // Enter on the boot or the fallback picker opened its list where it
+    // stood: with the bars up, a good part of it lay below the panel's edge.
+    function test_87_an_opened_picker_is_in_view_data() {
+      return [{ tag: "boot" }, { tag: "fallback" }]
+    }
+    function test_87_an_opened_picker_is_in_view(data) {
+      var copies = ["custom"]
+      for (var n = 2; n <= 40; n++) copies.push("custom-" + n)
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(Object.assign(forkStatus("custom", copies), {
+        base: "custom", boot_apply: true, alert: "GPU reset: fell back to stock", pending: keepWindow(9),
+        watchdog: { enabled: true, cpu_max_c: 95, gpu_max_c: 90, seconds: 5, on_errors: true, fallback: "custom" } }))
+      mon1.open()
+      mon1.openPage("safety")
+      Oc.Client.stageEdit("gpu.power_w", 170)
+      var page = mon1.currentPage, view = mon1.scroller
+      var picker = findItem(page, function(i) { return i.stripOptions !== undefined && (i.objectName === "bootPick") === (data.tag === "boot") })
+      var keys = findItem(mon1, function(i) { return i.moveRequested !== undefined })
+      tryVerify(function() { return shown("ocKeep") }, 2000)
+      while (page.focused !== picker) keys.moveRequested(0, 1)
+      waitForStill(picker)
+      keys.activateRequested()
+      verify(picker.picking)
+      waitForStill(picker)
+      var at = picker.mapToItem(view, 0, 0).y
+      verify(at >= 0 && at + picker.height <= view.height, "the list is in view")
+      mon1.close()
+    }
+
     // The re-test buttons of the fans that ignore PWM are one stop for the
     // keyboard. The page did not scroll to it, and "?" brought no help.
     function test_75_the_page_follows_the_cursor_to_a_re_test() {
