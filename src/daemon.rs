@@ -94,6 +94,7 @@ struct Pending {
     /// The rule's profile, when a rule had put `previous` on: a revert goes
     /// back under that rule, so that it still ends with its program.
     previous_auto: Option<String>,
+    /// On the boot-time clock.
     deadline: f64,
     /// The profile's limits that Revert cannot put back (`needs_reboot`
     /// names).
@@ -166,8 +167,10 @@ pub struct Core {
     /// The tester child when the daemon runs the test itself.
     test: Option<TestRun>,
     hot_secs: u32,
+    /// On the boot-time clock.
     last_auto: f64,
     last_gap: f64,
+    /// On the monotonic clock: time asleep is not time survived.
     risky_since: Option<f64>,
     boot_id: String,
     pub metrics_latest: Arc<Mutex<String>>,
@@ -330,9 +333,6 @@ impl Core {
         if let Some(p) = &mut self.pending {
             p.deadline -= secs;
         }
-        if let Some(since) = &mut self.risky_since {
-            *since -= secs;
-        }
     }
 
     fn stock_gpu_w(&self) -> Option<f64> {
@@ -421,7 +421,7 @@ impl Core {
     }
 
     fn pending_json(&self) -> Value {
-        let t = now();
+        let (_, t) = crate::util::clocks();
         self.pending
             .as_ref()
             .map(|p| {
@@ -705,7 +705,8 @@ impl Core {
         self.running = t.clone();
         self.health_base = self.health.counts();
         self.hot_secs = 0;
-        self.risky_since = risky.then(now);
+        let (mono, boot) = crate::util::clocks();
+        self.risky_since = risky.then_some(mono);
         if origin == Origin::User {
             // Deliberate: a profile applied by hand is the one the user
             // wants, so it also becomes the boot profile and what the rules
@@ -714,7 +715,7 @@ impl Core {
             self.auto_profile = None;
             self.auto_blocked = None;
         }
-        let deadline = now() + self.cfg.confirm_seconds as f64;
+        let deadline = boot + self.cfg.confirm_seconds as f64;
         self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, deadline, stays }));
         self.clear_dirty();
         self.save_cfg();
@@ -842,6 +843,7 @@ impl Core {
 
     pub fn tick(&mut self) {
         let t = now();
+        let (mono, boot) = crate::util::clocks();
         self.cpu.sample(t);
         if let Some(g) = &mut self.gpu {
             g.sample(t, true);
@@ -873,25 +875,19 @@ impl Core {
         self.poll_test();
         self.reap_cli_test();
 
-        if self.pending.as_ref().is_some_and(|p| p.window == Window::Keep && t >= p.deadline) {
+        if self.pending.as_ref().is_some_and(|p| p.window == Window::Keep && boot >= p.deadline) {
             let _ = self.revert("not confirmed in time");
         }
         self.watchdog();
         self.opt_tick();
-        if t - self.last_auto >= 2.0 {
-            self.last_auto = t;
+        if boot - self.last_auto >= 2.0 {
+            self.last_auto = boot;
             self.auto_switch();
         }
         // Resume from suspend: boot-time clock jumps ahead of monotonic.
-        let (mono, boot) = crate::util::clocks();
         let gap = boot - mono;
-        let slept = gap - self.last_gap;
-        if slept > 2.0 {
+        if gap - self.last_gap > 2.0 {
             self.last_gap = gap;
-            // Time asleep is not time survived.
-            if let Some(since) = &mut self.risky_since {
-                *since += slept;
-            }
             self.smu_applied = SmuTune::default();
             if let Some(tn) = self.cfg.profile(&self.active.clone()) {
                 let r = self.apply_tune(&tn);
@@ -901,12 +897,12 @@ impl Core {
         }
         self.last_gap = gap;
         // After the watchdog and the resume check, so neither is outrun.
-        if self.pending.as_ref().is_some_and(|p| p.window == Window::Confirm && t >= p.deadline) {
+        if self.pending.as_ref().is_some_and(|p| p.window == Window::Confirm && boot >= p.deadline) {
             let _ = self.confirm(true);
         }
         // A risky profile that ran 30 min without a crash clears its count.
         if let Some(since) = self.risky_since {
-            if t - since > 1800.0 {
+            if mono - since > 1800.0 {
                 self.risky_since = None;
                 if let Some(tn) = self.cfg.profile(&self.active) {
                     let s = self.cfg.stability_mut(&self.active.clone(), &tn);
@@ -924,7 +920,7 @@ impl Core {
     /// confirm window starts over, or ends unconfirmed when a limit was
     /// refused this time.
     fn restart_confirm_window(&mut self) {
-        let deadline = now() + self.cfg.confirm_seconds as f64;
+        let deadline = crate::util::clocks().1 + self.cfg.confirm_seconds as f64;
         let Some(p) = self.pending.as_mut().filter(|p| p.window == Window::Confirm) else { return };
         p.deadline = deadline;
         let stays = p.stays.clone();

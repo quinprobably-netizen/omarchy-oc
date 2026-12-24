@@ -256,7 +256,7 @@ impl Gpu {
             .map(|s| s.split_whitespace().filter(|w| *w != "none").map(String::from).collect())
             .unwrap_or_default();
         self.throttle.update(t, &reasons);
-        if scan_procs && t - self.last_fdinfo >= 1.9 {
+        if scan_procs && (t - self.last_fdinfo >= 1.9 || t < self.last_fdinfo) {
             self.last_fdinfo = t;
             self.scan_fdinfo(t);
         }
@@ -481,6 +481,26 @@ mod tests {
         std::os::unix::fs::symlink(&dev, xe.join("0000:03:00.0")).unwrap();
         let g = Gpu::detect(&crate::util::Sys::new(&root));
         assert_eq!(g[0].ident["pcie_link"]["max_width"], json!(16), "{}", g[0].ident);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn programs_are_looked_for_after_the_clock_went_back() {
+        let root = std::env::temp_dir().join(format!("oc-gpu-clock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (dev, xe) = (root.join("sys/devices/pci0000:00/0000:03:00.0"), root.join("sys/bus/pci/drivers/xe"));
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::create_dir_all(&xe).unwrap();
+        std::os::unix::fs::symlink(&dev, xe.join("0000:03:00.0")).unwrap();
+        let mut g = Gpu::detect(&crate::util::Sys::new(&root)).remove(0);
+        g.sample(5000.0, true);
+        let p = root.join("proc/700");
+        std::fs::create_dir_all(p.join("fd")).unwrap();
+        std::fs::create_dir_all(p.join("fdinfo")).unwrap();
+        std::os::unix::fs::symlink("/dev/dri/renderD128", p.join("fd/3")).unwrap();
+        std::fs::write(p.join("fdinfo/3"), "drm-pdev: 0000:03:00.0\ndrm-client-id: 7\ndrm-total-vram0: 512 MiB\n").unwrap();
+        g.sample(1400.0, true);
+        assert_eq!(g.vram_used_mib, Some(512.0));
         let _ = std::fs::remove_dir_all(&root);
     }
 

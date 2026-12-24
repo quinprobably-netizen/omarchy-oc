@@ -1,6 +1,7 @@
 //! Small filesystem helpers. Every hardware path goes through [`Sys`], which
 //! prefixes a root directory so the tests can run against a fake sysfs tree.
 
+use std::cell::Cell;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -65,12 +66,21 @@ pub fn read_num<T: std::str::FromStr>(p: &Path) -> Option<T> {
     read_trim(p)?.parse().ok()
 }
 
+thread_local!(static CLOCK_SET: Cell<f64> = const { Cell::new(0.0) });
+
+/// Tests: as if the clock had been set `secs` forward, or back when negative.
+#[doc(hidden)]
+pub fn set_clock(secs: f64) {
+    CLOCK_SET.set(CLOCK_SET.get() + secs);
+}
+
 pub fn now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) + CLOCK_SET.get()
 }
 
 /// Monotonic and boot-time clocks in seconds. Their difference grows by the
-/// time spent suspended, which is how the daemon notices a resume.
+/// time spent suspended, which is how the daemon notices a resume. Nobody
+/// can set them, so waits go by these and never by [`now`].
 pub fn clocks() -> (f64, f64) {
     fn get(id: libc::clockid_t) -> f64 {
         let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };

@@ -1330,6 +1330,47 @@ fn time_asleep_does_not_clear_the_crash_count() {
     assert!(!c.cfg.boot_apply);
 }
 
+// The clock can be set by hours, at boot (NTP after a dead battery or a
+// dual boot) or by hand: nothing the daemon waits for may go by it.
+
+#[test]
+fn a_clock_set_back_keeps_no_window_open() {
+    let f = Fake::new("clock-keep");
+    let mut c = f.core();
+    c.cfg.confirm_seconds = 0;
+    save(&mut c, "mine", json!({"gpu": {"power_w": 180.0}}));
+    apply(&mut c, "mine");
+    omarchy_oc::util::set_clock(-3600.0);
+    c.tick();
+    assert_eq!(c.status(1)["pending"], Value::Null);
+    assert_eq!(r(&f.root, GPU_PL), "150000000", "reverted");
+}
+
+#[test]
+fn a_clock_set_forward_confirms_nothing() {
+    let (_f, mut c, _fake) = core_8500g("clock-confirm");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    omarchy_oc::util::set_clock(3600.0);
+    c.tick();
+    assert_eq!(c.status(1)["pending"]["kind"], json!("confirm"));
+    assert_eq!(profile_status(&c, "p")["confirmed"], json!(false));
+}
+
+#[test]
+fn a_clock_set_forward_does_not_clear_the_crash_count() {
+    let f = Fake::new("clock-crashes");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    drop(c);
+    f.reboot();
+    let mut c = f.core();
+    assert_eq!((c.active.as_str(), &profile_status(&c, "mine")["crashes"]), ("mine", &json!(1)));
+    omarchy_oc::util::set_clock(8.0 * 3600.0);
+    c.tick();
+    assert_eq!(profile_status(&c, "mine")["crashes"], json!(1), "it ran for a moment, not for half an hour");
+}
+
 #[test]
 fn a_limit_the_smu_refused_gets_no_confirm_window() {
     // Surviving says nothing about a value that never went on.
@@ -1749,6 +1790,15 @@ fn on_a_rule(f: &Fake, c: &mut Core, profile: &str) {
 fn program_ends(f: &Fake, c: &mut Core) {
     std::fs::remove_dir_all(f.root.join("proc/700")).unwrap();
     next_rule_check(c);
+}
+
+#[test]
+fn a_clock_set_back_does_not_hold_up_the_rules() {
+    let (f, mut c) = with_max_kept("clock-rules", "mine");
+    on_a_rule(&f, &mut c, "max");
+    omarchy_oc::util::set_clock(-3600.0);
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "mine", "the overclock ends with its program");
 }
 
 fn next_rule_check(c: &mut Core) {
