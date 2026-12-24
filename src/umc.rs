@@ -24,10 +24,11 @@
 //! | 0x260–0x26C | tRFC, one per rank slot | [15:0] tRFC1, [31:16] tRFC2         |
 //!
 //! UCLK and FCLK are not in the UMC: every public tool takes them from the
-//! SMU power-metrics table, which this firmware does not let the daemon
-//! read, so they are reported as unknown rather than inferred. Every field
-//! is range-checked, the clock is cross-checked against the speed SMBIOS
-//! reports, and anything that fails a check is unknown, never a guess.
+//! SMU power-metrics table. The daemon knows only the limits' places in it
+//! (smu.rs), so they are reported as unknown rather than inferred. Every
+//! field is range-checked, the clock is cross-checked against the speed
+//! SMBIOS reports, and anything that fails a check is unknown, never a
+//! guess.
 
 use crate::smu::Smn;
 use crate::util::Sys;
@@ -218,7 +219,7 @@ impl Timings {
     }
 }
 
-const NO_PM_TABLE: &str = "needs the SMU power table, which this firmware does not let the daemon read";
+const IN_PM_TABLE: &str = "only in the SMU power table, at a place the daemon does not know";
 
 /// A field in range, else unknown with the reason.
 fn ranged(
@@ -303,7 +304,7 @@ pub fn decode(umcs: &[UmcRegs], smbios_mts: Option<u32>) -> Timings {
     }
     t.uclk_gt_fclk = first.bits(reg::DRAM_CFG, 31, 31).map(|b| b == 1);
     for f in ["uclk_mhz", "fclk_mhz", "uclk_ratio"] {
-        unk.insert(f.into(), NO_PM_TABLE.into());
+        unk.insert(f.into(), IN_PM_TABLE.into());
     }
     t.cmd_rate = first.bits(reg::DRAM_CFG, 17, 17).map(|b| if b == 1 { "2T" } else { "1T" }.to_string());
     t.gdm = first.bits(reg::DRAM_CFG, 18, 18).map(|b| b == 1);
@@ -389,7 +390,7 @@ pub fn lines(t: &Timings) -> Vec<String> {
     }
     let mut out = vec![clocks, tim];
     if t.uclk_mhz.is_none() || t.fclk_mhz.is_none() {
-        out.push(format!("UCLK, FCLK: {NO_PM_TABLE}"));
+        out.push(format!("UCLK, FCLK: {IN_PM_TABLE}"));
     }
     if t.consistent == Some(false) {
         out.push("channels differ; the first populated one is shown".into());
@@ -578,7 +579,9 @@ mod tests {
         let l = lines(&decode(&[expo6000(0)], Some(6000)));
         assert_eq!(l[0], "MCLK 3000 (6000 MT/s) · UCLK ? · FCLK ?");
         assert_eq!(l[1], "CL 30 · tRCD 38 · tRP 38 · tRAS 96 · tRC 134 · tRFC 884 (295 ns) · 1T");
-        assert!(l[2].contains("power table"));
+        // It said this firmware does not let the daemon read the table;
+        // through ryzen_smu it does.
+        assert_eq!(l[2], "UCLK, FCLK: only in the SMU power table, at a place the daemon does not know");
         assert_eq!(lines(&Timings::failed("x")), vec!["timings unavailable: x".to_string()]);
     }
 

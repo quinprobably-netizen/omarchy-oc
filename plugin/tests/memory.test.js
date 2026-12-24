@@ -299,6 +299,7 @@ test("timingRows: the clocks with unknown ones as a dash, the timings that decod
   assert.equal(line(r.primary), "CL 32 · tRCD 39 · tRP 39 · tRAS 102 · tRC 141")
   assert.equal(line(r.more), "tRFC 944 (295 ns) · 1T · GDM off")
   assert.equal(r.unknown, true)
+  assert.doesNotMatch(strings["memory.timings.unknown"], /doesn't let/, "the table is read where ryzen_smu is loaded")
   // Figures in the mono, words and units in the sans.
   assert.deepEqual(r.more.slice(0, 4), [["tRFC", "w"], ["944", "n"], ["(295", "n"], ["ns)", "w"]])
   // Everything known: UCLK carries its ratio.

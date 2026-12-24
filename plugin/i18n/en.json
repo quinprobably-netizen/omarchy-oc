@@ -307,7 +307,7 @@
   "memory.loading": "Reading hardware details…",
   "memory.dimms.hint": "from SMBIOS",
   "memory.timings": "Timings and memory clock are set in BIOS (EXPO/XMP); they aren't read here.",
-  "memory.timings.unknown": "UCLK and FCLK need the SMU power table, which this firmware doesn't let the daemon read",
+  "memory.timings.unknown": "UCLK and FCLK are only in the SMU power table, at a place the daemon doesn't know",
   "memory.timings.section": "Timings",
   "memory.timings.info": "Read from the memory controller at boot; set in BIOS (EXPO/XMP). The command rate is 1T or 2T; GDM is gear-down mode.",
   "memory.timings.gdm.on": "GDM on",
