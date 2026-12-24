@@ -241,7 +241,8 @@ Page {
       busy = true
       sent++
       if (changes["fans.curves"]) localCurves = changes["fans.curves"]
-      pendingFans = { profile: editProfile, changes: changes }
+      pendingFans = { profile: editProfile,
+        changes: Object.assign({}, pendingFans && pendingFans.profile === editProfile ? pendingFans.changes : null, changes) }
       pendingTimer.restart()
       client.inTurn(function() {
         client.request("edit", { profile: client.target, changes: changes }, function(ok, r) {

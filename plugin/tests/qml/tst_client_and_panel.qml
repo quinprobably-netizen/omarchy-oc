@@ -1243,6 +1243,33 @@ Item {
       mon1.close()
     }
 
+    // Two changes in the second before the next status: the page went by the
+    // last one alone, and called the profile's own curve "Edited".
+    function test_70_a_second_fan_change_keeps_the_first_in_view() {
+      connectWithStatus("custom")
+      var own = { cpu: { cpu: [[40, 30], [80, 100]] } }
+      var s = forkStatus("custom", ["custom"])
+      s.profiles[1].tune = { fans: { profile: "balanced", curves: own } }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("fans")
+      var polls = function() { return sentMessages().filter(function(m) { return m.cmd === "fans" && m.req.cmd === "status" }) }
+      var show = function(change) {
+        tryVerify(function() { return polls().length > 0 }, 3000, "the page asks omarchy-fand")
+        var id = polls()[0].id
+        Oc.Client.socket.clearWritten()
+        Oc.Client.socket.deliver({ id: id, ok: true, result: Object.assign(fandStatus(), change) })
+      }
+      show({ profile: "balanced" })
+      var page = mon1.currentPage
+      page.chooseCurve("own")
+      editReply(sentMessages().filter(function(m) { return m.cmd === "edit" })[0], "custom")
+      show({ profile: "custom", curves: own })
+      compare(page.curveState.kind, "own")
+      page.stepRate("ramp_up", 1)
+      compare(page.curveState.kind, "own", "its smoothing is changed")
+      mon1.close()
+    }
+
     // Fans that ignore PWM are re-tested at every start of omarchy-fand. The
     // step ran from one fan's column over the next one's, and off the card.
     function test_57_a_re_test_stays_in_its_fans_column() {
