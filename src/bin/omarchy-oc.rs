@@ -334,6 +334,26 @@ fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
+/// The flags take their value as the next word: `--seconds=600` would be
+/// passed over, and the test run its usual 120 s.
+fn joined_flag(args: &[String]) -> Option<String> {
+    args.iter().find(|a| a.starts_with("--") && a.contains('=')).map(|a| format!("write {}, not {a}", a.replacen('=', " ", 1)))
+}
+
+/// The number after `name`; one that cannot be read is no reason to go on
+/// with another.
+fn parse_number<T: std::str::FromStr>(args: &[String], name: &str) -> Result<Option<T>, String> {
+    if !args.iter().any(|a| a == name) {
+        return Ok(None);
+    }
+    let v = flag(args, name).unwrap_or_default();
+    v.parse().map(Some).map_err(|_| format!("{name}: \"{v}\" is not a number"))
+}
+
+fn number<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
+    parse_number(args, name).unwrap_or_else(|e| die(&e))
+}
+
 /// A finished run in a word. One stopped early without an error has not
 /// passed, whatever its tester says (gpustress keeps "passed").
 fn verdict(passed: bool, errors: u64, stopped: bool) -> &'static str {
@@ -367,9 +387,9 @@ fn begin_tracking(kind: &str, json_out: bool) -> Result<Value, String> {
 }
 
 fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
-    let seconds: f64 = flag(args, "--seconds").and_then(|s| s.parse().ok()).unwrap_or(120.0);
+    let seconds: f64 = number(args, "--seconds").unwrap_or(120.0);
     let per_core = args.iter().any(|a| a == "--per-core");
-    let core_seconds: f64 = flag(args, "--core-seconds").and_then(|s| s.parse().ok()).unwrap_or(30.0);
+    let core_seconds: f64 = number(args, "--core-seconds").unwrap_or(30.0);
     let sys = omarchy_oc::util::Sys::from_env();
     let cpu = omarchy_oc::cpu::Cpu::detect(&sys);
     let mut cores: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
@@ -449,8 +469,8 @@ fn stress_cpu(args: &[String], json_out: bool) -> (bool, u64) {
 /// buffer sized from free memory, never past what the desktop needs.
 fn stress_mem(args: &[String], json_out: bool) -> (bool, u64) {
     use omarchy_oc::memtest;
-    let seconds: f64 = flag(args, "--seconds").and_then(|s| s.parse().ok()).unwrap_or(120.0);
-    let requested: Option<u64> = flag(args, "--mib").and_then(|s| s.parse().ok());
+    let seconds: f64 = number(args, "--seconds").unwrap_or(120.0);
+    let requested: Option<u64> = number(args, "--mib");
     let tracked = begin_tracking("mem", json_out);
     // `mib`: the buffer tested, for the verdict's coverage ("5.1 of 15.2 GiB").
     let end = |passed: bool, errors: u64, secs: Option<f64>, detail: &str, completed: bool, load: Value, mib: Option<u64>| {
@@ -531,9 +551,9 @@ fn gpustress_bin() -> PathBuf {
 }
 
 fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
-    let seconds = flag(args, "--seconds").unwrap_or_else(|| "120".into());
+    let seconds: f64 = number(args, "--seconds").unwrap_or(120.0);
     let mut cmd = std::process::Command::new(gpustress_bin());
-    cmd.arg("--seconds").arg(&seconds).arg("--json").stdout(std::process::Stdio::piped());
+    cmd.arg("--seconds").arg(seconds.to_string()).arg("--json").stdout(std::process::Stdio::piped());
     if let Some(m) = flag(args, "--mode") {
         cmd.arg("--mode").arg(m);
     }
@@ -635,8 +655,8 @@ fn optimize(rest: &[String], json_out: bool) {
         "start" => {
             let mut req = json!({"cmd": "optimize-start"});
             for (fl, key) in [("--floor", "floor"), ("--step", "step"), ("--seconds", "seconds"), ("--confirm-seconds", "confirm_seconds"), ("--final-seconds", "final_seconds"), ("--margin", "margin")] {
-                if let Some(v) = flag(rest, fl) {
-                    req[key] = json!(v.parse::<i64>().unwrap_or_else(|_| die(&format!("{fl}: not a whole number"))));
+                if let Some(v) = number::<i64>(rest, fl) {
+                    req[key] = json!(v);
                 }
             }
             if let Some(list) = flag(rest, "--cores") {
@@ -689,11 +709,20 @@ fn optimize(rest: &[String], json_out: bool) {
     }
 }
 
+/// `set <profile> <key> <value>`: all three, as the daemon reads an empty
+/// value as "stock".
+fn set_request(rest: &[String]) -> Option<Value> {
+    Some(json!({"cmd": "set", "profile": rest.first()?, "key": rest.get(1)?, "value": rest.get(2)?}))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().cloned().unwrap_or_default();
     let rest = &args[args.len().min(1)..];
     let json_out = args.iter().any(|a| a == "--json");
+    if let Some(e) = joined_flag(&args) {
+        die(&e);
+    }
     match cmd.as_str() {
         "" => println!("{}", summary(&read_status())),
         "-h" | "--help" | "help" => println!("{HELP}"),
@@ -759,9 +788,7 @@ fn main() {
             println!("{}", serde_json::to_string_pretty(&r["tune"]).unwrap_or_default());
         }
         "set" => {
-            let (Some(p), Some(k)) = (rest.first(), rest.get(1)) else { die("set <profile> <key> <value>") };
-            let v = rest.get(2).cloned().unwrap_or_default();
-            let r = call(json!({"cmd": "set", "profile": p, "key": k, "value": v}));
+            let r = call(set_request(rest).unwrap_or_else(|| die("set <profile> <key> <value|stock>")));
             if r["kind"] == "confirm" {
                 println!("Set and re-applied; it stays until reboot and confirms by itself if the machine stays up.");
             } else if r["pending"] == json!(true) {
@@ -846,7 +873,7 @@ fn main() {
                 req["enabled"] = json!(false);
             }
             for (fl, key) in [("--cpu-max", "cpu_max_c"), ("--gpu-max", "gpu_max_c"), ("--vram-max", "vram_max_c"), ("--seconds", "seconds")] {
-                if let Some(v) = flag(rest, fl).and_then(|v| v.parse::<f64>().ok()) {
+                if let Some(v) = number::<f64>(rest, fl) {
                     req[key] = if key == "seconds" { json!(v as u64) } else { json!(v) };
                 }
             }
@@ -879,7 +906,7 @@ fn main() {
         }
         "csv" => {
             let mut req = json!({"cmd": "csv"});
-            if let Some(s) = flag(rest, "--seconds").and_then(|s| s.parse::<f64>().ok()) {
+            if let Some(s) = number::<f64>(rest, "--seconds") {
                 req["seconds"] = json!(s);
             }
             let csv = call(req).as_str().unwrap_or("").to_string();
@@ -924,6 +951,10 @@ fn main() {
 mod tests {
     use super::*;
 
+    fn words(line: &str) -> Vec<String> {
+        line.split_whitespace().map(String::from).collect()
+    }
+
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("omarchy-oc-cli-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
@@ -942,6 +973,16 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    #[test]
+    fn a_number_that_is_none_is_refused() {
+        assert_eq!(parse_number(&words("cpu --seconds 600"), "--seconds"), Ok(Some(600.0)));
+        assert_eq!(parse_number::<f64>(&words("cpu --per-core"), "--seconds"), Ok(None));
+        assert!(parse_number::<f64>(&words("cpu --seconds 10m"), "--seconds").is_err());
+        assert!(parse_number::<f64>(&words("cpu --seconds"), "--seconds").is_err());
+        assert_eq!(joined_flag(&words("cpu --seconds=600")).as_deref(), Some("write --seconds 600, not --seconds=600"));
+        assert_eq!(joined_flag(&words("cpu --seconds 600 --json")), None);
+    }
+
     // gpustress calls a stopped run without errors passed: Ctrl-C in the
     // first seconds printed PASSED and the command succeeded.
     #[test]
@@ -951,5 +992,11 @@ mod tests {
         assert_eq!(verdict(false, 0, true), "STOPPED");
         assert_eq!(verdict(false, 3, true), "FAILED");
         assert_eq!(verdict(false, 0, false), "FAILED");
+    }
+
+    #[test]
+    fn a_forgotten_value_clears_nothing() {
+        assert_eq!(set_request(&words("mine gpu.power_w 190")).unwrap()["value"], "190");
+        assert_eq!(set_request(&words("mine gpu.power_w")), None);
     }
 }
