@@ -1589,8 +1589,10 @@ Item {
     function test_51_a_long_name_makes_room() {
       var name = "my-silent-gaming-night-profile-2"
       connectWithStatus(name)
-      Oc.Client.socket.deliver(Object.assign(forkStatus(name, [name]),
-        { cpu: { model: "AMD Ryzen 5 8500G" }, rules: [{ matcher: "process:a", profile: name }] }))
+      Oc.Client.socket.deliver(Object.assign(forkStatus(name, []), {
+        cpu: { model: "AMD Ryzen 5 8500G" }, rules: [{ matcher: "process:a", profile: name }], base: name, boot_apply: true,
+        profiles: [{ name: name, risky: true, tune: { smu: { co_all: -10 } } }]
+      }))
       mon1.open()
       mon1.openPage("safety", { section: "automation" })
       var edge = function(item, x) { return item.mapToItem(mon1.currentPage, x, 0).x }
@@ -1598,6 +1600,8 @@ Item {
       waitForStill(row)
       var arrow = shownTexts(row, "󰅀")[0], cross = shownTexts(row, "✕")[0]
       verify(edge(arrow, arrow.width) < edge(cross, 0), "the ✕ stands free")
+      var hint = shownTexts(mon1.currentPage, mon1.strings.t("safety.boot.notkept"))[0]
+      verify(edge(hint, hint.contentWidth) < edge(findNamed(mon1.currentPage, "bootPick"), 0), "the boot row's words stand free")
 
       mon1.openPage("cpu")
       var last = shownTexts(mon1.currentPage, "edits save to it")[0]

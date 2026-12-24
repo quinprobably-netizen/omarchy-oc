@@ -761,7 +761,7 @@ Page {
       id: bootPick
       objectName: "bootPick"
       // The closed pill's width, which the words leave room for.
-      readonly property real pillWidth: Commons.Style.space(110)
+      readonly property real pillWidth: Math.max(Commons.Style.space(110), closedWidth)
       x: bootRow.width - width
       y: bootRow.pickBelow ? bootRow.lineHeight : (bootRow.lineHeight - height) / 2
       hasCursor: page.focused === bootPick

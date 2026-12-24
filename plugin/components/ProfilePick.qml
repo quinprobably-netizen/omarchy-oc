@@ -54,7 +54,8 @@ Item {
   readonly property bool keyEnabled: options.length > 0
   readonly property color dim: Qt.darker(foreground, 1.4)
 
-  implicitWidth: picking ? strip.implicitWidth : pill.implicitWidth
+  readonly property alias closedWidth: pill.implicitWidth
+  implicitWidth: picking ? strip.implicitWidth : closedWidth
   implicitHeight: picking ? strip.implicitHeight : pill.implicitHeight
   width: implicitWidth
   height: implicitHeight
