@@ -41,6 +41,8 @@ pub struct TestRun {
     eof: bool,
     /// The `done:true` line, once seen.
     done: Option<Value>,
+    /// The errors its last progress line counted.
+    errors: u64,
     /// When the child was first seen to have exited.
     exited: Option<Instant>,
     stopped: bool,
@@ -131,7 +133,7 @@ impl TestRun {
                 }
             }
         });
-        Ok(TestRun { kind: kind.to_string(), child, lines, eof: false, done: None, exited: None, stopped: false })
+        Ok(TestRun { kind: kind.to_string(), child, lines, eof: false, done: None, errors: 0, exited: None, stopped: false })
     }
 
     /// Every progress line received since the last call, each tagged with
@@ -150,6 +152,7 @@ impl TestRun {
                     if v["done"] == json!(true) {
                         self.done = Some(v);
                     } else {
+                        self.errors = v["errors"].as_u64().unwrap_or(self.errors);
                         out.push(v);
                     }
                 }
@@ -178,7 +181,7 @@ impl TestRun {
     /// Once the child has exited and its output is fully read: the final
     /// `done:true` line with `"exit"` added (the exit code, or 128 + signal).
     /// A child that exits without a done line yields a failed verdict with
-    /// the message `tester exited with code N`.
+    /// the errors it had counted and the message `tester exited with code N`.
     pub fn finished(&mut self) -> Option<Value> {
         let status = self.child.try_wait().ok().flatten()?;
         let exited = *self.exited.get_or_insert_with(Instant::now);
@@ -191,7 +194,7 @@ impl TestRun {
         });
         let mut v = self.done.take().unwrap_or_else(|| {
             json!({
-                "kind": self.kind, "done": true, "passed": false, "errors": 0,
+                "kind": self.kind, "done": true, "passed": false, "errors": self.errors,
                 "interrupted": self.stopped, "message": format!("tester exited with code {code}"),
             })
         });

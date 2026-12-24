@@ -438,6 +438,32 @@ fn test_stop_interrupts() {
     assert_eq!(d.core.lock().unwrap().status(1)["stress"], Value::Null);
 }
 
+// gpustress leaves without its last line on a second signal, as after a
+// double click on Stop: the errors it had already shown must still count.
+#[test]
+fn errors_shown_before_a_tester_leaves_count() {
+    let d = Daemon::start("test-leaves");
+    d.fake.tester(
+        "omarchy-oc-gpustress",
+        "trap 'kill $SLP 2>/dev/null; exit 130' INT
+echo '{\"t\":4,\"mode\":\"mixed\",\"iterations\":50,\"errors\":3}'
+sleep 30 >/dev/null 2>&1 & SLP=$!
+wait $SLP
+",
+    );
+    let mut c = d.connect();
+    subscribe(&mut c);
+    c.send(json!({"id": 2, "cmd": "test-start", "kind": "gpu", "seconds": 60}));
+    c.recv_ok();
+    d.events_until(&mut c, "test-progress", Duration::from_secs(10));
+    c.send(json!({"id": 3, "cmd": "test-stop"}));
+    c.recv_ok();
+    let done = d.events_until(&mut c, "test-done", Duration::from_secs(10)).pop().unwrap();
+    assert_eq!((&done["errors"], &done["recorded"]), (&json!(3), &json!(true)), "{done}");
+    let p = d.profile("stock");
+    assert_eq!((&p["gpu_test"]["passed"], &p["gpu_test"]["errors"]), (&json!(false), &json!(3)), "{p}");
+}
+
 #[test]
 fn test_gpu_and_per_core_commands() {
     let d = Daemon::start("test-cmds");
