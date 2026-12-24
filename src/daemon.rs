@@ -236,7 +236,7 @@ impl Core {
             None => (None, Some(format!("no SMU support for {} (family {:#x} model {:#x})", cpu.ident.model, cpu.ident.family, cpu.ident.model_id))),
             // `detect`: no SMU commands at all (opening sends a test message).
             Some(_) if !manage => (None, Some("not opened in a read-only snapshot".into())),
-            Some(f) => match Smu::open(&sys, f) {
+            Some(_) => match Smu::open(&sys) {
                 Ok(s) => (Some(Box::new(s) as Box<dyn SmuIo>), None),
                 Err(e) => (None, Some(e)),
             },
@@ -2072,8 +2072,8 @@ pub fn restore(sys: Sys, paths: Paths) -> Vec<String> {
     let applied: SmuTune = read_json(&paths.run("smu-applied.json")).unwrap_or_default();
     if !applied.is_empty() {
         let cpu = Cpu::detect(&sys);
-        if let Some(f) = crate::smu::supported(&cpu.ident.vendor, cpu.ident.family, cpu.ident.model_id) {
-            match Smu::open(&sys, f) {
+        if crate::smu::supported(&cpu.ident.vendor, cpu.ident.family, cpu.ident.model_id).is_some() {
+            match Smu::open(&sys) {
                 Ok(s) => out.extend(restore_smu(&s, &paths)),
                 Err(e) => out.push(format!("error: SMU: {e}")),
             }

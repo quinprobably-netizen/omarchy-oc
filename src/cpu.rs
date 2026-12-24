@@ -279,10 +279,6 @@ impl Cpu {
         }
     }
 
-    pub fn ncpu(&self) -> u32 {
-        self.threads.len() as u32
-    }
-
     /// The threads that are online now. One that was offline when the
     /// daemon started told no core number, so its `core` is made up.
     pub fn online(&self) -> Vec<&Thread> {

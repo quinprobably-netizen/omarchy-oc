@@ -127,7 +127,6 @@ impl Smn {
 
 pub struct Smu {
     smn: Smn,
-    pub family: String,
 }
 
 /// Values read back from the SMU's power-metrics table. `None` where the
@@ -411,9 +410,9 @@ impl SmuIo for Smu {
 
 impl Smu {
     /// Open the mailbox and check it answers the test message.
-    pub fn open(sys: &Sys, family: &str) -> Result<Smu, String> {
+    pub fn open(sys: &Sys) -> Result<Smu, String> {
         let smn = Smn::open(sys).map_err(|e| format!("host bridge config space: {e}"))?;
-        let smu = Smu { smn, family: family.to_string() };
+        let smu = Smu { smn };
         let echo = || -> std::io::Result<u32> {
             let _g = smu.smn.lock()?;
             smu.smn.write_raw(MP1.arg, 0x47)?;
@@ -695,7 +694,7 @@ mod tests {
         // STRICT_DEVMEM blocks /dev/mem; the module reads it in the kernel.
         let t = table_with(&[(0x8, 1000.0), (0xC, 40.5), (0x40, 95.0), (0x44, 51.0)]);
         let (root, sys) = fake_root("drv", Some((0x4C0009, &t)));
-        let smu = Smu { smn: Smn::open(&sys).unwrap(), family: "Phoenix".into() };
+        let smu = Smu { smn: Smn::open(&sys).unwrap() };
         let p = smu.read_table(&sys).expect("reads through the module");
         assert_eq!(p.table_version, 0x4C0009);
         assert_eq!(p.fast_limit, Some(1000.0));
@@ -708,7 +707,7 @@ mod tests {
     #[test]
     fn a_short_module_table_is_an_error_not_zero_limits() {
         let (root, sys) = fake_root("short", Some((0x4C0009, &[0u8; 16])));
-        let smu = Smu { smn: Smn::open(&sys).unwrap(), family: "Phoenix".into() };
+        let smu = Smu { smn: Smn::open(&sys).unwrap() };
         let e = smu.read_table(&sys).unwrap_err();
         assert!(e.starts_with("ryzen_smu pm_table"), "{e}");
         assert!(!table_error_is_permanent(&e));
@@ -722,7 +721,7 @@ mod tests {
         use std::os::fd::AsRawFd;
         let t = table_with(&[(0x40, 95.0)]);
         let (root, sys) = fake_root("lock", Some((0x4C0009, &t)));
-        let smu = Smu { smn: Smn::open(&sys).unwrap(), family: "Phoenix".into() };
+        let smu = Smu { smn: Smn::open(&sys).unwrap() };
         let other = crate::util::open_lock(&sys.p(SMN_LOCK)).unwrap();
         assert_eq!(unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_EX) }, 0);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -743,7 +742,7 @@ mod tests {
         // No ryzen_smu: the old path runs (here the fake mailbox never
         // answers, so it stops at the first PSMU command).
         let (root, sys) = fake_root("nodrv", None);
-        let smu = Smu { smn: Smn::open(&sys).unwrap(), family: "Phoenix".into() };
+        let smu = Smu { smn: Smn::open(&sys).unwrap() };
         let e = smu.read_table(&sys).unwrap_err();
         assert!(e.starts_with("table version"), "{e}");
         let _ = std::fs::remove_dir_all(&root);
