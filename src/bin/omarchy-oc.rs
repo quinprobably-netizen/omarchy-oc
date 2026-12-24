@@ -98,8 +98,12 @@ fn call(req: Value) -> Value {
     try_call(req).unwrap_or_else(|e| die(&e))
 }
 
+/// The daemon's status now. The file it writes once a second serves those
+/// who may not use its socket.
 fn read_status() -> Value {
-    live_file(&run_dir().join("status.json")).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| call(json!({"cmd": "status"})))
+    try_call(json!({"cmd": "status"})).unwrap_or_else(|e| {
+        live_file(&run_dir().join("status.json")).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| die(&e))
+    })
 }
 
 /// What the daemon says of an apply: what did not go on, and its notes.
@@ -1027,17 +1031,20 @@ mod tests {
     }
 
     /// `args` as a command in a process of its own (this binary once more,
-    /// at the test `name`), with `answer` for the daemon: what it prints.
-    /// The test itself starts with `if is_command() { return }`.
+    /// at the test `name`), with `answer` for the daemon (null: refused):
+    /// what it prints. The test itself starts with `if is_command() {
+    /// return }`.
     fn says(name: &str, args: &[&str], answer: fn(&str) -> Value) -> String {
         let d = dir(&format!("says-{}", args[0]));
+        std::fs::write(d.join("status.json"), r#"{"active": "a second ago"}"#).unwrap();
         let socket = std::os::unix::net::UnixListener::bind(d.join("control.sock")).unwrap();
         std::thread::spawn(move || {
             for mut s in socket.incoming().map_while(Result::ok) {
                 let mut req = String::new();
                 let _ = BufReader::new(&s).read_line(&mut req);
                 let req: Value = serde_json::from_str(&req).unwrap();
-                let _ = writeln!(s, "{}", json!({"ok": true, "result": answer(req["cmd"].as_str().unwrap())}));
+                let r = answer(req["cmd"].as_str().unwrap());
+                let _ = writeln!(s, "{}", json!({"ok": !r.is_null(), "result": r}));
             }
         });
         let out = std::process::Command::new(std::env::current_exe().unwrap())
@@ -1077,6 +1084,18 @@ mod tests {
             assert_eq!(out.contains("omarchy-oc confirm"), args != ["revert"], "{args:?}: {out}");
         }
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    // `rule del 0; rules` listed the rules from before, `apply eco; status`
+    // the profile.
+    #[test]
+    fn a_status_is_not_a_second_old() {
+        if is_command() {
+            return;
+        }
+        let status = |answer| says("a_status_is_not_a_second_old", &["status"], answer);
+        let (now, refused) = (status(|_| json!({"active": "eco"})), status(|_| Value::Null));
+        assert!(now.contains("profile eco") && refused.contains("profile a second ago"), "{now}{refused}");
     }
 
     // The file outlives the daemon: `status` and `watch` showed the last
