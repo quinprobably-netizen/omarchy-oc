@@ -296,7 +296,11 @@ pub fn run(sys: Sys, paths: Paths) -> io::Result<()> {
             next = now_i;
         }
     }
-    lock(&core).shutdown();
+    let mut c = lock(&core);
+    c.shutdown();
     let _ = std::fs::remove_file(&sock);
+    // Locked until the process ends: a request that waited for the lock
+    // would put its settings on after this.
+    std::mem::forget(c);
     Ok(())
 }

@@ -114,6 +114,36 @@ fn subscribe_pushes_status() {
     }
 }
 
+// A request that comes in while the daemon goes back to stock waits for it,
+// and must not be carried out after it.
+#[test]
+fn nothing_is_applied_once_the_daemon_went_back_to_stock() {
+    let f = Fake::new("stop-race");
+    let (sys, paths) = (omarchy_oc::util::Sys::new(&f.root), f.paths());
+    let run = std::thread::spawn(move || server::run(sys, paths));
+    let sock = f.dir.join("run/control.sock");
+    let stream = loop {
+        match UnixStream::connect(&sock) {
+            Ok(s) => break s,
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    let limit = || common::r(&f.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/hwmon/hwmon2/power2_max");
+    // One apply after the other, for as long as they are answered.
+    std::thread::spawn(move || {
+        let (mut r, mut w, mut line) = (BufReader::new(stream.try_clone().unwrap()), stream, String::new());
+        while w.write_all(b"{\"id\":1,\"cmd\":\"apply\",\"profile\":\"max\"}\n").is_ok() && r.read_line(&mut line).is_ok_and(|n| n > 0) {}
+    });
+    while limit() != "190000000" {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    omarchy_oc::daemon::SIGNAL_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+    run.join().unwrap().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(limit(), "150000000");
+    assert!(!f.dir.join("state/running").exists());
+}
+
 #[test]
 fn pending_events_are_pushed() {
     let d = Daemon::start("events");
