@@ -163,8 +163,9 @@ pub struct Core {
     running: Tune,
     auto_profile: Option<String>,
     auto_blocked: Option<String>,
-    /// What the watchdog stepped in on, unless it was on for a rule alone:
-    /// no rule brings it back before the next apply by hand.
+    /// What the watchdog stepped in on, unless it was on for a rule alone,
+    /// or what the daemon died under: no rule brings it back before the next
+    /// apply by hand.
     tripped: Option<String>,
     pending: Option<Pending>,
     pub message: String,
@@ -539,6 +540,7 @@ impl Core {
                 self.set_alert(format!(
                     "omarchy-ocd stopped unexpectedly while \"{profile}\" was unconfirmed or under test. Started at stock settings."
                 ));
+                self.tripped = Some(profile);
             } else {
                 crashed = true;
                 if let Some(t) = self.cfg.profile(&profile) {
@@ -1171,7 +1173,7 @@ impl Core {
         if self.tripped.as_ref() == Some(&base) {
             let fb = self.fallback_profile();
             let _ = self.apply_profile(&fb, Origin::Rule);
-            return format!("\"{fb}\" (the watchdog stepped in on \"{base}\")");
+            return format!("\"{fb}\" (\"{base}\" stays off until it is applied by hand)");
         }
         match self.apply_profile(&base, Origin::Rule) {
             Ok(_) => format!("\"{base}\""),

@@ -320,9 +320,15 @@ fn same_boot_crash_under_test_starts_at_stock() {
         call(&mut c, json!({"cmd": "confirm"})).unwrap();
         call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap();
     }
-    let c = f.core();
+    let mut c = f.core();
     assert_eq!(c.active, "stock", "a crash under test starts at stock");
     assert!(c.status(1)["alert"].as_str().unwrap_or("").contains("\"max\""));
+    // And stays there, with a rule for it.
+    program(&f, "blender");
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "auto", "enabled": true})).unwrap();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
 }
 
 #[test]
