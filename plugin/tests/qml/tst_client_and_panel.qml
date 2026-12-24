@@ -2764,10 +2764,24 @@ Item {
       Oc.Client.keep()
       answer()
       Oc.Client.keep()
+      answer()
+      compare(Oc.Client.error, "", "kept, then one more press")
+      compare(sentMessages().length, 1)
+
+      // A Revert is never passed over, not even while Keep has no answer:
+      // it goes out, or says that it came too late.
       Oc.Client.revert()
       answer()
-      compare(Oc.Client.error, "", "kept, then two more presses")
-      compare(sentMessages().length, 1)
+      compare(Oc.Client.error, "nothing to confirm")
+      openWindow()
+      Oc.Client.socket.clearWritten()
+      answered = 0
+      Oc.Client.keep()
+      Oc.Client.revert()
+      compare(sentMessages().map(function(m) { return m.cmd }).join(" "), "confirm revert")
+      answer()
+      Oc.Client.socket.clearWritten()
+      answered = 0
 
       // The next window takes a press again, also after a refused one.
       openWindow()
@@ -2777,7 +2791,7 @@ Item {
       Oc.Client.keep()
       answer()
       compare(Oc.Client.error, "")
-      compare(sentMessages().map(function(m) { return m.cmd }).join(" "), "confirm revert confirm")
+      compare(sentMessages().map(function(m) { return m.cmd }).join(" "), "revert confirm")
 
       // The daemon's next status can come before its answer.
       openWindow()
@@ -2788,7 +2802,7 @@ Item {
       Oc.Client.keep()
       answer()
       compare(Oc.Client.error, "")
-      compare(sentMessages().length, 4)
+      compare(sentMessages().length, 3)
 
       // One that waits behind an edit goes with the connection; the next
       // counts again.

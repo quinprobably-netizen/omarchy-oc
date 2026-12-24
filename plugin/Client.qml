@@ -167,7 +167,7 @@ QtObject {
     switched = null
     opening = ""
     turns = []
-    answering = false
+    pressed = null
     router.onDisconnected()
   }
 
@@ -328,17 +328,18 @@ QtObject {
   function discardStaged() { staged = Model.emptyStaged() }
 
   // The daemon ends the window with its answer; the status shows it open
-  // for up to a second more. A second press in that time (a double click, a
-  // held Enter) would only bring back "nothing to confirm".
-  property var answeredWindow: null
-  property bool answering: false
+  // for up to a second more. A second press of the same button in that time
+  // (a double click) would only bring back "nothing to confirm". Any other
+  // press counts: a Revert after a Keep, or one for the next window.
+  property var pressed: null
   function endWindow(cmd) {
-    var open = status ? status.pending : null
-    if (answering || open && open === answeredWindow) return
-    answering = true
+    var open = status ? status.pending : null, key = Model.pendingKey(status), last = pressed
+    if (last && last.cmd === cmd && (last.waits ? key === last.key : open && open === last.ended)) return
+    var press = { cmd: cmd, key: key, waits: true, ended: null }
+    pressed = press
     var done = function(ok, r) {
-      client.answering = false
-      client.answeredWindow = ok && client.status ? client.status.pending : null
+      press.waits = false
+      press.ended = ok && client.status ? client.status.pending : null
       client.requestDone(ok, r)
     }
     if (cmd === "revert") switchTo(cmd, null, String(open && open.previous || target), done)
