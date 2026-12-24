@@ -30,9 +30,13 @@ Item {
   height: 0
 
   function sync() {
-    if (wanted && !popup && parent) popup = shape.createObject(parent)
+    if (wanted && !popup && parent) { popup = shape.createObject(parent); Qt.callLater(show) }
     else if (!wanted && popup) { popup.destroy(); popup = null }
   }
+  // The wait for `delay` begins as the popup turns visible. Not in the
+  // component, where it would begin before `delay` is set, and one pass of
+  // the event loop later: `delay` can depend on what `shown` depends on.
+  function show() { if (popup) popup.visible = true }
   onWantedChanged: sync()
   Component.onCompleted: sync()
   Component.onDestruction: if (popup) popup.destroy()
@@ -40,7 +44,6 @@ Item {
   Component {
     id: shape
     Ui.PanelToolTip {
-      visible: true
       delay: tip.delay
       text: tip.text
       // Capped here, not in `width`: the tooltip centres itself by it.

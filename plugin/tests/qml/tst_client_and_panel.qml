@@ -2955,6 +2955,20 @@ Item {
       mouseMove(line, 20, -50)
       mon1.close()
     }
+    function test_89_a_tooltip_comes_after_its_own_delay() {
+      connectWithStatus("custom")
+      mon1.open()
+      mon1.openPage("safety")
+      var page = mon1.currentPage
+      var section = findItem(page, function(i) { return i.isSection === true })
+      section.setExpanded(false)
+      page.cursor = page.focusables.indexOf(section.header)
+      mon1.toggleHelp()
+      var tip = findItem(section, function(i) { return i.wanted === true })
+      compare(tip.delay, 0)
+      tryVerify(function() { return !!tip.popup && tip.popup.visible }, 100, "help asked for by key is there at once")
+      mon1.close()
+    }
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
