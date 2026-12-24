@@ -1043,7 +1043,8 @@ mod tests {
     /// what it prints and its exit code. The test itself starts with
     /// `if is_command() { return }`.
     fn says(name: &str, args: &[&str], answer: fn(&str) -> Value) -> String {
-        let d = dir(&format!("says-{}", args[0]));
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let d = dir(&format!("says-{}", CALLS.fetch_add(1, Ordering::Relaxed)));
         std::fs::write(d.join("status.json"), r#"{"active": "a second ago"}"#).unwrap();
         let socket = std::os::unix::net::UnixListener::bind(d.join("control.sock")).unwrap();
         std::thread::spawn(move || {
