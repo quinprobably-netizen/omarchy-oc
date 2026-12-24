@@ -614,6 +614,14 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
     if args.iter().any(|a| a == "--inject-fault") {
         cmd.arg("--inject-fault");
     }
+    // gpustress does not mind losing its reader, so it is told when this
+    // process is gone.
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT);
+            Ok(())
+        });
+    }
     let tracked = begin_tracking("gpu", json_out);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -1192,6 +1200,36 @@ mod tests {
         };
         assert!(stopped("0.3").success());
         assert_eq!(stopped("30").signal(), Some(libc::SIGINT));
+    }
+
+    // gpustress goes on when nobody reads it any more: a command that was
+    // killed left the card under load for the rest of --seconds.
+    #[test]
+    fn a_gpu_test_ends_with_its_command() {
+        use std::os::unix::fs::PermissionsExt;
+        if is_command() {
+            return;
+        }
+        assert_eq!(gpustress_bin(), Path::new("omarchy-oc-gpustress"), "never the real one");
+        let d = dir("orphan");
+        let tester = d.join("omarchy-oc-gpustress");
+        std::fs::write(&tester, "#!/bin/sh\necho $$ >\"${0%/*}/pid\"\nexec sleep 20\n").unwrap();
+        std::fs::set_permissions(&tester, PermissionsExt::from_mode(0o755)).unwrap();
+        let mut c = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::a_gpu_test_ends_with_its_command"])
+            .envs([("OC_TEST_COMMAND", "stress\ngpu".into()), ("OMARCHY_OC_RUN", d.display().to_string()), ("PATH", format!("{}:/usr/bin:/bin", d.display()))])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let soon = |done: &dyn Fn() -> bool| (0..50).any(|_| done() || { std::thread::sleep(Duration::from_millis(100)); false });
+        let pid = || std::fs::read_to_string(d.join("pid")).unwrap_or_default().trim().to_string();
+        assert!(soon(&|| !pid().is_empty()), "the tester did not start");
+        c.kill().unwrap();
+        c.wait().unwrap();
+        let cmdline = format!("/proc/{}/cmdline", pid());
+        assert!(soon(&|| std::fs::read(&cmdline).unwrap_or_default().is_empty()), "the tester runs on");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
