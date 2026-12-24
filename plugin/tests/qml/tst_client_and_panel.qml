@@ -2170,6 +2170,27 @@ Item {
       mon1.close()
     }
 
+    // The first step showed only with the next status, and the ones made until
+    // then all counted from the old value: a held button moved 1 °C a second.
+    function test_73_every_quick_step_on_a_watchdog_limit_counts() {
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(Object.assign(forkStatus("custom", ["custom"]),
+        { watchdog: { enabled: true, cpu_max_c: 80, gpu_max_c: 90, seconds: 5, on_errors: true, fallback: "stock" } }))
+      mon1.ipc.page("safety")
+      var stepper = findItem(mon1.currentPage, function(i) { return i.visible && i.stepBy !== undefined })
+      var up = findItem(stepper, function(i) { return i.delta === 1 })
+      waitForStill(up)
+      Oc.Client.socket.clearWritten()
+      for (var i = 1; i <= 3; i++) {
+        mouseClick(up)
+        compare(stepper.valueText, 80 + i + " °C")
+      }
+      var asked = function() { return sentMessages().filter(function(m) { return m.cmd === "watchdog" }) }
+      tryVerify(function() { return asked().length > 0 }, 2000, "the steps go out")
+      compare(asked().pop().cpu_max_c, 83)
+      mon1.close()
+    }
+
     // Opens the page `name`, and returns once the one before it is gone.
     function leaveFor(name) {
       var gone = false

@@ -265,7 +265,8 @@ Page {
   }
 
   function stepWatchdog(key, v) {
-    var e = wdEdits
+    // A copy: the same object put back would not count as a change.
+    var e = Object.assign({}, wdEdits)
     e[key] = Auto.watchdogClamp(key, v)
     wdEdits = e
     wdTimer.restart()
