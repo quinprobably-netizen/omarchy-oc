@@ -337,6 +337,22 @@ impl Core {
         }
     }
 
+    fn read_table(&mut self) {
+        if self.pm_retry && let Some(s) = &self.smu {
+            match s.read_table(&self.sys) {
+                Ok(p) => {
+                    self.pm = Some(p);
+                    self.pm_error = None;
+                    self.note_stock();
+                }
+                Err(e) => {
+                    self.pm_retry = !crate::smu::table_error_is_permanent(&e);
+                    self.pm_error = Some(e);
+                }
+            }
+        }
+    }
+
     /// Tests: a kernel log line, as if read from /dev/kmsg.
     #[doc(hidden)]
     pub fn health_note(&self, msg: &str) {
@@ -700,6 +716,8 @@ impl Core {
             }
             None => {}
         }
+        // For the status that tells of the switch, before the next tick.
+        self.read_table();
         r
     }
 
@@ -751,6 +769,11 @@ impl Core {
         // on with its program after every hang.
         if risky && origin == Origin::Rule && let Some(s) = self.cfg.stable(name, &t).filter(|s| s.crashes >= CRASHES) {
             return Err(format!("\"{name}\" was active during {} unclean shutdowns in a row; it has to run 30 minutes by hand first", s.crashes));
+        }
+        if self.smu_stock.is_none() {
+            // The SMU was busy at the start, a moment ago at boot: the last
+            // chance to learn the stock limits.
+            self.read_table();
         }
         // The safe profile to go back to is the last one that was not pending.
         let (previous, previous_base, previous_tune, previous_auto) = match &self.pending {
@@ -975,19 +998,7 @@ impl Core {
         self.mem.sample();
         self.platform.sample();
         self.fans.sample();
-        if self.pm_retry && let Some(s) = &self.smu {
-            match s.read_table(&self.sys) {
-                Ok(p) => {
-                    self.pm = Some(p);
-                    self.pm_error = None;
-                    self.note_stock();
-                }
-                Err(e) => {
-                    self.pm_retry = !crate::smu::table_error_is_permanent(&e);
-                    self.pm_error = Some(e);
-                }
-            }
-        }
+        self.read_table();
         self.push_history(t);
         if let Some(st) = self.stress.as_mut().filter(|s| s.kind.starts_with("cpu"))
             && st.clocks.len() < MAX_CLOCK_ROWS

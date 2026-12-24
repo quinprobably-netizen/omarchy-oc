@@ -1695,34 +1695,54 @@ fn a_re_apply_the_smu_refuses_after_sleep_ends_the_window_unconfirmed() {
     assert!(!f.dir.join("state/dirty").exists());
 }
 
+/// The status that tells of a switch had the limits read in the tick before:
+/// for a second the CPU page said the SMU held the old ones.
+#[test]
+fn a_status_after_a_switch_has_the_limits_of_now() {
+    let (_f, mut c, fake) = core_8500g("limits-now");
+    save(&mut c, "p", json!({"smu": {"fast_w": 100}}));
+    c.tick();
+    fake.state().table.fast_limit = Some(100.0);
+    apply(&mut c, "p");
+    assert_eq!(c.status(1)["smu"]["limits"]["fast_limit"], json!(100.0));
+}
+
 /// The SMU was busy when the daemon read its table at start. The table read
 /// a second later, but for the rest of the boot no limit could be put back.
 #[test]
 fn the_stock_limits_are_known_once_the_table_reads() {
-    struct Busy(FakeSmu, std::sync::atomic::AtomicBool);
+    struct Busy(FakeSmu, std::cell::Cell<u32>);
     impl SmuIo for Busy {
         fn mp1_raw(&self, id: u32, arg0: u32) -> u32 {
             self.0.mp1_raw(id, arg0)
         }
         fn read_table(&self, sys: &omarchy_oc::util::Sys) -> Result<PmLimits, String> {
-            if self.1.swap(false, std::sync::atomic::Ordering::Relaxed) { Err("ryzen_smu: busy".into()) } else { self.0.read_table(sys) }
+            if self.1.get() == 0 {
+                return self.0.read_table(sys);
+            }
+            self.1.set(self.1.get() - 1);
+            Err("ryzen_smu: busy".into())
         }
     }
-    let start = |name: &str| {
+    // `busy`: how many reads fail, the one at start included.
+    let start = |name: &str, busy: u32| {
         let f = Fake::new(name);
         let mut c = f.core();
         let fake = FakeSmu::with_table(stock_8500g());
-        c.set_smu(Box::new(Busy(fake.clone(), true.into())), None);
+        c.set_smu(Box::new(Busy(fake.clone(), busy.into())), None);
         save(&mut c, "p", json!({"smu": {"fast_w": 100}}));
         (f, c, fake)
     };
-    let (_f, mut c, fake) = start("late-table");
-    c.tick();
-    assert_eq!(apply(&mut c, "p")["kind"], json!("keep"), "it can be reverted");
-    call(&mut c, json!({"cmd": "revert"})).unwrap();
-    assert_eq!(fake.state().sent.last(), Some(&(cmd::FAST_LIMIT, 1_000_000)), "stock");
+    for ticks in [1, 0] {
+        // 0: a profile applied at once, as at boot.
+        let (_f, mut c, fake) = start(&format!("late-table-{ticks}"), 1);
+        (0..ticks).for_each(|_| c.tick());
+        assert_eq!(apply(&mut c, "p")["kind"], json!("keep"), "it can be reverted ({ticks})");
+        call(&mut c, json!({"cmd": "revert"})).unwrap();
+        assert_eq!(fake.state().sent.last(), Some(&(cmd::FAST_LIMIT, 1_000_000)), "stock");
+    }
     // A table read with a limit on says nothing about stock.
-    let (_f, mut c, _fake) = start("late-table-applied");
+    let (_f, mut c, _fake) = start("late-table-applied", 2);
     assert_eq!(apply(&mut c, "p")["kind"], json!("confirm"));
     c.tick();
     assert_eq!(c.status(1)["smu"]["stock"], Value::Null);
