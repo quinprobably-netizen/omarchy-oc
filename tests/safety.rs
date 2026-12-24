@@ -1525,6 +1525,39 @@ fn a_re_apply_the_smu_refuses_after_sleep_ends_the_window_unconfirmed() {
     assert!(!f.dir.join("state/dirty").exists());
 }
 
+/// The SMU was busy when the daemon read its table at start. The table read
+/// a second later, but for the rest of the boot no limit could be put back.
+#[test]
+fn the_stock_limits_are_known_once_the_table_reads() {
+    struct Busy(FakeSmu, std::sync::atomic::AtomicBool);
+    impl SmuIo for Busy {
+        fn mp1_raw(&self, id: u32, arg0: u32) -> u32 {
+            self.0.mp1_raw(id, arg0)
+        }
+        fn read_table(&self, sys: &omarchy_oc::util::Sys) -> Result<PmLimits, String> {
+            if self.1.swap(false, std::sync::atomic::Ordering::Relaxed) { Err("ryzen_smu: busy".into()) } else { self.0.read_table(sys) }
+        }
+    }
+    let start = |name: &str| {
+        let f = Fake::new(name);
+        let mut c = f.core();
+        let fake = FakeSmu::with_table(stock_8500g());
+        c.set_smu(Box::new(Busy(fake.clone(), true.into())), None);
+        save(&mut c, "p", json!({"smu": {"fast_w": 100}}));
+        (f, c, fake)
+    };
+    let (_f, mut c, fake) = start("late-table");
+    c.tick();
+    assert_eq!(apply(&mut c, "p")["kind"], json!("keep"), "it can be reverted");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!(fake.state().sent.last(), Some(&(cmd::FAST_LIMIT, 1_000_000)), "stock");
+    // A table read with a limit on says nothing about stock.
+    let (_f, mut c, _fake) = start("late-table-applied");
+    assert_eq!(apply(&mut c, "p")["kind"], json!("confirm"));
+    c.tick();
+    assert_eq!(c.status(1)["smu"]["stock"], Value::Null);
+}
+
 /// The SMU refuses a command now and then (another program in its mailbox).
 /// A Keep then covered an undervolt that had never been on, and the next
 /// boot put it on with nobody there.

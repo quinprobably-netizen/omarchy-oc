@@ -243,7 +243,7 @@ impl Core {
             },
         };
         let smu_applied: SmuTune = read_json(&paths.run("smu-applied.json")).unwrap_or_default();
-        let mut smu_stock: Option<PmLimits> = read_json(&paths.run("smu-stock.json"));
+        let smu_stock: Option<PmLimits> = read_json(&paths.run("smu-stock.json"));
         let (mut pm, mut pm_error) = (None, None);
         if let Some(s) = &smu {
             match s.read_table(&sys) {
@@ -252,14 +252,6 @@ impl Core {
             }
         }
         let pm_retry = !pm_error.as_deref().is_some_and(crate::smu::table_error_is_permanent);
-        if smu_stock.is_none() && smu_applied.is_empty() {
-            if let Some(t) = &pm {
-                smu_stock = Some(t.clone());
-                if let Ok(b) = serde_json::to_vec_pretty(t) {
-                    let _ = write_atomic(&paths.run("smu-stock.json"), &b, 0o644);
-                }
-            }
-        }
         let health = Health::start(paths.kmsg.clone());
         let boot_id = sys.read("/proc/sys/kernel/random/boot_id").unwrap_or_default();
         let (mono, boot) = crate::util::clocks();
@@ -311,12 +303,24 @@ impl Core {
             manage,
             opt: None,
         };
+        core.note_stock();
         if manage {
             // Not from `detect`: the CLI reads the daemon's info.json.
             core.write_info();
             core.startup();
         }
         core
+    }
+
+    /// The limits in the first table read with none of ours on are the
+    /// stock ones.
+    fn note_stock(&mut self) {
+        if self.smu_stock.is_none() && self.smu_applied.is_empty() && let Some(t) = &self.pm {
+            if let Ok(b) = serde_json::to_vec_pretty(t) {
+                let _ = write_atomic(&self.paths.run("smu-stock.json"), &b, 0o644);
+            }
+            self.smu_stock = Some(t.clone());
+        }
     }
 
     /// Tests: a kernel log line, as if read from /dev/kmsg.
@@ -926,6 +930,7 @@ impl Core {
                 Ok(p) => {
                     self.pm = Some(p);
                     self.pm_error = None;
+                    self.note_stock();
                 }
                 Err(e) => {
                     self.pm_retry = !crate::smu::table_error_is_permanent(&e);
