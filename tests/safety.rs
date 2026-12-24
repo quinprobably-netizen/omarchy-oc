@@ -2728,6 +2728,47 @@ fn an_overclock_that_keeps_crashing_is_no_longer_put_on_by_a_rule() {
     assert_eq!(c.active, "max", "{}", c.status(1)["message"]);
 }
 
+// Started at stock (apply at boot off, or a crash). The first rule that
+// ended put the overclock on that was chosen before that, and one that a
+// rule itself had put on stayed on.
+#[test]
+fn the_end_of_a_rule_puts_no_overclock_on_that_the_start_left_out() {
+    let (f, mut c) = with_max_kept("rule-left-out", "max");
+    let start = |mut c: Core| {
+        call(&mut c, json!({"cmd": "boot", "enabled": false})).unwrap();
+        c.shutdown();
+        drop(c);
+        f.reboot();
+        let c = f.core();
+        assert_eq!((c.active.as_str(), c.status(1)["base"].as_str()), ("stock", Some("max")));
+        c
+    };
+    c = start(c);
+    on_a_rule(&f, &mut c, "performance");
+    program_ends(&f, &mut c);
+    assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"));
+    let message = c.status(1)["message"].as_str().unwrap().to_string();
+    assert_eq!(message, "Auto: back to \"stock\" (\"max\" has not been applied since the daemon started)");
+    // Another one tried and taken back is no choice of this one.
+    apply(&mut c, "wild");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    call(&mut c, json!({"cmd": "rule-set", "index": 0, "profile": "max"})).unwrap();
+    let after_the_rule = |c: &mut Core| {
+        program(&f, "blender");
+        next_rule_check(c);
+        assert_eq!(r(&f.root, GPU_PL), "190000000", "the rule may put it on");
+        program_ends(&f, c);
+        c.active.clone()
+    };
+    assert_eq!(after_the_rule(&mut c), "stock");
+    // Picked for boot, or for the rules, it is the one to go back to.
+    for pick in [json!({"cmd": "boot", "enabled": true}), json!({"cmd": "base", "profile": "max"})] {
+        c = start(c);
+        call(&mut c, pick).unwrap();
+        assert_eq!(after_the_rule(&mut c), "max");
+    }
+}
+
 #[test]
 fn a_rule_that_ends_goes_to_stock_when_the_base_was_deleted() {
     let (f, mut c) = with_max_kept("rule-base-gone", "mine");

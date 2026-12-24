@@ -167,6 +167,10 @@ pub struct Core {
     /// or what the daemon died under: no rule and no search brings them back
     /// before the next apply by hand.
     tripped: Vec<String>,
+    /// The chosen profile, when this start left it out (apply at boot off,
+    /// or a crash) and nobody has applied or picked it since: the end of a
+    /// rule does not put such an overclock on.
+    left_out: Option<String>,
     pending: Option<Pending>,
     pub message: String,
     alert: Option<String>,
@@ -289,6 +293,7 @@ impl Core {
             auto_profile: None,
             auto_blocked: None,
             tripped: Vec::new(),
+            left_out: None,
             pending: None,
             message: String::new(),
             alert: None,
@@ -615,6 +620,7 @@ impl Core {
             // whatever stays on shows.
             let _ = self.apply_tune(&Tune::default());
         }
+        self.left_out = Some(self.cfg.base.clone()).filter(|b| *b != self.active);
         self.write_running();
         self.opt_load();
     }
@@ -814,6 +820,7 @@ impl Core {
             self.auto_profile = None;
             self.auto_blocked = None;
             self.tripped.clear();
+            self.left_out.take_if(|n| n == name);
         }
         let deadline = boot + self.cfg.confirm_seconds as f64;
         self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, deadline, stays }));
@@ -841,6 +848,7 @@ impl Core {
         let t = self.cfg.profile(name).ok_or_else(|| format!("no profile named \"{name}\""))?;
         let boot_ready = !self.risky(&t) || self.cfg.stable(name, &t).is_some_and(|s| s.confirmed);
         self.cfg.base = name.to_string();
+        self.left_out.take_if(|n| n == name);
         // Revert undoes the profile on trial, not this choice.
         if let Some(p) = self.pending.as_mut().filter(|p| p.profile != name) {
             p.previous_base = name.to_string();
@@ -1191,14 +1199,18 @@ impl Core {
     }
 
     /// Off a rule's profile: to the base, or to stock when the base may not
-    /// apply by itself (deleted, never kept), or where the watchdog went from
-    /// it. Returns where it went.
+    /// apply by itself (deleted, never kept, left out at the start), or where
+    /// the watchdog went from it. Returns where it went.
     fn leave_rule(&mut self) -> String {
         let base = self.cfg.base.clone();
         if self.tripped.contains(&base) {
             let fb = self.fallback_profile();
             let _ = self.apply_profile(&fb, Origin::Rule);
             return format!("\"{fb}\" (\"{base}\" stays off until it is applied by hand)");
+        }
+        if self.left_out.as_ref() == Some(&base) && self.base_is_risky() {
+            let _ = self.apply_profile("stock", Origin::Rule);
+            return format!("\"stock\" (\"{base}\" has not been applied since the daemon started)");
         }
         match self.apply_profile(&base, Origin::Rule) {
             Ok(_) => format!("\"{base}\""),
@@ -1714,7 +1726,7 @@ impl Core {
                     }
                 }
                 let named = [&mut self.cfg.base, &mut self.cfg.watchdog.fallback].into_iter();
-                let named = named.chain(&mut self.auto_profile).chain(&mut self.auto_blocked).chain(&mut self.tripped).chain(self.opt.as_mut().map(|j| &mut j.from));
+                let named = named.chain(&mut self.auto_profile).chain(&mut self.auto_blocked).chain(&mut self.tripped).chain(&mut self.left_out).chain(self.opt.as_mut().map(|j| &mut j.from));
                 for name in named.filter(|n| **n == from) {
                     *name = to.clone();
                 }
@@ -1751,6 +1763,9 @@ impl Core {
             }
             "boot" => {
                 self.cfg.boot_apply = b("enabled").ok_or("missing \"enabled\"")?;
+                if self.cfg.boot_apply {
+                    self.left_out = None;
+                }
                 self.save_cfg();
                 Ok(json!({"boot_apply": self.cfg.boot_apply}))
             }
