@@ -82,9 +82,9 @@ QtObject {
         if (Model.profileGone(client.staged.profile, client.status, msg)) client.discardStaged()
         // A rule or the watchdog opened another profile: what was changed
         // before that goes into the one it was changed on.
-        if (Model.activeProfile(msg) !== client.target) {
-          client.flushLive()
-          if (client.opening === "") client.openings++
+        if (Model.activeProfile(msg) !== client.target && client.opening === "") {
+          client.sendMade()
+          client.openings++
         }
         client.status = msg
         client.switched = null
@@ -223,6 +223,18 @@ QtObject {
     var t = Model.takeLive(liveChanges, target)
     liveChanges = t.keep
     if (t.send !== null) sendLive(t.send)
+  }
+
+  // The changes made so far, before another profile takes the place of
+  // theirs. Only a built-in's have to wait for the answer to the one before
+  // them: it names the copy they go into.
+  function sendMade() {
+    var p = Model.profileEntry(status, target)
+    if (switchesOut === 0 || p && p.builtin) return flushLive()
+    while (turns.length > 0) turns.shift()()
+    var made = liveChanges
+    liveChanges = {}
+    if (Object.keys(made).length > 0) sendLive(made)
   }
 
   // The changes made so far, ahead of what comes next. A page sends those

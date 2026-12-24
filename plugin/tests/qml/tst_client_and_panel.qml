@@ -1008,6 +1008,47 @@ Item {
       Oc.Client.flushLive()
       compare(asked(), "edit custom")
       editReply(sentMessages()[0], "custom")
+
+      // Also while the change before has no answer yet: the daemon has it
+      // wait for the rule's switch, and only saves it then.
+      var saved = function(m) { Oc.Client.socket.deliver({ id: m.id, ok: true, result: { profile: "custom", applied: false } }) }
+      connectOnEco(["custom", "mine"])
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom", "mine"]))
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.flushLive()
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.socket.deliver(forkStatus("mine", ["custom", "mine"]))
+      saved(sentMessages()[0])
+      Oc.Client.flushLive()
+      compare(asked(), "edit custom, edit custom")
+      saved(sentMessages()[1])
+
+      // With an Apply behind it.
+      connectOnEco(["custom", "mine"])
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom", "mine"]))
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.flushLive()
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.applyStaged()
+      Oc.Client.socket.deliver(forkStatus("mine", ["custom", "mine"]))
+      saved(sentMessages()[0])
+      compare(asked(), "edit custom, edit custom, edit custom")
+      compare(sentMessages()[2].changes, { "smu.fast_w": 90 })
+      saved(sentMessages()[1])
+      editReply(sentMessages()[2], "custom")
+
+      // On a built-in it has to wait: the answer names the copy.
+      connectOnEco(["custom", "mine"])
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.flushLive()
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.socket.deliver(forkStatus("mine", ["custom", "mine"]))
+      compare(asked(), "edit eco")
+      editReply(sentMessages()[0], "custom-2")
+      Oc.Client.flushLive()
+      compare(asked(), "edit eco, edit custom-2")
+      editReply(sentMessages()[1], "custom-2")
     }
 
     // The daemon syncs its files before it answers, which takes a while on
