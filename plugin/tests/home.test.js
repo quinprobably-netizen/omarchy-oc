@@ -120,6 +120,14 @@ test("Home's list: the built-ins as cells, named profiles as rows, three or more
   assert.equal(h.copiesNote, "1 same as a built-in · 1 crashed")
   assert.equal(h.mine[0].on, true)
 
+  // Clean up leaves one that something goes by: with it would go a rule, or
+  // what the boot, a rule that ends or the watchdog goes to.
+  for (const use of [{ base: "custom-2" }, { watchdog: { fallback: "custom-2" } }, { rules: [{ matcher: "steam-game", profile: "custom-2" }] }]) {
+    h = M.homeProfiles(Object.assign({}, many, use))
+    assert.deepEqual(h.duplicates, [], JSON.stringify(use))
+    assert.equal(h.copies.length, 3)
+  }
+
   // The running profile is never folded away.
   h = M.homeProfiles(Object.assign({}, many, { active: "custom-2" }))
   assert.deepEqual(h.mine.map(r => r.name), ["co-test", "custom-2", "custom", "custom-3"], "two left to fold: they stay rows")

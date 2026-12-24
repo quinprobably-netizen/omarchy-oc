@@ -2171,8 +2171,9 @@ function builtinSub(p, t) {
 //               line on Home; fewer stay in `mine`
 //   copiesNote  the folded line's words when there is something to say:
 //               "2 same as a built-in · 1 crashed" (else "")
-//   duplicates  the names of copies that set exactly what a built-in does
-//               and are not running: safe to delete in one go
+//   duplicates  the names of copies that set exactly what a built-in does,
+//               are not running and are not what a rule, the boot or the
+//               watchdog goes to: safe to delete in one go
 // A row: {name, label, on, risky, effect (profileDescription), same, state
 // (homeRowState), stays (the limits only a reboot undoes: "STAPM", for the
 // armed note), tip, copy}.
@@ -2225,7 +2226,9 @@ function homeProfiles(st, t) {
     out.copies = folded
     var dup = folded.filter(function(r) { return r.same })
     var crashed = folded.filter(function(r) { return r.crashes > 0 })
-    out.duplicates = dup.map(function(r) { return r.name })
+    var used = [st.base, (st.watchdog || {}).fallback]
+    if (Array.isArray(st.rules)) st.rules.forEach(function(r) { used.push(r.profile) })
+    out.duplicates = dup.map(function(r) { return r.name }).filter(function(n) { return used.indexOf(n) < 0 })
     var note = []
     if (dup.length) note.push(w("home.copies.same", "%1 same as a built-in").replace("%1", dup.length))
     if (crashed.length) note.push(w("home.copies.crashed", "%1 crashed").replace("%1", crashed.length))
