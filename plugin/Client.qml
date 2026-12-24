@@ -64,6 +64,9 @@ QtObject {
     onEvent: function(msg) {
       client.lastEvent = msg
       if (msg.event === "status") {
+        // The daemon gives a deleted profile's name to the next copy it
+        // makes, which what was staged is not meant for.
+        if (Model.profileGone(client.staged.profile, client.status, msg)) client.discardStaged()
         client.status = msg
         client.switched = null
         client.appliedChanges = {}

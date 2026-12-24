@@ -807,6 +807,37 @@ Item {
       Oc.Client.discardStaged()
     }
 
+    // Deleting a profile leaves nothing staged for it. The next copy the
+    // daemon makes gets its name, and got those changes offered to Apply.
+    function test_65_what_was_staged_for_a_deleted_profile_goes_with_it() {
+      connectOnEco(["custom", "custom-2"])
+      Oc.Client.socket.deliver(forkStatus("custom-2", ["custom", "custom-2"]))
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom", "custom-2"]))
+      compare(Oc.Client.staged.profile, "custom-2", "it stays with its profile")
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom"]))
+      // A copy of eco by the same name.
+      Oc.Client.socket.deliver(forkStatus("custom-2", ["custom", "custom-2"]))
+      compare(Object.keys(Oc.Client.staged.changes).join(), "")
+
+      // Deleted while the connection was down.
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.socket.connected = false
+      Oc.Client.connect()
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom"]))
+      compare(Object.keys(Oc.Client.staged.changes).join(), "")
+
+      // A copy the statuses do not list yet is not a deleted one.
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.socket.clearWritten()
+      Oc.Client.liveEdit("cpu.epp", "power")
+      Oc.Client.flushLive()
+      editReply(sentMessages()[0], "custom-2")
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom"]))
+      compare(Oc.Client.staged.profile, "custom-2")
+      Oc.Client.discardStaged()
+    }
+
     // Changes staged on an own profile stay on it when a built-in takes
     // over (OC-6): the Apply tip names that profile, not a copy of the
     // built-in, which they do not go into.

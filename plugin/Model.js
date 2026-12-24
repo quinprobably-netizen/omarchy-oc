@@ -153,6 +153,12 @@ function followFork(staged, previous, next, st) {
   return out
 }
 
+// Whether the profile `name` was deleted between the status `prev` (null:
+// before this connection) and `next`. A copy made just now is in neither.
+function profileGone(name, prev, next) {
+  return !!name && !!next.profiles && !profileEntry(next, name) && (!prev || !!profileEntry(prev, name))
+}
+
 // The profile a staged set will be applied to when that is not the one
 // running (its label), else "": the stage bar names it.
 function stageTarget(st, staged) {
@@ -2551,7 +2557,7 @@ if (typeof module !== "undefined") {
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
-    unstage: unstage, retarget: retarget, followFork: followFork, stageTarget: stageTarget, applyRequest: applyRequest,
+    unstage: unstage, retarget: retarget, followFork: followFork, profileGone: profileGone, stageTarget: stageTarget, applyRequest: applyRequest,
     glanceView: glanceView, glanceTemps: glanceTemps, dynoTrace: dynoTrace, dynoLimit: dynoLimit, glanceLevel: glanceLevel, glanceLevelOf: glanceLevelOf, headline: headline, barStrip: barStrip, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
     coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuCoreWatts: cpuCoreWatts,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
