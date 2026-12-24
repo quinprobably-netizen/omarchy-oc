@@ -2343,6 +2343,22 @@ fn the_end_of_a_rule_does_not_bring_back_what_the_watchdog_left() {
     assert_eq!(c.active, "max");
 }
 
+/// What was on for a rule alone waits for the next match only.
+#[test]
+fn after_the_watchdog_a_rules_profile_waits_for_the_next_match() {
+    let (f, mut c) = with_max_kept("trip-rule-only", "mine");
+    on_a_rule(&f, &mut c, "max");
+    c.health_note("mce: [Hardware Error]: Machine check events logged");
+    c.tick();
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "stock", "while its program runs");
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "mine");
+    program(&f, "blender");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "max");
+}
+
 // Switching apply-at-boot off does nothing for an overclock a rule puts on:
 // it came back with its program after every hang.
 #[test]
