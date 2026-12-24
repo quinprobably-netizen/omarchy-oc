@@ -2025,6 +2025,25 @@ Item {
       mon1.close()
     }
 
+    // The search makes a profile, or another client does. The cursor stayed
+    // at its place in the list, now another profile's, and Enter opened that.
+    function test_67_the_cursor_stays_on_its_profile() {
+      connectOnEco(["quiet", "slow"])
+      mon1.open()
+      var page = mon1.currentPage
+      var keys = findItem(mon1, function(i) { return i.moveRequested !== undefined })
+      var list = findItem(page, function(i) { return i.keyAt !== undefined && i.keyCount === 2 })
+      while (page.focused !== list) keys.moveRequested(0, 1)
+      keys.moveRequested(0, 1)
+      var marked = function() { return findItem(page, function(i) { return i.hasCursor === true && i.width === page.width }).label }
+      compare(marked(), "slow")
+      Oc.Client.socket.deliver(forkStatus("eco", ["auto-co", "quiet", "slow"]))
+      compare(marked(), "slow")
+      keys.activateRequested()
+      compare(sentMessages().map(function(m) { return m.cmd + " " + m.profile }).join(", "), "apply slow")
+      mon1.close()
+    }
+
     // Steps on the watchdog wait 250 ms to go out as one. One made just
     // before another page was opened never went out.
     function test_38_a_watchdog_step_counts_when_the_page_goes() {

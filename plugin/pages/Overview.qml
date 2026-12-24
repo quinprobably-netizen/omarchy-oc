@@ -117,10 +117,9 @@ Page {
   // goes on to the next stop.
   function stepFocusedVertical(dy) {
     if (focused !== list) return false
-    var next = Focus.moveIndex(list.keyIndex, list.keyCount, dy)
-    if (next === list.keyAt) return false
-    list.keyIndex = next
-    return true
+    var was = list.keyAt
+    list.keyStep(dy)
+    return list.keyAt !== was
   }
 
   // One row of the list; `at` is its place in the list's keyboard order.
@@ -205,15 +204,16 @@ Page {
     width: parent.width
 
     // One keyboard stop: it starts on the active profile, ↑/↓ walk the
-    // rows (the owner's, then the opened copies), Enter applies.
-    property int keyIndex: 0
+    // rows (the owner's, then the opened copies), Enter applies. It stays
+    // on its profile when one above it comes or goes.
+    property string keyName: ""
     readonly property int keyCount: page.listRows.length
     readonly property bool keyEnabled: keyCount > 0
-    readonly property int keyAt: Focus.clamp(keyIndex, keyCount)
-    function keyStep(dx) { keyIndex = Focus.moveIndex(keyIndex, keyCount, dx) }
+    readonly property int keyAt: Focus.clamp(page.listRows.findIndex(function(r) { return r.name === keyName }), keyCount)
+    function keyStep(dx) { keyName = page.listRows[Focus.moveIndex(keyAt, keyCount, dx)].name }
     function keyActivate() { if (keyAt >= 0) page.applyRow(page.listRows[keyAt].name) }
     function keyEnter() {
-      for (var i = 0; i < page.listRows.length; i++) if (page.listRows[i].on) keyIndex = i
+      for (var i = 0; i < page.listRows.length; i++) if (page.listRows[i].on) keyName = page.listRows[i].name
     }
     function keyItem() {
       var own = page.profiles.mine.length
