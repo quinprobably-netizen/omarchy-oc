@@ -1103,23 +1103,31 @@ impl Core {
         if want == self.auto_profile {
             return;
         }
+        let mut refused = String::new();
         match &want {
-            Some(p) if self.auto_blocked.as_ref() == Some(p) => return,
+            Some(p) if self.auto_blocked.as_ref() == Some(p) => {}
             Some(p) => match self.apply_profile(p, Origin::Rule) {
-                Ok(_) => self.message = format!("Auto: switched to \"{p}\"{}", self.with_errors()),
+                Ok(_) => {
+                    self.message = format!("Auto: switched to \"{p}\"{}", self.with_errors());
+                    self.auto_profile = want;
+                    return self.write_running();
+                }
                 Err(e) => {
                     self.message = format!("Auto: {e}");
                     self.auto_blocked = Some(p.clone());
-                    return;
+                    refused = format!("; {e}");
                 }
             },
-            None => {
-                let back = self.leave_rule();
-                self.message = format!("Auto: back to {back}{}", self.with_errors());
-                self.auto_blocked = None;
-            }
+            None => self.auto_blocked = None,
         }
-        self.auto_profile = want;
+        // A rule that is refused puts nothing on, but the one before it is
+        // over all the same. Not to an overclock for that either.
+        if want.is_some() && (self.auto_profile.is_none() || self.base_is_risky()) {
+            return;
+        }
+        let back = self.leave_rule();
+        self.message = format!("Auto: back to {back}{}{refused}", self.with_errors());
+        self.auto_profile = None;
         self.write_running();
     }
 

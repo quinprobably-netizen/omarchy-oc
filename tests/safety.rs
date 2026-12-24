@@ -2211,6 +2211,41 @@ fn with_max_kept(name: &str, base: &str) -> (Fake, Core) {
     (f, c)
 }
 
+// A refused rule puts nothing on, but the overclock of the rule before it
+// stayed on for as long as the refused one's program ran.
+#[test]
+fn a_refused_rule_does_not_keep_the_one_before_it_on() {
+    let (f, mut c) = with_max_kept("refused-rule", "mine");
+    w(&f.root, "/proc/701/comm", "steam");
+    w(&f.root, "/proc/701/cmdline", "/usr/bin/steam\0");
+    on_a_rule(&f, &mut c, "max");
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:steam", "profile": "wild"})).unwrap();
+    program_ends(&f, &mut c);
+    let st = c.status(1);
+    assert_eq!((c.active.as_str(), &st["auto_profile"]), ("mine", &Value::Null));
+    let m = st["message"].as_str().unwrap();
+    assert!(m.starts_with("Auto: back to \"mine\"; \"wild\" has unconfirmed overclock settings"), "{m}");
+    // Once more, with "wild" blocked from before.
+    program(&f, "blender");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "max");
+    program_ends(&f, &mut c);
+    assert_eq!((c.active.as_str(), &c.status(1)["message"]), ("mine", &json!("Auto: back to \"mine\"")));
+    // An overclock as the base does not come on for it.
+    call(&mut c, json!({"cmd": "base", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "rule-del", "index": 0})).unwrap();
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:blender", "profile": "eco"})).unwrap();
+    std::fs::remove_dir_all(f.root.join("proc/701")).unwrap();
+    next_rule_check(&mut c);
+    program(&f, "blender");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "eco");
+    w(&f.root, "/proc/701/comm", "steam");
+    w(&f.root, "/proc/701/cmdline", "/usr/bin/steam\0");
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "eco");
+}
+
 #[test]
 fn a_rule_that_ends_goes_to_stock_when_the_base_was_deleted() {
     let (f, mut c) = with_max_kept("rule-base-gone", "mine");
