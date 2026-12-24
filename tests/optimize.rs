@@ -254,6 +254,24 @@ fn a_restart_before_the_first_step_leaves_the_running_profile_alone() {
     assert_eq!((c.active.as_str(), &p["tune"]["smu"]["co_all"], &p["confirmed"]), ("auto-co", &json!(-20), &json!(true)), "{p}");
 }
 
+// A reboot in the middle of a search: that the boot profile was refused, or
+// what it could not set, was told nowhere.
+#[test]
+fn the_search_does_not_hide_what_became_of_the_boot_profile() {
+    let (f, mut c, _) = setup("opt-boot");
+    call(&mut c, json!({"cmd": "save", "profile": "mine", "tune": {"smu": {"co_all": -20}}})).unwrap();
+    call(&mut c, json!({"cmd": "base", "profile": "mine"})).unwrap();
+    call(&mut c, json!({"cmd": "boot", "enabled": true})).unwrap();
+    start(&mut c);
+    c.shutdown();
+    drop(c);
+    f.reboot();
+    let st = f.core().status(1);
+    let m = st["message"].as_str().unwrap();
+    assert!(m.starts_with("\"mine\" has unconfirmed overclock settings"), "{m}");
+    assert!(m.ends_with(&format!("; {}", st["optimize"]["message"].as_str().unwrap())), "{m}");
+}
+
 #[test]
 fn stop_restores_the_pre_job_profile_and_guards_hold_while_running() {
     let (f, mut c, _) = setup("opt-stop");

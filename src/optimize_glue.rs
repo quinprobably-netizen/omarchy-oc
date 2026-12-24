@@ -59,7 +59,11 @@ impl Core {
                 self.cfg.profiles.insert(PROFILE.into(), job.tune_for(None));
                 self.save_cfg();
             }
-            self.message = job.message.clone();
+            // After what became of the boot profile.
+            if !self.message.is_empty() {
+                self.message.push_str("; ");
+            }
+            self.message.push_str(&job.message);
             if crashed {
                 // After the crash guard's own alert, when it raised one.
                 let ours = format!("Curve Optimizer search: {}", job.message);
