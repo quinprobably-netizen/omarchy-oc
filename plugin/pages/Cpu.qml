@@ -428,8 +428,8 @@ Page {
         id: stateMore
         text: page.eppRow ? page.strings.t("cpu.state.more_epp") : page.strings.t("cpu.state.more")
         open: page.stateExtraOpen
-        // While some of them are hidden.
-        visible: !page.stateExtraAll
+        // While some of them are hidden, or the cursor is on it.
+        visible: !page.stateExtraAll || hasCursor
         hasCursor: page.focused === stateMore
         tip: page.strings.t("cpu.state.more.tip")
         onToggled: page.stateExtraOpen = !page.stateExtraOpen
@@ -652,7 +652,7 @@ Page {
         id: limitMore
         text: page.strings.t("cpu.limits.more")
         open: page.limitExtraOpen
-        visible: !page.limitExtraAll && page.smuOk
+        visible: (!page.limitExtraAll || hasCursor) && page.smuOk
         hasCursor: page.focused === limitMore
         tip: page.strings.t("cpu.limits.more.tip")
         onToggled: page.limitExtraOpen = !page.limitExtraOpen

@@ -2628,6 +2628,34 @@ Item {
       mon1.close()
     }
 
+    // The link to a section's rarer settings went as soon as it had opened
+    // them, and the cursor with it: the next →, or the same one held down,
+    // left the page.
+    function test_86_an_opened_link_keeps_the_cursor_data() {
+      return [{ tag: "SMT · C-states" }, { tag: "TDC · EDC" }]
+    }
+    function test_86_an_opened_link_keeps_the_cursor(data) {
+      connectWithStatus("custom")
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom"]))
+      mon1.open()
+      mon1.openPage("cpu")
+      var page = mon1.currentPage
+      var keys = findItem(mon1, function(i) { return i.moveRequested !== undefined })
+      var link = findItem(page, function(i) { return i.toggled !== undefined && i.open !== undefined && i.text.indexOf(data.tag) >= 0 })
+      while (page.focused !== link) keys.moveRequested(0, 1)
+      keys.moveRequested(1, 0)
+      verify(link.open)
+      keys.moveRequested(1, 0)
+      compare(mon1.page, "cpu")
+      verify(link.visible && link.hasCursor, "the cursor stays on it")
+      keys.moveRequested(-1, 0)
+      verify(!link.open, "← closes it again")
+      keys.moveRequested(1, 0)
+      keys.moveRequested(0, 1)
+      verify(!link.visible, "it goes when the cursor moves on")
+      mon1.close()
+    }
+
     // The daemon ends a Keep window at once, the status up to a second
     // later. A second press in that time (a double click, a held Enter)
     // brought up "nothing to confirm" over a profile that was kept.
