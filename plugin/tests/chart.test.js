@@ -164,9 +164,13 @@ test("indexAt / xAt: the sample under the pointer, held to the plot, and back", 
 })
 
 test("secondsAgo / agoText: the hover offset on the axis row", () => {
-  assert.equal(C.secondsAgo(119, 120, 1), 0)
-  assert.equal(C.secondsAgo(72, 120, 1), 47)
-  assert.equal(C.secondsAgo(0, 120, 2), 238)
+  assert.equal(C.secondsAgo(119, 120), 0)
+  assert.equal(C.secondsAgo(72, 120), 47)
+  // By the samples' own times: 2 s apart, and 8 h asleep before the last two.
+  assert.equal(C.secondsAgo(0, 3, [100, 102, 104]), 4)
+  assert.deepEqual([0, 1, 2, 3].map(i => C.secondsAgo(i, 4, [100, 101, 28901, 28902])), [28802, 28801, 1, 0])
+  assert.equal(C.secondsAgo(0, 3, [500, 100, 101]), 2, "a clock set back says nothing")
+  assert.equal(C.secondsAgo(1, 4, [100]), 2)
   assert.equal(C.agoText(0, "now"), "now")
   assert.equal(C.agoText(0), "now")
   assert.equal(C.agoText(47), "−47 s")
@@ -197,10 +201,3 @@ test("sampleText: a band's extra line reads after the main figure", () => {
   assert.equal(C.sampleText(g, 0), "idle · VRAM 64 °C")
 })
 
-test("historyTick: seconds per sample from the pushed sample times", () => {
-  assert.equal(C.historyTick({ t: [100, 101, 102, 103] }), 1)
-  assert.equal(C.historyTick({ t: [100, 102, 104] }), 2)
-  assert.equal(C.historyTick({ t: [100] }), 1)
-  assert.equal(C.historyTick(null), 1)
-  assert.equal(C.historyTick({ t: [5, 5] }), 1)
-})

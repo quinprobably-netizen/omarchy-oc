@@ -36,8 +36,9 @@ import "../lib/qathode"
 //   note     the axis row's left end ("last 2 min"); the row shows while
 //            either end has text
 //   nowText  the axis row's right end ("now")
-//   tick     seconds per sample: the hover offset ("−47 s") is read from
-//            it; the axis row's two ends are the only time marks
+//   times    when each sample was taken (epoch s): the hover offset
+//            ("−47 s") is read from it; the axis row's two ends are the
+//            only time marks
 //
 // Reading a past sample: with the pointer over the plot (or the keyboard
 // cursor on the chart, ←/→ to move), a 1 px rule runs through every band
@@ -54,7 +55,7 @@ Rectangle {
   property string nowText: ""
   property int minRun: 4
   property int maxGap: 2
-  property real tick: 1
+  property var times: []
   property color foreground: Phos.ink
   property color accent: Phos.phosphor
   property string fontFamily: Commons.Style.font.family
@@ -77,17 +78,16 @@ Rectangle {
   }
   // lib/focus.js: a chart with nothing to read takes no cursor.
   readonly property bool keyEnabled: sampleCount >= 2
-  // One ←/→ press moves this many seconds (a 2-minute window in 24 steps).
-  property real keySeconds: 5
+  // One ←/→ press moves this many samples (a 2-minute window in 24 steps).
+  property int keySamples: 5
   function keyEnter() { keyIndex = sampleCount - 1 }
   // Enter jumps the scrub back to "now" (the newest sample).
   function keyActivate() { keyIndex = sampleCount - 1 }
   function keyStep(dx) {
     var n = sampleCount
     if (n < 1) return
-    var per = Math.max(1, Math.round(keySeconds / (tick > 0 ? tick : 1)))
     var base = keyIndex >= 0 ? Math.min(keyIndex, n - 1) : n - 1
-    keyIndex = Math.max(0, Math.min(n - 1, base + (dx < 0 ? -per : per)))
+    keyIndex = Math.max(0, Math.min(n - 1, base + (dx < 0 ? -keySamples : keySamples)))
   }
   onHasCursorChanged: if (!hasCursor) keyIndex = -1
 
@@ -157,7 +157,6 @@ Rectangle {
       function onMaxGapChanged() { canvas.requestPaint() }
       function onBandListChanged() { canvas.requestPaint() }
       function onHeaderHeightChanged() { canvas.requestPaint() }
-      function onTickChanged() { canvas.requestPaint() }
     }
 
     // Canvas styles are CSS strings; a QML colour (possibly translucent)
@@ -376,7 +375,7 @@ Rectangle {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: chart.hoverIndex >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(chart.hoverIndex, chart.sampleCount, chart.tick), chart.nowText) : chart.nowText
+      text: chart.hoverIndex >= 0 ? ChartLib.agoText(ChartLib.secondsAgo(chart.hoverIndex, chart.sampleCount, chart.times), chart.nowText) : chart.nowText
       color: chart.hoverIndex >= 0 ? chart.foreground : chart.dim2
       font.family: chart.sansFamily
       font.pixelSize: chart.labelSize

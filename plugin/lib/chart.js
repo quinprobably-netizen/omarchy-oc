@@ -192,11 +192,14 @@ function xAt(i, x0, x1, n) {
   return x0 + Number(i) / (count - 1) * (x1 - x0)
 }
 
-// How long ago sample `i` of `n` was, at `tick` seconds a sample (the last
-// sample is now).
-function secondsAgo(i, n, tick) {
-  var t = Number(tick) > 0 ? Number(tick) : 1
-  return Math.max(0, (Number(n) - 1 - Number(i)) * t)
+// How long ago sample `i` of `n` was (the last one is now), by the pushed
+// history's `times` (epoch s), which jump over a suspend; a second a sample
+// (the daemon's tick) where they do not say.
+function secondsAgo(i, n, times) {
+  var back = Math.max(0, Number(n) - 1 - Number(i))
+  var end = times ? times.length - 1 : -1
+  var last = finite(times ? times[end] : null), at = finite(times ? times[end - back] : null)
+  return last !== null && at !== null && last >= at ? last - at : back
 }
 
 // An offset on the time axis: "−47 s", "−1 min" (whole minutes), "−130 s"
@@ -207,17 +210,6 @@ function agoText(seconds, nowText) {
   if (s % 60 === 0) return "\u2212" + (s / 60) + " min"
   if (s < 300) return "\u2212" + s + " s"
   return "\u2212" + (Math.round(s / 30) / 2) + " min"
-}
-
-// Seconds per sample of a pushed history ({t: [epoch s], series}): the
-// mean step of its sample times, 1 s (the daemon's tick) without two.
-function historyTick(history) {
-  var t = history && history.t ? history.t : []
-  var n = t.length
-  if (n < 2) return 1
-  var first = finite(t[0]), last = finite(t[n - 1])
-  if (first === null || last === null || !(last > first)) return 1
-  return (last - first) / (n - 1)
 }
 
 // A band's header value for sample `i` (the hover readout), in the same
@@ -256,6 +248,6 @@ if (typeof module !== "undefined") {
     scaleOf: scaleOf, sampleCount: sampleCount, segments: segments, bridge: bridge, bandY: bandY, bands: bands,
     lastFinite: lastFinite, holdBlips: holdBlips, limitY: limitY,
     indexAt: indexAt, xAt: xAt, secondsAgo: secondsAgo, agoText: agoText,
-    sampleText: sampleText, extraAt: extraAt, historyTick: historyTick
+    sampleText: sampleText, extraAt: extraAt
   }
 }

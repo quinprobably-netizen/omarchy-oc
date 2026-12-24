@@ -1347,7 +1347,7 @@ Item {
       Oc.Client.socket.deliver(s)
       mon1.open()
       mon1.openPage("test")
-      var trace = findItem(mon1.currentPage, function(i) { return i.keySeconds !== undefined })
+      var trace = findItem(mon1.currentPage, function(i) { return i.keySamples !== undefined })
       waitForStill(trace)
       verify(trace.visible)
       compare(cutTexts(trace).join("|"), "")
@@ -2064,6 +2064,25 @@ Item {
       mouseMove(page, 0, 0)
       wait(50)
       compare(strip.cursorIndex, -1, "back to now")
+      mon1.close()
+    }
+
+    // The samples' clock jumps over a suspend. The mean step went for each
+    // sample's, so for two minutes after waking one of 5 s ago read "-20 min".
+    function test_62_a_sample_after_a_suspend_is_as_old_as_it_says() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.cpu.reading = { temp: 50, package_w: 30, threads: [] }
+      var t = [], temp = []
+      for (var i = 0; i < 120; i++) { t.push(1000 + i + (i < 60 ? 0 : 8 * 3600)); temp.push(40 + i % 7) }
+      s.history = { t: t, series: { cpu_temp: temp } }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("cpu")
+      var live = findItem(mon1.currentPage, function(i) { return i.ageText !== undefined && i.keyStep !== undefined })
+      live.keyStep(-1)
+      compare(live.ageText, "\u22125 s")
+      for (i = 0; i < 12; i++) live.keyStep(-1)
+      compare(live.ageText, "\u2212481 min", "before it")
       mon1.close()
     }
 
