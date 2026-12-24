@@ -566,6 +566,18 @@ fn pass_on_stop(stop: &AtomicBool, ended: &AtomicBool, pid: i32) {
     }
 }
 
+/// What the daemon hears of a finished gpustress run, from its last line.
+/// Without an iteration (an option it does not know) or stopped by someone
+/// else, it is no result either.
+fn gpu_end(last: &Value, passed: bool, stopped: bool, load: &omarchy_oc::testrun::LoadWindow) -> Value {
+    let completed = !stopped && last["interrupted"] != json!(true) && last["iterations"].as_u64().unwrap_or(0) > 0;
+    let detail = last["message"].as_str().map(String::from).unwrap_or_else(|| {
+        format!("{} GFLOPS, {} GB/s", f(&last["gflops"], 0), f(&last["vram_gbps"], 0))
+    });
+    json!({"cmd": "stress-end", "kind": "gpu", "passed": passed, "errors": last["errors"].as_u64().unwrap_or(0),
+           "seconds": last["t"].as_f64(), "detail": detail, "completed": completed, "load": load})
+}
+
 fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
     let seconds: f64 = number(args, "--seconds").unwrap_or(120.0);
     let mut cmd = std::process::Command::new(gpustress_bin());
@@ -625,16 +637,10 @@ fn stress_gpu(args: &[String], json_out: bool) -> (bool, u64) {
     let status = child.wait().ok().and_then(|s| s.code()).unwrap_or(2);
     ended.store(true, Ordering::Relaxed);
     let passed = status == 0 && word(&last) == "PASSED";
-    let errors = last["errors"].as_u64().unwrap_or(0);
     if tracked.is_ok() {
-        let detail = last["message"].as_str().map(String::from).unwrap_or_else(|| {
-            format!("{} GFLOPS, {} GB/s", f(&last["gflops"], 0), f(&last["vram_gbps"], 0))
-        });
-        let _ = try_call(json!({"cmd": "stress-end", "kind": "gpu", "passed": passed, "errors": errors,
-                                "seconds": last["t"].as_f64(), "detail": detail, "completed": !STOP.load(Ordering::Relaxed),
-                                "load": load}));
+        let _ = try_call(gpu_end(&last, passed, STOP.load(Ordering::Relaxed), &load));
     }
-    (passed, errors)
+    (passed, last["errors"].as_u64().unwrap_or(0))
 }
 
 fn watch() {
@@ -1014,6 +1020,16 @@ mod tests {
         assert_eq!(verdict(false, 0, true), "STOPPED");
         assert_eq!(verdict(false, 3, true), "FAILED");
         assert_eq!(verdict(false, 0, false), "FAILED");
+    }
+
+    // `pkill omarchy-oc-gpustress`, or a mistyped --mode: "gpu test FAILED"
+    // went on the profile's record, over an earlier pass.
+    #[test]
+    fn a_gpu_run_that_tested_nothing_is_no_result() {
+        let counts = |last: Value| gpu_end(&last, false, false, &Default::default())["completed"] == json!(true);
+        assert!(counts(json!({"t": 60.0, "iterations": 40, "errors": 0, "interrupted": false})));
+        assert!(!counts(json!({"t": 9.0, "iterations": 6, "errors": 0, "interrupted": true})));
+        assert!(!counts(Value::Null));
     }
 
     // Ctrl-C in a terminal reaches gpustress too; the signal passed on at
