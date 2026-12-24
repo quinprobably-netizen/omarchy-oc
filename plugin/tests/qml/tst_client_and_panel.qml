@@ -999,6 +999,15 @@ Item {
       editReply(sentMessages()[0], "custom-2")
       compare(asked(), "edit eco, edit mine")
       Oc.Client.discardStaged()
+
+      // A rule or the watchdog opens another one.
+      connectOnEco(["custom", "mine"])
+      Oc.Client.socket.deliver(forkStatus("custom", ["custom", "mine"]))
+      Oc.Client.liveEdit("cpu.boost", false)
+      Oc.Client.socket.deliver(forkStatus("mine", ["custom", "mine"]))
+      Oc.Client.flushLive()
+      compare(asked(), "edit custom")
+      editReply(sentMessages()[0], "custom")
     }
 
     // The daemon syncs its files before it answers, which takes a while on

@@ -68,6 +68,9 @@ QtObject {
         // The daemon gives a deleted profile's name to the next copy it
         // makes, which what was staged is not meant for.
         if (Model.profileGone(client.staged.profile, client.status, msg)) client.discardStaged()
+        // A rule or the watchdog opened another profile: what was changed
+        // before that goes into the one it was changed on.
+        if (Model.activeProfile(msg) !== client.target) client.flushLive()
         client.status = msg
         client.switched = null
         client.appliedChanges = {}
