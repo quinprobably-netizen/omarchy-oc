@@ -645,22 +645,24 @@ impl Core {
     }
 
     pub fn apply_tune(&mut self, t: &Tune) -> Report {
+        if let Some(smu) = &self.smu {
+            // On record before it is sent: if the daemon is killed in the
+            // middle, `restore` has to know what may be on.
+            let on = t.smu.or(&self.smu_applied);
+            if on != self.smu_applied {
+                self.write_smu_applied(&on);
+            }
+            crate::smu::ease(smu.as_ref(), &t.smu, &self.smu_applied, &self.cpu.cores());
+        }
         let mut writes = self.cpu.plan(&t.cpu);
         if let Some(g) = &self.gpu {
             writes.extend(g.plan(&t.gpu));
         }
         writes.extend(self.platform.plan(&t.platform));
         let mut r = self.applier.execute(&writes);
-        let cores = self.physical_cores();
         match &self.smu {
             Some(smu) => {
-                // On record before it is sent: if the daemon is killed in
-                // the middle, `restore` has to know what may be on.
-                let on = t.smu.or(&self.smu_applied);
-                if on != self.smu_applied {
-                    self.write_smu_applied(&on);
-                }
-                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &cores, self.co_again);
+                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again);
                 self.co_again = rep.co_failed;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);
@@ -1906,7 +1908,7 @@ impl Core {
                 let seconds = if core_seconds.is_some() { testrun::PER_CORE_ALL_SECONDS } else { seconds };
                 // The marker is on disk before the load starts.
                 let r = self.begin_test(&kind, Some(seconds), None)?;
-                let cores = self.physical_cores().len();
+                let cores = self.cpu.cores().len();
                 let run = match core_seconds {
                     Some(cs) => TestRun::spawn(&kind, testrun::per_core_command(cs, &self.paths.bin_dir)),
                     None => TestRun::start(&kind, seconds, cores, &self.paths.bin_dir),
@@ -2154,25 +2156,32 @@ pub fn rule_matches(r: &Rule, procs: &[Proc]) -> bool {
 /// `omarchy-ocd restore`: put back every snapshotted knob and the SMU stock
 /// limits, without a running daemon (systemd ExecStopPost).
 pub fn restore(sys: Sys, paths: Paths) -> Vec<String> {
+    restore_with(sys, paths, |sys| Ok(Box::new(Smu::open(sys)?)))
+}
+
+/// [`restore`], with `open` for the SMU's mailbox.
+pub fn restore_with(sys: Sys, paths: Paths, open: impl Fn(&Sys) -> Result<Box<dyn SmuIo>, String>) -> Vec<String> {
     let mut out = Vec::new();
     // Settings that were unconfirmed or under test must not come back when
     // systemd restarts the daemon: drop its resume marker.
     if paths.state("dirty").exists() && std::fs::remove_file(paths.run("active")).is_ok() {
         out.push("dropped the resume marker (settings were unconfirmed or under test)".into());
     }
+    let applied: SmuTune = read_json(&paths.run("smu-applied.json")).unwrap_or_default();
+    let cpu = Cpu::detect(&sys);
+    let supported = crate::smu::supported(&cpu.ident.vendor, cpu.ident.family, cpu.ident.model_id).is_some();
+    let smu = (supported && !applied.is_empty()).then(|| open(&sys));
+    if let Some(Ok(smu)) = &smu {
+        crate::smu::ease(smu.as_ref(), &SmuTune::default(), &applied, &cpu.cores());
+    }
     let mut a = Applier::load(&sys, paths.run("original.json"));
     let r = a.restore_all();
     out.extend(r.changed.iter().map(|c| format!("restored {c}")));
     out.extend(r.errors.iter().map(|e| format!("error: {e}")));
-    let applied: SmuTune = read_json(&paths.run("smu-applied.json")).unwrap_or_default();
-    if !applied.is_empty() {
-        let cpu = Cpu::detect(&sys);
-        if crate::smu::supported(&cpu.ident.vendor, cpu.ident.family, cpu.ident.model_id).is_some() {
-            match Smu::open(&sys) {
-                Ok(s) => out.extend(restore_smu(&s, &paths)),
-                Err(e) => out.push(format!("error: SMU: {e}")),
-            }
-        }
+    match smu {
+        Some(Ok(smu)) => out.extend(restore_smu(smu.as_ref(), &paths)),
+        Some(Err(e)) => out.push(format!("error: SMU: {e}")),
+        None => {}
     }
     out
 }

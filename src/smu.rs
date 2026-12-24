@@ -287,6 +287,15 @@ pub struct SmuReport {
     pub co_failed: bool,
 }
 
+/// The first step from `prev` to `t`: a core whose offset gets milder has it
+/// before the clocks and limits of `t` go on, which the old one may be too
+/// deep for. [`apply_on`] sends it again and tells of a refusal; here the
+/// first one is the end, so a dead mailbox does not hold up the rest.
+pub fn ease(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, cores: &[u32]) {
+    let mut milder = cores.iter().filter(|c| t.offset(**c) > prev.offset(**c));
+    let _ = milder.try_for_each(|c| mp1(dev, cmd::CO_PER_CORE, co_core_arg(*c, t.offset(*c))));
+}
+
 /// Send every set field of `t`. For fields set before (in `prev`) but
 /// unset now, send the stock value from `stock` (or 0 for the Curve
 /// Optimizer).
@@ -342,17 +351,15 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
     // that had a per-core value and no longer does falls back to co_all.
     // The all-core command reaches the cores with a value of their own too,
     // until theirs follows, or for good when that is refused. Where it is
-    // deeper than such a core's old and new value, each core is set by
-    // itself instead.
+    // deeper than such a core's value, each core is set by itself instead.
     rep.applied.co_all = t.co_all;
     rep.applied.co_cores = t.co_cores.clone();
     let co_changed = t.co_all != prev.co_all || t.co_cores != prev.co_cores;
     let limit_errors = rep.errors.len();
     if co_changed || (co_again && (t.co_all.is_some() || !t.co_cores.is_empty())) {
         let all = t.co_all.unwrap_or(0);
-        let old = |core: &u32| prev.co_cores.get(core).copied().or(prev.co_all).unwrap_or(0);
-        let one_by_one = !cores.is_empty() && t.co_all.is_some() && t.co_cores.iter().any(|(core, v)| all < old(core).min(*v));
-        let mut cores = cores.to_vec();
+        let one_by_one = !cores.is_empty() && t.co_cores.values().any(|v| all < *v);
+        let mut cores = if one_by_one { cores.to_vec() } else { vec![] };
         if !one_by_one {
             match mp1(dev, cmd::CO_ALL, co_arg(all)) {
                 Ok(()) => {
@@ -367,12 +374,12 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                     }
                 }
             }
-            cores = t.co_cores.keys().chain(prev.co_cores.keys()).copied().collect();
-            cores.sort();
-            cores.dedup();
         }
+        cores.extend(t.co_cores.keys().chain(prev.co_cores.keys()));
+        cores.sort();
+        cores.dedup();
         for core in cores {
-            let v = t.co_cores.get(&core).copied().unwrap_or(all);
+            let v = t.offset(core);
             let name = format!("co[{core}]");
             match mp1(dev, cmd::CO_PER_CORE, co_core_arg(core, v)) {
                 Ok(()) => {
@@ -381,7 +388,7 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                 }
                 Err(e) => {
                     rep.errors.push(format!("{name}: {e}"));
-                    if let Some(x) = t.co_cores.get(&core).or(prev.co_cores.get(&core)) {
+                    if let Some(x) = t.co_cores.get(&core).or(prev.co_cores.get(&core)).or(prev.co_all.as_ref()) {
                         rep.applied.co_cores.insert(core, *x);
                     }
                     if !t.co_cores.contains_key(&core) && t.co_all.is_none() {

@@ -6,7 +6,7 @@ use crate::tune::{CpuTune, Write};
 use crate::util::{Sys, read_num, read_trim};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 const CPU: &str = "/sys/devices/system/cpu";
@@ -285,6 +285,11 @@ impl Cpu {
     pub fn online(&self) -> Vec<Thread> {
         let core = |t: &Thread| self.sys.read_u64(format!("{CPU}/cpu{}/topology/core_id", t.cpu));
         self.threads.iter().filter_map(|t| Some(Thread { core: core(t)? as u32, ..t.clone() })).collect()
+    }
+
+    /// The cores that can be tested, or set one by one.
+    pub fn cores(&self) -> Vec<u32> {
+        self.online().iter().map(|t| t.core).collect::<BTreeSet<_>>().into_iter().collect()
     }
 
     pub fn sample(&mut self, t: f64) {

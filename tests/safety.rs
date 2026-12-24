@@ -678,8 +678,102 @@ fn a_core_with_a_milder_offset_never_gets_the_all_core_one() {
     // Back to stock: one command for every core, as before.
     fake.state().sent.clear();
     apply(&mut c, "balanced");
-    assert_eq!(fake.state().sent.first(), Some(&(cmd::CO_ALL, 0)));
+    assert!(fake.state().sent.contains(&(cmd::CO_ALL, 0)));
     assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({}));
+}
+
+#[test]
+fn no_core_is_left_out_when_each_is_set_by_itself() {
+    let (f, mut c, fake) = core_8500g("co-each");
+    save(&mut c, "deep", json!({"smu": {"co_cores": {"1": -30}}}));
+    save(&mut c, "each", json!({"smu": {"co_all": -20, "co_cores": {"0": -5}}}));
+    apply(&mut c, "deep");
+    // Core 1 is switched off: it would come back at −30.
+    let topology = f.root.join("sys/devices/system/cpu/cpu1/topology");
+    std::fs::rename(&topology, f.dir.join("topology")).unwrap();
+    apply(&mut c, "each");
+    assert_eq!(offsets_of(&fake, 1).last(), Some(&-20));
+    std::fs::rename(f.dir.join("topology"), &topology).unwrap();
+    // One the SMU refuses is on record with what it had.
+    save(&mut c, "up", json!({"smu": {"co_cores": {"0": 5}}}));
+    fake.state().always.insert(cmd::CO_PER_CORE, 0xFF);
+    apply(&mut c, "up");
+    assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({"0": 5, "1": -20}));
+}
+
+const BOOST: &str = "/sys/devices/system/cpu/cpufreq/boost";
+
+/// A mailbox that notes with each command whether the boost clocks are on.
+struct Watched {
+    smu: FakeSmu,
+    root: std::path::PathBuf,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<(u32, u32, bool)>>>,
+}
+
+impl SmuIo for Watched {
+    fn mp1_raw(&self, id: u32, arg0: u32) -> u32 {
+        self.seen.lock().unwrap().push((id, arg0, r(&self.root, BOOST) == "1"));
+        self.smu.mp1_raw(id, arg0)
+    }
+
+    fn read_table(&self, sys: &omarchy_oc::util::Sys) -> Result<PmLimits, String> {
+        self.smu.read_table(sys)
+    }
+}
+
+impl Watched {
+    /// Go through the commands from the offsets `on`: under the boost
+    /// clocks or a new power limit no core is deeper than in `next`.
+    #[track_caller]
+    fn check(&self, mut on: [i32; 2], next: [i32; 2]) {
+        let mut up = false;
+        for (id, arg, boost) in self.seen.lock().unwrap().drain(..) {
+            up |= boost || id == cmd::FAST_LIMIT;
+            let before = on;
+            let v = ((arg << 12) as i32) >> 12;
+            match id {
+                cmd::CO_ALL => on = [v, v],
+                cmd::CO_PER_CORE => on[(arg >> 20) as usize] = v,
+                _ => {}
+            }
+            for on in [before, on] {
+                assert!(!up || on[0] >= next[0] && on[1] >= next[1], "{on:?} on the way to {next:?}");
+            }
+        }
+        assert_eq!(on, next);
+    }
+}
+
+// An undervolt that is stable at low clocks was still on when the clocks and
+// limits of the next profile were: a load at that moment could hang the
+// machine, on Revert and on the watchdog's way out too.
+#[test]
+fn an_undervolt_goes_before_the_clocks_and_limits_it_went_with() {
+    let (f, mut c, smu) = core_8500g("ease");
+    let dev = || Watched { smu: smu.clone(), root: f.root.clone(), seen: Default::default() };
+    let watch = dev();
+    let mailbox = || Box::new(Watched { seen: watch.seen.clone(), ..dev() });
+    c.set_smu(mailbox(), Some(stock_8500g()));
+    save(&mut c, "quiet", json!({"cpu": {"boost": false}, "smu": {"fast_w": 30, "co_all": -40, "co_cores": {"1": -30}}}));
+    save(&mut c, "loud", json!({"smu": {"fast_w": 120, "co_all": -20, "co_cores": {"1": -5}}}));
+    save(&mut c, "sick", json!({"smu": {"fast_w": 120, "co_cores": {"0": 10, "1": -20}}}));
+    let quiet = |c: &mut Core| {
+        apply(c, "quiet");
+        call(c, json!({"cmd": "confirm"})).ok();
+        assert_eq!(r(&f.root, BOOST), "0");
+        watch.seen.lock().unwrap().clear();
+    };
+    for (next, offsets) in [("loud", [-20, -5]), ("sick", [10, -20]), ("stock", [0, 0])] {
+        quiet(&mut c);
+        apply(&mut c, next);
+        watch.check([-40, -30], offsets);
+    }
+    // The daemon died: `restore` runs without it.
+    quiet(&mut c);
+    drop(c);
+    let out = omarchy_oc::daemon::restore_with(omarchy_oc::util::Sys::new(&f.root), f.paths(), |_| Ok(mailbox()));
+    assert_eq!(r(&f.root, BOOST), "1", "{out:?}");
+    watch.check([-40, -30], [0, 0]);
 }
 
 #[test]

@@ -25,7 +25,7 @@ use crate::optimize::{self, Job, Options, PROFILE, Phase, State, Step, Verdict};
 use crate::testrun::{self, LoadWindow, TestRun};
 use crate::util::now;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 impl Core {
     fn opt_save(&self) {
@@ -34,11 +34,6 @@ impl Core {
         {
             eprintln!("omarchy-ocd: saving the optimizer job: {e}");
         }
-    }
-
-    /// The cores that can be tested, or set one by one.
-    pub(super) fn physical_cores(&self) -> Vec<u32> {
-        self.cpu.online().iter().map(|t| t.core).collect::<BTreeSet<_>>().into_iter().collect()
     }
 
     /// The job runs: nothing else may change the hardware.
@@ -167,7 +162,7 @@ impl Core {
         };
         let cmd = match step.core {
             Some(c) => Ok(testrun::core_command(c, step.seconds, &self.paths.bin_dir)),
-            None => testrun::command("cpu", step.seconds, self.physical_cores().len(), &self.paths.bin_dir),
+            None => testrun::command("cpu", step.seconds, self.cpu.cores().len(), &self.paths.bin_dir),
         };
         let run = if errors.is_empty() { cmd.and_then(|c| TestRun::spawn(kind, c)).map_err(|e| format!("cannot start the tester: {e}")) } else { Err(format!("could not apply \"{PROFILE}\": {}", errors.join("; "))) };
         match run {
@@ -358,7 +353,7 @@ impl Core {
         };
         let from = self.active.clone();
         let base = self.cfg.profile(&from).unwrap_or_default();
-        let job = Job::new(options, &from, &base, &self.physical_cores(), now())?;
+        let job = Job::new(options, &from, &base, &self.cpu.cores(), now())?;
         self.message = format!("Curve Optimizer search started on \"{from}\"");
         self.opt = Some(job);
         self.opt_save();
@@ -407,7 +402,7 @@ impl Core {
             None => json!({"state": "idle", "profile": PROFILE}),
         };
         let base = self.cfg.profile(&self.active).unwrap_or_default();
-        v["estimate"] = json!(Job::estimate(&Options::default(), &base, &self.physical_cores()).map(f64::round));
+        v["estimate"] = json!(Job::estimate(&Options::default(), &base, &self.cpu.cores()).map(f64::round));
         v["defaults"] = json!(Options::default());
         v["available"] = json!(self.smu.is_some());
         v

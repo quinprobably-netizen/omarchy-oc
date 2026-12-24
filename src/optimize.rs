@@ -325,11 +325,6 @@ pub struct Job {
     pub restore: bool,
 }
 
-/// A core's offset in a tune: its own value, else the all-core one, else 0.
-pub fn co_of(t: &Tune, core: u32) -> i32 {
-    t.smu.co_cores.get(&core).copied().or(t.smu.co_all).unwrap_or(0)
-}
-
 fn fmt_co(v: i32) -> String {
     match v {
         0 => "0".into(),
@@ -343,7 +338,7 @@ impl Job {
     /// the physical cores `all`.
     pub fn new(options: Options, from: &str, base: &Tune, all: &[u32], now: f64) -> Result<Job, String> {
         options.validate(all)?;
-        let base_values: BTreeMap<u32, i32> = all.iter().map(|c| (*c, co_of(base, *c))).collect();
+        let base_values: BTreeMap<u32, i32> = all.iter().map(|c| (*c, base.smu.offset(*c))).collect();
         let tuned: Vec<u32> = if options.cores.is_empty() { all.to_vec() } else { all.iter().copied().filter(|c| options.cores.contains(c)).collect() };
         let cores = tuned.iter().map(|c| CoreJob::new(*c, base_values[c], options.floor)).collect();
         Ok(Job {
