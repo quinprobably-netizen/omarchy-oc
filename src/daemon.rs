@@ -1573,6 +1573,7 @@ impl Core {
                     "event": "test-done", "kind": kind, "profile": v["profile"],
                     "passed": recorded && res["passed"] == json!(true), "errors": res["errors"],
                     "interrupted": interrupted, "recorded": recorded, "seconds": res["seconds"], "detail": res["detail"],
+                    "cores": r["cores"],
                 })
             }
             Err(e) => json!({"event": "test-done", "kind": kind, "passed": false, "errors": errors, "interrupted": interrupted, "recorded": false, "detail": e}),

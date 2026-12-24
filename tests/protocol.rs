@@ -413,7 +413,7 @@ fn test_failure_recorded() {
     let d = Daemon::start("test-fail");
     d.fake.tester(
         "omarchy-oc",
-        &script_lines(&[r#"{"t":3,"phase":"all cores","blocks":9,"errors":3,"done":true,"passed":false,"message":"computation errors on core 1"}"#], 1),
+        &script_lines(&[r#"{"t":3,"phase":"all cores","blocks":9,"errors":3,"cores":[{"core":0,"errors":0},{"core":1,"errors":3}],"done":true,"passed":false,"message":"computation errors on core 1"}"#], 1),
     );
     let mut c = d.connect();
     subscribe(&mut c);
@@ -423,6 +423,8 @@ fn test_failure_recorded() {
     let done = evs.last().unwrap();
     assert_eq!(done["passed"], json!(false), "{done}");
     assert_eq!(done["errors"], json!(3));
+    // No line before it may have had them.
+    assert_eq!(done["cores"], json!([{"core": 0, "errors": 0}, {"core": 1, "errors": 3}]));
     let p = d.profile("stock");
     assert_eq!(p["cpu_test"]["passed"], json!(false), "{p}");
     assert_eq!(p["cpu_test"]["errors"], json!(3));

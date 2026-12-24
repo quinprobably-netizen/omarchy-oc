@@ -119,6 +119,15 @@ test("testView: an all-core run marks every core running, then ok when done", ()
   assert.deepEqual(fin.done, { passed: true, errors: 0, interrupted: false, recorded: true, detail: "avx512, 4800 blocks" })
 })
 
+test("testView: an error found as the run ends is on its core", () => {
+  // A worker that died or hung is counted after the last progress line.
+  const end = { event: "test-done", kind: "cpu", passed: false, errors: 1, interrupted: false, recorded: true, seconds: 120, detail: "",
+    cores: cores.map(c => ({ core: c.core, errors: c.core === 2 ? 1 : 0 })) }
+  const v = T.testView([progress(119, "all cores", { kind: "cpu" }), end], Object.assign({}, ctx, { kind: "cpu", seconds: 120 }))
+  assert.deepEqual(v.cores.map(c => c.state), ["ok", "ok", "bad", "ok", "ok", "ok"])
+  assert.deepEqual(v.suggestion, { core: 2, errors: 1, from: -20, co: -15 })
+})
+
 test("testView: a run stopped early keeps its progress and untested cores idle", () => {
   const stopped = recorded.concat([{ event: "test-done", kind: "cpu-per-core", passed: false, errors: 3, interrupted: true, recorded: true, seconds: 41.9, detail: "stopped before the end" }])
   const v = T.testView(stopped, ctx)

@@ -256,10 +256,11 @@ function testView(events, ctx) {
   var c = ctx || {}
   var list = events || []
   var kind = String(c.kind || "")
-  var last = null, done = null, seenPhases = {}
+  // An error found as the run ends (a worker that died) is in no line before.
+  var last = null, done = null, atEnd = {}, seenPhases = {}
   for (var i = 0; i < list.length; i++) {
     var ev = list[i]
-    if (isDone(ev)) { done = doneView(ev); if (kind === "") kind = String(ev.kind || "") }
+    if (isDone(ev)) { done = doneView(ev); atEnd = coreCounts(ev); if (kind === "") kind = String(ev.kind || "") }
     else if (isProgress(ev)) {
       if (last !== null) seenPhases[String(last.phase)] = true
       last = ev
@@ -290,7 +291,7 @@ function testView(events, ctx) {
     for (var k = 0; k < coreList.length; k++) {
       var id = coreList[k].core
       var r = byCore[String(id)] || null
-      var errors = r ? num(r.errors) || 0 : 0
+      var errors = Math.max(r ? num(r.errors) || 0 : 0, atEnd[String(id)] || 0)
       var tested = r !== null && (num(r.blocks) || 0) > 0
       var ownDone = perCore && ((done !== null && !done.interrupted && tested) || seenPhases["core " + id] === true
         || (r !== null && allSeconds !== null && (num(r.seconds) || 0) > allSeconds + 1))
@@ -860,8 +861,8 @@ function logErrors(log, ev, temp) {
   return l
 }
 
-// {core id: errors} from a progress line's per-core results ({} for a GPU
-// line or one without them).
+// {core id: errors} from a line's per-core results ({} for a GPU line or
+// one without them).
 function coreCounts(ev) {
   var out = {}
   var list = ev && Array.isArray(ev.cores) ? ev.cores : []
