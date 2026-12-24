@@ -265,10 +265,13 @@ Ui.Panel {
   Commons.ShellIpc {
     target: "qqq.oc.test"
     function start(kind: string, minutes: string): string {
+      var seconds = Math.round(Number(minutes) * 60)
+      if (T.KINDS.indexOf(kind) < 0) return "error: the test must be cpu, cpu-per-core, gpu or mem"
+      if (minutes !== "" && !(seconds > 0 && isFinite(seconds))) return "error: the minutes must be a number above 0"
       var p = root.ipcPage("test")
       if (!p) return "error: test page not open"
-      if (kind === "cpu-per-core") p.coreSeconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_CORE_SECONDS)
-      else p.seconds = String(Math.round(Number(minutes) * 60) || T.DEFAULT_SECONDS)
+      if (kind === "cpu-per-core") p.coreSeconds = String(seconds || T.DEFAULT_CORE_SECONDS)
+      else p.seconds = String(seconds || T.DEFAULT_SECONDS)
       var err = p.start(kind)
       return err !== "" ? "error: " + err : "ok"
     }

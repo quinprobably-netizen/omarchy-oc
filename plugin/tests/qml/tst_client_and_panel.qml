@@ -3122,6 +3122,24 @@ Item {
       mon1.close()
     }
 
+    // "1h" ran the default 30 minutes, "-5" the daemon's two, and a test
+    // there is none of was asked for: "ok" to all three.
+    function test_96_the_shell_command_starts_what_it_was_asked_for() {
+      connectWithStatus("custom")
+      var hook = Array.prototype.find.call(mon1.resources, function(r) { return r.target === "qqq.oc.test" })
+      var start = function(kind, minutes) {
+        Oc.Client.socket.clearWritten()
+        var said = hook.start(kind, minutes)
+        return said + " " + sentMessages().map(function(m) { return m.kind + " " + (m.seconds || m.core_seconds) }).join()
+      }
+      compare(start("cpu", "2"), "ok cpu 120")
+      compare(start("cpu-per-core", "10"), "ok cpu-per-core 600")
+      compare(start("cpu", ""), "ok cpu 1800")
+      ;["1h", "-5", "0"].forEach(function(m) { compare(start("cpu", m), "error: the minutes must be a number above 0 ") })
+      compare(start("foo", "2"), "error: the test must be cpu, cpu-per-core, gpu or mem ")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
