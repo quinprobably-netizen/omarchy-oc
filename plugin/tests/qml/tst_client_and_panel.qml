@@ -2729,6 +2729,11 @@ Item {
       keys.moveRequested(1, 0)
       keys.moveRequested(0, 1)
       verify(!link.visible, "it goes when the cursor moves on")
+      page.stateExtraOpen = page.limitExtraOpen = false
+      while (page.focused !== link) keys.moveRequested(0, 1)
+      keys.moveRequested(1, 0)
+      failOnWarning(/Binding loop/)
+      Oc.Client.disconnect()
       mon1.close()
     }
 

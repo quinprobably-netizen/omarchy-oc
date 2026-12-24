@@ -232,6 +232,8 @@ Page {
     [chartBox, stateMore, modeSeg, governorSeg, boostSeg, eppSeg, smtSeg, cstateSeg],
     clockItems, [limitMore], limitItems,
     [coreBox, coStepper, testRow, searchRow, slot.discardItem, slot.applyItem])
+  // By its place in the list: `focused` goes by what is visible.
+  function cursorOn(item) { return focusables[cursor] === item }
   // Esc: a picked core lets go first.
   function cancel() {
     if (coPick !== "") { coPick = ""; return true }
@@ -429,7 +431,7 @@ Page {
         text: page.eppRow ? page.strings.t("cpu.state.more_epp") : page.strings.t("cpu.state.more")
         open: page.stateExtraOpen
         // While some of them are hidden, or the cursor is on it.
-        visible: !page.stateExtraAll || hasCursor
+        visible: !page.stateExtraAll || page.cursorOn(stateMore)
         hasCursor: page.focused === stateMore
         tip: page.strings.t("cpu.state.more.tip")
         onToggled: page.stateExtraOpen = !page.stateExtraOpen
@@ -652,7 +654,7 @@ Page {
         id: limitMore
         text: page.strings.t("cpu.limits.more")
         open: page.limitExtraOpen
-        visible: (!page.limitExtraAll || hasCursor) && page.smuOk
+        visible: (!page.limitExtraAll || page.cursorOn(limitMore)) && page.smuOk
         hasCursor: page.focused === limitMore
         tip: page.strings.t("cpu.limits.more.tip")
         onToggled: page.limitExtraOpen = !page.limitExtraOpen
