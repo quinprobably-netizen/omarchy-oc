@@ -331,6 +331,20 @@ fn stop_goes_to_stock_when_the_pre_job_profile_cannot_be_applied() {
     assert_eq!(st["active"], json!("stock"), "never left on the step's offset");
 }
 
+// The offset was still on under "back on …".
+#[test]
+fn a_search_that_cannot_take_its_offset_back_says_so() {
+    let (f, mut c, smu) = setup("opt-stop-offset");
+    plan(&f, &["pass", "wait"]);
+    start(&mut c);
+    tick_until(&mut c, "the −5 step", |st| st["optimize"]["current"]["offset"] == json!(-5));
+    smu.state().always.extend([(0x4B, 0xFF), (0x4C, 0xFF)]);
+    call(&mut c, json!({"cmd": "optimize-stop"})).unwrap();
+    let st = tick_until(&mut c, "the restore", |st| st["stress"].is_null() && st["active"] != json!("auto-co"));
+    let m = st["message"].as_str().unwrap();
+    assert!(m.contains("back on \"stock\" with 3 error(s): co_all: "), "{m}");
+}
+
 #[test]
 fn machine_check_fails_the_step_and_the_search_goes_on() {
     let (f, mut c, _) = setup("opt-mce");

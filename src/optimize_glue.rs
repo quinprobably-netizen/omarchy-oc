@@ -195,7 +195,7 @@ impl Core {
             let _ = self.apply_profile(&target, Origin::Optimize);
         }
         if let Some(j) = &self.opt {
-            self.message = format!("Curve Optimizer search: {} · back on \"{target}\"", j.message);
+            self.message = format!("Curve Optimizer search: {} · back on \"{target}\"{}", j.message, self.with_errors());
             // A stop mid-step leaves that step's offset in the profile:
             // back to the values that passed (once done, the result).
             if self.active != PROFILE {

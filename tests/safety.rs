@@ -2086,6 +2086,41 @@ fn program_ends(f: &Fake, c: &mut Core) {
     next_rule_check(c);
 }
 
+// Only an apply by hand named what it could not set: a limit the SMU would
+// not take back stayed on under "Reverted" or "Auto: back to".
+#[test]
+fn every_switch_names_what_it_could_not_set() {
+    let (f, mut c, smu) = core_8500g("switch-errors");
+    save(&mut c, "mine", json!({"smu": {"fast_w": 100}}));
+    apply(&mut c, "mine");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    smu.state().always.insert(0x15, 0xFF);
+    let says = |c: &Core, start: &str, error: &str| {
+        let m = c.status(1)["message"].as_str().unwrap().to_string();
+        assert!(m.starts_with(start) && m.contains(&format!(" with 1 error(s): {error}: ")), "{m}");
+    };
+    call(&mut c, json!({"cmd": "edit", "profile": "mine", "changes": {"smu.fast_w": 110}, "apply": true})).unwrap();
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    says(&c, "Reverted to \"mine\" (by request)", "fast");
+    apply(&mut c, "balanced");
+    on_a_rule(&f, &mut c, "mine");
+    says(&c, "Auto: switched to \"mine\"", "fast");
+    c.sleep_for(60.0);
+    c.tick();
+    says(&c, "Re-applied \"mine\" after resume", "fast");
+    program_ends(&f, &mut c);
+    says(&c, "Auto: back to \"balanced\"", "fast");
+    apply(&mut c, "mine");
+    c.health_note("mce: [Hardware Error]: Machine check events logged");
+    c.tick();
+    says(&c, "Watchdog: ", "fast");
+    call(&mut c, json!({"cmd": "base", "profile": "mine"})).unwrap();
+    call(&mut c, json!({"cmd": "boot", "enabled": true})).unwrap();
+    drop(c);
+    f.reboot();
+    says(&f.core(), "Applied \"mine\" at boot", "SMU settings skipped");
+}
+
 #[test]
 fn a_clock_set_back_does_not_hold_up_the_rules() {
     let (f, mut c) = with_max_kept("clock-rules", "mine");

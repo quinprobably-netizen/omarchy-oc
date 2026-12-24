@@ -561,7 +561,7 @@ impl Core {
         if let Some((p, origin)) = target {
             match self.apply_profile(&p, origin) {
                 Ok(_) => {
-                    self.message = start_message(&p, origin);
+                    self.message = start_message(&p, origin) + &self.with_errors();
                     if by_rule && origin == Origin::Resume && !self.base_is_risky() {
                         self.auto_profile = Some(p);
                     }
@@ -774,19 +774,18 @@ impl Core {
         self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, deadline, stays }));
         self.save_cfg();
         self.write_running();
-        let summary = if r.errors.is_empty() {
-            format!("Applied \"{name}\"")
-        } else {
-            format!("Applied \"{name}\" with {} error(s): {}", r.errors.len(), r.errors.join("; "))
-        };
-        self.message = match held {
-            Some(held) => format!("{summary}; {held}"),
-            None => summary,
-        };
         let pending = self.pending_json();
         let out = json!({"profile": name, "pending": self.pending.is_some(), "kind": pending["kind"], "report": report_json(&r)});
         self.last_report = out.clone();
+        let held = held.map(|h| format!("; {h}")).unwrap_or_default();
+        self.message = format!("Applied \"{name}\"{}{held}", self.with_errors());
         Ok(out)
+    }
+
+    /// What the last apply could not set, for the message that tells of it.
+    fn with_errors(&self) -> String {
+        let errors: Vec<&str> = self.last_report["report"]["errors"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if errors.is_empty() { String::new() } else { format!(" with {} error(s): {}", errors.len(), errors.join("; ")) }
     }
 
     /// The `base` request: picks the boot profile (also what the rules fall
@@ -844,7 +843,7 @@ impl Core {
             to = self.safe_or_stock(&self.cfg.base);
         }
         let r = self.apply_profile(&to, Origin::Revert);
-        self.message = format!("Reverted to \"{to}\" ({why})");
+        self.message = format!("Reverted to \"{to}\" ({why}){}", self.with_errors());
         let held = self.hold(&p.stays);
         if let Some(held) = &held {
             self.message = format!("{}; {held}", self.message);
@@ -894,7 +893,7 @@ impl Core {
             self.finish_test(&kind, r, false);
         }
         let _ = self.apply_profile(&fb, Origin::Watchdog);
-        self.set_alert(format!("Watchdog: {reason}. Switched from \"{prev}\" to \"{fb}\"."));
+        self.set_alert(format!("Watchdog: {reason}. Switched from \"{prev}\" to \"{fb}\"{}.", self.with_errors()));
         self.message = self.alert.clone().unwrap_or_default();
     }
 
@@ -958,7 +957,7 @@ impl Core {
                 let mut r = self.apply_tune(&tn);
                 self.apply_fans(&tn.fans, true, &mut r);
                 self.last_report["report"] = report_json(&r);
-                self.message = format!("Re-applied \"{}\" after resume{}", self.active, if r.errors.is_empty() { "" } else { " (with errors)" });
+                self.message = format!("Re-applied \"{}\" after resume{}", self.active, self.with_errors());
             }
             self.restart_confirm_window();
         }
@@ -1092,7 +1091,7 @@ impl Core {
         match &want {
             Some(p) if self.auto_blocked.as_ref() == Some(p) => return,
             Some(p) => match self.apply_profile(p, Origin::Rule) {
-                Ok(_) => self.message = format!("Auto: switched to \"{p}\""),
+                Ok(_) => self.message = format!("Auto: switched to \"{p}\"{}", self.with_errors()),
                 Err(e) => {
                     self.message = format!("Auto: {e}");
                     self.auto_blocked = Some(p.clone());
@@ -1101,7 +1100,7 @@ impl Core {
             },
             None => {
                 let back = self.leave_rule();
-                self.message = format!("Auto: back to {back}");
+                self.message = format!("Auto: back to {back}{}", self.with_errors());
                 self.auto_blocked = None;
             }
         }
