@@ -104,16 +104,21 @@ impl Core {
 
     /// Between steps the job's profile holds only values that passed (or
     /// the start values): never an offset that is untested or failed, so
-    /// applying it from Home cannot bring one back. Not while it is the
-    /// active profile (that would leave the hardware out of step with it).
+    /// applying it from Home cannot bring one back. What else was set on it
+    /// while the job waits stays. Not while it is the active profile (that
+    /// would leave the hardware out of step with it).
     fn opt_settle(&mut self) {
         let Some(job) = &self.opt else { return };
         if !job.active() || job.current.is_some() || self.active == PROFILE {
             return;
         }
         let safe = job.tune_for(None);
-        if self.cfg.profiles.get(PROFILE) != Some(&safe) {
-            self.cfg.profiles.insert(PROFILE.into(), safe);
+        let held = self.cfg.profiles.get(PROFILE);
+        let mut t = held.filter(|_| job.state == State::Paused).unwrap_or(&safe).clone();
+        t.smu.co_all = safe.smu.co_all;
+        t.smu.co_cores = safe.smu.co_cores;
+        if held != Some(&t) {
+            self.cfg.profiles.insert(PROFILE.into(), t);
             self.save_cfg();
         }
     }

@@ -395,6 +395,25 @@ fn stopping_a_paused_search_leaves_the_profile_alone() {
     assert_eq!(c.cfg.profiles["auto-co"].smu.co_cores.values().copied().collect::<Vec<_>>(), [0, 0], "and auto-co holds safe values only");
 }
 
+/// A paused search writes no step: what its profile is given meanwhile
+/// stays, all but the offsets.
+#[test]
+fn what_is_set_on_a_paused_searchs_profile_stays() {
+    let (f, mut c, _) = setup("opt-paused-edit");
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    plan(&f, &["broken"]);
+    start(&mut c);
+    tick_until(&mut c, "the pause", |st| st["optimize"]["state"] == json!("paused") && st["active"] == json!("balanced"));
+    call(&mut c, json!({"cmd": "apply", "profile": "auto-co"})).unwrap();
+    call(&mut c, json!({"cmd": "edit", "profile": "auto-co", "changes": {"cpu.max_mhz": 3000, "smu.co_all": -5, "smu.co_cores.1": -10}, "apply": true})).unwrap();
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    call(&mut c, json!({"cmd": "apply", "profile": "balanced"})).unwrap();
+    c.tick();
+    let t = &c.cfg.profiles["auto-co"];
+    assert_eq!((t.smu.co_all, t.smu.co_cores.values().copied().collect::<Vec<_>>()), (None, vec![0, 0]), "no untested offset is left in it");
+    assert_eq!(t.cpu.max_mhz, Some(3000), "and the clock limit set on it is");
+}
+
 #[test]
 fn tester_that_cannot_run_pauses_and_restores() {
     let (f, mut c, _) = setup("opt-norun");
