@@ -15,9 +15,10 @@ import "../lib/tokens.js" as Tokens
 // The words dim, profile names fg, the panel's Custom (off a built-in) and
 // a staged count in the accent; for the owner's own profile the verdict
 // after a "·" (fg with a ✓ when its tests passed, urgent with a ✗ when one
-// failed, dim otherwise). One line always: past the width the verdict
-// elides, then the part's name, then the profile's. `shown` is false without
-// a status or an active profile the status lists.
+// failed, dim otherwise). One line always: past the width the part's name
+// goes, then the verdict's time, then the verdict and the profile's name
+// elide. `shown` is false without a status or an active profile the status
+// lists.
 //
 //   root          required: the panel (colours, type, status, active, strings)
 //   lead          the part ("Ryzen 5 8500G"), first, dim; "" for none
@@ -44,33 +45,33 @@ Item {
   readonly property bool shown: root.alive && view !== null
   readonly property string verdictState: view ? view.state : ""
   readonly property color tone: verdictState === "pass" ? root.okColor : verdictState === "fail" ? root.urgent : root.dim
-  readonly property bool hasVerdict: !!view && view.verdict !== "" && excess === 0
+  readonly property bool hasVerdict: verdictParts.length > 0 && excess === 0
   // The sentence: the lead, then the note's parts.
-  readonly property var sentence: {
-    var out = []
-    if (lead !== "") out.push({ text: lead, kind: "lead" }, { text: " · ", kind: "w" })
-    var p = view ? view.parts : []
-    for (var i = 0; i < p.length; i++) out.push(p[i])
-    return out
-  }
+  readonly property var note: view ? view.parts : []
+  readonly property var leadParts: [{ text: lead, kind: "lead" }, { text: " · ", kind: "w" }]
+  readonly property var sentence: leadShown ? leadParts.concat(note) : note
 
   implicitHeight: wordMetrics.height
   FontMetrics { id: wordMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall }
   FontMetrics { id: nameMetrics; font.family: strip.root.sansFamily; font.pixelSize: strip.root.typeSmall; font.weight: Font.Medium }
   // Everything but the lead, measured: the lead takes what is left.
-  readonly property real restWidth: {
+  function widthOf(parts) {
     void (wordMetrics.height + nameMetrics.height)
     var w = 0
-    for (var i = 0; i < sentence.length; i++) {
-      var p = sentence[i]
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i]
       if (p.kind === "lead") continue
       w += (p.kind === "w" ? wordMetrics : nameMetrics).advanceWidth(p.text)
     }
     return w
   }
+  readonly property real restWidth: widthOf(sentence)
 
   // The lead's least width, and how far the line is still too long with it.
-  readonly property real leadLeast: lead !== "" ? Commons.Style.space(40) : 0
+  // Beside a verdict there is a lead only where both have the room.
+  readonly property bool leadShown: lead !== "" && (verdictParts.length === 0
+    || Commons.Style.space(40) + widthOf(leadParts.concat(note)) + verdictWidth <= width)
+  readonly property real leadLeast: leadShown ? Commons.Style.space(40) : 0
   readonly property real excess: Math.max(0, leadLeast + restWidth - width)
 
   HoverHandler { id: hover }
@@ -105,8 +106,16 @@ Item {
     }
   }
   // " · 󰄬 kept and tested 3 h ago": the figure mono, the words sans.
-  readonly property real verdictWidth: hasVerdict ? Math.min(Commons.Style.space(150), sepText.implicitWidth + Commons.Style.space(12)
-    + (markText.visible ? markText.implicitWidth + verdictRow.spacing : 0) + verdictLine.naturalWidth) : 0
+  readonly property var verdictParts: Tokens.parts(view ? view.verdict : "")
+  readonly property real markWidth: verdictState !== "" ? markText.implicitWidth + verdictRow.spacing : 0
+  readonly property real verdictWidth: verdictParts.length > 0 ? sepText.implicitWidth + Commons.Style.space(12) + markWidth + wholeVerdict.naturalWidth : 0
+  Segments {
+    id: wholeVerdict
+    visible: false
+    root: strip.root
+    size: strip.root.typeSmall
+    parts: strip.verdictParts
+  }
   Text {
     id: sepText
     visible: strip.hasVerdict
@@ -138,8 +147,8 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       root: strip.root
       size: strip.root.typeSmall
-      maxWidth: Math.max(0, strip.width - verdictRow.x - (markText.visible ? markText.implicitWidth + verdictRow.spacing : 0))
-      parts: Tokens.parts(strip.view ? strip.view.verdict : "")
+      maxWidth: Math.max(0, strip.width - verdictRow.x - strip.markWidth)
+      parts: strip.restWidth + strip.verdictWidth <= strip.width ? strip.verdictParts : strip.verdictParts.slice(0, 1)
       wordColor: strip.tone
       numberColor: strip.tone
     }

@@ -3028,6 +3028,41 @@ Item {
       compare(turn(360, 1), 142, "one event is one step at most")
       mon1.close()
     }
+
+    // The first line of the CPU and GPU pages cut the verdict before the
+    // part's name: "Ryzen… · co-20 active · edits save to it · test… 10 min
+    // ago" of a failed test.
+    function test_92_a_profiles_verdict_is_whole_data() {
+      var test = function(passed) { return { kind: "cpu", time: 400, seconds: 600, passed: passed, errors: passed ? 0 : 3 } }
+      return [
+        { tag: "failed", name: "co-20", test: test(false), words: "test failed", says: "test failed 10 min ago" },
+        { tag: "no room for the time", name: "custom-11-quiet", test: test(false), words: "test failed", says: "test failed" },
+        { tag: "passed", name: "custom-11", test: test(true), words: "kept and tested" },
+        { tag: "no test", name: "custom-11", test: null, words: "kept, not tested" }
+      ]
+    }
+    function test_92_a_profiles_verdict_is_whole(d) {
+      connectWithStatus("custom")
+      var s = forkStatus(d.name, [d.name])
+      s.time = 1000
+      s.cpu.model = "AMD Ryzen 5 8500G w/ Radeon 740M Graphics"
+      Object.assign(s.profiles.find(function(p) { return p.name === d.name }), { risky: true, confirmed: true, tune: { smu: { fast_w: 100 } }, cpu_test: d.test })
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      ;["cpu", "gpu"].forEach(function(page) {
+        mon1.openPage(page)
+        var strip = findItem(mon1.currentPage, function(i) { return i.verdictState !== undefined })
+        waitForStill(strip)
+        var verdict = findItem(strip, function(i) { return i.visible && i.shrinkIndex !== undefined })
+        compare(cutTexts(verdict), [], page)
+        var says = verdict.items.map(function(i) { return i.text }).join(" ")
+        if (d.says) compare(says, d.says, page)
+        compare(says.indexOf(d.words), 0, page + ": " + says)
+        verify(verdict.mapToItem(strip, verdict.width, 0).x <= strip.width + 0.5, page + ": inside the page")
+      })
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
