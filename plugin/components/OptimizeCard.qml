@@ -24,10 +24,11 @@ import "../lib/qathode"
 //   done             "✓ Candidate offsets · all-core check passed", the tiles
 //                    with each core's candidate (one step back from its
 //                    deepest pass, "pass −25" under it), "per-core
-//                    untested" and Use auto-co (the normal Keep/Revert
-//                    apply), Search again. The search never counts as the
-//                    per-core test: its steps are minutes long and one step
-//                    deeper than the result.
+//                    untested" until that test passed, Use auto-co (the
+//                    normal Keep/Revert apply; not once it is deleted) and
+//                    Search again. The search never counts as the per-core
+//                    test: its steps are minutes long and one step deeper
+//                    than the result.
 //   failed           the reason in urgent, the tiles, Search again
 //
 // The page sends the requests (the signals); `cursor` is the page's
@@ -41,6 +42,8 @@ Item {
   // search on top).
   property var coreTiles: []
   property bool hasDense: true
+  // The finished search's profile (Opt.savedProfile), null once it is gone.
+  property var saved: null
   property bool canUse: false
   property string error: ""
   property var cursor: null
@@ -52,6 +55,7 @@ Item {
 
   readonly property var strings: root.strings
   readonly property string searchState: job ? String(job.state || "") : ""
+  readonly property string profileName: job ? String(job.profile || "auto-co") : "auto-co"
   readonly property bool live: searchState === "running" || searchState === "paused"
   readonly property bool hasRun: live || searchState === "done" || searchState === "failed"
   readonly property var head: Opt.headline(job, {
@@ -211,7 +215,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: undefined
         text: card.searchState === "running" ? card.strings.t("test.wait")
-          : card.searchState === "done" ? card.strings.t("opt.saved").arg(card.job ? String(card.job.profile || "auto-co") : "auto-co")
+          : card.searchState === "done"
+            ? card.strings.t(!card.saved ? "opt.saved.gone" : T.perCoreUntested(card.saved) ? "opt.saved" : "opt.saved.tested").arg(card.profileName)
           : card.live || card.searchState === "failed" ? ""
           : card.strings.t("opt.saves")
       }
@@ -250,10 +255,10 @@ Item {
         }
         TuneButton {
           id: useButton
-          visible: card.searchState === "done"
+          visible: card.saved !== null
           primary: card.canUse
           hasCursor: card.cursor === useButton
-          text: card.canUse ? card.strings.t("opt.use").arg(card.job ? String(card.job.profile || "auto-co") : "auto-co") : card.strings.t("opt.in_use")
+          text: card.canUse ? card.strings.t("opt.use").arg(card.profileName) : card.strings.t("opt.in_use")
           enabled: card.canUse && card.root.alive
           anchors.verticalCenter: parent.verticalCenter
           onClicked: card.useRequested()

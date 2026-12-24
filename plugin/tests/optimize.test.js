@@ -137,7 +137,9 @@ test("the CPU page's entry line: an honest claim", () => {
   assert.deepEqual(O.cpuLine({ optimize: { state: "idle", estimate: 7685 } }, words), { text: "Search for candidate offsets · ~2 h", active: false })
   assert.deepEqual(O.cpuLine({ optimize: running }, words), { text: "Searching · core 1 at −10", active: true })
   assert.deepEqual(O.cpuLine({ optimize: { state: "paused" } }, words), { text: "Search paused", active: true })
-  assert.deepEqual(O.cpuLine({ optimize: { state: "done", estimate: 7685 } }, words), { text: "Candidate offsets in auto-co", active: false })
+  const found = { state: "done", estimate: 7685 }
+  assert.deepEqual(O.cpuLine({ optimize: found, profiles: [{ name: "auto-co" }] }, words), { text: "Candidate offsets in auto-co", active: false })
+  assert.equal(O.cpuLine({ optimize: found, profiles: [] }, words).text, "Search for candidate offsets · ~2 h", "deleted since")
   assert.deepEqual(O.cpuLine({ optimize: { state: "stopped", estimate: 7685 } }, words).text, "Search for candidate offsets · ~2 h")
   assert.equal(O.cpuLine({ optimize: { state: "idle" } }, {}).text, "Search for candidate offsets", "the defaults say the same")
   // No string claims the search finds the best or a stable offset; the
@@ -180,4 +182,7 @@ test("result and Use auto-co", () => {
   assert.equal(O.canUse({ optimize: done, active: "auto-co", profiles: [{ name: "auto-co", confirmed: false }] }), true, "still in Keep/Revert")
   assert.equal(O.canUse({ optimize: done, active: "auto-co", profiles: [{ name: "auto-co", confirmed: true }] }), false, "in use and kept")
   assert.equal(O.canUse({ optimize: running, active: "balanced", profiles: mine }), false)
+  assert.equal(O.savedProfile({ optimize: done, profiles: mine }), mine[0])
+  assert.equal(O.savedProfile({ optimize: done, profiles: [] }), null, "deleted since")
+  assert.equal(O.savedProfile({ optimize: running, profiles: mine }), null, "an earlier search's")
 })

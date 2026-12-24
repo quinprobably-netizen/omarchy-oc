@@ -478,13 +478,14 @@ Page {
     job: page.optJob
     coreTiles: Model.coreTiles(page.st, page.tune, null, null)
     hasDense: page.hasDense
+    saved: Opt.savedProfile(page.st)
     canUse: Opt.canUse(page.st)
     error: page.optError
     cursor: page.focused
     onStartRequested: page.optimize("start")
     onStopRequested: page.optimize("stop")
     onResumeRequested: page.optimize("resume")
-    onUseRequested: page.root.applyProfile(page.optJob ? String(page.optJob.profile || "auto-co") : "auto-co")
+    onUseRequested: page.root.applyProfile(optCard.profileName)
   }
 
   // ---- the run card ----

@@ -1280,6 +1280,37 @@ Item {
       mon1.close()
     }
 
+    // The finished search's card went by the search alone: it asked for a
+    // per-core test that had passed since, and once its profile was deleted
+    // it said "Saved as auto-co" and "In use".
+    function test_64_a_finished_search_goes_by_its_profile() {
+      var show = function(found) {
+        var s = forkStatus("eco", [])
+        if (found) s.profiles.push(Object.assign({ name: "auto-co", builtin: false, tune: { smu: { co_cores: { "0": -20, "1": -15 } } } }, found))
+        s.optimize = { state: "done", available: true, profile: "auto-co", current: null, cores: [], result: { "0": -20, "1": -15 } }
+        Oc.Client.socket.deliver(s)
+      }
+      var says = function(text) { return shownTexts(mon1.currentPage, text).length > 0 }
+      connectOnEco([])
+      mon1.open()
+      mon1.openPage("test", { kind: "optimize" })
+      show({ cpu_test: { time: 900, passed: true, seconds: 120, kind: "cpu" } })
+      compare(says("Saved as auto-co · per-core untested"), true, "the search's own run is no per-core test")
+      compare(says("Use auto-co"), true)
+      show({ cpu_per_core_test: { time: 950, passed: true, seconds: 3600, kind: "cpu-per-core" } })
+      compare(says("Saved as auto-co · per-core untested"), false, "tested since")
+      compare(says("Saved as auto-co"), true)
+      show(null)
+      compare(says("Saved as auto-co · per-core untested"), false, "deleted since")
+      compare(says("In use"), false, "deleted since")
+      compare(says("auto-co no longer exists"), true)
+      mon1.ipc.page("cpu")
+      compare(says("Candidate offsets in auto-co"), false, "deleted since")
+      show({})
+      compare(says("Candidate offsets in auto-co"), true)
+      mon1.close()
+    }
+
     // The second click of a double click is refused, as the first one has
     // started the search. The refusal stood under it for as long as it ran.
     function test_33_a_refused_second_click_goes_once_the_search_runs() {

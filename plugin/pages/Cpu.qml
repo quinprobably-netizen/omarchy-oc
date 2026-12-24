@@ -896,7 +896,7 @@ Page {
         visible: page.optLine !== null && page.smuOk
         hasCursor: page.focused === searchRow
         name: page.strings.t("cpu.test.search")
-        summary: page.optLine && (page.optLine.active || OptLib.job(page.st) && OptLib.job(page.st).state === "done") ? page.optLine.text : ""
+        summary: page.optLine && (page.optLine.active || OptLib.savedProfile(page.st)) ? page.optLine.text : ""
         onOpened: page.root.openPage("test", { kind: "optimize" })
       }
     }

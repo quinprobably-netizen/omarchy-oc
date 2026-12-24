@@ -270,9 +270,9 @@ function cpuLine(st, words) {
     return { text: w.searching || "Searching", active: true }
   }
   if (s === "paused") return { text: w.paused || "Search paused", active: true }
+  if (savedProfile(st)) return { text: w.done || "Candidate offsets in auto-co", active: false }
   var about = fmtAbout(j.estimate)
-  var base = s === "done" ? (w.done || "Candidate offsets in auto-co") : (w.find || "Search for candidate offsets")
-  return { text: s === "done" ? base : base + (about !== "" ? " · " + about : ""), active: false }
+  return { text: (w.find || "Search for candidate offsets") + (about !== "" ? " · " + about : ""), active: false }
 }
 
 // The result as "C0 −25 · C1 −15 …", or "".
@@ -282,19 +282,20 @@ function resultText(j) {
   return Object.keys(r).sort(function(a, b) { return Number(a) - Number(b) }).map(function(k) { return "C" + k + " " + fmtCo(r[k]) }).join(" · ")
 }
 
+// The profile a finished search saved its offsets in; null without one, or
+// once that profile is deleted or renamed.
+function savedProfile(st) {
+  var j = job(st)
+  if (!j || j.state !== "done") return null
+  var name = String(j.profile || "auto-co")
+  return (st.profiles || []).filter(function(p) { return p && p.name === name })[0] || null
+}
+
 // Whether "Use auto-co" is offered: the search is done and its profile
 // still exists and is not already the active, kept one.
 function canUse(st) {
-  var j = job(st)
-  if (!j || j.state !== "done") return false
-  var name = String(j.profile || "auto-co")
-  var list = st.profiles || []
-  for (var i = 0; i < list.length; i++) {
-    if (!list[i] || list[i].name !== name) continue
-    return String(st.active) !== name || !list[i].confirmed
-  }
-  // Deleted since: nothing to apply.
-  return false
+  var p = savedProfile(st)
+  return p !== null && (String(st.active) !== p.name || !p.confirmed)
 }
 
 if (typeof module !== "undefined") {
@@ -302,6 +303,6 @@ if (typeof module !== "undefined") {
     VIEW: VIEW, job: job, state: state, running: running, active: active, viewArg: viewArg,
     fmtCo: fmtCo, fmtAbout: fmtAbout, fmtLeft: fmtLeft, tiles: tiles, headline: headline, progress: progress,
     DEFAULTS: DEFAULTS, options: options, fmtStep: fmtStep, aboutText: aboutText,
-    stepLeft: stepLeft, loadedSeconds: loadedSeconds, cpuLine: cpuLine, resultText: resultText, canUse: canUse, trialText: trialText
+    stepLeft: stepLeft, loadedSeconds: loadedSeconds, cpuLine: cpuLine, resultText: resultText, savedProfile: savedProfile, canUse: canUse, trialText: trialText
   }
 }
