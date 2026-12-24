@@ -175,16 +175,17 @@ Page {
     if (!alive) { polling = false; refreshAgain = false; return }
     if (polling) { refreshAgain = true; return }
     polling = true
-    var seq = editSeq
+    var seq = busy ? -1 : sent
     root.client.request("fans", { req: { cmd: "status" } }, function(ok, r) {
       if (!page) return
       page.polling = false
       page.polled = true
       if (ok && r && typeof r === "object" && Array.isArray(r.fans)) {
         page.fst = r
+        page.fstSent = seq
         page.statusError = ""
         // A status asked after the last edit landed shows its curves.
-        if (seq === page.editSeq && !page.busy && page.queue.length === 0) { page.localCurves = null; page.localTuning = null }
+        if (seq === page.sent && page.queue.length === 0) { page.localCurves = null; page.localTuning = null }
       } else {
         page.fst = null
         page.statusError = Model.requestError(ok, r)
@@ -199,40 +200,46 @@ Page {
   // status refresh, which also resolves the editor's draft. Calibrate and
   // re-test reply at once too (omarchy-fand runs them on a thread and
   // reports progress in its status), so they take the same queue.
+  // Each is a function that says what to send when it goes out, by what was
+  // sent before it (`localCurves`, `fstSent`); null for nothing:
   //   {fand: req}            an omarchy-fand command, through the proxy
-  //   {edit: fn}             a live edit of the profile: fn() builds its
-  //                          changes when it goes out, from what was sent
-  //                          before it (`localCurves`)
+  //   {edit: changes}        a live edit of the profile
   property var queue: []
   property bool busy: false
   // The curve set the last curve edit sent, until a status asked after it
   // shows it: the next drag builds on it, not on an older status.
   property var localCurves: null
-  property int editSeq: 0
+  // How many were sent, and how many of them `fst` shows (-1: it was asked
+  // for with one under way).
+  property int sent: 0
+  property int fstSent: 0
 
-  function send(req) {
+  function ask(build) {
     if (!alive) return
-    queue = queue.concat([{ fand: req }])
+    queue = queue.concat([build])
     pump()
   }
-
+  function send(req) { ask(function() { return { fand: req } }) }
   function sendEdit(build) {
-    if (!alive) return
-    queue = queue.concat([{ edit: build }])
-    pump()
+    ask(function() {
+      var changes = build()
+      return changes ? { edit: changes } : null
+    })
   }
 
   function pump() {
     if (busy || queue.length === 0) return
-    var job = queue[0]
+    var build = queue[0]
     queue = queue.slice(1)
+    var job = build()
+    if (!job) { pump(); return }
     // Outlives the page, and shows a refusal that comes after it is gone.
     var client = root.client
     if (job.edit) {
-      var changes = job.edit()
-      if (!changes) { pump(); return }
+      var changes = job.edit
       if (editProfile === "") return
       busy = true
+      sent++
       if (changes["fans.curves"]) localCurves = changes["fans.curves"]
       pendingFans = { profile: editProfile, changes: changes }
       pendingTimer.restart()
@@ -242,7 +249,6 @@ Page {
           client.requestDone(ok, r)
           if (!page) return
           page.busy = false
-          page.editSeq++
           if (ok && r && r.profile) {
             if (page.pendingFans) page.pendingFans = { profile: String(r.profile), changes: page.pendingFans.changes }
           } else {
@@ -258,6 +264,7 @@ Page {
       return
     }
     busy = true
+    sent++
     client.inTurn(function() {
       client.request("fans", { req: job.fand }, function(ok, r) {
         if (!page) { if (!ok) client.requestDone(ok, r); return }
@@ -277,11 +284,7 @@ Page {
   // A curve tab: a live edit of the active profile (Fans.curveChoice), or
   // straight to omarchy-fand when the profile already sets that preset.
   function chooseCurve(value) {
-    var c = Fans.curveChoice(value, curveState, editTune)
-    if (!c) return
-    if (c.fand) { send(c.fand); return }
-    var changes = c.edit
-    sendEdit(function() { return changes })
+    ask(function() { return Fans.curveChoice(value, page.fstSent === page.sent ? page.curveState : null, page.editTune) })
   }
 
   // A dragged curve: the whole running set with this curve in it, saved as

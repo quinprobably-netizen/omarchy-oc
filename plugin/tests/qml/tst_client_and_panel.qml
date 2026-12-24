@@ -1199,6 +1199,50 @@ Item {
       mon1.close()
     }
 
+    // The curve asked for last is the one that runs, and the one the profile
+    // has. A tab picked while the change before it was still out was measured
+    // against the curves from before that one: picked back it did nothing,
+    // and picked again it went to omarchy-fand alone.
+    function test_69_the_curve_asked_for_last_counts_data() {
+      return [
+        { tag: "picked back", ask: ["balanced", "silent"] },
+        { tag: "picked again", ask: ["balanced", "performance", "balanced"] },
+        { tag: "after a drag", ask: ["drag", "silent"] },
+        { tag: "after the BIOS had them", ask: ["bios", "silent"] },
+        { tag: "with the page gone", ask: ["balanced", "silent", "leave"] },
+      ]
+    }
+    function test_69_the_curve_asked_for_last_counts(data) {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.profiles[1].tune = { fans: { profile: "silent" } }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("fans")
+      tryVerify(function() { return sentMessages().length > 0 }, 2000, "the page asks omarchy-fand")
+      Oc.Client.socket.deliver({ id: sentMessages()[0].id, ok: true, result: Object.assign(fandStatus(), {
+        profile: "silent", profiles: ["silent", "balanced", "performance"].map(function(id) { return { id: id, label: id } }) }) })
+      Oc.Client.socket.clearWritten()
+      var page = mon1.currentPage
+      var tabs = findItem(page, function(i) { return i.shownValue === "silent" })
+      data.ask.forEach(function(what) {
+        if (what === "drag") page.saveCurve([[40, 20], [60, 60], [80, 100]])
+        else if (what === "bios") page.setBios(true)
+        else if (what === "leave") leaveFor("cpu")
+        else tabs.request(what)
+      })
+      var saved = "silent", runs = "silent"
+      for (var i = 0; i < sentMessages().length; i++) {
+        var m = sentMessages()[i]
+        if (m.cmd === "edit") saved = runs = m.changes["fans.profile"]
+        else if (m.req.cmd === "profile") runs = m.req.name
+        else if (m.req.cmd === "mode") runs = m.req.mode
+        else continue
+        editReply(m, "custom")
+      }
+      compare([saved, runs], ["silent", "silent"].map(function(v) { return data.tag === "picked again" ? "balanced" : v }))
+      mon1.close()
+    }
+
     // Fans that ignore PWM are re-tested at every start of omarchy-fand. The
     // step ran from one fan's column over the next one's, and off the card.
     function test_57_a_re_test_stays_in_its_fans_column() {
