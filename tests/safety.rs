@@ -1604,6 +1604,22 @@ fn sleeping_through_a_confirm_window_starts_it_again() {
     assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "still held: {}", st["smu"]);
 }
 
+/// The change was gone after the night, and all that was said of it was
+/// "Re-applied "mine" after resume".
+#[test]
+fn a_keep_window_that_ran_out_asleep_is_said_to_be_reverted() {
+    let f = Fake::new("keep-sleep");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    assert_eq!(edit_gpu(&mut c, 190)["kind"], json!("keep"));
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(c.message, "Reverted to \"mine\" (not confirmed in time)");
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(c.message, "Re-applied \"mine\" after resume");
+}
+
 #[test]
 fn time_asleep_does_not_clear_the_crash_count() {
     let f = Fake::new("crash-count-sleep");

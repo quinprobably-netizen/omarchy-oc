@@ -1018,7 +1018,8 @@ impl Core {
         self.poll_test();
         self.reap_cli_test();
 
-        if self.pending.as_ref().is_some_and(|p| p.window == Window::Keep && boot >= p.deadline) {
+        let ran_out = self.pending.as_ref().is_some_and(|p| p.window == Window::Keep && boot >= p.deadline);
+        if ran_out {
             let _ = self.revert("not confirmed in time");
         }
         self.watchdog();
@@ -1035,7 +1036,11 @@ impl Core {
                 let mut r = self.apply_tune(&tn);
                 self.apply_fans(&tn.fans, true, &mut r);
                 self.last_report["report"] = report_json(&r);
-                self.message = format!("Re-applied \"{}\" after resume{}", self.active, self.with_errors());
+                let errors = self.with_errors();
+                // Else the news is that a change was taken back meanwhile.
+                if !ran_out || !errors.is_empty() {
+                    self.message = format!("Re-applied \"{}\" after resume{errors}", self.active);
+                }
             }
             self.restart_confirm_window();
         }
