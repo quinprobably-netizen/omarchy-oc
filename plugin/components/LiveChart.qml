@@ -29,7 +29,7 @@ Item {
   readonly property int count: history && history.t ? history.t.length : 0
   // The sample being read, −1 for now.
   property int cursor: -1
-  readonly property string ageText: cursor >= 0
+  readonly property string ageText: cursor >= 0 && history
     ? ChartLib.agoText(ChartLib.secondsAgo(cursor, count, history.t), "") : ""
   // Every strip's readout as wide as the widest one's: the plots share one
   // width and one time axis.

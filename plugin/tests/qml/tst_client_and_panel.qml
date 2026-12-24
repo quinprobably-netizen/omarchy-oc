@@ -2226,6 +2226,24 @@ Item {
       mon1.close()
     }
 
+    // A daemon that stopped while a past sample was read left a TypeError
+    // in the log: the page is still there when the status goes.
+    function test_68_a_stopped_daemon_takes_the_sample_read_with_it() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      s.cpu.reading = { temp: 50, package_w: 30, threads: [] }
+      s.history = { t: [1000, 1001, 1002], series: { cpu_temp: [50, 51, 50] } }
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("cpu")
+      var live = findItem(mon1.currentPage, function(i) { return i.ageText !== undefined && i.keyStep !== undefined })
+      live.keyStep(-1)
+      compare(live.ageText, "\u22122 s")
+      failOnWarning(/TypeError/)
+      Oc.Client.disconnect()
+      wait(50)
+      mon1.close()
+    }
+
     // The arrows open and close the section the cursor is on. The Memory
     // page took them for its Timings and did nothing.
     function test_46_the_arrows_open_the_memory_timings() {
