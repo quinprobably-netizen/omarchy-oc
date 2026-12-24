@@ -735,6 +735,10 @@ Ui.Panel {
               color: root.error !== "" ? Phos.fault : root.toastText !== "" ? Phos.ink : Phos.inkDim
             }
             Timer {
+              // The whole time for each message, also for one that comes
+              // while another shows.
+              readonly property string message: root.recentMessage
+              onMessageChanged: if (running) restart()
               interval: root.toastMs
               running: root.opened && root.recentMessage !== ""
               onTriggered: root.recentMessage = ""

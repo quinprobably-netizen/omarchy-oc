@@ -3079,6 +3079,20 @@ Item {
       mon1.close()
     }
 
+    function test_94_a_second_message_has_its_own_time() {
+      connectWithStatus("custom")
+      mon1.open()
+      var line = findNamed(mon1, "ocResult")
+      Oc.Client.socket.deliver(Object.assign({}, Oc.Client.status, { message: "Applied \"max\"" }))
+      compare(line.text, "Applied Max")
+      wait(mon1.toastMs - 1000)
+      Oc.Client.socket.deliver(Object.assign({}, Oc.Client.status, { message: "Reverted to \"custom\" (by request)" }))
+      wait(1500)
+      compare(line.text, "Reverted to custom (by request)")
+      tryCompare(line, "text", "", mon1.toastMs)
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")
