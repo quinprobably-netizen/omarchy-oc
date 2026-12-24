@@ -1525,6 +1525,28 @@ Item {
       mon1.close()
     }
 
+    // A name can be 32 characters long. It ran over the rule's ✕ and pushed
+    // the end of the CPU and GPU pages' first line off the page.
+    function test_51_a_long_name_makes_room() {
+      var name = "my-silent-gaming-night-profile-2"
+      connectWithStatus(name)
+      Oc.Client.socket.deliver(Object.assign(forkStatus(name, [name]),
+        { cpu: { model: "AMD Ryzen 5 8500G" }, rules: [{ matcher: "process:a", profile: name }] }))
+      mon1.open()
+      mon1.openPage("safety", { section: "automation" })
+      var edge = function(item, x) { return item.mapToItem(mon1.currentPage, x, 0).x }
+      var row = findItem(mon1.currentPage, function(i) { return i.removeTooltip !== undefined })
+      waitForStill(row)
+      var arrow = shownTexts(row, "󰅀")[0], cross = shownTexts(row, "✕")[0]
+      verify(edge(arrow, arrow.width) < edge(cross, 0), "the ✕ stands free")
+
+      mon1.openPage("cpu")
+      var last = shownTexts(mon1.currentPage, "edits save to it")[0]
+      waitForStill(last)
+      verify(edge(last, last.width) <= mon1.currentPage.width, "the line ends on the page")
+      mon1.close()
+    }
+
     // A GPU power limit up to stock goes out at once, but its slider went by
     // the last status: the knob jumped back to the old value for up to a
     // second, and quick wheel notches all counted from there.

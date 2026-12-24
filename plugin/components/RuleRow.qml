@@ -120,6 +120,9 @@ Column {
         spacing: Commons.Style.space(6)
         Text {
           anchors.verticalCenter: parent.verticalCenter
+          // A long name gives way to the ✕.
+          width: Math.min(implicitWidth, remove.x - pill.x - Commons.Style.space(rule.warn ? 46 : 32) - arrow.implicitWidth)
+          elide: Text.ElideRight
           textFormat: Text.PlainText
           text: rule.profileLabel
           color: rule.foreground
@@ -139,6 +142,7 @@ Column {
           border.color: rule.dim
         }
         Text {
+          id: arrow
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: rule.picking ? "󰅃" : "󰅀"

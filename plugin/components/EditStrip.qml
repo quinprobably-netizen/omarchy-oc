@@ -17,8 +17,8 @@ import "../lib/tokens.js" as Tokens
 // a staged count in the accent; for the owner's own profile the verdict
 // after a "·" (fg with a ✓ when its tests passed, urgent with a ✗ when one
 // failed, dim otherwise). One line always: past the width the verdict
-// elides, then the part's name. `shown` is false without a status or an
-// active profile the status lists.
+// elides, then the part's name, then the profile's. `shown` is false without
+// a status or an active profile the status lists.
 //
 //   root          required: the panel (colours, type, status, active, strings)
 //   lead          the part ("Ryzen 5 8500G"), first, dim; "" for none
@@ -45,7 +45,7 @@ Item {
   readonly property bool shown: root.alive && view !== null
   readonly property string verdictState: view ? view.state : ""
   readonly property color tone: verdictState === "pass" ? root.okColor : verdictState === "fail" ? root.urgent : root.dim
-  readonly property bool hasVerdict: !!view && view.verdict !== ""
+  readonly property bool hasVerdict: !!view && view.verdict !== "" && excess === 0
   // The sentence: the lead, then the note's parts.
   readonly property var sentence: {
     var out = []
@@ -70,6 +70,10 @@ Item {
     return w
   }
 
+  // The lead's least width, and how far the line is still too long with it.
+  readonly property real leadLeast: lead !== "" ? Commons.Style.space(40) : 0
+  readonly property real excess: Math.max(0, leadLeast + restWidth - width)
+
   HoverHandler { id: hover }
   LazyTip {
     shown: hover.hovered && strip.visible
@@ -89,8 +93,8 @@ Item {
         required property int index
         // The lead gives way first when the line is too long.
         width: part.modelData.kind === "lead"
-          ? Math.min(part.implicitWidth, Math.max(Commons.Style.space(40), strip.width - strip.restWidth - strip.verdictWidth))
-          : part.implicitWidth
+          ? Math.min(part.implicitWidth, Math.max(strip.leadLeast, strip.width - strip.restWidth - strip.verdictWidth))
+          : part.modelData.kind === "name" ? Math.max(0, part.implicitWidth - strip.excess) : part.implicitWidth
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: part.modelData.text
