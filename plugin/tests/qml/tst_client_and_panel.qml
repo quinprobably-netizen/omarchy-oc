@@ -1957,6 +1957,24 @@ Item {
       mon1.close()
     }
 
+    // A pick in the boot row can take two requests, the second after the
+    // reply to the first. Leaving the page before that dropped it: "Stock"
+    // left boot apply on, for whatever is applied by hand next.
+    function test_61_a_boot_pick_counts_when_the_page_goes() {
+      connectWithStatus("custom")
+      var s = Object.assign(forkStatus("custom", ["custom"]), { base: "custom", boot_apply: true })
+      s.profiles.unshift({ name: "stock", builtin: true, tune: {} })
+      Oc.Client.socket.deliver(s)
+      mon1.ipc.page("safety")
+      Oc.Client.socket.clearWritten()
+      mon1.currentPage.pickBoot("stock")
+      leaveFor("cpu")
+      Oc.Client.socket.deliver({ id: sentMessages()[0].id, ok: true, result: { base: "stock", boot_ready: true } })
+      compare(sentMessages().map(function(m) { return m.cmd }).join(", "), "base, boot")
+      compare(sentMessages()[1].enabled, false)
+      mon1.close()
+    }
+
     // An answer can come after its page is gone. A refusal then showed
     // nowhere, so the change looked made.
     function test_39_a_refusal_shows_when_its_page_is_gone() {

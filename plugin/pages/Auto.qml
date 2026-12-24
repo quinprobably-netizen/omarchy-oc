@@ -171,12 +171,17 @@ Page {
   }
 
   // A pick in the boot row: its requests in order (Auto.bootRequests),
-  // each only after the one before it succeeded.
+  // each only after the one before it succeeded, also when the page is
+  // gone by then.
   function pickBoot(v) {
     var list = Auto.bootRequests(st, v)
+    var client = root.client
     var next = function(i) {
       if (i >= list.length) return
-      page.request(list[i][0], list[i][1], function(ok) { if (ok) next(i + 1) })
+      client.request(list[i][0], list[i][1], function(ok, r) {
+        client.requestDone(ok, r)
+        if (ok) next(i + 1)
+      })
     }
     next(0)
   }
