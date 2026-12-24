@@ -63,6 +63,7 @@ impl Platform {
     pub fn sample(&mut self) {
         let mut temps = Vec::new();
         let mut volts = Vec::new();
+        let mut kinds = std::collections::BTreeMap::new();
         for h in self.sys.list("/sys/class/hwmon") {
             let Some(name) = read_trim(&h.join("name")) else { continue };
             // CPU and GPU temps are shown in their own sections.
@@ -72,7 +73,13 @@ impl Platform {
             if skip_chip(&name).is_some() {
                 continue;
             }
-            let chip = chip_label(&name);
+            let mut chip = chip_label(&name);
+            // The second NVMe drive is "NVMe 2".
+            let n = kinds.entry(chip.clone()).or_insert(0);
+            *n += 1;
+            if *n > 1 {
+                chip = format!("{chip} {n}");
+            }
             for i in 1..=16 {
                 let Some(v) = read_num::<f64>(&h.join(format!("temp{i}_input"))) else { continue };
                 let label = read_trim(&h.join(format!("temp{i}_label"))).unwrap_or_else(|| format!("temp{i}"));
@@ -152,6 +159,28 @@ mod tests {
         let ids: Vec<String> =
             p.reading["temps"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec!["it8689_90030506/temp1".to_string()]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The metrics tell sensors apart by chip and label: two drives came out
+    /// as one series with two values.
+    #[test]
+    fn two_chips_of_a_kind_have_names_of_their_own() {
+        let root = std::env::temp_dir().join(format!("oc-platform-two-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for (dir, name, temp) in [("hwmon1", "nvme", "41000"), ("hwmon2", "nct6799", "30000"), ("hwmon3", "nvme", "52000")] {
+            let d = root.join("sys/class/hwmon").join(dir);
+            fs::create_dir_all(&d).unwrap();
+            for (f, v) in [("name", name), ("temp1_input", temp), ("temp1_label", "Composite"), ("in0_input", "1200")] {
+                fs::write(d.join(f), v).unwrap();
+            }
+        }
+        let mut p = Platform::detect(&Sys::new(&root));
+        p.sample();
+        for kind in ["temps", "volts"] {
+            let chips: Vec<&str> = p.reading[kind].as_array().unwrap().iter().map(|t| t["chip"].as_str().unwrap()).collect();
+            assert_eq!(chips, ["NVMe", "Motherboard", "NVMe 2"], "{kind}");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 }
