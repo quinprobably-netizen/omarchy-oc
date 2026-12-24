@@ -1256,6 +1256,37 @@ Item {
       mon1.close()
     }
 
+    // Every text shown under `item` that is cut short ("passed …").
+    function cutTexts(item, out) {
+      out = out || []
+      if (!item || !item.visible) return out
+      if (item.truncated === true) out.push(item.text)
+      var kids = item.children || []
+      for (var i = 0; i < kids.length; i++) cutTexts(kids[i], out)
+      return out
+    }
+
+    // A tile of the search says under its ✓ or ✗ which offset bounds the
+    // core. On a six-core part each one read "passed …" or "failed …".
+    function test_54_a_search_tile_says_its_offset_whole() {
+      connectWithStatus("custom")
+      var s = forkStatus("custom", ["custom"])
+      var ids = [0, 1, 2, 3, 4, 5]
+      s.cpu.cores = ids.map(function(i) { return { core: i, cpu: i, tier: i % 4 ? "dense" : "fast" } })
+      s.optimize = { state: "running", profile: "auto-co", available: true, current: { phase: "search", core: 5, offset: -5, seconds: 120, elapsed: 9 },
+        cores: ids.map(function(i) {
+          return { core: i, state: ["done", "failed", "waiting"][i % 3], offset: -20, deepest: -25, trials: [{ offset: -25, passed: false }] }
+        }) }
+      Oc.Client.socket.deliver(s)
+      mon1.open()
+      mon1.openPage("test", { kind: "optimize" })
+      var card = findItem(mon1.currentPage, function(i) { return i.job !== undefined && i.coreTiles !== undefined })
+      waitForStill(card)
+      verify(card.visible)
+      compare(cutTexts(card).join("|"), "")
+      mon1.close()
+    }
+
     // The tooltip of `item` (hovered `x` px from its left edge) is still the
     // same one after `status`: a new one shows only after its delay again.
     function tipStays(page, item, x, status) {

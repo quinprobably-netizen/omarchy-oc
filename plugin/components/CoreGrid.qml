@@ -168,8 +168,8 @@ Item {
                 // is the reserved height; the text inside sizes itself (a
                 // height bound on a wrapping Text loops through its own
                 // layout). Centred, it takes the tile's width less 2 px a side
-                // (the core id keeps the column's inset): a ~70 px tile then
-                // holds "4957 MHz ✓" and "failed −15" whole.
+                // (the core id keeps the column's inset): the search's ~56 px
+                // tile then holds "fail −15" whole.
                 Item {
                   x: -Commons.Style.space(3)
                   width: parent.width + Commons.Style.space(3) + Commons.Style.space(2)

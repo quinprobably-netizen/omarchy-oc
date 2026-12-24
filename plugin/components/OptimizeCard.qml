@@ -23,7 +23,7 @@ import "../lib/qathode"
 //                    tiles, Stop and Resume
 //   done             "✓ Candidate offsets · all-core check passed", the tiles
 //                    with each core's candidate (one step back from its
-//                    deepest pass, "passed −25" under it), "per-core
+//                    deepest pass, "pass −25" under it), "per-core
 //                    untested" and Use auto-co (the normal Keep/Revert
 //                    apply), Search again. The search never counts as the
 //                    per-core test: its steps are minutes long and one step
