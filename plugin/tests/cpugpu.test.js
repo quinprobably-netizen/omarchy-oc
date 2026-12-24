@@ -180,6 +180,13 @@ test("the Apply bar says exactly what Apply leads to (a power limit holds until 
   const readable = status({ caps: { smu: true, gpu: true, pm_table: true }, smu: { applied: {}, limits: null, stock: { fast_limit: 88 }, needs_reboot: [] } })
   assert.equal(M.stageBarView(readable, { changes: { "smu.fast_w": 100 } }, labels, words).does, "after Apply: 20 s to keep")
   assert.deepEqual(view({}), { what: "", does: "", items: [] })
+  // Staged on another profile than the one that runs: from its own values,
+  // not from those that are on now.
+  const other = status({ smu: { applied: { slow_w: 150 }, limits: null, stock: null, needs_reboot: [] } })
+  other.profiles.push({ name: "mine", tune: { smu: { fast_w: 120, co_cores: { 3: -10 } }, gpu: { power_w: 160 } } })
+  const mine = (changes) => M.stageBarView(other, { profile: "mine", changes: changes }, labels, words).what
+  assert.equal(mine({ "smu.fast_w": 100, "smu.co_cores.3": -15, "gpu.power_w": 170 }), "PPT fast 120 → 100 W · C3 −10 → −15 · Power (PL1) 160 → 170 W")
+  assert.equal(mine({ "smu.slow_w": 90, "gpu.min_mhz": 900 }), "PPT slow 88 → 90 W · GPU min → 900 MHz")
 })
 
 test("the live chart's strips: CPU tiers against the max clock, Tctl, PPT; GPU clock, two temps, PL1", () => {

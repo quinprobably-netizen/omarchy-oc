@@ -1405,7 +1405,10 @@ function stageBarView(st, staged, labels, words) {
   var l = labels || {}
   var w = words || {}
   var changes = staged && staged.changes ? staged.changes : {}
-  var p = st ? profileEntry(st, st.active) : null
+  // From what the profile they are for has: only the running one's values
+  // are the live ones too.
+  var runs = !st || !staged || !staged.profile || staged.profile === st.active
+  var p = st ? profileEntry(st, runs ? st.active : staged.profile) : null
   var tune = p ? p.tune : null
   var items = [], keep = [], hold = []
   for (var key in changes) {
@@ -1423,14 +1426,14 @@ function stageBarView(st, staged, labels, words) {
     } else if (parts[0] === "smu") {
       var stem = parts[1].replace(/_(w|a|c)$/, "")
       var lv = limitView(st, stem, key, tune, null)
-      from = lv.value !== null ? lv.value : lv.stock
+      from = lv.value !== null && (runs || lv.set) ? lv.value : lv.stock
     } else if (key === "gpu.power_w") {
       var gt = tune && tune.gpu ? num(tune.gpu.power_w) : null
-      var gk = st && st.gpu && st.gpu.knobs ? num(st.gpu.knobs.power_w) : null
+      var gk = runs && st && st.gpu && st.gpu.knobs ? num(st.gpu.knobs.power_w) : null
       from = gt !== null ? gt : gk
     } else if (parts[0] === "gpu" || parts[0] === "cpu") {
       var t0 = tune && tune[parts[0]] ? num(tune[parts[0]][parts[1]]) : null
-      var k0 = st && st[parts[0]] && st[parts[0]].knobs ? num(st[parts[0]].knobs[parts[1]]) : null
+      var k0 = runs && st && st[parts[0]] && st[parts[0]].knobs ? num(st[parts[0]].knobs[parts[1]]) : null
       from = t0 !== null ? t0 : k0
     }
     var to = changes[key]
