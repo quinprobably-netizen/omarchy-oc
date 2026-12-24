@@ -36,6 +36,9 @@ QtObject {
   // takes over.
   readonly property string target: switched && switched.from === active ? switched.to : active
   property var switched: null
+  // The profile asked for last, until the daemon has answered.
+  property string opening: ""
+  property int openings: 0
   readonly property var stockGpuW: status && status.gpu ? status.gpu.stock_power_w : null
 
   // ---- shared edit plumbing (safe keys live, risky keys staged) ------------
@@ -149,6 +152,7 @@ QtObject {
     appliedChanges = {}
     status = null
     switched = null
+    opening = ""
     turns = []
     router.onDisconnected()
   }
@@ -309,7 +313,13 @@ QtObject {
   function clearAlert() { request("clear-alert", null, requestDone) }
 
   function applyProfile(name) {
-    if (name) switchTo("apply", { profile: String(name) }, requestDone)
+    if (!name) return
+    opening = String(name)
+    var nth = ++openings
+    switchTo("apply", { profile: opening }, function(ok, r) {
+      if (nth === client.openings) client.opening = ""
+      client.requestDone(ok, r)
+    })
   }
 
   // Opens a profile, or goes back to one. What is staged from here on is

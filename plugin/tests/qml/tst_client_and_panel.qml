@@ -2162,6 +2162,43 @@ Item {
       mon1.close()
     }
 
+    // The daemon may take a while to answer (a mode switch alone waits 300
+    // ms). Clicks made before that went by the profile from before it: the
+    // second of two right clicks opened the first one's favourite again, a
+    // double click started the Keep window over, and one to go back was lost.
+    function test_76_a_click_before_the_answer_goes_by_what_was_asked_for() {
+      connectOnEco(["quiet"])
+      var s = forkStatus("eco", ["quiet"])
+      ;["balanced", "performance"].forEach(function(n) { s.profiles.push({ name: n, builtin: true, tune: {} }) })
+      Oc.Client.socket.deliver(s)
+      var opened = function() { return sentMessages().filter(function(m) { return m.cmd === "apply" }) }
+      var names = function() {
+        for (var i = 0; i < opened().length; i++) editReply(opened()[i], opened()[i].profile)
+        return opened().map(function(m) { return m.profile }).join(", ")
+      }
+      mon1.barPressed(Qt.RightButton)
+      mon1.barPressed(Qt.RightButton)
+      compare(names(), "balanced, performance")
+      Oc.Client.socket.deliver(s)
+      Oc.Client.socket.clearWritten()
+      mon1.open()
+      var click = function(name) {
+        var row = findItem(mon1.currentPage, function(i) { return i.visible && typeof i.clicked === "function" && i.label === name })
+        waitForStill(row)
+        mouseClick(row, 40, row.height / 2)
+      }
+      ;["quiet", "quiet", "Eco"].forEach(click)
+      compare(names(), "quiet, eco")
+      // Refused: the one before runs on, and can be asked for once more.
+      Oc.Client.socket.deliver(s)
+      Oc.Client.socket.clearWritten()
+      click("quiet")
+      Oc.Client.socket.deliver({ id: opened()[0].id, ok: false, error: "stop the test first" })
+      click("quiet")
+      compare(names(), "quiet, quiet")
+      mon1.close()
+    }
+
     // The search makes a profile, or another client does. The cursor stayed
     // at its place in the list, now another profile's, and Enter opened that.
     function test_67_the_cursor_stays_on_its_profile() {
