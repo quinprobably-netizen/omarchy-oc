@@ -4,10 +4,12 @@
 
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 #[derive(Default)]
 pub struct Health {
+    /// Machine checks, and GPU hangs and resets: each counted once, however
+    /// many lines the kernel gives it.
     pub mce: AtomicU64,
     pub gpu_hangs: AtomicU64,
     pub last: Mutex<Vec<String>>,
@@ -16,6 +18,9 @@ pub struct Health {
     /// The machine check being decoded: the kernel prints one error over
     /// several lines (bank first, unit name later).
     mce_ctx: Mutex<Option<MceCtx>>,
+    /// The GPU's lines read close together: when the last one was, and how
+    /// many there are of each of [`GPU_SIGNS`].
+    gpu_ctx: Mutex<(f64, [u64; GPU_SIGNS.len()])>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -27,8 +32,11 @@ struct MceCtx {
     class: Option<&'static str>,
 }
 
-/// Lines read this close together belong to the same machine check.
-const MCE_GROUP_SECONDS: f64 = 2.0;
+/// Lines read this close together may be about the same error.
+const GROUP_SECONDS: f64 = 2.0;
+
+/// What a line about a GPU hang or reset says.
+const GPU_SIGNS: [&str; 4] = ["gpu hang", "timedout job", "engine reset", "gt reset"];
 
 #[derive(Clone, Debug, serde::Serialize, PartialEq)]
 pub struct HealthEvent {
@@ -128,7 +136,7 @@ pub fn classify(line: &str) -> Option<&'static str> {
     if l.contains("[hardware error]") || l.contains("machine check") || l.contains("mce: ") && l.contains("error") {
         return Some("mce");
     }
-    if (l.contains("xe ") || l.contains("xe:") || l.contains("i915")) && (l.contains("gpu hang") || l.contains("timedout job") || l.contains("engine reset") || l.contains("gt reset")) {
+    if (l.contains("xe ") || l.contains("xe:") || l.contains("i915")) && GPU_SIGNS.iter().any(|s| l.contains(s)) {
         return Some("gpu");
     }
     None
@@ -157,10 +165,6 @@ impl Health {
     /// sign of instability.
     pub fn note(&self, msg: &str, t: f64) {
         let Some(kind) = classify(msg) else { return };
-        match kind {
-            "mce" => self.mce.fetch_add(1, Ordering::Relaxed),
-            _ => self.gpu_hangs.fetch_add(1, Ordering::Relaxed),
-        };
         let text: String = msg.chars().take(200).collect();
         if let Ok(mut v) = self.last.lock() {
             keep_last(&mut v, text.clone());
@@ -169,6 +173,8 @@ impl Health {
         if kind == "mce" {
             let ctx = self.mce_group(msg, t);
             (bank, class, group) = (ctx.bank, Some(ctx.class.unwrap_or("unknown")), ctx.group);
+        } else {
+            self.gpu_reset(msg, t);
         }
         if let Ok(mut v) = self.events.lock() {
             // A unit name read after the bank line: the earlier lines of
@@ -183,21 +189,40 @@ impl Health {
         }
     }
 
-    /// The machine check a line read at `t` belongs to: a line naming a
-    /// bank starts a new one; others join the current one if it is recent.
+    /// xe tells of one reset in two lines ("Engine reset", "Timedout job"),
+    /// and of several in any order: lines read close together are as many
+    /// resets as there are lines of one sort.
+    fn gpu_reset(&self, msg: &str, t: f64) {
+        let l = msg.to_ascii_lowercase();
+        let sign = GPU_SIGNS.iter().position(|s| l.contains(s)).unwrap_or(0);
+        let mut ctx = self.gpu_ctx.lock().unwrap_or_else(PoisonError::into_inner);
+        let (last, said) = &mut *ctx;
+        if (t - *last).abs() > GROUP_SECONDS {
+            *said = Default::default();
+        }
+        *last = t;
+        let resets = said.iter().copied().max();
+        said[sign] += 1;
+        if Some(said[sign]) > resets {
+            self.gpu_hangs.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The machine check a line read at `t` belongs to: a second bank named
+    /// starts a new one; others join the current one if it is recent.
     fn mce_group(&self, msg: &str, t: f64) -> MceCtx {
         let (bank, class) = (mce_bank(msg), mce_class(msg));
-        let Ok(mut cur) = self.mce_ctx.lock() else {
-            return MceCtx { group: 0, time: t, bank, class };
-        };
+        let mut cur = self.mce_ctx.lock().unwrap_or_else(PoisonError::into_inner);
         let next = cur.map_or(1, |c| c.group + 1);
         match cur.as_mut() {
-            Some(c) if bank.is_none() && (t - c.time).abs() <= MCE_GROUP_SECONDS => {
+            Some(c) if (bank.is_none() || c.bank.is_none()) && (t - c.time).abs() <= GROUP_SECONDS => {
                 c.time = t;
+                c.bank = c.bank.or(bank);
                 c.class = c.class.or(class);
                 *c
             }
             _ => {
+                self.mce.fetch_add(1, Ordering::Relaxed);
                 let c = MceCtx { group: next, time: t, bank, class };
                 *cur = Some(c);
                 c
@@ -207,6 +232,16 @@ impl Health {
 
     pub fn recent_events(&self) -> Vec<HealthEvent> {
         self.events.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+
+    /// The counts to hold later ones against. The next line counts by
+    /// itself, whatever came before it.
+    pub fn mark(&self) -> (u64, u64) {
+        if let Some(c) = self.mce_ctx.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            c.time = f64::NEG_INFINITY;
+        }
+        *self.gpu_ctx.lock().unwrap_or_else(PoisonError::into_inner) = Default::default();
+        self.counts()
     }
 
     pub fn counts(&self) -> (u64, u64) {
@@ -236,6 +271,43 @@ mod tests {
         let v = serde_json::to_value(&ev[9]).unwrap();
         assert_eq!(v["kind"], "gpu");
         assert!(v["text"].as_str().unwrap().contains("Engine reset"));
+    }
+
+    #[test]
+    fn an_error_told_in_several_lines_counts_once() {
+        let h = Health::default();
+        // What xe wrote on an Arc A580 when three compute jobs hung.
+        let lines = |id: u32| {
+            [
+                format!("xe 0000:03:00.0: [drm] Tile0: GT0: Engine reset: engine_class=ccs, logical_mask: 0x1, guc_id={id}, state=0x3"),
+                format!("xe 0000:03:00.0: [drm] Tile0: GT0: Timedout job: seqno=4294967176, lrc_seqno=4294967176, guc_id={id}, flags=0x8 in blender [1595939]"),
+            ]
+        };
+        for (t, id) in [(100.0, 114), (293.0, 110), (1133.0, 123)] {
+            lines(id).iter().for_each(|l| h.note(l, t));
+        }
+        assert_eq!(h.counts(), (0, 3));
+        // Two at once, their lines mixed.
+        let (a, b) = (lines(7), lines(8));
+        [&a[0], &b[0], &a[1], &b[1]].iter().for_each(|l| h.note(l, 2000.0));
+        assert_eq!(h.counts(), (0, 5));
+        // Two machine checks, as the kernel's decoder prints them.
+        h.note("mce: [Hardware Error]: Machine check events logged", 3000.0);
+        for _ in 0..2 {
+            h.note("[Hardware Error]: Corrected error, no action required.", 3000.0);
+            h.note("[Hardware Error]: CPU:2 (19:78:0) MC1_STATUS[-|CE|MiscV|AddrV|-|-|SyndV|-|-|-]: 0x9c20000000010150", 3000.0);
+            h.note("[Hardware Error]: Error Addr: 0x00000001a2b3c4c0", 3000.0);
+            h.note("[Hardware Error]: IPID: 0x000100b000000000, Syndrome: 0x000000001a030e07", 3000.1);
+            h.note("[Hardware Error]: Instruction Fetch Unit Ext. Error Code: 1", 3000.1);
+            h.note("[Hardware Error]: cache level: L1, tx: INSN, mem-tx: IRD", 3000.1);
+        }
+        assert_eq!(h.counts(), (2, 5));
+        // What comes after a profile or a test started is its own error,
+        // even the rest of one from before.
+        assert_eq!(h.mark(), (2, 5));
+        h.note(&b[1], 2000.1);
+        h.note("[Hardware Error]: cache level: L1, tx: INSN, mem-tx: IRD", 3000.2);
+        assert_eq!(h.counts(), (3, 6));
     }
 
     #[test]
@@ -295,7 +367,7 @@ mod tests {
         assert!(v.get("group").is_none());
         let g = serde_json::to_value(&ev[7]).unwrap();
         assert!(g.get("bank").is_none() && g.get("class").is_none(), "{g}");
-        assert_eq!(h.counts(), (7, 1));
+        assert_eq!(h.counts(), (4, 1));
     }
 
     #[test]

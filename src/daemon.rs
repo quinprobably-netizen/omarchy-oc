@@ -761,7 +761,7 @@ impl Core {
         }
         self.active = name.to_string();
         self.running = t.clone();
-        self.health_base = self.health.counts();
+        self.health_base = self.health.mark();
         self.hot_secs = 0;
         let (mono, boot) = crate::util::clocks();
         self.risky_since = risky.then_some(mono);
@@ -1287,7 +1287,7 @@ impl Core {
             load: LoadWindow::default(),
             clocks: Vec::new(),
         });
-        self.health_base = self.health.counts();
+        self.health_base = self.health.mark();
         Ok(json!({"profile": self.active}))
     }
 
