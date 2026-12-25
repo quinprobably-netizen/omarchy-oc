@@ -2769,6 +2769,33 @@ fn a_crash_saved_late_leaves_the_marker_to_what_runs_then() {
     assert!(running().starts_with("stock\nboot-2\n"), "{}", running());
 }
 
+// A full disk as an overclock goes on. With room again the settings were
+// saved, the marker was not: a crash then went down to the profile before,
+// or to none, and the overclock was back at every boot.
+#[test]
+fn a_crash_is_counted_where_the_marker_could_not_be_written_at_first() {
+    for (full, room_again, clean_stop, crashes) in [(&["config.json", "running"][..], true, false, 1), (&["running"], false, false, 1), (&["running"], false, true, 0)] {
+        let f = Fake::new("late-marker");
+        let mut c = f.core();
+        kept_gpu_profile(&mut c);
+        apply(&mut c, "balanced");
+        let blocked: Vec<_> = full.iter().map(|file| unwritable(&f, file)).collect();
+        apply(&mut c, "mine");
+        if room_again {
+            blocked.iter().for_each(|b| std::fs::remove_dir(b).unwrap());
+        }
+        c.tick();
+        assert_eq!(f.dir.join("state/dirty").exists(), !room_again, "it stands in for the other marker");
+        if clean_stop {
+            c.shutdown();
+        }
+        drop(c);
+        f.reboot();
+        let c = f.core();
+        assert_eq!(profile_status(&c, "mine")["crashes"], json!(crashes), "{full:?}, clean stop: {clean_stop}");
+    }
+}
+
 #[test]
 fn a_crash_is_counted_once_also_when_the_marker_cannot_be_written_again() {
     let f = Fake::new("count-once");

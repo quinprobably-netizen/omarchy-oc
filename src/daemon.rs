@@ -201,6 +201,8 @@ pub struct Core {
     /// A crash was counted at this start, and the count is not saved yet: the
     /// next boot knows of it by its marker alone, which stays until it is.
     uncounted: bool,
+    /// `running` could not be written: `dirty` stands in for it until it is.
+    unmarked: bool,
     pub metrics_latest: Arc<Mutex<String>>,
     /// The address the metrics listener came up on.
     metrics_serving: Option<String>,
@@ -322,6 +324,7 @@ impl Core {
             boot_id,
             unsaved: None,
             uncounted: false,
+            unmarked: false,
             metrics_latest: Arc::new(Mutex::new(String::new())),
             metrics_serving: None,
             last_report: Value::Null,
@@ -503,7 +506,7 @@ impl Core {
             self.alert = failed.clone();
         }
         self.unsaved = failed;
-        if self.unsaved.is_none() && std::mem::take(&mut self.uncounted) {
+        if self.unsaved.is_none() && (std::mem::take(&mut self.uncounted) || self.unmarked) {
             self.write_running();
         }
         self.clear_dirty();
@@ -668,13 +671,13 @@ impl Core {
         self.auto_profile.as_ref().filter(|p| **p == self.active)
     }
 
-    fn write_running(&self) {
+    fn write_running(&mut self) {
         // With a third line when a rule put it on: it still ends with its
         // program if the daemon dies and comes back.
         let by_rule = if self.on_by_rule().is_some() { "rule\n" } else { "" };
         let body = format!("{}\n{}\n{by_rule}", self.active, self.boot_id);
         if !self.uncounted {
-            let _ = write_atomic(&self.paths.state("running"), body.as_bytes(), 0o644);
+            self.unmarked = write_atomic(&self.paths.state("running"), body.as_bytes(), 0o644).is_err();
         }
         let _ = write_atomic(&self.paths.run("active"), body.as_bytes(), 0o644);
     }
@@ -692,7 +695,7 @@ impl Core {
     /// Also after every save. Not while the config is unsaved: the next
     /// boot knows of a crash counted there by the marker alone.
     fn clear_dirty(&self) {
-        if self.pending.is_none() && self.stress.is_none() && self.unsaved.is_none() {
+        if self.pending.is_none() && self.stress.is_none() && self.unsaved.is_none() && !self.unmarked {
             let _ = std::fs::remove_file(self.paths.state("dirty"));
         }
     }
@@ -1128,7 +1131,7 @@ impl Core {
             }
             self.restart_confirm_window();
         }
-        if self.unsaved.is_some() {
+        if self.unsaved.is_some() || self.unmarked {
             self.try_save();
         }
         // After the watchdog and the resume check, so neither is outrun.
@@ -1473,6 +1476,7 @@ impl Core {
             let _ = std::fs::remove_file(self.paths.state("running"));
         }
         let _ = std::fs::remove_file(self.paths.run("active"));
+        self.unmarked = false;
         self.clear_dirty();
     }
 
