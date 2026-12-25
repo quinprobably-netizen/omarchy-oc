@@ -229,7 +229,7 @@ Page {
   property var limitItems: []
   property var clockItems: []
   focusables: [].concat(
-    [chartBox, stateMore, modeSeg, governorSeg, boostSeg, eppSeg, smtSeg, cstateSeg],
+    [chartBox, stateMore, modeSeg.strip, governorSeg.strip, boostSeg.strip, eppSeg.strip, smtSeg.strip, cstateSeg.strip],
     clockItems, [limitMore], limitItems,
     [coreBox, coStepper, testRow, searchRow, slot.discardItem, slot.applyItem])
   // By its place in the list: `focused` goes by what is visible.
@@ -298,6 +298,35 @@ Page {
     color: page.root.dim2
     font.family: page.sans
     font.pixelSize: page.noteSize
+  }
+
+  // One setting of the power state: its name, "failed" when the last
+  // change to it was refused, the captions given to it, and its strip.
+  component StatePick: Column {
+    id: pick
+    required property string key
+    property alias caption: name.text
+    property alias options: strip.options
+    property alias value: strip.value
+    readonly property alias strip: strip
+    readonly property bool failed: page.rowError(key) !== ""
+    default property alias more: captions.data
+    signal chosen(string v)
+    spacing: Commons.Style.space(3)
+    Row {
+      id: captions
+      spacing: Commons.Style.space(6)
+      SegCaption { id: name }
+      SegCaption { visible: pick.failed; color: page.urgent; text: page.strings.t("cpu.limit.failed") }
+    }
+    Segmented {
+      id: strip
+      stripHeight: Commons.Style.space(24)
+      hasCursor: page.focused === strip
+      enabled: page.knobs !== null
+      foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small; figureFamily: ""
+      onChanged: function(v) { pick.chosen(v) }
+    }
   }
 
   // A dim line in a section: a reason, a result, an alarm.
@@ -443,60 +472,30 @@ Page {
       visible: page.alive
       width: parent.width
       spacing: Commons.Style.space(14)
-      Column {
-        spacing: Commons.Style.space(3)
-        Row {
-          spacing: Commons.Style.space(6)
-          SegCaption { text: page.strings.t("cpu.state.mode") }
-          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.pstate_mode") !== "" ? page.strings.t("cpu.limit.failed") : "" }
-        }
-        Segmented {
-          id: modeSeg
-          stripHeight: Commons.Style.space(24)
-          hasCursor: page.focused === modeSeg
-          options: page.tokenOptions(page.knobs ? page.knobs.pstate_modes : [])
-          value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
-          enabled: page.knobs !== null
-          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small; figureFamily: ""
-          onChanged: function(v) { page.edit("cpu.pstate_mode", v) }
-        }
+      StatePick {
+        id: modeSeg
+        key: "cpu.pstate_mode"
+        caption: page.strings.t("cpu.state.mode")
+        options: page.tokenOptions(page.knobs ? page.knobs.pstate_modes : [])
+        value: page.knobs ? String(page.knobs.pstate_mode || "") : ""
+        onChosen: function(v) { page.edit(key, v) }
       }
-      Column {
+      StatePick {
+        id: governorSeg
         visible: page.policy.showGovernor
-        spacing: Commons.Style.space(3)
-        Row {
-          spacing: Commons.Style.space(6)
-          SegCaption { text: page.strings.t("cpu.state.governor") }
-          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.governor") !== "" ? page.strings.t("cpu.limit.failed") : "" }
-        }
-        Segmented {
-          id: governorSeg
-          stripHeight: Commons.Style.space(24)
-          hasCursor: page.focused === governorSeg
-          options: page.tokenOptions(page.knobs ? page.knobs.governors : [])
-          value: page.knobs ? String(page.knobs.governor || "") : ""
-          enabled: page.knobs !== null
-          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small; figureFamily: ""
-          onChanged: function(v) { page.edit("cpu.governor", v) }
-        }
+        key: "cpu.governor"
+        caption: page.strings.t("cpu.state.governor")
+        options: page.tokenOptions(page.knobs ? page.knobs.governors : [])
+        value: page.knobs ? String(page.knobs.governor || "") : ""
+        onChosen: function(v) { page.edit(key, v) }
       }
-      Column {
-        spacing: Commons.Style.space(3)
-        Row {
-          spacing: Commons.Style.space(6)
-          SegCaption { text: page.strings.t("cpu.state.boost") }
-          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.boost") !== "" ? page.strings.t("cpu.limit.failed") : "" }
-        }
-        Segmented {
-          id: boostSeg
-          stripHeight: Commons.Style.space(24)
-          hasCursor: page.focused === boostSeg
-          options: page.onOff
-          value: page.knobs ? (page.knobs.boost ? "on" : "off") : ""
-          enabled: page.knobs !== null
-          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small; figureFamily: ""
-          onChanged: function(v) { page.edit("cpu.boost", v === "on", v) }
-        }
+      StatePick {
+        id: boostSeg
+        key: "cpu.boost"
+        caption: page.strings.t("cpu.state.boost")
+        options: page.onOff
+        value: page.knobs ? (page.knobs.boost ? "on" : "off") : ""
+        onChosen: function(v) { page.edit(key, v === "on", v) }
       }
     }
     // The rarer ones: EPP (while the governor leaves it free), SMT and the
@@ -506,76 +505,46 @@ Page {
       visible: page.alive && page.stateExtraShown
       width: parent.width
       spacing: Commons.Style.space(14)
-      Column {
+      StatePick {
+        id: eppSeg
         visible: page.eppShown
-        spacing: Commons.Style.space(3)
-        Row {
-          spacing: Commons.Style.space(6)
-          SegCaption { text: page.strings.t("cpu.state.epp") }
-          SegCaption {
-            readonly property bool failed: page.rowError("cpu.epp") !== ""
-            visible: text !== ""
-            color: failed ? page.urgent : page.root.dim2
-            text: failed ? page.strings.t("cpu.limit.failed") : page.policy.eppHint !== "" ? page.strings.t("cpu.epp." + page.policy.eppHint) : ""
-          }
-        }
-        Segmented {
-          id: eppSeg
-          stripHeight: Commons.Style.space(24)
-          hasCursor: page.focused === eppSeg
-          options: Model.EPP_OPTIONS
-          value: page.knobs ? String(page.knobs.epp || "") : ""
-          enabled: page.knobs !== null && page.policy.eppEnabled
-          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small; figureFamily: ""
-          onChanged: function(v) { page.edit("cpu.epp", v) }
+        key: "cpu.epp"
+        caption: page.strings.t("cpu.state.epp")
+        options: Model.EPP_OPTIONS
+        value: page.knobs ? String(page.knobs.epp || "") : ""
+        strip.enabled: page.knobs !== null && page.policy.eppEnabled
+        onChosen: function(v) { page.edit(key, v) }
+        SegCaption {
+          visible: text !== "" && !eppSeg.failed
+          text: page.policy.eppHint !== "" ? page.strings.t("cpu.epp." + page.policy.eppHint) : ""
         }
       }
-      Column {
+      StatePick {
+        id: smtSeg
         visible: page.smtShown
-        spacing: Commons.Style.space(3)
-        Row {
-          spacing: Commons.Style.space(6)
-          SegCaption { text: page.strings.t("cpu.state.smt") }
-          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.smt") !== "" ? page.strings.t("cpu.limit.failed") : "" }
-        }
-        Segmented {
-          id: smtSeg
-          stripHeight: Commons.Style.space(24)
-          hasCursor: page.focused === smtSeg
-          options: page.onOff
-          value: page.knobs ? (page.knobs.smt_active === true || page.knobs.smt === "on" ? "on" : "off") : ""
-          enabled: page.knobs !== null
-          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small; figureFamily: ""
-          onChanged: function(v) { page.edit("cpu.smt", v === "on", v) }
-        }
+        key: "cpu.smt"
+        caption: page.strings.t("cpu.state.smt")
+        options: page.onOff
+        value: page.knobs ? (page.knobs.smt_active === true || page.knobs.smt === "on" ? "on" : "off") : ""
+        onChosen: function(v) { page.edit(key, v === "on", v) }
       }
-      Column {
+      StatePick {
+        id: cstateSeg
         visible: page.idleShown
-        spacing: Commons.Style.space(3)
-        Row {
-          spacing: Commons.Style.space(6)
-          SegCaption { text: page.strings.t("cpu.state.cstates") }
-          SegCaption { visible: text !== ""; color: page.urgent; text: page.rowError("cpu.idle_max") !== "" ? page.strings.t("cpu.limit.failed") : "" }
-          SegCaption {
-            text: page.idleView.text
-            HoverHandler { id: idleHover }
-            LazyTip {
-              shown: idleHover.hovered && page.idleView.tip !== ""
-              delay: 400
-              text: page.idleView.tip
-              maxWidth: Commons.Style.space(320)
-            }
+        key: "cpu.idle_max"
+        caption: page.strings.t("cpu.state.cstates")
+        options: page.cstateOptions
+        value: Model.idleMax(page.knobs) || "all"
+        onChosen: function(v) { page.edit(key, v === "all" ? null : v, v === "all" ? page.strings.t("cpu.cstates.all") : "≤" + v) }
+        SegCaption {
+          text: page.idleView.text
+          HoverHandler { id: idleHover }
+          LazyTip {
+            shown: idleHover.hovered && page.idleView.tip !== ""
+            delay: 400
+            text: page.idleView.tip
+            maxWidth: Commons.Style.space(320)
           }
-        }
-        Segmented {
-          id: cstateSeg
-          stripHeight: Commons.Style.space(24)
-          hasCursor: page.focused === cstateSeg
-          options: page.cstateOptions
-          value: Model.idleMax(page.knobs) || "all"
-          enabled: page.knobs !== null
-          foreground: page.fg; accent: page.accent; fontFamily: page.sans; fontSize: page.small; figureFamily: ""
-          onChanged: function(v) { page.edit("cpu.idle_max", v === "all" ? null : v, v === "all" ? page.strings.t("cpu.cstates.all") : "≤" + v) }
         }
       }
     }
