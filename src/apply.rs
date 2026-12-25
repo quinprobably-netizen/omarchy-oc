@@ -241,6 +241,8 @@ mod tests {
         assert_eq!(a.stock("/k/prof").as_deref(), Some("base"));
         assert_eq!(a.stock("/k/epp").as_deref(), Some("balance_power"));
         assert_eq!(a.stock("/k/missing"), None);
+        let r = a.execute(&[Write::new("/k/missing".into(), Some("1".into()))]);
+        assert!(r.errors.is_empty() && r.changed.is_empty() && !dir.join("k/missing").exists(), "this machine lacks it: {r:?}");
         // None restores the snapshot.
         a.execute(&[Write::new("/k/gov".into(), None)]);
         assert_eq!(std::fs::read_to_string(dir.join("k/gov")).unwrap(), "powersave");

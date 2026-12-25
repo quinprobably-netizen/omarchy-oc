@@ -119,6 +119,8 @@ pub struct FakeSmuState {
     pub script: BTreeMap<u32, VecDeque<u32>>,
     pub always: BTreeMap<u32, u32>,
     pub table: PmLimits,
+    /// While set, the table cannot be read.
+    pub table_error: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -150,7 +152,8 @@ impl SmuIo for FakeSmu {
     }
 
     fn read_table(&self, _sys: &Sys) -> Result<PmLimits, String> {
-        Ok(self.state().table.clone())
+        let s = self.state();
+        s.table_error.clone().map_or(Ok(s.table.clone()), Err)
     }
 }
 

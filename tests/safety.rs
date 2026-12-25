@@ -41,6 +41,7 @@ fn the_firmwares_own_gpu_floor_is_left_alone() {
     // One a profile has raised goes back, and is the firmware's again.
     save(&mut c, "mine", json!({"gpu": {"min_mhz": 1500}}));
     apply(&mut c, "mine");
+    apply(&mut c, "mine");
     assert_eq!(r(&f.root, &floor), "1500");
     apply(&mut c, "stock");
     assert_eq!(r(&f.root, &floor), "600");
@@ -109,6 +110,16 @@ fn a_resume_leaves_what_another_program_set_alone() {
     assert_eq!(now(), "performance performance 4000000");
     apply(&mut c, "stock");
     assert_eq!(now(), "powersave balance_performance 5000000", "by hand, all of it");
+    // Refused then, it is tried again.
+    let governor = f.root.join(&files[0][1..]);
+    std::fs::remove_file(&governor).unwrap();
+    std::os::unix::fs::symlink("/proc/version", &governor).unwrap();
+    apply(&mut c, "stock");
+    assert!(c.message.contains(" with 1 error(s): scaling_governor: "), "{}", c.message);
+    std::fs::remove_file(&governor).unwrap();
+    menu();
+    c.tick();
+    assert_eq!((r(&f.root, &files[0]).as_str(), c.message.as_str()), ("powersave", "Applied \"stock\""));
 }
 
 #[test]
@@ -774,24 +785,26 @@ fn a_core_that_had_no_offset_needs_no_reboot() {
     save(&mut c, "up", json!({"smu": {"co_cores": {"0": 5}}}));
     save(&mut c, "zero", json!({"smu": {"co_cores": {"0": 0}}}));
     save(&mut c, "passive", json!({"cpu": {"pstate_mode": "passive"}}));
-    let mut held = |profile: &str, refuses: bool| {
-        fake.state().always = if refuses { [(cmd::CO_PER_CORE, 0xFF)].into() } else { Default::default() };
+    let mut held = |profile: &str, refused: u32| {
+        fake.state().always = [(refused, 0xFF)].into();
         apply(&mut c, profile);
         c.status(1)["smu"]["needs_reboot"].clone()
     };
     // Each core set by itself.
-    assert_eq!(held("up", true), json!([]));
-    assert_eq!(held("up", true), json!([]));
-    held("p", false);
-    assert_eq!(held("balanced", true), json!(["co[0]"]));
-    held("p", false);
-    assert_eq!(held("passive", true), json!(["co[0]"]), "with the clocks set up anew");
-    held("balanced", false);
-    assert_eq!(held("up", true), json!([]));
+    assert_eq!(held("up", cmd::CO_PER_CORE), json!([]));
+    assert_eq!(held("up", cmd::CO_PER_CORE), json!([]));
+    held("p", 0);
+    assert_eq!(held("balanced", cmd::CO_PER_CORE), json!(["co[0]"]));
+    held("p", 0);
+    assert_eq!(held("passive", cmd::CO_PER_CORE), json!(["co[0]"]), "with the clocks set up anew");
+    held("balanced", 0);
+    assert_eq!(held("up", cmd::CO_PER_CORE), json!([]));
+    held("p", 0);
+    assert_eq!(held("balanced", cmd::CO_ALL), json!([]), "no offset for all cores was on");
     // Unless its 0 was refused too: it may have the offset from before.
-    held("p", false);
-    held("zero", true);
-    assert_eq!(held("balanced", true), json!(["co[0]", "co[1]"]));
+    held("p", 0);
+    held("zero", cmd::CO_PER_CORE);
+    assert_eq!(held("balanced", cmd::CO_PER_CORE), json!(["co[0]", "co[1]"]));
 }
 
 #[test]
@@ -1748,6 +1761,18 @@ fn a_suspend_ends_the_hold_on_a_limit_it_cleared() {
     c.sleep_for(3600.0);
     c.tick();
     assert_eq!(held(&c), (json!([]), true));
+    // The last table read is from before the limit went on.
+    fake.state().table_error = Some("ryzen_smu: busy".into());
+    c.tick();
+    apply(&mut c, "p");
+    apply(&mut c, "stock");
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(held(&c), (json!(["stapm"]), false));
+    fake.state().table_error = None;
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(held(&c), (json!([]), true));
 }
 
 /// A refused way back to stock was given up for good after a suspend.
@@ -1764,6 +1789,13 @@ fn a_limit_the_smu_kept_through_a_suspend_goes_back_to_stock() {
     c.tick();
     assert_eq!(fake.count(cmd::FAST_LIMIT), 3, "sent again");
     assert_eq!(c.status(1)["smu"]["needs_reboot"], json!([]));
+    // As does an offset whose window ran out meanwhile.
+    save(&mut c, "q", json!({"smu": {"co_all": -10}}));
+    apply(&mut c, "q");
+    c.sleep_for(3600.0);
+    c.tick();
+    let last = fake.state().sent.last().copied();
+    assert_eq!((c.active.as_str(), last), ("stock", Some((cmd::CO_ALL, 0))));
 }
 
 /// Awake again, a window has run out and the rule under it has ended: two
@@ -2605,6 +2637,23 @@ fn another_overclock_does_not_take_the_place_of_a_crash_not_saved_yet() {
 }
 
 #[test]
+fn a_crash_saved_late_leaves_the_marker_to_what_runs_then() {
+    let f = Fake::new("crash-saved-late");
+    let mut c = f.core();
+    kept_gpu_profile(&mut c);
+    drop(c);
+    f.reboot();
+    let blocked = unwritable(&f, "config.json");
+    let mut c = f.core();
+    let running = || std::fs::read_to_string(f.dir.join("state/running")).unwrap();
+    c.tick();
+    assert!(running().starts_with("mine\n"), "the crash is on no other record yet: {}", running());
+    std::fs::remove_dir(blocked).unwrap();
+    c.tick();
+    assert!(running().starts_with("stock\nboot-2\n"), "{}", running());
+}
+
+#[test]
 fn a_crash_is_counted_once_also_when_the_marker_cannot_be_written_again() {
     let f = Fake::new("count-once");
     let mut c = f.core();
@@ -2792,33 +2841,39 @@ fn a_refused_overclock_does_not_go_on_later() {
     save(&mut c, "mine", json!({"gpu": {"power_w": 180}, "smu": {"co_all": -10}}));
     apply(&mut c, "mine");
     call(&mut c, json!({"cmd": "confirm"})).unwrap();
-    let mut sent = |edit: Value, revert: bool, ticks: usize| {
+    let mut sent = |id: u32, edit: Value, revert: bool, ticks: usize| {
         smu.state().always.clear();
         apply(&mut c, "mine");
         if revert {
             call(&mut c, json!({"cmd": "edit", "profile": "mine", "changes": edit, "apply": true})).unwrap();
         }
-        smu.state().always.insert(cmd::CO_ALL, 0xFF);
+        smu.state().always.insert(id, 0xFF);
         if revert {
             call(&mut c, json!({"cmd": "revert"})).unwrap();
         } else {
             call(&mut c, json!({"cmd": "edit", "profile": "mine", "changes": edit, "apply": true})).unwrap();
         }
-        let before = smu.count(cmd::CO_ALL);
-        (0..ticks).for_each(|_| c.tick());
-        let tries = smu.count(cmd::CO_ALL) - before;
+        let mut tries = 0;
+        for _ in 0..ticks {
+            let before = smu.count(id);
+            c.tick();
+            tries += usize::from(smu.count(id) > before);
+        }
         if !revert {
+            assert_eq!(c.status(1)["smu"]["needs_reboot"], json!([]));
             call(&mut c, json!({"cmd": "revert"})).unwrap();
         }
         tries
     };
-    // Deeper than what is on: refused, that is all.
-    assert_eq!(sent(json!({"smu.co_all": -20}), false, 5), 0);
-    // The way back from it.
-    assert_eq!(sent(json!({"smu.co_all": -20}), true, 1), 1);
-    assert_eq!(sent(json!({"smu.co_all": -20}), true, 9), 3);
+    for (id, more) in [(cmd::CO_ALL, json!({"smu.co_all": -20})), (cmd::CO_PER_CORE, json!({"smu.co_cores.0": -20})), (cmd::FAST_LIMIT, json!({"smu.fast_w": 100}))] {
+        // More than what is on: refused, that is all.
+        assert_eq!(sent(id, more.clone(), false, 5), 0, "{more}");
+        // The way back from it.
+        assert_eq!(sent(id, more.clone(), true, 1), 1, "{more}");
+        assert_eq!(sent(id, more.clone(), true, 9), 3, "{more}");
+    }
     // Back to the deeper one, kept as it is.
-    assert_eq!(sent(json!({"smu.co_all": -5}), true, 5), 0);
+    assert_eq!(sent(cmd::CO_ALL, json!({"smu.co_all": -5}), true, 5), 0);
 }
 
 #[test]
@@ -3099,6 +3154,8 @@ fn the_end_of_a_rule_puts_no_overclock_on_that_the_start_left_out() {
         c
     };
     c = start(c);
+    // Off once more is no pick.
+    call(&mut c, json!({"cmd": "boot", "enabled": false})).unwrap();
     on_a_rule(&f, &mut c, "performance");
     program_ends(&f, &mut c);
     assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"));
@@ -3129,6 +3186,15 @@ fn the_end_of_a_rule_puts_no_overclock_on_that_the_start_left_out() {
         call(&mut c, pick).unwrap();
         assert_eq!(after_the_rule(&mut c), "max");
     }
+    // So is one applied by hand.
+    c = start(c);
+    apply(&mut c, "max");
+    call(&mut c, json!({"cmd": "rule-set", "index": 0, "profile": "eco"})).unwrap();
+    program(&f, "blender");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "eco");
+    program_ends(&f, &mut c);
+    assert_eq!(c.active, "max");
 }
 
 // Where the chosen overclock may not come on by itself, a rule ends at
@@ -3269,6 +3335,7 @@ fn a_rule_that_ended_while_the_daemon_was_down_ends() {
     apply(&mut c, "max");
     drop(c);
     let mut c = f.core();
+    assert_eq!(c.status(1)["auto_profile"], Value::Null);
     c.tick();
     assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("max", "190000000"));
 }

@@ -200,4 +200,3 @@ test("sampleText: a band's extra line reads after the main figure", () => {
   assert.equal(C.sampleText(g, 1), "56 · VRAM 66 °C")
   assert.equal(C.sampleText(g, 0), "idle · VRAM 64 °C")
 })
-
