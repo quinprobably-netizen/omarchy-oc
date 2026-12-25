@@ -809,6 +809,27 @@ Page {
     }
   }
 
+  // How fast a fan speeds up ("ramp_up") or slows down ("ramp_down"), in
+  // seconds for the whole way.
+  component RateStepper: Stepper {
+    id: rate
+    required property string key
+    readonly property real perSecond: page.shownTuning ? page.shownTuning[key] : NaN
+    readonly property real seconds: Fans.smoothSeconds(perSecond)
+    hasCursor: page.focused === rate
+    enabled: page.smoothEditable
+    valueWidth: Commons.Style.space(52)
+    stripHeight: Commons.Style.space(28)
+    value: Fans.smoothIndex(seconds, key)
+    valueText: Fans.secondsText(seconds)
+    from: 0
+    to: Fans.smoothSteps(key).length - 1
+    tooltipText: page.shownTuning ? page.strings.t("fans.smooth.rate.tip").arg(Math.round(perSecond * 10) / 10) : ""
+    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+    fontSize: page.root.typeSmall
+    onChanged: function(v) { page.stepRate(key, v > value ? 1 : -1) }
+  }
+
   Item {
     visible: page.fansAlive && page.shownTuning !== null
     width: parent.width
@@ -827,41 +848,11 @@ Page {
 
       SmoothRow {
         text: page.strings.t("fans.smooth.up")
-        Stepper {
-          id: upStepper
-          readonly property real seconds: page.shownTuning ? Fans.smoothSeconds(page.shownTuning.ramp_up) : NaN
-          hasCursor: page.focused === upStepper
-          enabled: page.smoothEditable
-          valueWidth: Commons.Style.space(52)
-          stripHeight: Commons.Style.space(28)
-          value: Fans.smoothIndex(seconds, "ramp_up")
-          valueText: Fans.secondsText(seconds)
-          from: 0
-          to: Fans.smoothSteps("ramp_up").length - 1
-          tooltipText: page.shownTuning ? page.strings.t("fans.smooth.rate.tip").arg(Math.round(page.shownTuning.ramp_up * 10) / 10) : ""
-          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
-          fontSize: page.root.typeSmall
-          onChanged: function(v) { page.stepRate("ramp_up", v > value ? 1 : -1) }
-        }
+        RateStepper { id: upStepper; key: "ramp_up" }
       }
       SmoothRow {
         text: page.strings.t("fans.smooth.down")
-        Stepper {
-          id: downStepper
-          readonly property real seconds: page.shownTuning ? Fans.smoothSeconds(page.shownTuning.ramp_down) : NaN
-          hasCursor: page.focused === downStepper
-          enabled: page.smoothEditable
-          valueWidth: Commons.Style.space(52)
-          stripHeight: Commons.Style.space(28)
-          value: Fans.smoothIndex(seconds, "ramp_down")
-          valueText: Fans.secondsText(seconds)
-          from: 0
-          to: Fans.smoothSteps("ramp_down").length - 1
-          tooltipText: page.shownTuning ? page.strings.t("fans.smooth.rate.tip").arg(Math.round(page.shownTuning.ramp_down * 10) / 10) : ""
-          foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
-          fontSize: page.root.typeSmall
-          onChanged: function(v) { page.stepRate("ramp_down", v > value ? 1 : -1) }
-        }
+        RateStepper { id: downStepper; key: "ramp_down" }
       }
       SmoothRow {
         text: page.strings.t("fans.smooth.hold")
