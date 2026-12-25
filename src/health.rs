@@ -35,8 +35,10 @@ struct MceCtx {
 /// Lines read this close together may be about the same error.
 const GROUP_SECONDS: f64 = 2.0;
 
-/// What a line about a GPU hang or reset says.
-const GPU_SIGNS: [&str; 4] = ["gpu hang", "timedout job", "engine reset", "gt reset"];
+/// What a line about a GPU hang or reset says. "reset queued": xe resets the
+/// whole GPU, which it also does when the firmware stops answering, without
+/// a word about a job.
+const GPU_SIGNS: [&str; 5] = ["gpu hang", "timedout job", "engine reset", "gt reset", "reset queued"];
 
 #[derive(Clone, Debug, serde::Serialize, PartialEq)]
 pub struct HealthEvent {
@@ -189,9 +191,9 @@ impl Health {
         }
     }
 
-    /// xe tells of one reset in two lines ("Engine reset", "Timedout job"),
-    /// and of several in any order: lines read close together are as many
-    /// resets as there are lines of one sort.
+    /// xe tells of one reset in up to three lines ("Engine reset", "Timedout
+    /// job", "reset queued"), and of several in any order: lines read close
+    /// together are as many resets as there are lines of one sort.
     fn gpu_reset(&self, msg: &str, t: f64) {
         let l = msg.to_ascii_lowercase();
         let sign = GPU_SIGNS.iter().position(|s| l.contains(s)).unwrap_or(0);
@@ -291,6 +293,11 @@ mod tests {
         let (a, b) = (lines(7), lines(8));
         [&a[0], &b[0], &a[1], &b[1]].iter().for_each(|l| h.note(l, 2000.0));
         assert_eq!(h.counts(), (0, 5));
+        // A reset of the whole GPU, after a hang.
+        for l in [&a[1], "xe 0000:03:00.0: [drm] Tile0: GT0: reset queued from guc_exec_queue_timedout_job [xe]", "xe 0000:03:00.0: [drm] SIGID=7 Tile0: GT0: GT: reset started", "xe 0000:03:00.0: [drm] SIGID=7 Tile0: GT0: GT: reset done"] {
+            h.note(l, 2500.0);
+        }
+        assert_eq!(h.counts(), (0, 6));
         // Two machine checks, as the kernel's decoder prints them.
         h.note("mce: [Hardware Error]: Machine check events logged", 3000.0);
         for _ in 0..2 {
@@ -301,13 +308,13 @@ mod tests {
             h.note("[Hardware Error]: Instruction Fetch Unit Ext. Error Code: 1", 3000.1);
             h.note("[Hardware Error]: cache level: L1, tx: INSN, mem-tx: IRD", 3000.1);
         }
-        assert_eq!(h.counts(), (2, 5));
+        assert_eq!(h.counts(), (2, 6));
         // What comes after a profile or a test started is its own error,
         // even the rest of one from before.
-        assert_eq!(h.mark(), (2, 5));
+        assert_eq!(h.mark(), (2, 6));
         h.note(&b[1], 2000.1);
         h.note("[Hardware Error]: cache level: L1, tx: INSN, mem-tx: IRD", 3000.2);
-        assert_eq!(h.counts(), (3, 6));
+        assert_eq!(h.counts(), (3, 7));
     }
 
     #[test]
@@ -376,5 +383,13 @@ mod tests {
         assert_eq!(classify("xe 0000:03:00.0: [drm] GT0: Timedout job: seqno=1"), Some("gpu"));
         assert_eq!(classify("xe 0000:03:00.0: [drm] GT0: Engine reset: engine_class=rcs"), Some("gpu"));
         assert_eq!(classify("usb 1-1: new device"), None);
+        // A GPU whose firmware stopped answering is reset without a word
+        // about a job. Linux 7.4, and 6.18.
+        assert_eq!(classify("xe 0000:03:00.0: [drm] Tile0: GT0: reset queued from guc_ct_send_recv [xe]"), Some("gpu"));
+        assert_eq!(classify("xe 0000:03:00.0: [drm] Tile0: GT0: reset queued"), Some("gpu"));
+        // What a suspend writes.
+        for l in ["suspending", "suspended", "resuming", "resumed"] {
+            assert_eq!(classify(&format!("xe 0000:03:00.0: [drm] Tile0: GT0: {l}")), None);
+        }
     }
 }
