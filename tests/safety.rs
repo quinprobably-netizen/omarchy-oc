@@ -3117,24 +3117,31 @@ fn an_undervolt_it_calls_refused_is_not_on() {
     }
 }
 
-// The SMU took nothing for a moment, so a deeper undervolt was still on than
-// the one the daemon knew of: the next clocks and limits went on over it.
+// The SMU took nothing for a moment, or not all, so a deeper undervolt was
+// still on than the one the daemon knew of: the next clocks and limits went on
+// over it.
 #[test]
 fn an_undervolt_left_on_goes_before_the_next_clocks_too() {
     let (_f, mut c, watch) = undervolted("left-on-ease");
     save(&mut c, "none", json!({"cpu": {"boost": false}}));
+    save(&mut c, "own", json!({"cpu": {"boost": false}, "smu": {"co_all": -40, "co_cores": {"1": 0}}}));
+    save(&mut c, "mixed", json!({"cpu": {"boost": false}, "smu": {"co_cores": {"0": 10, "1": -20}}}));
     save(&mut c, "loud", json!({"cpu": {"boost": true}, "smu": {"fast_w": 120, "co_all": -20}}));
     save(&mut c, "sick", json!({"cpu": {"boost": true}, "smu": {"fast_w": 120, "co_cores": {"0": 5, "1": 5}}}));
-    for (from, refused, next, to) in [
-        ("quiet", json!({"co_all": -10}), "loud", -20),
-        ("quiet", json!({"co_all": 0}), "loud", -20),
-        ("quiet", json!({"co_all": -40, "co_cores": {"1": 0}}), "loud", -20),
-        ("none", json!({"co_cores": {"0": 10, "1": 10}}), "sick", 5),
+    let both = [cmd::CO_ALL, cmd::CO_PER_CORE];
+    for (from, refused, by, on, next, to) in [
+        ("quiet", json!({"co_all": -10}), &both[..], [-40, -30], "loud", -20),
+        ("quiet", json!({"co_all": 0}), &both, [-40, -30], "loud", -20),
+        ("quiet", json!({"co_all": -40, "co_cores": {"1": 0}}), &both, [-40, -30], "loud", -20),
+        ("none", json!({"co_cores": {"0": 10, "1": 10}}), &both, [0, 0], "sick", 5),
+        // Core 1 got the offset for all cores, and no more.
+        ("own", json!({"co_all": -20}), &both[1..], [-20, -20], "stock", 0),
+        // Core 0 lost its own with the undervolt of core 1.
+        ("mixed", json!({"co_cores": {"0": 10, "1": 0}}), &both[1..], [0, 0], "sick", 5),
     ] {
         apply(&mut c, from);
-        let on = watch.log().last().unwrap().after;
         save(&mut c, "less", json!({"cpu": {"boost": false}, "smu": refused}));
-        watch.smu.state().always = [(cmd::CO_ALL, 0xFF), (cmd::CO_PER_CORE, 0xFF)].into();
+        watch.smu.state().always = by.iter().map(|id| (*id, 0xFF)).collect();
         apply(&mut c, "less");
         assert_eq!(watch.log().last().unwrap().after, on);
         watch.smu.state().always.clear();
