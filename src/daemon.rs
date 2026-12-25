@@ -374,6 +374,7 @@ impl Core {
     #[doc(hidden)]
     pub fn sleep_for(&mut self, secs: f64) {
         self.last_gap -= secs;
+        self.last_auto -= secs;
         if let Some(p) = &mut self.pending {
             p.deadline -= secs;
         }
@@ -1018,6 +1019,13 @@ impl Core {
         self.poll_test();
         self.reap_cli_test();
 
+        // Resume from suspend: boot-time clock jumps ahead of monotonic.
+        let gap = boot - mono;
+        let resumed = gap - self.last_gap > 2.0;
+        self.last_gap = gap;
+        if resumed {
+            self.smu_slept();
+        }
         let ran_out = self.pending.as_ref().is_some_and(|p| p.window == Window::Keep && boot >= p.deadline);
         if ran_out {
             let _ = self.revert("not confirmed in time");
@@ -1028,10 +1036,7 @@ impl Core {
             self.last_auto = boot;
             self.auto_switch();
         }
-        // Resume from suspend: boot-time clock jumps ahead of monotonic.
-        let gap = boot - mono;
-        if gap - self.last_gap > 2.0 {
-            self.smu_applied = SmuTune::default();
+        if resumed {
             if let Some(tn) = self.cfg.profile(&self.active.clone()) {
                 let mut r = self.apply_tune(&tn);
                 self.apply_fans(&tn.fans, true, &mut r);
@@ -1043,8 +1048,10 @@ impl Core {
                 }
             }
             self.restart_confirm_window();
+            if self.needs_reboot.is_empty() {
+                self.alert.take_if(|a| a.ends_with("Reboot to restore it."));
+            }
         }
-        self.last_gap = gap;
         if self.unsaved.is_some() {
             self.try_save();
         }
@@ -1071,6 +1078,20 @@ impl Core {
             }
         }
         self.write_status();
+    }
+
+    /// The SMU forgets its settings while the machine sleeps: the next apply
+    /// sends them all again. Where the table shows every limit set here back
+    /// at stock, none is held until a reboot any more either.
+    fn smu_slept(&mut self) {
+        self.co_again = true;
+        let (Some(stock), Some(now), None) = (&self.smu_stock, &self.pm, &self.pm_error) else { return };
+        let at_stock = |name| stock.limit(name).zip(now.limit(name)).is_some_and(|(s, n)| (s - n).abs() < 0.5);
+        if self.smu_applied.limits().iter().all(|(name, v)| v.is_none() || at_stock(name)) {
+            let SmuTune { co_all, co_cores, .. } = std::mem::take(&mut self.smu_applied);
+            self.smu_applied = SmuTune { co_all, co_cores, ..Default::default() };
+            self.needs_reboot.retain(|n| n.starts_with("co"));
+        }
     }
 
     /// After a resume's re-apply: time asleep is not time survived, so a

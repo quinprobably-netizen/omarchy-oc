@@ -1604,6 +1604,67 @@ fn sleeping_through_a_confirm_window_starts_it_again() {
     assert_eq!(st["smu"]["needs_reboot"], json!(["stapm"]), "still held: {}", st["smu"]);
 }
 
+/// "STAPM held until reboot" stayed on the panel after a suspend had cleared
+/// the limit, which the SMU's own table said beside it.
+#[test]
+fn a_suspend_ends_the_hold_on_a_limit_it_cleared() {
+    let (_f, mut c, fake) = core_8500g("held-cleared");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    apply(&mut c, "p");
+    fake.state().table.stapm_limit = Some(100.0);
+    apply(&mut c, "stock");
+    let held = |c: &Core| (c.status(1)["smu"]["needs_reboot"].clone(), c.status(1)["alert"].is_null());
+    // A light sleep: the SMU still has it.
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(held(&c), (json!(["stapm"]), false));
+    // A deep one.
+    fake.state().table.stapm_limit = Some(0.0);
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(held(&c), (json!([]), true));
+}
+
+/// A refused way back to stock was given up for good after a suspend.
+#[test]
+fn a_limit_the_smu_kept_through_a_suspend_goes_back_to_stock() {
+    let (_f, mut c, fake) = core_8500g("held-retried");
+    save(&mut c, "p", json!({"smu": {"fast_w": 90}}));
+    apply(&mut c, "p");
+    fake.state().table.fast_limit = Some(90.0);
+    fake.state().script.insert(cmd::FAST_LIMIT, [0xFF].into());
+    apply(&mut c, "stock");
+    assert_eq!(c.status(1)["smu"]["needs_reboot"], json!(["fast"]));
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(fake.count(cmd::FAST_LIMIT), 3, "sent again");
+    assert_eq!(c.status(1)["smu"]["needs_reboot"], json!([]));
+}
+
+/// Awake again, a window has run out and the rule under it has ended: two
+/// switches in one tick, the first of them back to a limit nothing but a
+/// reboot undoes. It was on without a record.
+#[test]
+fn a_limit_sent_after_a_suspend_is_on_record() {
+    let (f, mut c, fake) = core_8500g("held-two-switches");
+    save(&mut c, "p", json!({"smu": {"stapm_w": 100}}));
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    save(&mut c, "q", json!({"smu": {"stapm_w": 90}}));
+    apply(&mut c, "balanced");
+    on_a_rule(&f, &mut c, "p");
+    assert_eq!(apply(&mut c, "q")["kind"], json!("keep"));
+    std::fs::remove_dir_all(f.root.join("proc/700")).unwrap();
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(fake.state().sent.last(), Some(&(cmd::STAPM_LIMIT, 100_000)));
+    let st = c.status(1);
+    assert_eq!((c.active.as_str(), &st["smu"]["needs_reboot"]), ("balanced", &json!(["stapm"])));
+    assert_eq!(st["smu"]["applied"]["stapm_w"], json!(100));
+}
+
 /// The change was gone after the night, and all that was said of it was
 /// "Re-applied "mine" after resume".
 #[test]
