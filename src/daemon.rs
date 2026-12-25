@@ -191,6 +191,9 @@ pub struct Core {
     boot_id: String,
     /// The alert saying that the last save of the config failed.
     unsaved: Option<String>,
+    /// A crash was counted at this start, and the count is not saved yet: the
+    /// next boot knows of it by its marker alone, which stays until it is.
+    uncounted: bool,
     pub metrics_latest: Arc<Mutex<String>>,
     /// The address the metrics listener came up on.
     metrics_serving: Option<String>,
@@ -309,6 +312,7 @@ impl Core {
             risky_since: None,
             boot_id,
             unsaved: None,
+            uncounted: false,
             metrics_latest: Arc::new(Mutex::new(String::new())),
             metrics_serving: None,
             last_report: Value::Null,
@@ -490,6 +494,9 @@ impl Core {
             self.alert = failed.clone();
         }
         self.unsaved = failed;
+        if self.unsaved.is_none() && std::mem::take(&mut self.uncounted) {
+            self.write_running();
+        }
         self.clear_dirty();
     }
 
@@ -553,6 +560,7 @@ impl Core {
             Some((it.next()?.to_string(), it.next().unwrap_or("").to_string()))
         };
         let mut crashed = false;
+        let mut counted = false;
         // Same boot: the daemon itself restarted; carry on where it was.
         let same_boot_active = marker(self.paths.run("active")).map(|(p, _)| p);
         let same_boot = same_boot_active.is_some();
@@ -572,6 +580,7 @@ impl Core {
                 }
             } else {
                 crashed = true;
+                counted = true;
                 if let Some(t) = self.cfg.profile(&profile) {
                     let s = self.cfg.stability_mut(&profile, &t);
                     s.crashes += 1;
@@ -585,6 +594,7 @@ impl Core {
         if let Some((profile, boot)) = marker(self.paths.state("running")) {
             if boot != self.boot_id && !crashed {
                 if let Some(t) = self.cfg.profile(&profile).filter(|t| self.risky(t)) {
+                    counted = true;
                     let s = self.cfg.stability_mut(&profile, &t);
                     s.crashes += 1;
                     let crashes = s.crashes;
@@ -599,6 +609,7 @@ impl Core {
             }
         }
         self.save_cfg();
+        self.uncounted = counted && self.unsaved.is_some();
         if self.unsaved.is_none() {
             // Counted, once; written again below.
             let _ = std::fs::remove_file(self.paths.state("running"));
@@ -653,13 +664,18 @@ impl Core {
         // program if the daemon dies and comes back.
         let by_rule = if self.on_by_rule().is_some() { "rule\n" } else { "" };
         let body = format!("{}\n{}\n{by_rule}", self.active, self.boot_id);
-        let _ = write_atomic(&self.paths.state("running"), body.as_bytes(), 0o644);
+        if !self.uncounted {
+            let _ = write_atomic(&self.paths.state("running"), body.as_bytes(), 0o644);
+        }
         let _ = write_atomic(&self.paths.run("active"), body.as_bytes(), 0o644);
     }
 
     /// On disk (`write_atomic` syncs) before anything risky happens: a
     /// crash the next boot does not know of would bring the overclock back.
     fn set_dirty(&self, profile: &str) -> Result<(), String> {
+        if let Some(e) = self.unsaved.as_ref().filter(|_| self.uncounted) {
+            return Err(format!("the last crash is not saved yet: {e}"));
+        }
         let body = format!("{profile}\n{}\n", self.boot_id);
         write_atomic(&self.paths.state("dirty"), body.as_bytes(), 0o644).map_err(|e| format!("the crash marker could not be written: {e}"))
     }
@@ -1393,7 +1409,9 @@ impl Core {
             self.stress = None;
         }
         let _ = self.apply_tune(&Tune::default());
-        let _ = std::fs::remove_file(self.paths.state("running"));
+        if !self.uncounted {
+            let _ = std::fs::remove_file(self.paths.state("running"));
+        }
         let _ = std::fs::remove_file(self.paths.run("active"));
         self.clear_dirty();
     }

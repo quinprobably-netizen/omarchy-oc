@@ -2449,6 +2449,39 @@ fn a_crash_that_could_not_be_saved_is_counted_by_the_next_boot() {
 }
 
 #[test]
+fn another_overclock_does_not_take_the_place_of_a_crash_not_saved_yet() {
+    for under_test in [true, false] {
+        let f = Fake::new("crash-stays");
+        let mut c = f.core();
+        save(&mut c, "other", json!({"gpu": {"power_w": 170.0}}));
+        apply(&mut c, "other");
+        call(&mut c, json!({"cmd": "confirm"})).unwrap();
+        kept_gpu_profile(&mut c);
+        if under_test {
+            call(&mut c, json!({"cmd": "stress-begin", "kind": "gpu"})).unwrap();
+        }
+        drop(c);
+        f.reboot();
+        let blocked = unwritable(&f, "config.json");
+        let mut c = f.core();
+        let refused = call(&mut c, json!({"cmd": "apply", "profile": "other"})).is_err_and(|e| e.contains("the last crash is not saved yet"));
+        c.shutdown();
+        drop(c);
+        std::fs::remove_dir(blocked).unwrap();
+        std::fs::remove_dir_all(f.dir.join("run")).unwrap();
+        w(&f.root, "/proc/sys/kernel/random/boot_id", "boot-3");
+        let mut c = f.core();
+        let crashes = ["mine", "other"].map(|p| profile_status(&c, p)["crashes"].clone());
+        assert_eq!((crashes, refused), ([json!(1), json!(0)], true), "under a test: {under_test}");
+        // Saved now: another one goes on, under its own marker.
+        apply(&mut c, "other");
+        assert_eq!(r(&f.root, GPU_PL), "170000000");
+        assert!(std::fs::read_to_string(f.dir.join("state/running")).unwrap().starts_with("other\nboot-3\n"));
+        assert!(!f.dir.join("state/dirty").exists());
+    }
+}
+
+#[test]
 fn a_crash_is_counted_once_also_when_the_marker_cannot_be_written_again() {
     let f = Fake::new("count-once");
     let mut c = f.core();
