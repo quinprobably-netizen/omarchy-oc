@@ -829,12 +829,15 @@ fn command(args: &[String]) {
     let cmd = args.first().cloned().unwrap_or_default();
     let rest = &args[args.len().min(1)..];
     let json_out = args.iter().any(|a| a == "--json");
+    // Also after a command: whoever asks for help does not want it run.
+    if cmd == "help" || args.iter().any(|a| a == "-h" || a == "--help") {
+        return println!("{HELP}");
+    }
     if let Some(e) = joined_flag(args) {
         die(&e);
     }
     match cmd.as_str() {
         "" => println!("{}", summary(&read_status())),
-        "-h" | "--help" | "help" => println!("{HELP}"),
         "status" => {
             let st = read_status();
             if json_out { println!("{}", serde_json::to_string_pretty(&st).unwrap_or_default()) } else { show_status(&st) }
@@ -1161,6 +1164,20 @@ mod tests {
         f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60)).unwrap();
         assert_eq!(live_file(&d.join("status.json")), None);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // `optimize start --help` started the search, `confirm --help` kept what
+    // was on trial, and `stress cpu --help` was two minutes of load.
+    #[test]
+    fn help_after_a_command_runs_nothing() {
+        if is_command() {
+            return;
+        }
+        for args in [["optimize", "start", "--help"], ["confirm", "--help", ""], ["confirm", "-h", ""]] {
+            let out = says("help_after_a_command_runs_nothing", &args, |_| json!({"state": "running", "kept": true}));
+            assert!(out.contains("overclocking and tuning (CPU, SMU") && out.ends_with("exit 0"), "{args:?}: {out}");
+            assert!(!out.contains("search: running") && !out.contains("Kept."), "{args:?}: {out}");
+        }
     }
 
     #[test]
