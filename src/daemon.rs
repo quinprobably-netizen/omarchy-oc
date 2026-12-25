@@ -99,8 +99,8 @@ struct Pending {
     /// The rule's profile, when a rule had put `previous` on: a revert goes
     /// back under that rule, so that it still ends with its program.
     previous_auto: Option<String>,
-    /// `Core::co_off` then.
-    previous_co_off: bool,
+    /// `Core::left_off` then.
+    previous_left_off: Vec<&'static str>,
     /// On the boot-time clock.
     deadline: f64,
     /// The profile's limits that Revert cannot put back (`needs_reboot`
@@ -156,9 +156,10 @@ pub struct Core {
     /// part of it, or a daemon before this one sent it): send it again even
     /// if it has not changed.
     co_again: bool,
-    /// The running profile's Curve Optimizer stays off until the next apply:
-    /// the SMU refused it, so that a Keep did not keep the profile.
-    co_off: bool,
+    /// What stays off of the running profile until the next apply: the SMU
+    /// refused it, so that a Keep did not keep the profile, and it goes
+    /// beyond stock (a limit by name, the Curve Optimizer as "co_all").
+    left_off: Vec<&'static str>,
     /// The SMU fields the last apply's commands went through for.
     smu_done: Vec<String>,
     needs_reboot: Vec<String>,
@@ -298,7 +299,7 @@ impl Core {
             smu_stock,
             smu_applied,
             co_again: true,
-            co_off: false,
+            left_off: Vec::new(),
             smu_done: Vec::new(),
             needs_reboot: Vec::new(),
             again: 0,
@@ -459,12 +460,18 @@ impl Core {
         names.iter().all(|n| self.smu_done.iter().any(|d| d == n))
     }
 
-    /// Whether the SMU refused nothing the running profile sets. A Keep and
-    /// a CPU test say nothing about a setting that was refused.
-    fn smu_on(&self) -> bool {
+    /// What the SMU refused of the running profile: its limits by name, the
+    /// Curve Optimizer as "co_all".
+    fn refused(&self) -> Vec<&'static str> {
         let t = &self.running.smu;
-        let set: Vec<&str> = t.limits().into_iter().filter(|(_, v)| v.is_some()).map(|(name, _)| name).collect();
-        self.smu.is_none() || (self.went_on(&set) && !(t.sets_co() && self.co_again))
+        let limits = t.limits().into_iter().filter(|(name, v)| v.is_some() && !self.went_on(&[name]));
+        limits.map(|(name, _)| name).chain((t.sets_co() && self.co_again).then_some("co_all")).collect()
+    }
+
+    /// Whether that is nothing. A Keep and a CPU test say nothing about a
+    /// setting that was refused.
+    fn smu_on(&self) -> bool {
+        self.smu.is_none() || self.refused().is_empty()
     }
 
     /// Refuse an edit of a profile about to be applied that would drop a
@@ -714,12 +721,7 @@ impl Core {
         }
         writes.extend(self.platform.plan(&t.platform));
         let renewed = self.applier.renews_clocks(&writes);
-        let mut set = t.smu.clone();
-        let co_off = self.co_off && set.sets_co();
-        if co_off {
-            set.co_all = None;
-            set.co_cores.clear();
-        }
+        let set = t.smu.clone().without(&self.left_off);
         let mut eased = Default::default();
         if let Some(smu) = &self.smu {
             // On record before it is sent: if the daemon is killed in the
@@ -740,7 +742,7 @@ impl Core {
                 // too: then less of it is still more than what is.
                 let new = |n: &str| if n.starts_with("co") { self.co_again && set.sets_co() } else { set.limit(n).is_some() && !self.went_on(&[n]) };
                 left_on = rep.left_on.iter().filter(|n| !new(n)).count();
-                self.co_again = rep.co_failed || co_off;
+                self.co_again = rep.co_failed || set.sets_co() != t.smu.sets_co();
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);
                 // A field whose command went through no longer waits for a reboot.
@@ -758,6 +760,7 @@ impl Core {
                     self.alert.take_if(|a| a.ends_with("Reboot to restore it."));
                 }
                 self.smu_done = rep.done;
+                self.smu_done.retain(|n| !self.left_off.contains(&n.as_str()));
                 // Failed fields stay recorded so a later stop or restore retries them.
                 self.smu_applied = rep.applied;
                 self.write_smu_applied(&self.smu_applied);
@@ -772,8 +775,8 @@ impl Core {
         // of an overclock goes on that late.)
         let back = !self.risky(t) || r.errors.len() == left_on;
         self.again = if back && !r.errors.is_empty() { 3 } else { 0 };
-        if co_off {
-            r.errors.push("co_all: left off, the SMU had refused it".into());
+        if set != t.smu {
+            r.errors.extend(self.left_off.iter().map(|n| format!("{n}: left off, the SMU had refused it")));
         }
         // For the status that tells of the switch, before the next tick.
         self.read_table();
@@ -858,9 +861,9 @@ impl Core {
             self.read_table();
         }
         // The safe profile to go back to is the last one that was not pending.
-        let (previous, previous_base, previous_tune, previous_auto, previous_co_off) = match &self.pending {
-            Some(p) => (p.previous.clone(), p.previous_base.clone(), p.previous_tune.clone(), p.previous_auto.clone(), p.previous_co_off),
-            None => (self.active.clone(), self.cfg.base.clone(), self.running.clone(), self.auto_profile.clone(), self.co_off),
+        let (previous, previous_base, previous_tune, previous_auto, previous_left_off) = match &self.pending {
+            Some(p) => (p.previous.clone(), p.previous_base.clone(), p.previous_tune.clone(), p.previous_auto.clone(), p.previous_left_off.clone()),
+            None => (self.active.clone(), self.cfg.base.clone(), self.running.clone(), self.auto_profile.clone(), self.left_off.clone()),
         };
         if risky {
             let guarded = match &self.unsaved {
@@ -896,7 +899,9 @@ impl Core {
             let back = self.risky(&rest) || t.smu.limits().iter().any(|(n, v)| v.is_some() && !stays.contains(n));
             if back { Window::Keep } else { Window::Confirm }
         });
-        self.co_off &= origin == Origin::Revert;
+        if origin != Origin::Revert {
+            self.left_off.clear();
+        }
         let mut r = self.apply_tune(&t);
         let same_fans = match origin {
             Origin::Resume => true,
@@ -929,7 +934,7 @@ impl Core {
             self.left_out.take_if(|n| n == name);
         }
         let deadline = boot + self.cfg.confirm_seconds as f64;
-        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, previous_co_off, deadline, stays }));
+        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, previous_left_off, deadline, stays }));
         // First: the save takes the dirty marker away.
         self.write_running();
         self.save_cfg();
@@ -972,7 +977,12 @@ impl Core {
     fn confirm(&mut self, survived: bool) -> Result<Value, String> {
         let p = self.take_pending().ok_or("nothing to confirm")?;
         let kept = self.smu_on();
-        self.co_off = !kept && self.co_again;
+        // A limit below stock only takes something back: it is sent again.
+        let beyond = |name: &str| match (self.running.smu.limit(name), self.smu_stock.as_ref().and_then(|s| s.limit(name))) {
+            (Some(v), Some(stock)) => stock > 0.0 && v as f32 > stock,
+            _ => name == "co_all",
+        };
+        self.left_off = if kept { Vec::new() } else { self.refused().into_iter().filter(|name| beyond(name)).collect() };
         if kept && let Some(t) = self.cfg.profile(&p.profile) {
             let s = self.cfg.stability_mut(&p.profile, &t);
             s.confirmed = true;
@@ -1006,7 +1016,7 @@ impl Core {
             // Automation was switched off meanwhile: that ends the rule.
             to = self.safe_or_stock(&self.cfg.base);
         }
-        self.co_off = p.previous_co_off;
+        self.left_off = p.previous_left_off;
         let r = self.apply_profile(&to, Origin::Revert);
         self.message = format!("Reverted to \"{to}\" ({why}){}", self.with_errors());
         let held = self.hold(&p.stays);

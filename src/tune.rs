@@ -55,15 +55,19 @@ impl SmuTune {
     /// The firmware limits (not the Curve Optimizer), each under the name
     /// `needs_reboot` uses for it.
     pub fn limits(&self) -> [(&'static str, Option<u32>); 8] {
+        self.clone().limits_mut().map(|(name, v)| (name, *v))
+    }
+
+    fn limits_mut(&mut self) -> [(&'static str, &mut Option<u32>); 8] {
         [
-            ("stapm", self.stapm_w),
-            ("fast", self.fast_w),
-            ("slow", self.slow_w),
-            ("tctl", self.tctl_c),
-            ("tdc", self.tdc_a),
-            ("edc", self.edc_a),
-            ("soc_tdc", self.soc_tdc_a),
-            ("soc_edc", self.soc_edc_a),
+            ("stapm", &mut self.stapm_w),
+            ("fast", &mut self.fast_w),
+            ("slow", &mut self.slow_w),
+            ("tctl", &mut self.tctl_c),
+            ("tdc", &mut self.tdc_a),
+            ("edc", &mut self.edc_a),
+            ("soc_tdc", &mut self.soc_tdc_a),
+            ("soc_edc", &mut self.soc_edc_a),
         ]
     }
 
@@ -81,20 +85,28 @@ impl SmuTune {
         self.co_cores.get(&core).copied().or(self.co_all).unwrap_or(0)
     }
 
+    /// This without the limits in `names`, and without the Curve Optimizer
+    /// when "co_all" is one of them.
+    pub fn without(mut self, names: &[&str]) -> SmuTune {
+        for (_, v) in self.limits_mut().into_iter().filter(|(name, _)| names.contains(name)) {
+            *v = None;
+        }
+        if names.contains(&"co_all") {
+            self.co_all = None;
+            self.co_cores.clear();
+        }
+        self
+    }
+
     /// Everything set here or, where it is not, in `other`.
     pub fn or(&self, other: &SmuTune) -> SmuTune {
-        SmuTune {
-            stapm_w: self.stapm_w.or(other.stapm_w),
-            fast_w: self.fast_w.or(other.fast_w),
-            slow_w: self.slow_w.or(other.slow_w),
-            tctl_c: self.tctl_c.or(other.tctl_c),
-            tdc_a: self.tdc_a.or(other.tdc_a),
-            edc_a: self.edc_a.or(other.edc_a),
-            soc_tdc_a: self.soc_tdc_a.or(other.soc_tdc_a),
-            soc_edc_a: self.soc_edc_a.or(other.soc_edc_a),
-            co_all: self.co_all.or(other.co_all),
-            co_cores: other.co_cores.iter().chain(&self.co_cores).map(|(core, v)| (*core, *v)).collect(),
+        let mut set = self.clone();
+        for ((_, v), (_, o)) in set.limits_mut().into_iter().zip(other.limits()) {
+            *v = v.or(o);
         }
+        set.co_all = self.co_all.or(other.co_all);
+        set.co_cores = other.co_cores.iter().chain(&self.co_cores).map(|(core, v)| (*core, *v)).collect();
+        set
     }
 }
 

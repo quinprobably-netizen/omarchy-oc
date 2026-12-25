@@ -2128,6 +2128,36 @@ fn an_undervolt_the_smu_refused_stays_off_until_the_next_try() {
     assert_eq!((offsets_of(&fake, 0).last(), c.message.as_str()), (Some(&-20), "Reverted to \"p\" (by request)"));
 }
 
+/// Nor a limit above stock, which came back in the same way. One below it
+/// only takes something back, and is sent as before.
+#[test]
+fn a_raised_limit_the_smu_refused_stays_off_until_the_next_try() {
+    let (_f, mut c, fake) = core_8500g("limit-stays-off");
+    save(&mut c, "p", json!({"smu": {"fast_w": 100, "tdc_a": 200, "tctl_c": 90}}));
+    save(&mut c, "other", json!({"smu": {"tdc_a": 210}}));
+    let ids = [cmd::FAST_LIMIT, cmd::VRM_CURRENT, cmd::TCTL_TEMP];
+    fake.state().always.extend(ids.map(|id| (id, 0xFF)));
+    apply(&mut c, "p");
+    assert_eq!(call(&mut c, json!({"cmd": "confirm"})).unwrap()["kept"], json!(false));
+    fake.state().always.clear();
+    fake.state().sent.clear();
+    let last = || ids.map(|id| fake.state().sent.iter().rev().find(|(i, _)| *i == id).map(|(_, v)| *v));
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(last(), [Some(100_000), None, Some(90)], "after a suspend");
+    for trials in [&["other"][..], &["p"], &["other", "p"]] {
+        for trial in trials {
+            assert_eq!(apply(&mut c, trial)["report"]["errors"], json!([]));
+        }
+        call(&mut c, json!({"cmd": "revert"})).unwrap();
+        assert_eq!(last(), [Some(100_000), Some(180_000), Some(90)], "{trials:?}");
+        assert_eq!(c.message, "Reverted to \"p\" (by request) with 1 error(s): tdc: left off, the SMU had refused it");
+        call(&mut c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap_err();
+    }
+    apply(&mut c, "p");
+    assert_eq!((last()[1], call(&mut c, json!({"cmd": "confirm"})).unwrap()["kept"].clone()), (Some(200_000), json!(true)));
+}
+
 /// Nor does a CPU test: it ran at the voltage from before, and the profile
 /// read as tested.
 #[test]
