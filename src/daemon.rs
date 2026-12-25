@@ -692,7 +692,14 @@ impl Core {
     }
 
     pub fn apply_tune(&mut self, t: &Tune) -> Report {
+        self.apply_once(t, false)
+    }
+
+    /// `again`: what runs already. What it does not set on the CPU was put
+    /// back when it went on; since then it is another program's to change.
+    fn apply_once(&mut self, t: &Tune, again: bool) -> Report {
         let mut writes = self.cpu.plan(&t.cpu);
+        writes.iter_mut().for_each(|w| w.floats |= again);
         if let Some(g) = &self.gpu {
             writes.extend(g.plan(&t.gpu));
         }
@@ -754,7 +761,7 @@ impl Core {
     /// [`Core::with_errors`].
     fn put_on(&mut self) -> String {
         let t = self.running.clone();
-        let mut r = self.apply_tune(&t);
+        let mut r = self.apply_once(&t, true);
         self.apply_fans(&t.fans, true, &mut r);
         self.last_report["report"] = report_json(&r);
         self.with_errors()

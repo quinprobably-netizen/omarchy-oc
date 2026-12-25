@@ -13,8 +13,9 @@ pub struct Applier {
     sys: Sys,
     file: PathBuf,
     pub originals: BTreeMap<String, String>,
-    /// The knobs that may hold a value of ours: written since they were last
-    /// at stock, or known from a daemon before this one.
+    /// The knobs to put back: those that may hold a value of ours, written
+    /// since they were last at stock or known from a daemon before this one,
+    /// and those that refused to go back.
     ours: BTreeSet<String>,
 }
 
@@ -148,7 +149,7 @@ impl Applier {
             for w in list {
                 let done = self.try_write(w);
                 // At stock now, unless it cannot be read (an offline CPU's).
-                if w.floats && w.value.is_none() && done.is_ok() && self.read(&w.path).is_some() {
+                if w.value.is_none() && done.is_ok() && self.ours.contains(&w.path) && self.read(&w.path).is_some() {
                     self.ours.remove(&w.path);
                 }
                 match done {
@@ -169,6 +170,9 @@ impl Applier {
                         notes.insert("EPP is fixed while the performance governor is active".to_string());
                     }
                     Err(e) => {
+                        if w.value.is_none() {
+                            self.ours.insert(w.path.clone());
+                        }
                         let ent = errs.entry(short(&w.path)).or_insert((e, 0));
                         ent.1 += 1;
                     }

@@ -84,6 +84,33 @@ fn a_profile_with_boost_turns_every_cpus_own_on() {
     assert_eq!(then("stock"), "1 0 0 false");
 }
 
+/// A resume puts the profile on again, for what the SMU and the card forget.
+/// It also wrote the governor of the daemon's start over the one Omarchy's
+/// power menu had set since.
+#[test]
+fn a_resume_leaves_what_another_program_set_alone() {
+    let f = Fake::new("resume-menu");
+    let mut c = f.core();
+    let files = ["scaling_governor", "energy_performance_preference", "scaling_max_freq"].map(|n| format!("/sys/devices/system/cpu/cpu0/cpufreq/{n}"));
+    let now = || files.each_ref().map(|p| r(&f.root, p)).join(" ");
+    let menu = || files[..2].iter().for_each(|p| w(&f.root, p, "performance"));
+    menu();
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!((now().as_str(), c.message.as_str()), ("performance performance 5000000", "Re-applied \"stock\" after resume"));
+    // What the profile itself sets goes on again.
+    save(&mut c, "mine", json!({"cpu": {"max_mhz": 4000}}));
+    apply(&mut c, "mine");
+    assert_eq!(now(), "powersave balance_performance 4000000", "by hand, all of it");
+    menu();
+    w(&f.root, &files[2], "5000000");
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(now(), "performance performance 4000000");
+    apply(&mut c, "stock");
+    assert_eq!(now(), "powersave balance_performance 5000000", "by hand, all of it");
+}
+
 #[test]
 fn risky_profile_needs_confirm_and_reverts() {
     let f = Fake::new("risky");
