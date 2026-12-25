@@ -56,7 +56,6 @@ Page {
   readonly property var wd: st && st.watchdog ? st.watchdog : null
   readonly property bool wdOn: !!(wd && wd.enabled)
   readonly property int cpuThrottleC: Auto.cpuThrottleC(st)
-  readonly property int wdCpuC: Auto.watchdogShown(wdEdits, wd, "cpu_max_c")
   // The watchdog's last intervention ({state: "" | "never" | "trip"}) and
   // the kernel's error counts ({mce, gpu} or null): newer daemons only.
   readonly property var lastTrip: Auto.lastTrip(wd, st ? st.time : null, Model.profileLabel)
@@ -385,6 +384,23 @@ Page {
     }
   }
 
+  // The stepper of one of the watchdog's settings (`key`).
+  component WatchdogStepper: Stepper {
+    id: setting
+    required property string key
+    hasCursor: page.focused === setting
+    valueWidth: Commons.Style.space(52)
+    stripHeight: page.controlHeight
+    value: Auto.watchdogShown(page.wdEdits, page.wd, key)
+    valueText: Auto.fmtTempC(value)
+    from: Auto.WATCHDOG_BOUNDS[key][0]
+    to: Auto.WATCHDOG_BOUNDS[key][1]
+    foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
+    // The revert window's strip's size: the two read as one kind.
+    fontSize: page.root.typeSmall
+    onChanged: function(v) { page.stepWatchdog(key, v) }
+  }
+
   // A row of the add-rule form: a short word, then the control.
   component FormRow: Row {
     property alias label: formLabel.text
@@ -563,76 +579,27 @@ Page {
         // stops holding (the note under the card says so).
         Sentence {
           text: page.strings.t("safety.watchdog.cpu")
-          Stepper {
-            id: cpuTripStepper
-            hasCursor: page.focused === cpuTripStepper
-            valueWidth: Commons.Style.space(52)
-            stripHeight: page.controlHeight
-            value: page.wdCpuC
-            valueText: Auto.fmtTempC(value)
-            from: Auto.WATCHDOG_BOUNDS.cpu_max_c[0]
-            to: Auto.cpuTripMax(page.st)
-            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
-            // The revert window's strip's size: the two read as one kind.
-            fontSize: page.root.typeSmall
-            onChanged: function(v) { page.stepWatchdog("cpu_max_c", v) }
-          }
+          WatchdogStepper { id: cpuTripStepper; key: "cpu_max_c" }
         }
         Sentence {
           text: page.strings.t("safety.watchdog.gpu")
-          Stepper {
+          WatchdogStepper {
             id: gpuTripStepper
-            hasCursor: page.focused === gpuTripStepper
-            valueWidth: Commons.Style.space(52)
-            stripHeight: page.controlHeight
-            value: Auto.watchdogShown(page.wdEdits, page.wd, "gpu_max_c")
-            valueText: Auto.fmtTempC(value)
-            from: Auto.WATCHDOG_BOUNDS.gpu_max_c[0]
-            to: Auto.WATCHDOG_BOUNDS.gpu_max_c[1]
+            key: "gpu_max_c"
             // The trip works, but xe reports no throttle point to check it
             // against: said on hover.
             tooltipText: page.strings.t("auto.watchdog.gpu.note")
-            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
-            // The revert window's strip's size: the two read as one kind.
-            fontSize: page.root.typeSmall
-            onChanged: function(v) { page.stepWatchdog("gpu_max_c", v) }
           }
         }
         // The GPU's memory (GDDR6): only from a daemon that has the trip.
         Sentence {
           visible: Auto.hasVramTrip(page.wd)
           text: page.strings.t("safety.watchdog.vram")
-          Stepper {
-            id: vramTripStepper
-            hasCursor: page.focused === vramTripStepper
-            valueWidth: Commons.Style.space(52)
-            stripHeight: page.controlHeight
-            value: Auto.watchdogShown(page.wdEdits, page.wd, "vram_max_c")
-            valueText: Auto.fmtTempC(value)
-            from: Auto.WATCHDOG_BOUNDS.vram_max_c[0]
-            to: Auto.WATCHDOG_BOUNDS.vram_max_c[1]
-            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
-            // The revert window's strip's size: the two read as one kind.
-            fontSize: page.root.typeSmall
-            onChanged: function(v) { page.stepWatchdog("vram_max_c", v) }
-          }
+          WatchdogStepper { id: vramTripStepper; key: "vram_max_c" }
         }
         Sentence {
           text: page.strings.t("safety.watchdog.hold")
-          Stepper {
-            id: secondsStepper
-            hasCursor: page.focused === secondsStepper
-            valueWidth: Commons.Style.space(52)
-            stripHeight: page.controlHeight
-            value: Auto.watchdogShown(page.wdEdits, page.wd, "seconds")
-            valueText: value + " s"
-            from: Auto.WATCHDOG_BOUNDS.seconds[0]
-            to: Auto.WATCHDOG_BOUNDS.seconds[1]
-            foreground: page.fg; accent: page.accent; fontFamily: page.fontFamily; sansFamily: page.sans
-            // The revert window's strip's size: the two read as one kind.
-            fontSize: page.root.typeSmall
-            onChanged: function(v) { page.stepWatchdog("seconds", v) }
-          }
+          WatchdogStepper { id: secondsStepper; key: "seconds"; valueText: value + " s" }
         }
         // What the daemon counts as an error is the line's tooltip. Under
         // the words, the kernel's live count (status.health): "0 machine

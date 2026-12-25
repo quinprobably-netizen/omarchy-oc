@@ -173,8 +173,9 @@ test("Safety page: no '?' glyphs; the help is prose on the page (the watchdog no
 test("Safety page: words and units in the sans, figures in the mono; accent only for what is on", () => {
   const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
   // Every stepper (CPU, GPU, VRAM, hold) gets the sans for its unit and glyphs, at the revert strip's size.
-  assert.equal((page.match(/Stepper \{/g) || []).length, 4)
-  assert.equal((page.match(/sansFamily: page\.sans\n\s+\/\/ The revert window's strip's size[^\n]*\n\s+fontSize: page\.root\.typeSmall/g) || []).length, 4)
+  assert.equal((page.match(/^\s+WatchdogStepper \{/gm) || []).length, 4)
+  assert.equal((page.match(/^\s+Stepper \{/gm) || []).length, 0, "no other kind")
+  assert.match(page, /component WatchdogStepper: Stepper \{[^}]*sansFamily: page\.sans\n\s+\/\/ The revert window's strip's size[^\n]*\n\s+fontSize: page\.root\.typeSmall/)
   // The shield is a mark: the switch beside it carries the accent.
   assert.ok(!/color: page\.wdOn \? page\.accent/.test(page))
   // Prose with figures goes through monoFigures.
@@ -376,9 +377,11 @@ test("cpuThrottleC reads the Tctl limit, else the applied one, else Tjmax", () =
   assert.equal(A.cpuThrottleC({ smu: { limits: { tctl_limit: 0 } } }), 95, "a zero limit is unknown")
 })
 
-test("cpuTripMax: the CPU stepper reaches the daemon's bound, above the throttle point", () => {
-  assert.equal(A.cpuTripMax(null), 105)
-  assert.equal(A.cpuTripMax({ smu: { limits: { tctl_limit: 90 } } }), 105)
+test("the CPU stepper reaches the daemon's bound, above the throttle point", () => {
+  assert.ok(A.WATCHDOG_BOUNDS.cpu_max_c[1] > A.CPU_TJMAX_C)
+  const page = require("fs").readFileSync(require("path").join(__dirname, "../pages/Auto.qml"), "utf8")
+  assert.match(page, /to: Auto\.WATCHDOG_BOUNDS\[key\]\[1\]/)
+  assert.match(page, /WatchdogStepper \{ id: cpuTripStepper; key: "cpu_max_c" \}/, "with no end of its own")
 })
 
 test("fmtTempC spells a trip point with its unit", () => {

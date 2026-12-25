@@ -16,7 +16,11 @@ var CONFIRM_OPTIONS = [
   { value: "60", label: "60 s" }
 ]
 
-// Mirrors the clamps in the daemon's "watchdog" request.
+// Mirrors the clamps in the daemon's "watchdog" request. The CPU's trip
+// may go past the throttle point and belongs ABOVE it: Zen 4 holds itself
+// at its limit under any sustained all-core load, so a trip at the limit
+// would revert an overclock mid-load; above it, the trip fires only when
+// the limit stops holding.
 var WATCHDOG_BOUNDS = { cpu_max_c: [60, 105], gpu_max_c: [60, 110], vram_max_c: [60, 110], seconds: [1, 120] }
 
 var BUILTIN_MATCHERS = [
@@ -131,14 +135,6 @@ function cpuThrottleC(st) {
   var applied = smu && smu.applied ? Number(smu.applied.tctl_c) : NaN
   if (isFinite(applied) && applied > 0) return Math.round(applied)
   return CPU_TJMAX_C
-}
-
-// The CPU stepper's top: the daemon's bound. The trip belongs ABOVE the
-// throttle point: Zen 4 holds itself at its limit under any sustained
-// all-core load, so a trip at the limit would revert an overclock mid-load;
-// above it, the trip fires only when the limit stops holding.
-function cpuTripMax(st) {
-  return WATCHDOG_BOUNDS.cpu_max_c[1]
 }
 
 // "98 °C"; "—" when unknown.
@@ -493,7 +489,7 @@ if (typeof module !== "undefined") {
     ruleLabel: ruleLabel, ruleRows: ruleRows, matcherOptions: matcherOptions, listChanged: listChanged,
     confirmValue: confirmValue, confirmSeconds: confirmSeconds,
     hasVramTrip: hasVramTrip, watchdogClamp: watchdogClamp, watchdogShown: watchdogShown,
-    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC, cpuTripMax: cpuTripMax,
+    CPU_TJMAX_C: CPU_TJMAX_C, cpuThrottleC: cpuThrottleC,
     fmtTempC: fmtTempC, limitsStickOnFallback: limitsStickOnFallback, limitsNoteShown: limitsNoteShown,
     setsSmuLimits: setsSmuLimits, anySetsSmuLimits: anySetsSmuLimits,
     watchdogNote: watchdogNote, monoFigures: monoFigures, tripLine: tripLine, automationSummary: automationSummary, bootHint: bootHint, bootProfile: bootProfile, bootRequests: bootRequests, bootHintStyled: bootHintStyled, profileNamed: profileNamed, displayName: displayName,
