@@ -14,7 +14,7 @@ pub struct Applier {
     file: PathBuf,
     pub originals: BTreeMap<String, String>,
     /// The knobs that may hold a value of ours: written since they were last
-    /// put back, or known from a daemon before this one.
+    /// at stock, or known from a daemon before this one.
     ours: BTreeSet<String>,
 }
 
@@ -144,12 +144,15 @@ impl Applier {
         for pass in 0..2 {
             let list: Vec<&Write> = if pass == 0 { writes.iter().collect() } else { std::mem::take(&mut deferred) };
             for w in list {
-                match self.try_write(w) {
+                let done = self.try_write(w);
+                // At stock now, unless it cannot be read (an offline CPU's).
+                if w.floats && w.value.is_none() && done.is_ok() && self.read(&w.path).is_some() {
+                    self.ours.remove(&w.path);
+                }
+                match done {
                     Ok(Some(v)) => {
                         if w.value.is_some() {
                             self.ours.insert(w.path.clone());
-                        } else {
-                            self.ours.remove(&w.path);
                         }
                         // Another driver, or threads that came online.
                         if w.global {

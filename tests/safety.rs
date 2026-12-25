@@ -47,6 +47,13 @@ fn the_firmwares_own_gpu_floor_is_left_alone() {
     w(&f.root, &floor, "650");
     apply(&mut c, "performance");
     assert_eq!(r(&f.root, &floor), "650");
+    // A daemon that comes up beside a floor at stock has none to put back.
+    w(&f.root, &floor, "600");
+    let mut c = f.core();
+    apply(&mut c, "stock");
+    w(&f.root, &floor, "650");
+    apply(&mut c, "performance");
+    assert_eq!(r(&f.root, &floor), "650");
 }
 
 #[test]
