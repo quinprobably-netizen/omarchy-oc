@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons as Commons
-import "../lib/tokens.js" as Tokens
 
 // One collapsible settings section (the A+B design): a summary line, the
 // section's name on the left and what it is set to now on the right, with
@@ -8,38 +7,23 @@ import "../lib/tokens.js" as Tokens
 // A list of these replaces the always-open forms: a page reads as a few
 // lines, and the one being tuned opens in place.
 //
-//   Power limits                       14 / 120 W PPT  ⌄   (120 in accent)
-//   ───────────────────────────────────────────────────────
+//   Timings                        CL 40 · 6000 MT/s · 1T  ⌄
+//   ────────────────────────────────────────────────────────
 //
 // API (pages build on these names; keep them):
 //   root          required: the panel (Panel.qml), for colours and type
 //   name          the section's name: sans, root.typeBody, fg
-//   summary       its state in words, sans in dim ("Active, performance")
-//   summaryValue  a figure after the summary ("88 W"): the number mono in
-//                 fg, its unit sans in dim (Tokens.parts)
-//   summaryParts  instead of both, rich segments: [[text, kind], …] with
+//   summaryParts  its state in rich segments: [[text, kind], …] with
 //                 kinds w, f, n, a (accent: a changed value), h, u — see
 //                 Segments.qml; Tokens.parts("max 5273 min 2394 MHz") builds
 //                 them from a plain string
-//   changed       the setting differs from stock: the summary's values
-//                 draw in accent (all of its figures and fg words, unless
-//                 the parts already mark the changed ones with kind a)
-//   stock         the stock setting in the same words ("Power saving"):
-//                 while changed, hovering the summary shows "stock: …"
 //   expanded      open. A click on the header, or Enter on it, toggles it;
 //                 Right opens and Left closes. The section sets it itself
-//                 (a page binding is replaced on the first click): to keep
-//                 it across page loads, give it a start value from session
-//                 state and store `expanded` back in onToggled.
-//   hint          shown in place of the summary while open ("changes need
-//                 Apply")
+//                 (a page binding is replaced on the first click).
 //   info          help prose: one dim paragraph at the top of the open well
 //                 (it replaces a section's "?"). The "?" key still finds it:
 //                 on the closed header it shows as a tooltip, while open it
 //                 brightens the paragraph.
-//   divider       the hairline above the header; false for the first
-//                 section of a list. It hides by itself under an open
-//                 section and while this one is open (the well replaces it).
 //   hasCursor     the page's keyboard cursor is on the header; bind
 //                 `hasCursor: page.focused === mySection.header`
 //   header        the focusable (keyActivate toggles, keyStep opens or
@@ -51,8 +35,7 @@ import "../lib/tokens.js" as Tokens
 //   contentSpacing  the gap between the content's children
 //   (default)     the content: children laid out in a Column of the
 //                 section's width (`width: parent.width` fills it)
-//   toggled(expanded)  after a click or a key opened or closed it
-//   toggle(), setExpanded(on)  the same from code
+//   toggle(), setExpanded(on)  open or close it from code
 //
 // Opening scrolls the panel so the open section shows (root.ensureVisible,
 // which keeps its header in view).
@@ -61,15 +44,9 @@ Item {
 
   required property var root
   property string name: ""
-  property string summary: ""
-  property string summaryValue: ""
   property var summaryParts: []
-  property bool changed: false
-  property string stock: ""
   property bool expanded: false
-  property string hint: ""
   property string info: ""
-  property bool divider: true
   property bool hasCursor: false
   property real contentSpacing: Commons.Style.space(10)
 
@@ -79,13 +56,10 @@ Item {
   // open well) and for code that walks a page.
   readonly property bool isSection: true
 
-  signal toggled(bool expanded)
-
   function setExpanded(on) {
     var v = !!on
     if (v === expanded) return
     expanded = v
-    toggled(v)
     if (v) revealTimer.restart()
   }
   // After the page column has laid out the taller section.
@@ -102,21 +76,6 @@ Item {
   readonly property real rowHeight: Commons.Style.space(44)
   readonly property real bottomPad: Commons.Style.space(14)
   readonly property bool hot: mouse.containsMouse || hasCursor
-
-  readonly property var shownParts: expanded && hint !== ""
-    ? [{ text: hint, kind: "h" }]
-    : accentParts(Tokens.summaryParts(summary, summaryValue, summaryParts), changed)
-
-  // A changed section's summary in accent: as given when some part is
-  // already kind a (the page marked the changed values), else every
-  // figure and word (hints and urgent parts keep their kind).
-  function accentParts(list, on) {
-    if (!on) return list
-    for (var i = 0; i < list.length; i++) if (list[i].kind === "a") return list
-    return list.map(function(p) {
-      return p.kind === "n" || p.kind === "f" || p.kind === "w" ? { text: p.text, kind: "a" } : p
-    })
-  }
 
   // The visible sibling just above is an open Section: its well ends
   // where this hairline would be.
@@ -145,8 +104,10 @@ Item {
     color: sec.root.wellFill
   }
 
+  // The hairline above the header: not while this section is open (the
+  // well replaces it), nor under an open one.
   Rectangle {
-    visible: sec.divider && !sec.expanded && !sec.afterOpen
+    visible: !sec.expanded && !sec.afterOpen
     width: sec.width
     height: 1
     color: sec.root.lineColor
@@ -186,25 +147,14 @@ Item {
     }
 
     Segments {
-      id: summaryRow
       root: sec.root
       anchors.right: chevron.left
       anchors.rightMargin: Commons.Style.space(10)
       anchors.baseline: nameText.baseline
-      parts: sec.shownParts
+      parts: sec.summaryParts
       maxWidth: Math.max(0, parent.width - nameText.width - chevron.width - Commons.Style.space(10) - Commons.Style.space(16))
       wordColor: sec.hot ? sec.root.fg : sec.root.dim
       hintColor: sec.root.dim
-    }
-
-    // A changed value's stock setting, over the summary: "stock: Power
-    // saving" (the header's MouseArea takes the hover; its x says where).
-    LazyTip {
-      readonly property real px: mouse.x + mouse.mouseX
-      shown: mouse.containsMouse && sec.changed && sec.stock !== "" && !(sec.expanded && sec.hint !== "")
-        && px >= summaryRow.x - Commons.Style.space(4) && px <= summaryRow.x + summaryRow.width + Commons.Style.space(4)
-      delay: 400
-      text: sec.root.strings ? sec.root.strings.t("section.stock").arg(sec.stock) : "stock: " + sec.stock
     }
 
     Text {

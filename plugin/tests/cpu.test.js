@@ -160,7 +160,6 @@ test("the Test page's doors: per-core test and the CO search, plain rows ending 
   // Section draws no changed bar: a changed value is accent.
   const sec = require("fs").readFileSync(require("path").join(__dirname, "../components/Section.qml"), "utf8")
   assert.doesNotMatch(sec, /changedBar/)
-  assert.equal(strings["section.stock"], "stock: %1")
 })
 
 // The daemon names the copy: "custom", or the first free "custom-N" once

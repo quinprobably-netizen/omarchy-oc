@@ -103,18 +103,6 @@ function parts(text, numberKind, wordKind) {
   return out
 }
 
-// What a Section's header shows on the right: rich `rich` parts when given,
-// else `summary` as words then `value` split by parts() (a figure and its
-// unit: "88 W" → [88 n][W w]).
-function summaryParts(summary, value, rich) {
-  var r = normalize(rich)
-  if (r.length) return r
-  var out = []
-  var s = part([summary, "w"])
-  if (s) out.push(s)
-  return out.concat(parts(value))
-}
-
 if (typeof module !== "undefined") {
   module.exports = {
     REST_FILL: REST_FILL, HOVER_FILL: HOVER_FILL, PRESS_SCALE: PRESS_SCALE,
@@ -122,6 +110,6 @@ if (typeof module !== "undefined") {
     SANS_FAMILY: SANS_FAMILY,
     BUTTON_HEIGHT: BUTTON_HEIGHT, KINDS: KINDS,
     isNumber: isNumber, part: part, partMono: partMono,
-    normalize: normalize, parts: parts, summaryParts: summaryParts
+    normalize: normalize, parts: parts
   }
 }

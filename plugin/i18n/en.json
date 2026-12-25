@@ -50,7 +50,6 @@
   "keys.add": "add",
   "keys.cancel": "cancel",
   "cpu.readout.table": "table reads %1",
-  "section.stock": "stock: %1",
   "offline.reason": "omarchy-ocd is not running (no daemon at %1).",
   "offline.retry": {
     "one": "retrying every %1 s · %2 attempt",

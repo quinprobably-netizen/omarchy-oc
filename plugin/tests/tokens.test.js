@@ -72,13 +72,3 @@ test("partMono: numbers mono, words and hints sans, the rest by their text", () 
   assert.equal(T.partMono(["co-test", "f"]), false)
   assert.equal(T.partMono(null), false)
 })
-
-test("summaryParts: rich parts win, else summary words then the value split", () => {
-  assert.deepEqual(T.summaryParts("stock, PPT", "88 W"), [
-    { text: "stock, PPT", kind: "w" }, { text: "88", kind: "n" }, { text: "W", kind: "w" }])
-  assert.deepEqual(T.summaryParts("Active, performance", ""), [{ text: "Active, performance", kind: "w" }])
-  assert.deepEqual(T.summaryParts("", "1.16 V"), [{ text: "1.16", kind: "n" }, { text: "V", kind: "w" }])
-  assert.deepEqual(T.summaryParts("ignored", "1", [["all cores", "w"], ["−5", "a"]]), [
-    { text: "all cores", kind: "w" }, { text: "−5", kind: "a" }])
-  assert.deepEqual(T.summaryParts("", "", []), [])
-})
