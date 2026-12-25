@@ -751,7 +751,8 @@ fn a_refused_curve_optimizer_is_sent_again_with_the_next_apply() {
         // Applied again, it used to report success with nothing sent, and a
         // test would have passed at stock voltage.
         let res = apply(&mut c, "p");
-        assert_eq!(fake.state().sent, [(cmd::CO_ALL, smu::co_arg(-5)), (cmd::CO_PER_CORE, smu::co_core_arg(1, -10))], "{res}");
+        let off = |core| (cmd::CO_PER_CORE, smu::co_core_arg(core, 0));
+        assert_eq!(fake.state().sent, [off(0), off(1), (cmd::CO_ALL, smu::co_arg(-5)), (cmd::CO_PER_CORE, smu::co_core_arg(1, -10))], "{res}");
         assert_eq!(res["report"]["errors"], json!([]), "{res}");
         // Once it is on, an apply that changes nothing sends nothing.
         fake.state().sent.clear();
@@ -969,7 +970,7 @@ fn a_core_refused_its_own_offset_does_not_keep_a_deeper_one() {
     save(&mut c, "loud", json!({"smu": {"fast_w": 120, "co_all": -20, "co_cores": {"1": -5}}}));
     save(&mut c, "sick", json!({"smu": {"fast_w": 120, "co_cores": {"0": 10}}}));
     save(&mut c, "even", json!({"cpu": {"boost": false}, "smu": {"fast_w": 30, "co_all": -40}}));
-    for (from, next, left) in [("quiet", "loud", [-5, -5]), ("even", "sick", [0, 0]), ("quiet", "stock", [0, 0])] {
+    for (from, next) in [("quiet", "loud"), ("even", "sick"), ("quiet", "stock")] {
         watch.smu.state().always.clear();
         apply(&mut c, from);
         let sent = watch.log().len();
@@ -978,11 +979,11 @@ fn a_core_refused_its_own_offset_does_not_keep_a_deeper_one() {
         let log = watch.log().split_off(sent);
         let new = log.iter().position(|s| s.cpu[0] == "1" || s.id == cmd::FAST_LIMIT).unwrap();
         for on in log[new..].iter().flat_map(|s| [s.before, s.after]) {
-            assert_eq!(on, left, "on the way to {next}");
+            assert_eq!(on, [0, 0], "on the way to {next}");
         }
         let st = c.status(1);
         match next {
-            "loud" => assert_eq!(st["smu"]["applied"]["co_cores"], json!({"0": -5, "1": -5})),
+            "loud" => assert_eq!(st["smu"]["applied"]["co_cores"], json!({"1": -5})),
             "sick" => assert_eq!((&st["smu"]["needs_reboot"], &st["alert"]), (&json!([]), &Value::Null)),
             _ => {}
         }
@@ -3085,6 +3086,56 @@ fn nor_does_less_of_one_that_was_refused_too() {
         assert_eq!(smu.count(id), sent, "{key}");
         apply(&mut c, "stock");
     }
+}
+
+// The SMU takes offsets core by core and refuses the command for all: the
+// first step to a milder undervolt had put it on, and the daemon called it
+// refused for as long as the profile ran.
+#[test]
+fn an_undervolt_it_calls_refused_is_not_on() {
+    let (_f, mut c, watch) = undervolted("refused-is-off");
+    save(&mut c, "even", json!({"smu": {"co_all": -40}}));
+    save(&mut c, "deep", json!({"smu": {"co_all": -20}}));
+    save(&mut c, "less", json!({"smu": {"fast_w": 120, "co_all": -10}}));
+    save(&mut c, "own", json!({"smu": {"co_cores": {"1": -5}}}));
+    for (from, on, refused) in [
+        ("even", [-40, -40], vec![cmd::CO_ALL]),
+        ("even", [-40, -40], vec![cmd::CO_ALL, cmd::FAST_LIMIT]),
+        // The core with an offset of its own falls back to the one refused.
+        ("quiet", [-40, -30], vec![cmd::CO_ALL]),
+        ("own", [0, -5], vec![cmd::CO_ALL]),
+    ] {
+        watch.smu.state().always.clear();
+        apply(&mut c, from);
+        assert_eq!(watch.log().last().unwrap().after, on);
+        watch.smu.state().always = refused.iter().map(|id| (*id, 0xFF)).collect();
+        for next in ["less", "deep", "less"] {
+            let report = apply(&mut c, next)["report"].take();
+            assert!(report["errors"].to_string().contains("co_all: SMU command 0x4C: failed"), "{report}");
+            assert_eq!(watch.log().last().unwrap().after, [0, 0], "{next} after {from}");
+        }
+    }
+}
+
+// The SMU took nothing for a moment, so a deeper undervolt was still on than
+// the one the daemon knew of: the next clocks and limits went on over it.
+#[test]
+fn an_undervolt_left_on_goes_before_the_next_clocks_too() {
+    let (_f, mut c, watch) = undervolted("left-on-ease");
+    save(&mut c, "less", json!({"cpu": {"boost": false}, "smu": {"co_all": -10}}));
+    save(&mut c, "loud", json!({"cpu": {"boost": true}, "smu": {"fast_w": 120, "co_all": -20}}));
+    watch.smu.state().always = [(cmd::CO_ALL, 0xFF), (cmd::CO_PER_CORE, 0xFF)].into();
+    apply(&mut c, "less");
+    assert_eq!(watch.log().last().unwrap().after, [-40, -30]);
+    watch.smu.state().always.clear();
+    let from = watch.log().len();
+    apply(&mut c, "loud");
+    let log = watch.log().split_off(from);
+    let new = log.iter().position(|s| s.cpu[0] == "1" || s.id == cmd::FAST_LIMIT).unwrap();
+    for on in log[new..].iter().flat_map(|s| [s.before, s.after]) {
+        assert!(on[0] >= -20 && on[1] >= -20, "{on:?} under the new ones");
+    }
+    assert_eq!(log.last().unwrap().after, [-20, -20]);
 }
 
 #[test]

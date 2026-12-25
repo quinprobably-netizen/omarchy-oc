@@ -295,23 +295,22 @@ pub struct SmuReport {
 pub struct Eased {
     /// Every undervolt was taken off.
     free: bool,
-    /// The SMU refused a core its own offset and took this one for them all.
-    all: Option<i32>,
+    /// The SMU refused that for one core and took it for them all.
+    all: bool,
 }
 
-/// The first step from `prev` to `t`: a core whose offset gets milder has it
-/// before the clocks and limits of `t` go on, which the old one may be too
-/// deep for. `free`: the clocks have no limit at all in between, so no
-/// undervolt stays on. [`apply_on`] sends them all and tells of a refusal;
-/// here the first one is the end, for a dead mailbox must not hold up the
-/// rest, but for one command that does for all: the mildest any core gets.
+/// The first step from `prev` to `t`: a core whose offset gets milder loses
+/// its undervolt before the clocks and limits of `t` go on, which it may be
+/// too deep for. `free`: so does every core, for the clocks have no limit at
+/// all in between, or `prev` may not be what is on. What `t` asks for is left
+/// to [`apply_on`], which tells of a refusal: what it calls refused is not on.
+/// Here the first one is the end, for a dead mailbox must not hold up the
+/// rest, but for one command that does for all.
 pub fn ease(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, cores: &[u32], free: bool) -> Eased {
-    let to = |core: &u32| if free { t.offset(*core).max(0) } else { t.offset(*core) };
-    let mut milder = cores.iter().filter(|c| to(c) > prev.offset(**c));
-    let refused = milder.any(|c| mp1(dev, cmd::CO_PER_CORE, co_core_arg(*c, to(c))).is_err());
-    let mildest = cores.iter().map(to).chain(t.co_cores.values().copied()).max().unwrap_or(0).min(0);
-    let all = refused && mp1(dev, cmd::CO_ALL, co_arg(mildest)).is_ok();
-    Eased { free, all: all.then_some(mildest) }
+    let to = |core: u32| t.offset(core).max(0);
+    let mut milder = cores.iter().filter(|c| prev.offset(**c) < if free { to(**c) } else { t.offset(**c) });
+    let refused = milder.any(|c| mp1(dev, cmd::CO_PER_CORE, co_core_arg(*c, to(*c))).is_err());
+    Eased { free, all: refused && mp1(dev, cmd::CO_ALL, co_arg(0)).is_ok() }
 }
 
 /// Send every set field of `t`. For fields set before (in `prev`) but
@@ -380,11 +379,11 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
     let co_changed = t.co_all != prev.co_all || t.co_cores != prev.co_cores;
     let limit_errors = rep.errors.len();
     if co_changed || ((co_again || eased.free) && t.sets_co()) {
-        let all = t.co_all.unwrap_or(0);
+        let mut all = t.co_all.unwrap_or(0);
         // An offset of 0 is stock, unless it may never have gone on.
         let held = |was: i32| was != 0 || co_again;
         // What the last command for all cores left them with.
-        let mut now = eased.all.map_or(prev.co_all, |v| (v != 0).then_some(v));
+        let mut now = prev.co_all.filter(|_| !eased.all);
         let one_by_one = !cores.is_empty() && t.co_cores.values().any(|v| all < *v);
         let mut cores = if one_by_one { cores.to_vec() } else { vec![] };
         if !one_by_one {
@@ -403,6 +402,8 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                     if t.co_all.is_none() && now.is_some_and(held) {
                         rep.needs_reboot.push("co_all".into());
                     }
+                    // A core that falls back to it gets no undervolt either.
+                    all = all.max(0);
                 }
             }
         }
@@ -410,7 +411,7 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
         cores.sort();
         cores.dedup();
         for core in cores {
-            let v = t.offset(core);
+            let v = t.co_cores.get(&core).copied().unwrap_or(all);
             let name = format!("co[{core}]");
             match mp1(dev, cmd::CO_PER_CORE, co_core_arg(core, v)) {
                 Ok(()) => {

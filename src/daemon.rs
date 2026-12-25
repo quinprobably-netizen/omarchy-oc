@@ -730,7 +730,7 @@ impl Core {
             if on != self.smu_applied {
                 self.write_smu_applied(&on);
             }
-            eased = crate::smu::ease(smu.as_ref(), &set, &self.smu_applied, &self.cpu.cores(), renewed);
+            eased = crate::smu::ease(smu.as_ref(), &set, &self.smu_applied, &self.cpu.cores(), renewed || self.co_again);
         }
         let mut r = self.applier.execute(&writes);
         r.errors.extend(self.cpu.idle_error(&t.cpu));
