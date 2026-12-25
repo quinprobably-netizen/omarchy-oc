@@ -18,8 +18,6 @@ var CONFIRM_OPTIONS = [
 
 // Mirrors the clamps in the daemon's "watchdog" request.
 var WATCHDOG_BOUNDS = { cpu_max_c: [60, 105], gpu_max_c: [60, 110], vram_max_c: [60, 110], seconds: [1, 120] }
-// The hold the one-click watchdog fix sets with a trip at Tjmax: long
-// enough that a stress test running at the throttle point doesn't trip it.
 
 var BUILTIN_MATCHERS = [
   { matcher: "steam-game", label: "Any Steam game" },
@@ -348,8 +346,7 @@ function profileOptions(st, label, icon) {
   return out
 }
 
-// A risky profile that has never been kept through its revert window (as
-// Model.profileChips marks it).
+// A risky profile that has never been kept through its revert window.
 function neverKept(p) {
   return !!p && p.risky === true && p.confirmed !== true
 }

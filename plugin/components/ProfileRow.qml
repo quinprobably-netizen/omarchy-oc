@@ -8,7 +8,7 @@ import "../lib/qathode"
 //   󰓅  Perf      full speed · Cool curve                      active
 //   󱐋  Max       PPT 120 W · Cool curve              risky · untested
 //
-//   icon · name · effect (Model.profileRows' `effect`) ····· state words
+//   icon · name · effect (Model.homeProfiles' `effect`) ····· state words
 //   (`stateParts`, the row's `state`, [{text, kind}]: "active" accent and
 //   bold, "fault" urgent, the rest dim). Every row is one height
 //   (`lineHeight`). What applying a risky row does is its tooltip's first

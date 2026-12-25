@@ -16,7 +16,7 @@ import "components"
 // Talks to the daemon over its control socket (Client.qml, one connection
 // for every monitor's copy), never through a CLI.
 //
-// The panel (380 px, lib/qathode) opens on the glance: the running profile
+// The panel (460 px, lib/qathode) opens on the glance: the running profile
 // in block letters with the CPU and GPU temperatures and a still strip
 // (the CPU against its temperature limit), the dyno trace (package power,
 // the last two minutes), then at most three attention rows, worst first

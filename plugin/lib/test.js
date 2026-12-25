@@ -153,14 +153,6 @@ function isDone(ev) { return !!ev && ev.event === "test-done" }
 // this is only a backstop against a tester that keeps inventing phases.
 var MAX_EVENTS = 64
 
-// The page's event list: one line per phase (a later line of the same
-// phase replaces the earlier one wherever it was, and goes last, so the
-// list stays a few entries long and the latest line is the last), the done
-// event after them. A GPU run keeps only its latest line: gpustress
-// alternates compute and vram phases every few seconds and the page tracks
-// no per-core state for it. A line after the done event, or of another
-// kind, starts a new test. Returns a new array; other events leave the
-// list as it is.
 // Whether `ev` starts a new test on top of `events` (pushEvent's rule): a
 // test's line with none before it, after the verdict, or of another kind.
 function startsRun(events, ev) {
@@ -170,6 +162,14 @@ function startsRun(events, ev) {
   return last === null || isDone(last) || String(last.kind) !== String(ev.kind)
 }
 
+// The page's event list: one line per phase (a later line of the same
+// phase replaces the earlier one wherever it was, and goes last, so the
+// list stays a few entries long and the latest line is the last), the done
+// event after them. A GPU run keeps only its latest line: gpustress
+// alternates compute and vram phases every few seconds and the page tracks
+// no per-core state for it. A line after the done event, or of another
+// kind, starts a new test. Returns a new array; other events leave the
+// list as it is.
 function pushEvent(events, ev) {
   var list = events || []
   if (!isProgress(ev) && !isDone(ev)) return list
@@ -458,6 +458,14 @@ function tierClocks(tiers) {
   return out.length >= 2 ? out.join(" · ") + " MHz" : ""
 }
 
+// A list from the status, also once a Repeater's modelData has turned it
+// into a sequence object (Array.isArray is false for those); [] otherwise.
+function listOf(x) {
+  if (Array.isArray(x)) return x
+  if (x && typeof x === "object" && typeof x.length === "number") return Array.prototype.slice.call(x)
+  return []
+}
+
 // A recorded per-core run's results on the Last-result card's core grid
 // (CoreGrid): `tiles` from Model.coreTiles, `cpuTest` the
 // profile's cpu_test. Each tested core's own clock while it ran alone
@@ -467,14 +475,6 @@ function tierClocks(tiers) {
 // shows the clock only. `test` "pass" | "fail" | null draws the tile's
 // verdict strip. [] for a run without per-core clocks (an all-core run,
 // an older daemon).
-// A list from the status, also once a Repeater's modelData has turned it
-// into a sequence object (Array.isArray is false for those); [] otherwise.
-function listOf(x) {
-  if (Array.isArray(x)) return x
-  if (x && typeof x === "object" && typeof x.length === "number") return Array.prototype.slice.call(x)
-  return []
-}
-
 function resultCoreTiles(tiles, cpuTest) {
   var peaks = cpuTest && cpuTest.peaks && typeof cpuTest.peaks === "object" ? cpuTest.peaks : null
   var list = peaks ? listOf(peaks.cores) : []

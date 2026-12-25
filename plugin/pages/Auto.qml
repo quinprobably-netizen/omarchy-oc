@@ -7,7 +7,7 @@ import "../lib/focus.js" as Focus
 import "../lib/tokens.js" as Tokens
 import "../components"
 
-// Safety page (the rail's foot; IPC names `safety` and `auto`): what
+// Safety page (the RULES tab; IPC names `safety` and `auto`): what
 // happens when a profile misbehaves, read as plain sentences.
 //
 //   the watchdog card   the page's one dominant element: "Watchdog on",
@@ -39,8 +39,9 @@ import "../components"
 //   Automation          a Section ("2 rules · Rules on", "No rules"): the rules switch,
 //                       the rules as sentences ("When Steam runs, use
 //                       [Max ⌄] ✕") and "Add a rule" with its program
-//                       picker; with no match the boot profile runs (the
-//                       Section's info says so)
+//                       picker; with no match the boot profile runs, or
+//                       Stock where that one may not come on by itself
+//                       (the Section's info says so)
 //
 // Everything here is a plain daemon request that takes effect at once;
 // nothing is staged, and none of it belongs to a profile: the subtitle

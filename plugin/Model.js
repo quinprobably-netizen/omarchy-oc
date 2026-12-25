@@ -291,11 +291,6 @@ function pendingRemaining(st) {
   return st && st.pending ? Math.max(0, Math.round(Number(st.pending.remaining) || 0)) : -1
 }
 
-// What the Keep/Revert bar under every page shows, or null while nothing
-// is pending. The label is neutralised: it names a user profile. `confirm`:
-// nothing risky can be put back, so the window only waits to see the
-// machine survive, then confirms (no Revert). `stays` names the limits that
-// stay until reboot ("STAPM"), "" for none.
 // One Keep window by name: its {profile, previous, kind}. The countdown
 // ticking down is the same window; "" with nothing pending.
 function pendingKey(st) {
@@ -344,6 +339,11 @@ function barFocusClamp(focus, keys, d) {
   return keys[Math.max(0, Math.min(keys.length - 1, i + (d < 0 ? -1 : 1)))]
 }
 
+// What the Keep/Revert bar under every page shows, or null while nothing
+// is pending. The label is neutralised: it names a user profile. `confirm`:
+// nothing risky can be put back, so the window only waits to see the
+// machine survive, then confirms (no Revert). `stays` names the limits that
+// stay until reboot ("STAPM"), "" for none.
 function pendingInfo(st) {
   if (!st || !st.pending) return null
   var name = String(st.pending.profile || "")
@@ -452,7 +452,7 @@ function perCoreUntested(p) { return Shared.perCoreUntested(p) }
 
 // A profile's test-and-keep verdict ({kind, text, tip}; {kind: "", text:
 // "", tip: ""} for none): `tip` is the line the row's tooltip carries,
-// and crashed / failed mark the row (profileRows). Only a risky profile
+// and crashed / failed mark the row (homeRowState). Only a risky profile
 // carries test words (one that sets SMU limits, Curve Optimizer or the
 // GPU's power limit above stock: the daemon's `risky`); a safe one gets
 // none beyond a real fault. By weight:
@@ -924,13 +924,14 @@ var LIMIT_BOUNDS = {
   tdc: [10, 250], edc: [10, 250], soc_tdc: [10, 250], soc_edc: [10, 250]
 }
 
+// A limit that reads 0 is unknown (null), as the daemon treats it
+// (src/smu.rs sends a stock value only when it is > 0): the 8500G's table
+// reports STAPM as 0.
+function positive(v) { var n = num(v); return n !== null && n > 0 ? n : null }
+
 // One SMU limit as the PM table reports it: `value` is the limit in force,
 // `use` the live draw against it, `stock` the limit read at first start.
-// `key` is the PM-table stem: fast, slow, stapm, tctl, tdc, edc. A limit
-// that reads 0 is unknown (null), as the daemon treats it (src/smu.rs
-// sends a stock value only when it is > 0): the 8500G's table reports
-// STAPM as 0.
-function positive(v) { var n = num(v); return n !== null && n > 0 ? n : null }
+// `key` is the PM-table stem: fast, slow, stapm, tctl, tdc, edc.
 function limitRow(smu, key) {
   var b = LIMIT_BOUNDS[key] || [0, 100]
   var lim = smu && smu.limits ? smu.limits : null
@@ -1840,9 +1841,9 @@ function activeProfile(st) {
   return st && st.active ? String(st.active) : ""
 }
 
-// A live batch goes out only once there is a profile to send it to (a
-// fresh status from a live daemon); otherwise it is held, so a slider move
-// during a daemon restart lands once the daemon is back.
+// A live batch goes out only once there is a profile to send it to;
+// otherwise it is held: a slider moved before the first status lands after
+// it.
 function takeLive(changes, profile) {
   var p = profile ? String(profile) : ""
   var has = !!changes && Object.keys(changes).length > 0
@@ -1853,8 +1854,9 @@ function takeLive(changes, profile) {
 // ---- in-flight live edits -------------------------------------------------
 //
 // A live batch leaves `liveChanges` the moment it is sent, but the daemon
-// only shows it in a status ~5 s later. Until then the sent values are the
-// daemon's view (a clock clamp must see them), so Panel keeps them here.
+// only shows it in the next status, up to a second later. Until then the
+// sent values are the daemon's view (a clock clamp must see them), so
+// Client.qml keeps them (`inflightChanges`).
 
 // A new map: `inflight` with `sent` on top.
 function addInflight(inflight, sent) {
@@ -2107,6 +2109,21 @@ function builtinSub(p, t) {
   return first === "factory defaults" ? w("home.cell.stock", "untouched") : first
 }
 
+// What applying risky profile `p` (not the active one) brings, for its
+// tooltip: the Keep window, the wait of a batch with nothing to revert, or,
+// once kept, no window at all. `stays` names its unrestorable limits.
+function rowCaveat(st, p, stays, secs, t) {
+  var w = function(k, fallback) { var s = String(t(k)); return s === k ? fallback : s }
+  var held = stays !== "" ? w("home.row.held", "%1 stays until reboot").replace("%1", stays) : ""
+  if (p.confirmed) return held
+  var out = applyOutcome(st, p, st.active)
+  if (out.confirm) return pendingLine({ confirm: true, stays: limitNames(out.stays), remaining: secs }, t)
+  return [w("home.row.keep", "%1 s to keep or revert").replace("%1", secs), held]
+    .filter(function(s) { return s !== "" }).join(" · ")
+}
+
+var COPIES_GROUP_MIN = 3
+
 // Home's profile list: {builtins, mine, copies, copiesNote, duplicates}.
 //   builtins    the strip's cells, the daemon's order: {name, label, on,
 //               risky, tip}; what it does in a word or two (builtinSub)
@@ -2124,20 +2141,6 @@ function builtinSub(p, t) {
 // A row: {name, label, on, risky, effect (profileDescription), same, state
 // (homeRowState), stays (the limits only a reboot undoes: "STAPM", for the
 // armed note), tip, copy}.
-// What applying risky profile `p` (not the active one) brings, for its
-// tooltip: the Keep window, the wait of a batch with nothing to revert, or,
-// once kept, no window at all. `stays` names its unrestorable limits.
-function rowCaveat(st, p, stays, secs, t) {
-  var w = function(k, fallback) { var s = String(t(k)); return s === k ? fallback : s }
-  var held = stays !== "" ? w("home.row.held", "%1 stays until reboot").replace("%1", stays) : ""
-  if (p.confirmed) return held
-  var out = applyOutcome(st, p, st.active)
-  if (out.confirm) return pendingLine({ confirm: true, stays: limitNames(out.stays), remaining: secs }, t)
-  return [w("home.row.keep", "%1 s to keep or revert").replace("%1", secs), held]
-    .filter(function(s) { return s !== "" }).join(" · ")
-}
-
-var COPIES_GROUP_MIN = 3
 function homeProfiles(st, t) {
   var out = { builtins: [], mine: [], copies: [], copiesNote: "", duplicates: [] }
   if (!st || !Array.isArray(st.profiles)) return out

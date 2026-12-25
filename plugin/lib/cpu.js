@@ -67,6 +67,13 @@ function forkName(st) {
   return "custom-" + n
 }
 
+// Built-ins by their label ("Perf"), the owner's profiles as typed
+// ("co-test"), the panel's own fork profile as a name ("Custom").
+function profileName(n, builtin, label) {
+  var s = plain(typeof label === "function" ? label(n) : n)
+  return s === "custom" ? "Custom" : builtin ? sentence(s) : s
+}
+
 // Where an edit on a tuning page lands, and what is known about that
 // profile (a built-in forks into forkName's on the first edit; any other
 // profile takes the edit itself). null without a status or an active
@@ -94,13 +101,6 @@ function forkName(st) {
 //                          all-core pass is the Test page's "all-core
 //                          only"), so the note stays one line
 //   state    "pass" (✓) | "fail" (urgent) | "" (dim)
-// Built-ins by their label ("Perf"), the owner's profiles as typed
-// ("co-test"), the panel's own fork profile as a name ("Custom").
-function profileName(n, builtin, label) {
-  var s = plain(typeof label === "function" ? label(n) : n)
-  return s === "custom" ? "Custom" : builtin ? sentence(s) : s
-}
-
 function editStrip(st, active, words, label, untested) {
   var w = words || {}
   var p = profileOf(st, active)

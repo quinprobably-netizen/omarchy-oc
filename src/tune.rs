@@ -332,9 +332,9 @@ impl Tune {
         Ok(())
     }
 
-    /// Settings that can make the machine unstable and so need a confirm
-    /// within the revert window, and a pass of the stability test before
-    /// they may apply at boot or from an auto-switch rule.
+    /// Settings that can make the machine unstable and so need a Keep
+    /// within the revert window before they may apply at boot or from an
+    /// auto-switch rule.
     pub fn risky(&self, stock_gpu_power_w: Option<f64>) -> bool {
         let s = &self.smu;
         let co = s.co_all.is_some_and(|v| v != 0) || s.co_cores.values().any(|v| *v != 0);

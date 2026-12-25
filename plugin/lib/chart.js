@@ -130,9 +130,9 @@ function lastFinite(vals) {
 // load; plotted as they come, those blips turn a busy clock into a
 // sawtooth. A run of at most `maxRun` zeros after a positive sample
 // carries that sample instead; a longer run is real idle and stays at 0.
-// Unlike Model.tileSeries the trailing run is held too, so the line's end
-// and the value read from it (lastFinite) agree: the readout says idle
-// only once the current run of zeros is longer than `maxRun`. A blip at
+// The trailing run is held too, so the line's end and the value read from
+// it (lastFinite) agree: the readout says idle only once the current run
+// of zeros is longer than `maxRun`. A blip at
 // the very start of the window (its busy sample before it has scrolled
 // off) has nothing to hold, so a leading run of at most `maxRun` zeros
 // takes the first non-zero sample after it instead: the line starts

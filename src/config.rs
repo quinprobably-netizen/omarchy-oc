@@ -89,7 +89,8 @@ impl Default for MetricsCfg {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct TestResult {
     /// "cpu" (all cores), "cpu-per-core" (all cores, then each core
-    /// alone) or "gpu". Absent in results recorded before this existed.
+    /// alone), "gpu" or "mem". Absent in results recorded before this
+    /// existed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
     pub time: f64,

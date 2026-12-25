@@ -277,10 +277,10 @@ pub struct SmuReport {
     pub needs_reboot: Vec<String>,
     /// Fields whose command went through: set as asked or back at stock.
     pub done: Vec<String>,
-    /// What the SMU may now hold away from stock: the fields set, plus any
-    /// whose command failed, so a later stop or restore tries them again.
-    /// (A field whose stock value is unknown is dropped: nothing can
-    /// restore it but a reboot.)
+    /// What the SMU may now hold away from stock: the fields set, any whose
+    /// command failed, so a later stop or restore tries them again, and any
+    /// whose stock value is unknown, which stay in the firmware until a
+    /// reboot.
     pub applied: SmuTune,
     /// Part of the Curve Optimizer did not go on: `applied` has it, the SMU
     /// may not.

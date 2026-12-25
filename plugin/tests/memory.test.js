@@ -270,8 +270,8 @@ test("vramTopText: the program holding the most VRAM", () => {
 })
 
 // status.mem.timings as the daemon sends it on this machine: MCLK and the
-// primary timings from the memory controller, UCLK/FCLK unknown (no PM
-// table).
+// primary timings from the memory controller, UCLK/FCLK unknown (only in
+// the PM table, at a place the daemon does not know).
 const timings = {
   source: "umc", error: null, channels: [0], consistent: true,
   mclk_mhz: 3200, mts: 6400, uclk_mhz: null, fclk_mhz: null, uclk_ratio: null, uclk_gt_fclk: true,
