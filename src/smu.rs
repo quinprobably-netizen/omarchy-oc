@@ -382,6 +382,8 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
         let mut all = t.co_all.unwrap_or(0);
         // An offset of 0 is stock, unless it may never have gone on.
         let held = |was: i32| was != 0 || co_again;
+        // Refused, the deeper of the two goes on record: it may be on.
+        let deeper = |v: Option<i32>, was: Option<i32>| v.map(|v| v.min(was.unwrap_or(0))).or(was);
         // What the last command for all cores left them with.
         let mut now = prev.co_all.filter(|_| !eased.all);
         let one_by_one = !cores.is_empty() && t.co_cores.values().any(|v| all < *v);
@@ -398,7 +400,7 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                     if all > now.unwrap_or(0) {
                         rep.left_on.push("co_all".into());
                     }
-                    rep.applied.co_all = t.co_all.or(now);
+                    rep.applied.co_all = deeper(t.co_all, now);
                     if t.co_all.is_none() && now.is_some_and(held) {
                         rep.needs_reboot.push("co_all".into());
                     }
@@ -424,7 +426,7 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                     if v > was.unwrap_or(0) {
                         rep.left_on.push(name.clone());
                     }
-                    if let Some(x) = t.co_cores.get(&core).copied().or(was) {
+                    if let Some(x) = deeper(t.co_cores.get(&core).copied(), was) {
                         rep.applied.co_cores.insert(core, x);
                     }
                     if !t.co_cores.contains_key(&core) && t.co_all.is_none() && was.is_some_and(held) {

@@ -869,7 +869,7 @@ fn no_core_is_left_out_when_each_is_set_by_itself() {
     save(&mut c, "up", json!({"smu": {"co_cores": {"0": 5}}}));
     fake.state().always = [(cmd::CO_PER_CORE, 0xFF), (cmd::CO_ALL, 0xFF)].into();
     apply(&mut c, "up");
-    assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({"0": 5, "1": -20}));
+    assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({"0": -5, "1": -20}));
 }
 
 /// One command, what boost, the amd-pstate mode and SMT were then, and the
@@ -983,7 +983,7 @@ fn a_core_refused_its_own_offset_does_not_keep_a_deeper_one() {
         }
         let st = c.status(1);
         match next {
-            "loud" => assert_eq!(st["smu"]["applied"]["co_cores"], json!({"1": -5})),
+            "loud" => assert_eq!(st["smu"]["applied"]["co_cores"], json!({"1": -30})),
             "sick" => assert_eq!((&st["smu"]["needs_reboot"], &st["alert"]), (&json!([]), &Value::Null)),
             _ => {}
         }
@@ -3122,20 +3122,31 @@ fn an_undervolt_it_calls_refused_is_not_on() {
 #[test]
 fn an_undervolt_left_on_goes_before_the_next_clocks_too() {
     let (_f, mut c, watch) = undervolted("left-on-ease");
-    save(&mut c, "less", json!({"cpu": {"boost": false}, "smu": {"co_all": -10}}));
+    save(&mut c, "none", json!({"cpu": {"boost": false}}));
     save(&mut c, "loud", json!({"cpu": {"boost": true}, "smu": {"fast_w": 120, "co_all": -20}}));
-    watch.smu.state().always = [(cmd::CO_ALL, 0xFF), (cmd::CO_PER_CORE, 0xFF)].into();
-    apply(&mut c, "less");
-    assert_eq!(watch.log().last().unwrap().after, [-40, -30]);
-    watch.smu.state().always.clear();
-    let from = watch.log().len();
-    apply(&mut c, "loud");
-    let log = watch.log().split_off(from);
-    let new = log.iter().position(|s| s.cpu[0] == "1" || s.id == cmd::FAST_LIMIT).unwrap();
-    for on in log[new..].iter().flat_map(|s| [s.before, s.after]) {
-        assert!(on[0] >= -20 && on[1] >= -20, "{on:?} under the new ones");
+    save(&mut c, "sick", json!({"cpu": {"boost": true}, "smu": {"fast_w": 120, "co_cores": {"0": 5, "1": 5}}}));
+    for (from, refused, next, to) in [
+        ("quiet", json!({"co_all": -10}), "loud", -20),
+        ("quiet", json!({"co_all": 0}), "loud", -20),
+        ("quiet", json!({"co_all": -40, "co_cores": {"1": 0}}), "loud", -20),
+        ("none", json!({"co_cores": {"0": 10, "1": 10}}), "sick", 5),
+    ] {
+        apply(&mut c, from);
+        let on = watch.log().last().unwrap().after;
+        save(&mut c, "less", json!({"cpu": {"boost": false}, "smu": refused}));
+        watch.smu.state().always = [(cmd::CO_ALL, 0xFF), (cmd::CO_PER_CORE, 0xFF)].into();
+        apply(&mut c, "less");
+        assert_eq!(watch.log().last().unwrap().after, on);
+        watch.smu.state().always.clear();
+        let sent = watch.log().len();
+        apply(&mut c, next);
+        let log = watch.log().split_off(sent);
+        let new = log.iter().position(|s| s.cpu[0] == "1" || s.id == cmd::FAST_LIMIT).unwrap();
+        for on in log[new..].iter().flat_map(|s| [s.before, s.after]) {
+            assert!(on[0] >= to && on[1] >= to, "{on:?} under the new ones, {refused} refused");
+        }
+        assert_eq!(log.last().unwrap().after, [to, to]);
     }
-    assert_eq!(log.last().unwrap().after, [-20, -20]);
 }
 
 #[test]
