@@ -68,8 +68,7 @@ Page {
   focusables: timingSection.keys([]).concat([memTestButton])
 
   // The slot column is as wide as its widest name ("A1", or a long
-  // locator on a board without channels); the part column takes the rest
-  // and is right-aligned, so the table ends on a straight edge.
+  // locator on a board without channels).
   TextMetrics {
     id: slotMetrics
     font.family: page.sans
@@ -80,8 +79,8 @@ Page {
   // Two columns: the slot, as wide as its widest name, then the part
   // (vendor and part number) in the rest, left aligned beside it.
   readonly property var columns: [
-    { key: "slot", label: strings.t("memory.dimm.slot"), width: Math.ceil(slotMetrics.width) + Commons.Style.space(16), right: false, mono: false },
-    { key: "part", label: strings.t("memory.dimm.part"), width: 0, right: false, mono: false }
+    { key: "slot", label: strings.t("memory.dimm.slot"), width: Math.ceil(slotMetrics.width) + Commons.Style.space(16) },
+    { key: "part", label: strings.t("memory.dimm.part"), width: 0 }
   ]
   // The fixed column and the gap: the Part column takes exactly the rest.
   readonly property real fixedColumns: columns.reduce(function(a, c) { return a + c.width }, 0) + (columns.length - 1) * Commons.Style.space(6)
@@ -357,7 +356,6 @@ Page {
         Text {
           required property var modelData
           width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.fixedColumns)
-          horizontalAlignment: modelData.right ? Text.AlignRight : Text.AlignLeft
           elide: Text.ElideRight
           textFormat: Text.PlainText
           text: String(modelData.label)
@@ -378,9 +376,8 @@ Page {
         spacing: Commons.Style.space(6)
         Repeater {
           model: page.columns
-          // A cell: its text in fg (the slot name dim; figures in the
-          // mono) and, after it, a dim tag when the row carries one (the
-          // part's temperature).
+          // A cell: its text in fg (the slot name dim) and, after it, a
+          // dim tag when the row carries one (the part's temperature).
           Item {
             id: cellItem
             required property var modelData
@@ -388,20 +385,15 @@ Page {
             width: modelData.width > 0 ? modelData.width : Math.max(0, parent.width - page.fixedColumns)
             implicitHeight: cellText.implicitHeight
 
-            // The right-aligned Part sits on a whole pixel: at a fractional
-            // x its glyphs blur lighter than the cells beside it.
             Text {
               id: cellText
               width: Math.ceil(Math.min(implicitWidth, parent.width - (tagText.visible ? tagText.implicitWidth + Commons.Style.space(4) : 0)))
-              x: cellItem.modelData.right
-                ? Math.floor(parent.width - width - (tagText.visible ? tagText.implicitWidth + Commons.Style.space(4) : 0)) : 0
-              horizontalAlignment: cellItem.modelData.right ? Text.AlignRight : Text.AlignLeft
               elide: Text.ElideRight
               textFormat: Text.PlainText
               text: page.cell(dimmRow.modelData, cellItem.modelData.key)
               // Module data is data: fg, never the state accent.
               color: cellItem.modelData.key === "slot" ? page.dim : page.fg
-              font.family: cellItem.modelData.mono ? page.fontFamily : page.sans
+              font.family: page.sans
               font.pixelSize: page.root.typeSmall
             }
             Text {
