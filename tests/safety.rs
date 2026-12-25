@@ -2805,6 +2805,53 @@ fn the_end_of_a_rule_puts_no_overclock_on_that_the_start_left_out() {
     }
 }
 
+// Where the chosen overclock may not come on by itself, a rule ends at
+// stock. But for fear of that overclock it did not end at all when the rule
+// was deleted, when the next one was refused, or after the daemon had died.
+#[test]
+fn a_rule_ends_in_every_way_when_no_overclock_follows() {
+    let (f, mut c) = with_max_kept("rule-ends-every-way", "max");
+    let ended = |c: &Core| assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"), "{}", c.status(1)["message"]);
+    let deleted = |c: &mut Core| {
+        on_a_rule(&f, c, "mine");
+        call(c, json!({"cmd": "rule-del", "index": 0})).unwrap();
+        next_rule_check(c);
+        ended(c);
+    };
+    // The watchdog stepped in on it.
+    c.health_note("mce: [Hardware Error]: Machine check events logged");
+    c.tick();
+    deleted(&mut c);
+    // Never kept.
+    call(&mut c, json!({"cmd": "base", "profile": "wild"})).unwrap();
+    deleted(&mut c);
+    // Left out at the start.
+    call(&mut c, json!({"cmd": "base", "profile": "max"})).unwrap();
+    call(&mut c, json!({"cmd": "boot", "enabled": false})).unwrap();
+    c.shutdown();
+    drop(c);
+    f.reboot();
+    let mut c = f.core();
+    deleted(&mut c);
+    // A second rule matches, and is refused.
+    w(&f.root, "/proc/701/comm", "steam");
+    w(&f.root, "/proc/701/cmdline", "/usr/bin/steam\0");
+    on_a_rule(&f, &mut c, "mine");
+    call(&mut c, json!({"cmd": "rule-add", "matcher": "process:steam", "profile": "wild"})).unwrap();
+    program_ends(&f, &mut c);
+    ended(&c);
+    // The daemon dies, and the program ends before it is back.
+    program(&f, "blender");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "mine");
+    drop(c);
+    std::fs::remove_dir_all(f.root.join("proc/700")).unwrap();
+    std::fs::remove_dir_all(f.root.join("proc/701")).unwrap();
+    let mut c = f.core();
+    c.tick();
+    ended(&c);
+}
+
 #[test]
 fn a_rule_that_ends_goes_to_stock_when_the_base_was_deleted() {
     let (f, mut c) = with_max_kept("rule-base-gone", "mine");

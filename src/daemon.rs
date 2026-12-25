@@ -613,7 +613,7 @@ impl Core {
             match self.apply_profile(&p, origin) {
                 Ok(_) => {
                     self.message = start_message(&p, origin) + &self.with_errors();
-                    if by_rule && origin == Origin::Resume && !self.base_is_risky() {
+                    if by_rule && origin == Origin::Resume {
                         self.auto_profile = Some(p);
                     }
                 }
@@ -916,7 +916,7 @@ impl Core {
             self.cfg.profiles.insert(p.previous.clone(), p.previous_tune);
         }
         self.cfg.base = if self.cfg.profile_exists(&p.previous_base) { p.previous_base } else { p.previous.clone() };
-        self.auto_profile = p.previous_auto.filter(|_| !self.base_is_risky());
+        self.auto_profile = p.previous_auto.filter(|_| !self.ends_on_overclock());
         let mut to = p.previous;
         if !self.cfg.auto_switch && self.auto_profile.take().is_some() {
             // Automation was switched off meanwhile: that ends the rule.
@@ -1171,7 +1171,7 @@ impl Core {
         let rules: &[Rule] = if self.cfg.auto_switch { &self.cfg.rules } else { &[] };
         // The last rule deleted with its profile on: back to the base, but
         // not to an overclock for that.
-        if rules.is_empty() && (self.auto_profile.is_none() || self.base_is_risky()) {
+        if rules.is_empty() && (self.auto_profile.is_none() || self.ends_on_overclock()) {
             return;
         }
         let procs = processes(&self.sys, rules.iter().any(|r| r.matcher == "gamemode"));
@@ -1201,7 +1201,7 @@ impl Core {
         }
         // A rule that is refused puts nothing on, but the one before it is
         // over all the same. Not to an overclock for that either.
-        if want.is_some() && (self.auto_profile.is_none() || self.base_is_risky()) {
+        if want.is_some() && (self.auto_profile.is_none() || self.ends_on_overclock()) {
             return;
         }
         let back = self.leave_rule();
@@ -1210,8 +1210,12 @@ impl Core {
         self.write_running();
     }
 
-    fn base_is_risky(&self) -> bool {
-        self.cfg.profile(&self.cfg.base).is_some_and(|t| self.risky(&t))
+    /// Whether the end of a rule would put an overclock on: `leave_rule`
+    /// goes past one that may not come on by itself.
+    fn ends_on_overclock(&self) -> bool {
+        let base = &self.cfg.base;
+        let held_off = self.tripped.contains(base) || self.left_out.as_ref() == Some(base);
+        !held_off && self.cfg.profile(base).is_some_and(|t| self.risky(&t) && self.cfg.stable(base, &t).is_some_and(|s| s.confirmed && s.crashes < CRASHES))
     }
 
     /// Off a rule's profile: to the base, or to stock when the base may not
@@ -1224,7 +1228,7 @@ impl Core {
             let _ = self.apply_profile(&fb, Origin::Rule);
             return format!("\"{fb}\" (\"{base}\" stays off until it is applied by hand)");
         }
-        if self.left_out.as_ref() == Some(&base) && self.base_is_risky() {
+        if self.left_out.as_ref() == Some(&base) && self.cfg.profile(&base).is_some_and(|t| self.risky(&t)) {
             let _ = self.apply_profile("stock", Origin::Rule);
             return format!("\"stock\" (\"{base}\" has not been applied since the daemon started)");
         }
