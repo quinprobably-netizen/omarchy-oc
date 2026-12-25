@@ -2783,8 +2783,15 @@ fn the_end_of_a_rule_puts_no_overclock_on_that_the_start_left_out() {
     on_a_rule(&f, &mut c, "performance");
     program_ends(&f, &mut c);
     assert_eq!((c.active.as_str(), r(&f.root, GPU_PL).as_str()), ("stock", "150000000"));
-    let message = c.status(1)["message"].as_str().unwrap().to_string();
-    assert_eq!(message, "Auto: back to \"stock\" (\"max\" has not been applied since the daemon started)");
+    let why = "Auto: back to \"stock\" (\"max\" has not been applied since the daemon started)";
+    assert_eq!(c.message, why);
+    // Automation switched off ends the rule too, and says why it is stock.
+    program(&f, "blender");
+    next_rule_check(&mut c);
+    assert_eq!(c.active, "performance");
+    call(&mut c, json!({"cmd": "auto", "enabled": false})).unwrap();
+    assert_eq!((c.active.as_str(), c.message.as_str()), ("stock", why));
+    call(&mut c, json!({"cmd": "auto", "enabled": true})).unwrap();
     // Another one tried and taken back is no choice of this one.
     apply(&mut c, "wild");
     call(&mut c, json!({"cmd": "revert"})).unwrap();

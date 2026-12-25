@@ -1798,7 +1798,8 @@ impl Core {
                 }
                 self.cfg.auto_switch = on;
                 if !on && self.auto_profile.take().is_some() {
-                    self.leave_rule();
+                    let back = self.leave_rule();
+                    self.message = format!("Auto: back to {back}{}", self.with_errors());
                 }
                 self.auto_blocked = None;
                 self.save_cfg();
