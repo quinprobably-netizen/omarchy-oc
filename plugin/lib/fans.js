@@ -41,7 +41,7 @@ function formatTemp(value) {
   return isFinite(value) ? Math.round(value) + " °C" : "—"
 }
 
-// Shared with Model.fanName via lib/shared.js.
+// lib/shared.js.
 function fanName(f) { return Shared.fanName(f) }
 
 function connectedFans(st) {

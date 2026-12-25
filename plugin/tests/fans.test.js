@@ -222,15 +222,6 @@ test("Home's rows say the profile's own curve as such: '<Name> curve'", () => {
   assert.equal(M.fanEffect(null), "")
   assert.deepEqual(M.profileEffect({ name: "custom", tune: { cpu: { governor: "performance" }, fans: { profile: "custom", curves: own } } }), ["full speed", "Custom curve"])
   assert.equal(M.profileSummary({ name: "custom", tune: { fans: { profile: "custom", curves: own } } }), "own fan curve")
-  const st = {
-    active: "custom",
-    profiles: [{ name: "custom", tune: { fans: { profile: "custom", curves: own } } }, { name: "performance", builtin: true, tune: { fans: { profile: "performance" } } }],
-    fans: { available: true, profile: "custom", mode: "curve", fans: [{ id: "a", role: "cpu", rpm: 800 }] },
-  }
-  assert.deepEqual(M.homeFans(st, "Edited").detail, [["  Custom curve", "w"]], "the Custom profile's own curve, whatever omarchy-fand calls its slot")
-  assert.deepEqual(M.homeFans({ ...st, active: "performance" }, "Edited").detail, [["  Edited curve", "w"]], "the slot with no profile behind it")
-  assert.deepEqual(M.homeFans({ ...st, active: "performance", fans: { ...st.fans, profile: "performance" } }, "Cool").detail, [["  Cool curve", "w"]])
-  assert.deepEqual(M.homeFans({ ...st, fans: { ...st.fans, mode: "auto" } }, "Cool").detail, [["  BIOS control", "w"]], "the board runs them")
 })
 
 test("calibration text", () => {
@@ -240,13 +231,12 @@ test("calibration text", () => {
   assert.equal(F.calibrationText({ ...status, calibration: { kind: "retest", progress: 0.5 } }), "Re-testing 50 %")
 })
 
-test("fan names match the Overview's (one name per fan everywhere)", () => {
+test("fan names: the daemon's label without 'fan', no two fans called 'case'", () => {
   const fans = [
     { label: "CPU fan", role: "cpu" }, { label: "System fan 1", role: "case" }, { label: "System fan 2", role: "case" },
-    { label: "GPU fan", role: "gpu" }, { label: "", id: "", role: "gpu" }, { label: "<i>x</i> fan" },
+    { label: "GPU fan", role: "gpu" }, { label: "", id: "", role: "gpu" }, { label: "Rear fan", role: "case" }, { label: "<i>x</i> fan" },
   ]
-  assert.deepEqual(fans.map(F.fanName), ["CPU", "Case 1", "Case 2", "GPU", "GPU", "‹i›x‹/i›"], "the case fans named as the curve tabs name them")
-  assert.deepEqual(fans.map(F.fanName), fans.map(M.fanName))
+  assert.deepEqual(fans.map(F.fanName), ["CPU", "Case 1", "Case 2", "GPU", "GPU", "Rear", "‹i›x‹/i›"], "the case fans named as the curve tabs name them")
   assert.deepEqual(F.fanRows(status, null).map(r => r.name), ["CPU", "Case 1"])
 })
 

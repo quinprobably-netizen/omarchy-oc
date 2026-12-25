@@ -75,7 +75,6 @@ test("shared constants and helpers stay identical across Model, Fans, and Test",
     { label: "<b>GPU fan</b>", role: "gpu" },
     { id: "", role: "gpu" },
   ]) {
-    assert.equal(M.fanName(fan), Shared.fanName(fan))
     assert.equal(F.fanName(fan), Shared.fanName(fan))
   }
 

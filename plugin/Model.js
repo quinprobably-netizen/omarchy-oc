@@ -747,31 +747,6 @@ function historySpan(st) {
 // (cpuinfo_max_freq), or 5000 MHz when the knobs have not been read.
 var CPU_MHZ_FALLBACK = 5000
 
-// ---- Home: the live readouts ----------------------------------------------
-//
-// Four compact readouts under the profile grid, each a door to its page:
-// {figure, unit, detail}. The figure is drawn large (mono), the unit and
-// detail small on its baseline: `detail` is Segments parts ([text, kind]:
-// figures "n" in mono, words "w" in the dim sans), each group led by two
-// spaces so the groups read apart from the unit and each other ("°C  19 W  5273 MHz").
-// A group is a word, or [figure, unit]; the unit may be [limit, unit]
-// for a figure against its limit ("17 / 88 W").
-function readout(figure, unit, groups) {
-  var f = num(figure)
-  var detail = []
-  for (var i = 0; i < groups.length; i++) {
-    var g = groups[i]
-    var lead = "  "
-    if (typeof g === "string") { if (g !== "") detail.push([lead + g, "w"]); continue }
-    var n = num(g[0])
-    if (n === null) continue
-    detail.push([lead + fmt(n, 0), "n"])
-    if (Array.isArray(g[1])) detail.push(["/", "w"], [fmt(g[1][0], 0), "n"], [g[1][1], "w"])
-    else detail.push([g[1], "w"])
-  }
-  return { figure: f === null ? "—" : fmt(f, 0), unit: f === null ? "" : unit, detail: detail }
-}
-
 // ---- CPU chart (pages/Cpu.qml "Live", the Test page's trace) ----------------
 // The same three-band anatomy as the GPU chart (lib/gpu.js chartSeries):
 // clock, temperature, power, each on a pinned scale with its ceiling as a
@@ -863,50 +838,16 @@ function cpuChartSeries(st, tune, colors, labels) {
   ]
 }
 
-// A fan's short name, the same on every page: the daemon's label without
-// the word "fan" ("CPU fan" → "CPU", "System fan 1" → "Case 1": omarchy-fand
-// drives the board's "System fan" headers with its case curves, and the
-// Fans page's curve tabs say "Case").
-// Shared fan name formatter (lib/shared.js).
-function fanName(f) { return Shared.fanName(f) }
-
-// The other fans on one line, "Sys1 903 · Sys2 289 · GPU fan off": no
-// unit (the headline above carries "rpm"), so three fans fit a tile
-// without eliding the last state; a resting fan says "fan off" in full,
-// so "GPU off" never reads as the GPU itself.
-function fanList(fans) {
-  return fans.map(function(f) {
-    var rpm = num(f.rpm)
-    return rpm === 0 ? fanName(f) + " fan off" : fanName(f) + " " + fmt(rpm, 0)
-  }).join(" · ")
-}
-
-// Fans: the CPU fan's speed ("off" at rest) and the curve actually running
-// (fanCurveState: "Cool curve", "Custom curve" for the Custom profile's own
-// curve, "BIOS control"); `tip` lists the other fans ("Case 1 1112 · GPU
-// 1875"). `curveLabel` is a preset's display name as the Fans page prints
-// it (lib/fans.js profileName), else the token's (fanProfileName).
-function homeFans(st, curveLabel) {
+// The CPU fan's speed: {figure: "507"}, "off" at rest, "—" without a
+// reading. The launcher shows it, the panel does not.
+function homeFans(st) {
   var f = st ? st.fans : null
   var list = f && f.available && f.fans ? f.fans : []
-  var cpu = null, rest = []
   for (var i = 0; i < list.length; i++) {
-    var x = list[i]
-    if (num(x.rpm) === null) continue
-    if (x.role === "cpu" && cpu === null) cpu = x
-    else rest.push(x)
+    var rpm = num(list[i].rpm)
+    if (list[i].role === "cpu" && rpm !== null) return { figure: rpm === 0 ? "off" : fmt(rpm, 0) }
   }
-  var curve = ""
-  if (f && f.available && f.profile) {
-    var active = profileEntry(st, st.active)
-    var cs = fanCurveState(f.profile, f.mode, active ? active.tune : null, st.active)
-    curve = cs.kind === "bios" ? cs.name
-      : (cs.kind === "preset" ? fanProfileName(f.profile, curveLabel) : cs.name) + " curve"
-  }
-  var out = readout(cpu ? cpu.rpm : null, "rpm", [curve])
-  if (cpu && num(cpu.rpm) === 0) { out.figure = "off"; out.unit = "" }
-  out.tip = fanList(rest)
-  return out
+  return { figure: "—" }
 }
 
 // Shared with lib/fans.js PROFILE_NAMES via lib/shared.js.
@@ -963,9 +904,7 @@ function fanEffect(fans, label) {
   return fanProfileName(fans.profile) + " curve"
 }
 
-function fanProfileName(token, label) {
-  var l = plain(label || "")
-  if (l !== "") return l
+function fanProfileName(token) {
   var t = plain(token)
   return FAN_PROFILE_SHORT[t] || t.charAt(0).toUpperCase() + t.substring(1)
 }
@@ -2534,7 +2473,7 @@ if (typeof module !== "undefined") {
     profileIcon: profileIcon, profileLabel: profileLabel, profileEntry: profileEntry,
     homeLabel: homeLabel, homeAutomation: homeAutomation, profileEffect: profileEffect,
     TRIP_RECENT_SECONDS: TRIP_RECENT_SECONDS, daemonMessage: daemonMessage, series: series,
-    homeFans: homeFans, fanList: fanList, fanCurveState: fanCurveState, fanEffect: fanEffect, hasOwnFanCurves: hasOwnFanCurves, runsOwnFanCurves: runsOwnFanCurves, historySpan: historySpan, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
+    homeFans: homeFans, fanCurveState: fanCurveState, fanEffect: fanEffect, hasOwnFanCurves: hasOwnFanCurves, runsOwnFanCurves: runsOwnFanCurves, historySpan: historySpan, pendingRemaining: pendingRemaining, pendingInfo: pendingInfo,
     rowAction: rowAction, ago: ago,
     barLabel: barLabel, tooltip: tooltip, nextFavourite: nextFavourite,
     takeLive: takeLive, activeProfile: activeProfile, DISCONNECTED: DISCONNECTED, requestError: requestError,
@@ -2546,7 +2485,7 @@ if (typeof module !== "undefined") {
     ipcValue: ipcValue, smuStockNotice: smuStockNotice,
     fmtMhz: fmtMhz, cpuVcore: cpuVcore, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,
     cpuSpec: cpuSpec, limitView: limitView, limitsHint: limitsHint, stagedSmu: stagedSmu, smuFieldLabel: smuFieldLabel,
-    profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel, fanName: fanName,
+    profileSummary: profileSummary, heldUntilReboot: heldUntilReboot, rebootLabel: rebootLabel,
     HELD_MARK: HELD_MARK, editNote: editNote,
     limitRange: limitRange, cpuPolicyView: cpuPolicyView,
     cpuClockView: cpuClockView, clampCpuClock: clampCpuClock, rowErrors: rowErrors, coStageNoop: coStageNoop, bestCores: bestCores,
@@ -2558,7 +2497,7 @@ if (typeof module !== "undefined") {
     profileTests: profileTests, tileVerdict: tileVerdict, profileTestState: profileTestState,
     flatTune: flatTune, profileBase: profileBase, profileDescription: profileDescription, isCopy: isCopy, homeRowState: homeRowState,
     builtinSub: builtinSub, homeProfiles: homeProfiles, homeStatus: homeStatus, COPIES_GROUP_MIN: COPIES_GROUP_MIN,
-    readout: readout, setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts,
+    setsCo: setsCo, isPerCoreRun: isPerCoreRun, perCoreUntested: perCoreUntested, profileSummaryParts: profileSummaryParts,
     FAN_PROFILE_SHORT: FAN_PROFILE_SHORT,
     createRequestRouter: createRequestRouter,
     pickIpcCopy: pickIpcCopy

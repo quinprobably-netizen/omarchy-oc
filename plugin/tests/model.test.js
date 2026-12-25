@@ -726,35 +726,11 @@ test("the CPU page is wired into the rail", () => {
   assert.equal(M.pageSource("cpu"), "pages/Cpu.qml")
 })
 
-test("fan names: the daemon label without 'fan', no two fans called 'case'", () => {
-  assert.equal(M.fanName({ label: "CPU fan", role: "cpu" }), "CPU")
-  assert.equal(M.fanName({ label: "System fan 1", role: "case" }), "Case 1", "the board's System fan headers are the case fans, as the curve tabs say")
-  assert.equal(M.fanName({ label: "System fan 2", role: "case" }), "Case 2")
-  assert.equal(M.fanName({ label: "GPU fan", role: "gpu" }), "GPU")
-  assert.equal(M.fanName({ label: "Rear fan", role: "case" }), "Rear")
-  assert.equal(M.fanName({ label: "", id: "", role: "gpu" }), "GPU")
-  assert.equal(M.fanName({ label: "<b>x</b> fan" }), "‹b›x‹/b›", "neutralised")
-})
-
-test("Home fans readout: a resting fan reads off, the curve by its display name", () => {
-  const st = { ...status, fans: { available: true, profile: "silent", fans: [
-    { id: "p1", label: "CPU fan", role: "cpu", rpm: 507, percent: 6.8 },
-    { id: "p2", label: "System fan 1", role: "case", rpm: 864, percent: 2.6 },
-    { id: "p3", label: "System fan 2", role: "case", rpm: 224, percent: 2.6 },
-    { id: "g", label: "GPU fan", role: "gpu", rpm: 0, percent: 0 },
-  ] } }
-  const t = M.homeFans(st)
-  assert.deepEqual([t.figure, t.unit], ["507", "rpm"])
-  assert.equal(t.tip, "Case 1 864 · Case 2 224 · GPU fan off", "no unit; a resting fan reads 'fan off'")
-  assert.deepEqual(t.detail, [["  Quiet curve", "w"]], "the token's display name without omarchy-fand's label")
-  assert.deepEqual(M.homeFans(st, "Normal").detail, [["  Normal curve", "w"]], "the label when known")
-  assert.deepEqual(M.homeFans(st, "<b>").detail, [["  ‹b› curve", "w"]], "neutralised")
-  assert.equal(M.fanList([st.fans.fans[1]]), "Case 1 864")
-  assert.equal(M.fanList([st.fans.fans[3]]), "GPU fan off", "no reading, no unit; 'fan' in full so it is not the GPU that is off")
-  assert.equal(M.fanList([]), "")
-  const rest = M.homeFans({ ...st, fans: { ...st.fans, fans: [{ ...st.fans.fans[0], rpm: 0 }] } })
-  assert.deepEqual([rest.figure, rest.unit], ["off", ""])
-  assert.equal(M.homeFans({ ...st, fans: { ...st.fans, fans: [st.fans.fans[1]] } }).figure, "—", "no CPU fan: no figure")
+test("the CPU fan's speed for the launcher: a resting fan reads off", () => {
+  const fan = (role, rpm) => ({ fans: { available: true, fans: [{ role: "case", rpm: 864 }, { role, rpm }] } })
+  assert.equal(M.homeFans(fan("cpu", 507)).figure, "507")
+  assert.equal(M.homeFans(fan("cpu", 0)).figure, "off")
+  assert.equal(M.homeFans(fan("gpu", 0)).figure, "—", "no CPU fan: no figure")
 })
 
 test("profile summary from the tune", () => {
