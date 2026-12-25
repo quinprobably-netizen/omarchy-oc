@@ -359,23 +359,44 @@ fn on_off(v: Option<&String>) -> bool {
     }
 }
 
+/// The word after `name`; empty, which nothing takes, when there is none.
 fn flag(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+    args.iter().position(|a| a == name).map(|i| args.get(i + 1).cloned().unwrap_or_default())
 }
 
-/// The flags take their value as the next word: `--seconds=600` would be
-/// passed over, and the test run its usual 120 s.
-fn joined_flag(args: &[String]) -> Option<String> {
-    args.iter().find(|a| a.starts_with("--") && a.contains('=')).map(|a| format!("write {}, not {a}", a.replacen('=', " ", 1)))
+/// A word that would be passed over, and the command run without it: an
+/// option the help does not name, `--seconds=600` (the value is the next
+/// word), or `on` after `watchdog`, which takes options only.
+fn bad_word(args: &[String]) -> Option<String> {
+    let known = |a: &str| a == "--inject-fault" || HELP.split(|c: char| c != '-' && !c.is_ascii_lowercase()).any(|w| w == a);
+    if let Some(a) = args.iter().find(|a| a.starts_with('-') && a.parse::<f64>().is_err() && !known(a)) {
+        return Some(match a.split_once('=') {
+            Some((name, value)) => format!("write {name} {value}, not {a}"),
+            None => format!("unknown option {a} (see omarchy-oc --help)"),
+        });
+    }
+    let options = match (args.first()?.as_str(), args.get(1)?.as_str()) {
+        ("watchdog", _) => &args[1..],
+        ("stress", "cpu" | "gpu" | "mem" | "all") | ("optimize", "start") => &args[2..],
+        _ => return None,
+    };
+    let mut words = options.iter();
+    while let Some(a) = words.next() {
+        if !a.starts_with("--") {
+            return Some(format!("\"{a}\" is not an option (see omarchy-oc --help)"));
+        }
+        // The help has the value behind an option that takes one.
+        if HELP.contains(&format!("{a} ")) {
+            words.next();
+        }
+    }
+    None
 }
 
 /// The number after `name`; one that cannot be read is no reason to go on
 /// with another.
 fn parse_number<T: std::str::FromStr>(args: &[String], name: &str) -> Result<Option<T>, String> {
-    if !args.iter().any(|a| a == name) {
-        return Ok(None);
-    }
-    let v = flag(args, name).unwrap_or_default();
+    let Some(v) = flag(args, name) else { return Ok(None) };
     v.parse().map(Some).map_err(|_| format!("{name}: \"{v}\" is not a number"))
 }
 
@@ -833,7 +854,7 @@ fn command(args: &[String]) {
     if cmd == "help" || args.iter().any(|a| a == "-h" || a == "--help") {
         return println!("{HELP}");
     }
-    if let Some(e) = joined_flag(args) {
+    if let Some(e) = bad_word(args) {
         die(&e);
     }
     match cmd.as_str() {
@@ -1180,14 +1201,41 @@ mod tests {
         }
     }
 
+    // `optimize start --flor -20` searched down to -30, and `stress cpu
+    // --percore` passed a test of all cores together.
+    #[test]
+    fn a_word_that_would_be_passed_over_is_refused() {
+        if is_command() {
+            return;
+        }
+        for (args, why) in [("--flor -20", "unknown option --flor"), ("--floor=-20", "write --floor -20, not --floor=-20"), ("--step 5 --cores", "--cores: \"\" is not a core number")] {
+            let args = words(&format!("optimize start {args}"));
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let out = says("a_word_that_would_be_passed_over_is_refused", &args, |_| json!({"state": "running"}));
+            assert!(out.contains(why) && !out.contains("search: running") && out.ends_with("exit 1"), "{args:?}: {out}");
+        }
+        for (args, word) in [("watchdog on", "on"), ("optimize start --step 5 -20", "-20"), ("optimize start 0,2 --json", "0,2")] {
+            let args: Vec<&str> = args.split(' ').collect();
+            let out = says("a_word_that_would_be_passed_over_is_refused", &args, |_| json!({"state": "running", "enabled": false}));
+            assert!(out.contains(&format!("\"{word}\" is not an option")) && !out.contains("running (") && out.ends_with("exit 1"), "{args:?}: {out}");
+        }
+        // What the help names, and what the daemon runs.
+        use omarchy_oc::testrun;
+        let (own, bin) = (|c: std::process::Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>(), Path::new(""));
+        let kinds = ["cpu", "cpu-per-core", "mem"].map(|k| own(testrun::command(k, 60, 6, bin).unwrap()));
+        let steps = [own(testrun::per_core_command(30, bin)), own(testrun::core_command(2, 120, bin))];
+        let own_words = ["set mine smu.co_all -15", "optimize start --floor -20 --cores 0,2 --json", "watchdog --on --errors off --seconds 5", "stress all --mode vram --inject-fault"].map(words);
+        for args in own_words.iter().chain(&kinds).chain(&steps) {
+            assert_eq!(bad_word(args), None, "{args:?}");
+        }
+    }
+
     #[test]
     fn a_number_that_is_none_is_refused() {
         assert_eq!(parse_number(&words("cpu --seconds 600"), "--seconds"), Ok(Some(600.0)));
         assert_eq!(parse_number::<f64>(&words("cpu --per-core"), "--seconds"), Ok(None));
         assert!(parse_number::<f64>(&words("cpu --seconds 10m"), "--seconds").is_err());
         assert!(parse_number::<f64>(&words("cpu --seconds"), "--seconds").is_err());
-        assert_eq!(joined_flag(&words("cpu --seconds=600")).as_deref(), Some("write --seconds 600, not --seconds=600"));
-        assert_eq!(joined_flag(&words("cpu --seconds 600 --json")), None);
     }
 
     // gpustress calls a stopped run without errors passed: Ctrl-C in the
