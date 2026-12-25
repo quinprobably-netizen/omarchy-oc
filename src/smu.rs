@@ -285,6 +285,9 @@ pub struct SmuReport {
     /// Part of the Curve Optimizer did not go on: `applied` has it, the SMU
     /// may not.
     pub co_failed: bool,
+    /// How many of the `errors` leave more on than was asked for: a higher
+    /// limit or a deeper undervolt from before.
+    pub left_on: usize,
 }
 
 /// The first step from `prev` to `t`: a core whose offset gets milder has it
@@ -335,6 +338,8 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
             }
             Err(e) => {
                 rep.errors.push(format!("{name}: {e}"));
+                // (None, stock, is less than any limit.)
+                rep.left_on += usize::from(want < was);
                 if want.is_none() {
                     rep.needs_reboot.push(name.to_string());
                 }
@@ -374,6 +379,7 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                 }
                 Err(e) => {
                     rep.errors.push(format!("co_all: {e}"));
+                    rep.left_on += usize::from(all > prev.co_all.unwrap_or(0));
                     rep.applied.co_all = t.co_all.or(prev.co_all);
                     if t.co_all.is_none() && prev.co_all.is_some_and(held) {
                         rep.needs_reboot.push("co_all".into());
@@ -395,6 +401,7 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                 Err(e) => {
                     rep.errors.push(format!("{name}: {e}"));
                     let was = prev.co_cores.get(&core).copied().or(prev.co_all);
+                    rep.left_on += usize::from(v > was.unwrap_or(0));
                     if let Some(x) = t.co_cores.get(&core).copied().or(was) {
                         rep.applied.co_cores.insert(core, x);
                     }

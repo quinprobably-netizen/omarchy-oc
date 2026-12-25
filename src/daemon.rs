@@ -157,6 +157,8 @@ pub struct Core {
     /// The SMU fields the last apply's commands went through for.
     smu_done: Vec<String>,
     needs_reboot: Vec<String>,
+    /// Tries left, one a tick, to put back what the last apply could not.
+    again: u8,
     pub active: String,
     /// What was last applied as `active`; a live edit changes the saved
     /// profile before it is applied.
@@ -291,6 +293,7 @@ impl Core {
             co_again: true,
             smu_done: Vec::new(),
             needs_reboot: Vec::new(),
+            again: 0,
             active: "stock".into(),
             running: Tune::default(),
             auto_profile: None,
@@ -705,6 +708,7 @@ impl Core {
             crate::smu::ease(smu.as_ref(), &t.smu, &self.smu_applied, &self.cpu.cores(), renewed);
         }
         let mut r = self.applier.execute(&writes);
+        let mut left_on = 0;
         match &self.smu {
             Some(smu) => {
                 let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again, renewed);
@@ -722,7 +726,10 @@ impl Core {
                 }
                 if !new.is_empty() {
                     self.set_alert(format!("Could not put the SMU back to stock for {}. Reboot to restore it.", new.join(", ")));
+                } else if self.needs_reboot.is_empty() {
+                    self.alert.take_if(|a| a.ends_with("Reboot to restore it."));
                 }
+                left_on = rep.left_on;
                 self.smu_done = rep.done;
                 // Failed fields stay recorded so a later stop or restore retries them.
                 self.smu_applied = rep.applied;
@@ -733,9 +740,36 @@ impl Core {
             }
             None => {}
         }
+        // The SMU busy, or the GPU in the reset that tripped the watchdog:
+        // what should be gone does not stay until the next switch. (Nothing
+        // of an overclock goes on that late.)
+        let back = !self.risky(t) || r.errors.len() == left_on;
+        self.again = if back && !r.errors.is_empty() { 3 } else { 0 };
         // For the status that tells of the switch, before the next tick.
         self.read_table();
         r
+    }
+
+    /// `t`, the active profile's, once more. What it could not set, as
+    /// [`Core::with_errors`].
+    fn put_on(&mut self, t: &Tune) -> String {
+        let mut r = self.apply_tune(t);
+        self.apply_fans(&t.fans, true, &mut r);
+        self.last_report["report"] = report_json(&r);
+        self.with_errors()
+    }
+
+    /// The last apply once more, for what it could not put back.
+    fn try_again(&mut self) {
+        let left = self.again - 1;
+        let missing = self.with_errors();
+        let still = self.put_on(&self.running.clone());
+        self.again = if still.is_empty() { 0 } else { left };
+        eprintln!("omarchy-ocd: apply \"{}\" again{still}", self.active);
+        if !missing.is_empty() {
+            self.message = self.message.replace(&missing, &still);
+            self.alert = self.alert.take().map(|a| a.replace(&missing, &still));
+        }
     }
 
     /// The fan part of a profile: its preset, or its own curves
@@ -1043,6 +1077,9 @@ impl Core {
             self.smu_slept();
         }
         let ran_out = self.pending.as_ref().is_some_and(|p| p.window == Window::Keep && boot >= p.deadline);
+        if self.again > 0 && self.stress.is_none() {
+            self.try_again();
+        }
         if ran_out {
             let _ = self.revert("not confirmed in time");
         }
@@ -1054,19 +1091,13 @@ impl Core {
         }
         if resumed {
             if let Some(tn) = self.cfg.profile(&self.active.clone()) {
-                let mut r = self.apply_tune(&tn);
-                self.apply_fans(&tn.fans, true, &mut r);
-                self.last_report["report"] = report_json(&r);
-                let errors = self.with_errors();
+                let errors = self.put_on(&tn);
                 // Else the news is that a change was taken back meanwhile.
                 if !ran_out || !errors.is_empty() {
                     self.message = format!("Re-applied \"{}\" after resume{errors}", self.active);
                 }
             }
             self.restart_confirm_window();
-            if self.needs_reboot.is_empty() {
-                self.alert.take_if(|a| a.ends_with("Reboot to restore it."));
-            }
         }
         if self.unsaved.is_some() {
             self.try_save();

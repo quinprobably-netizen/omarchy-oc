@@ -2618,6 +2618,82 @@ fn every_switch_names_what_it_could_not_set() {
     says(&f.core(), "Applied \"mine\" at boot", "SMU settings skipped");
 }
 
+// The SMU busy for a moment, or the GPU in the reset that tripped the
+// watchdog: what was not put back then stayed on, under "stock", until
+// something else was applied.
+#[test]
+fn what_a_way_back_could_not_put_back_is_tried_again() {
+    let (f, mut c, smu) = core_8500g("back-again");
+    save(&mut c, "p", json!({"gpu": {"max_mhz": 2000}, "smu": {"co_all": -20}}));
+    let clock = f.root.join(&GPU_DEV[1..]).join("tile0/gt0/freq0/max_freq");
+    let on = |c: &Core| {
+        let st = c.status(1);
+        (st["smu"]["applied"]["co_all"].clone(), std::fs::read_to_string(&clock).unwrap(), st["smu"]["needs_reboot"].clone())
+    };
+    for (kept, to) in [(false, "balanced"), (true, "stock")] {
+        apply(&mut c, "p");
+        if kept {
+            call(&mut c, json!({"cmd": "confirm"})).unwrap();
+        }
+        smu.state().script.insert(cmd::CO_ALL, [0xFF].into());
+        // It can be read, and not written.
+        std::fs::remove_file(&clock).unwrap();
+        std::os::unix::fs::symlink("/proc/version", &clock).unwrap();
+        if kept {
+            c.health_note("mce: [Hardware Error]: Machine check events logged");
+            c.tick();
+        } else {
+            call(&mut c, json!({"cmd": "revert"})).unwrap();
+        }
+        assert_eq!(c.active, to);
+        assert!(c.message.contains(" with 2 error(s): max_freq: "), "{}", c.message);
+        std::fs::remove_file(&clock).unwrap();
+        std::fs::write(&clock, "2000").unwrap();
+        c.tick();
+        assert_eq!(on(&c), (Value::Null, "2400".into(), json!([])), "on {to}");
+        let says = if kept { "Watchdog: the kernel logged a machine check (hardware) error. Switched from \"p\" to \"stock\"." } else { "Reverted to \"balanced\" (by request)" };
+        assert_eq!((c.message.as_str(), &c.status(1)["alert"]), (says, &if kept { json!(says) } else { Value::Null }));
+        assert_eq!(c.status(1)["last_report"]["report"]["errors"], json!([]));
+    }
+}
+
+/// A few times; and only what takes something back, never what would go on
+/// only then.
+#[test]
+fn a_refused_overclock_does_not_go_on_later() {
+    let (_f, mut c, smu) = core_8500g("not-later");
+    save(&mut c, "mine", json!({"gpu": {"power_w": 180}, "smu": {"co_all": -10}}));
+    apply(&mut c, "mine");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    let mut sent = |edit: Value, revert: bool, ticks: usize| {
+        smu.state().always.clear();
+        apply(&mut c, "mine");
+        if revert {
+            call(&mut c, json!({"cmd": "edit", "profile": "mine", "changes": edit, "apply": true})).unwrap();
+        }
+        smu.state().always.insert(cmd::CO_ALL, 0xFF);
+        if revert {
+            call(&mut c, json!({"cmd": "revert"})).unwrap();
+        } else {
+            call(&mut c, json!({"cmd": "edit", "profile": "mine", "changes": edit, "apply": true})).unwrap();
+        }
+        let before = smu.count(cmd::CO_ALL);
+        (0..ticks).for_each(|_| c.tick());
+        let tries = smu.count(cmd::CO_ALL) - before;
+        if !revert {
+            call(&mut c, json!({"cmd": "revert"})).unwrap();
+        }
+        tries
+    };
+    // Deeper than what is on: refused, that is all.
+    assert_eq!(sent(json!({"smu.co_all": -20}), false, 5), 0);
+    // The way back from it.
+    assert_eq!(sent(json!({"smu.co_all": -20}), true, 1), 1);
+    assert_eq!(sent(json!({"smu.co_all": -20}), true, 9), 3);
+    // Back to the deeper one, kept as it is.
+    assert_eq!(sent(json!({"smu.co_all": -5}), true, 5), 0);
+}
+
 #[test]
 fn a_clock_set_back_does_not_hold_up_the_rules() {
     let (f, mut c) = with_max_kept("clock-rules", "mine");
