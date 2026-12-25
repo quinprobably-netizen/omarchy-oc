@@ -733,6 +733,10 @@ impl Core {
         match &self.smu {
             Some(smu) => {
                 let rep = crate::smu::apply_on(smu.as_ref(), &set, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again, eased);
+                // What was to be on before may not be, when that was refused
+                // too: then less of it is still more than what is.
+                let new = |n: &str| if n.starts_with("co") { self.co_again && set.sets_co() } else { set.limit(n).is_some() && !self.went_on(&[n]) };
+                left_on = rep.left_on.iter().filter(|n| !new(n)).count();
                 self.co_again = rep.co_failed || co_off;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);
@@ -750,7 +754,6 @@ impl Core {
                 } else if self.needs_reboot.is_empty() {
                     self.alert.take_if(|a| a.ends_with("Reboot to restore it."));
                 }
-                left_on = rep.left_on;
                 self.smu_done = rep.done;
                 // Failed fields stay recorded so a later stop or restore retries them.
                 self.smu_applied = rep.applied;

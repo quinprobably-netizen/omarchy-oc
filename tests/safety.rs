@@ -3009,6 +3009,27 @@ fn a_refused_overclock_does_not_go_on_later() {
     assert_eq!(sent(cmd::CO_PER_CORE, json!({"smu.co_all": -5, "smu.co_cores.1": -8}), false, 5), 0);
 }
 
+// Less than the last apply asked for, but that was refused as well: it is
+// more than what is on.
+#[test]
+fn nor_does_less_of_one_that_was_refused_too() {
+    let (_f, mut c, smu) = core_8500g("not-later-less");
+    for (id, key, more, less) in [(cmd::FAST_LIMIT, "fast_w", 150, 120), (cmd::CO_ALL, "co_all", -30, -20)] {
+        save(&mut c, "more", json!({"smu": {key: more}}));
+        save(&mut c, "less", json!({"smu": {key: less}}));
+        smu.state().always.insert(id, 0xFF);
+        apply(&mut c, "more");
+        apply(&mut c, "less");
+        smu.state().always.clear();
+        let sent = smu.count(id);
+        for _ in 0..4 {
+            c.tick();
+        }
+        assert_eq!(smu.count(id), sent, "{key}");
+        apply(&mut c, "stock");
+    }
+}
+
 #[test]
 fn a_clock_set_back_does_not_hold_up_the_rules() {
     let (f, mut c) = with_max_kept("clock-rules", "mine");
