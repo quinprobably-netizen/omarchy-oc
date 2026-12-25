@@ -2636,9 +2636,13 @@ fn what_a_way_back_could_not_put_back_is_tried_again() {
             call(&mut c, json!({"cmd": "confirm"})).unwrap();
         }
         smu.state().script.insert(cmd::CO_ALL, [0xFF].into());
-        // It can be read, and not written.
+        // It cannot be written, or not even read.
         std::fs::remove_file(&clock).unwrap();
-        std::os::unix::fs::symlink("/proc/version", &clock).unwrap();
+        if kept {
+            std::fs::create_dir(&clock).unwrap();
+        } else {
+            std::os::unix::fs::symlink("/proc/version", &clock).unwrap();
+        }
         if kept {
             c.health_note("mce: [Hardware Error]: Machine check events logged");
             c.tick();
@@ -2647,7 +2651,7 @@ fn what_a_way_back_could_not_put_back_is_tried_again() {
         }
         assert_eq!(c.active, to);
         assert!(c.message.contains(" with 2 error(s): max_freq: "), "{}", c.message);
-        std::fs::remove_file(&clock).unwrap();
+        let _ = std::fs::remove_file(&clock).or_else(|_| std::fs::remove_dir(&clock));
         std::fs::write(&clock, "2000").unwrap();
         c.tick();
         assert_eq!(on(&c), (Value::Null, "2400".into(), json!([])), "on {to}");

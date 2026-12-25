@@ -6,6 +6,7 @@ use crate::platform::bracketed;
 use crate::tune::Write;
 use crate::util::Sys;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 pub struct Applier {
@@ -92,8 +93,13 @@ impl Applier {
     /// The value `w` still has to write, if any.
     fn due(&self, w: &Write) -> Option<String> {
         let want = w.value.clone().or_else(|| self.originals.get(&self.key(&w.path)).cloned())?;
-        let cur = self.read(&w.path)?; // offline CPU, missing knob
-        (cur != want).then_some(want)
+        match std::fs::read_to_string(self.sys.p(&w.path)) {
+            Ok(cur) => (normalize(&cur) != want).then_some(want),
+            // A missing knob, or an offline CPU's.
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ResourceBusy) => None,
+            // A GPU's in the middle of a reset: the write tells.
+            Err(_) => Some(want),
+        }
     }
 
     /// Whether `writes` set the CPU's clocks up anew: a new amd-pstate
