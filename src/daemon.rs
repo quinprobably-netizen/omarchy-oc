@@ -1883,15 +1883,16 @@ impl Core {
                 Ok(serde_json::to_value(&self.cfg.watchdog).unwrap_or_default())
             }
             "metrics" => {
-                if let Some(v) = b("http") {
-                    self.cfg.metrics.http = v;
-                }
+                // First, as in "watchdog".
                 if let Some(v) = s("listen") {
                     let a: std::net::SocketAddr = v.parse().map_err(|_| format!("bad address {v}"))?;
                     if !a.ip().is_loopback() {
                         return Err("the metrics listener only binds loopback addresses".into());
                     }
                     self.cfg.metrics.listen = v.to_string();
+                }
+                if let Some(v) = b("http") {
+                    self.cfg.metrics.http = v;
                 }
                 self.save_cfg();
                 self.start_metrics();

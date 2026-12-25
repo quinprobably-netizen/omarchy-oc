@@ -2451,6 +2451,15 @@ fn every_setting_is_saved_with_its_answer() {
     }
 }
 
+// It was on from the next start, although the answer was a refusal.
+#[test]
+fn a_refused_metrics_address_does_not_switch_the_listener_on() {
+    let f = Fake::new("metrics-refused");
+    let mut c = f.core();
+    call(&mut c, json!({"cmd": "metrics", "http": true, "listen": "0.0.0.0:9878"})).unwrap_err();
+    assert!(!c.cfg.metrics.http);
+}
+
 // ---- automation: what a rule puts on, and what comes after it ----------------
 
 /// A running program for the rules to match.
