@@ -234,8 +234,8 @@ pub struct Write {
     pub global: bool,
     /// The other half of a min/max pair: if a write fails, retry after it.
     pub pair: Option<String>,
-    /// The firmware moves this knob by itself: it is put back only from a
-    /// value of ours.
+    /// The firmware, or another program, moves this knob: it is put back
+    /// only from a value of ours.
     pub floats: bool,
 }
 

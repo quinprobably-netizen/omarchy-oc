@@ -43,6 +43,8 @@ fn short(path: &str) -> String {
 }
 
 const MODE: &str = "/sys/devices/system/cpu/amd_pstate/status";
+/// The boost switch for all CPUs: a write sets each one's own.
+const BOOST: &str = "/sys/devices/system/cpu/cpufreq/boost";
 
 impl Applier {
     pub fn load(sys: &Sys, file: PathBuf) -> Applier {
@@ -184,12 +186,13 @@ impl Applier {
     }
 
     /// Restore every snapshotted knob (daemon exit, `omarchy-ocd restore`).
-    /// Global knobs first, since they reset the rest; EPP last, since the
-    /// kernel refuses it while the performance governor is on.
+    /// Global knobs first, since they reset the rest, and the boost switch
+    /// for all next; EPP last, since the kernel refuses it while the
+    /// performance governor is on.
     pub fn restore_all(&mut self) -> Report {
         let mut keys: Vec<String> = self.originals.keys().cloned().collect();
         let global = |k: &str| k.ends_with("amd_pstate/status") || k.ends_with("smt/control");
-        keys.sort_by_key(|k| (!global(k), k.ends_with("/energy_performance_preference")));
+        keys.sort_by_key(|k| (!global(k), k != BOOST, k.ends_with("/energy_performance_preference")));
         let writes: Vec<Write> = keys
             .iter()
             .map(|k| {
@@ -247,22 +250,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The kernel refuses an EPP write under the performance governor. A
-    /// plain file takes it, so this watches the order of the writes.
+    /// The kernel refuses an EPP write under the performance governor, and
+    /// the boost switch for all CPUs sets each one's own. Plain files do
+    /// neither, so this watches the order of the writes.
     #[test]
-    fn restore_puts_epp_back_after_the_governor() {
+    fn restore_writes_in_the_order_the_kernel_wants() {
         let dir = std::env::temp_dir().join(format!("oc-restore-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("cpufreq")).unwrap();
-        let knobs = [("scaling_governor", "powersave"), ("energy_performance_preference", "balance_performance")];
-        for (f, stock) in knobs {
-            std::fs::write(dir.join("cpufreq").join(f), stock).unwrap();
+        let cpu = dir.join("sys/devices/system/cpu");
+        std::fs::create_dir_all(cpu.join("cpufreq")).unwrap();
+        std::fs::create_dir_all(cpu.join("cpu0/cpufreq")).unwrap();
+        let knobs = [
+            ("cpufreq/boost", "1", "0"),
+            ("cpu0/cpufreq/boost", "1", "0"),
+            ("cpu0/cpufreq/scaling_governor", "powersave", "performance"),
+            ("cpu0/cpufreq/energy_performance_preference", "balance_performance", "performance"),
+        ];
+        for (f, stock, _) in knobs {
+            std::fs::write(cpu.join(f), stock).unwrap();
         }
         let mut a = Applier::load(&Sys::new(&dir), dir.join("orig.json"));
-        a.execute(&knobs.map(|(f, _)| Write::new(format!("/cpufreq/{f}"), Some("performance".into()))));
+        a.execute(&knobs.map(|(f, _, v)| Write::new(format!("/sys/devices/system/cpu/{f}"), Some(v.into()))));
         let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK) };
-        let [gov, epp] = knobs.map(|(f, _)| {
-            let p = std::ffi::CString::new(dir.join("cpufreq").join(f).to_str().unwrap()).unwrap();
+        let wanted = knobs.map(|(f, ..)| {
+            let p = std::ffi::CString::new(cpu.join(f).to_str().unwrap()).unwrap();
             unsafe { libc::inotify_add_watch(fd, p.as_ptr(), libc::IN_CLOSE_WRITE) }
         });
         a.restore_all();
@@ -271,9 +282,9 @@ mod tests {
         unsafe { libc::close(fd) };
         // An event for a file has no name: 16 bytes, the watch first.
         let order: Vec<i32> = buf[..usize::try_from(n).unwrap()].chunks(16).map(|e| i32::from_ne_bytes(e[..4].try_into().unwrap())).collect();
-        assert_eq!(order, [gov, epp], "the governor goes back first");
-        for (f, stock) in knobs {
-            assert_eq!(std::fs::read_to_string(dir.join("cpufreq").join(f)).unwrap(), stock);
+        assert_eq!(order, wanted);
+        for (f, stock, _) in knobs {
+            assert_eq!(std::fs::read_to_string(cpu.join(f)).unwrap(), stock);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

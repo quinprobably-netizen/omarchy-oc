@@ -51,7 +51,7 @@ Every setting lives in a profile. Built-ins (read-only): **stock** (empty: every
 
 - `pstate_mode`: amd-pstate `active`, `passive` or `guided`
 - `governor`; `epp` (`performance`, `balance_performance`, `balance_power`, `power`; active mode only)
-- `boost` on/off
+- `boost` on/off, each CPU's own switch included (power-profiles-daemon's power-saver turns those off; a profile without `boost` leaves that alone)
 - `min_mhz`, `max_mhz`, and `max_mhz_dense`: a separate ceiling for the compact Zen 4c cores, which boost lower than the two full Zen 4 cores. The daemon tells the tiers apart from the CPPC preferred-core ranking.
 - `smt` on/off
 - `idle_max`: the deepest C-state allowed (`POLL`, `C1`, `C2`, `C3`); deeper ones are disabled on every thread

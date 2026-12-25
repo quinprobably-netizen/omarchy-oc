@@ -56,6 +56,34 @@ fn the_firmwares_own_gpu_floor_is_left_alone() {
     assert_eq!(r(&f.root, &floor), "650");
 }
 
+/// power-profiles-daemon's power-saver turns boost off CPU by CPU. The switch
+/// for all stays on: a profile with boost found nothing to do.
+#[test]
+fn a_profile_with_boost_turns_every_cpus_own_on() {
+    let f = Fake::new("boost");
+    let files = ["cpufreq", "cpu0/cpufreq", "cpu1/cpufreq"].map(|d| format!("/sys/devices/system/cpu/{d}/boost"));
+    let other_program = |v: &str| files[1..].iter().for_each(|p| w(&f.root, p, v));
+    other_program("1");
+    let mut c = f.core();
+    // The switches after an apply, and what the panel says.
+    let mut then = |profile: &str| {
+        apply(&mut c, profile);
+        c.tick();
+        format!("{} {}", files.each_ref().map(|p| r(&f.root, p)).join(" "), c.status(1)["cpu"]["knobs"]["boost"])
+    };
+    other_program("0");
+    assert_eq!(then("performance"), "1 1 1 true");
+    assert_eq!(then("eco"), "0 0 0 false");
+    assert_eq!(then("stock"), "1 1 1 true");
+    // A profile that says nothing about boost leaves it to that program.
+    other_program("0");
+    assert_eq!(then("stock"), "1 0 0 false");
+    assert_eq!(then("performance"), "1 1 1 true");
+    assert_eq!(then("stock"), "1 1 1 true");
+    other_program("0");
+    assert_eq!(then("stock"), "1 0 0 false");
+}
+
 #[test]
 fn risky_profile_needs_confirm_and_reverts() {
     let f = Fake::new("risky");

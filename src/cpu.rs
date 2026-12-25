@@ -392,7 +392,7 @@ impl Cpu {
             "pstate_mode": sys.read(format!("{CPU}/amd_pstate/status")),
             "pstate_modes": if sys.exists(format!("{CPU}/amd_pstate/status")) { json!(["active", "passive", "guided"]) } else { json!([]) },
             "prefcore": sys.read(format!("{CPU}/amd_pstate/prefcore")),
-            "boost": sys.read(format!("{CPU}/cpufreq/boost")).map(|b| b == "1"),
+            "boost": sys.read(format!("{p0}/boost")).or_else(|| sys.read(format!("{CPU}/cpufreq/boost"))).map(|b| b == "1"),
             "governor": sys.read(format!("{p0}/scaling_governor")),
             "governors": words(format!("{p0}/scaling_available_governors")),
             "epp": sys.read(format!("{p0}/energy_performance_preference")),
@@ -428,11 +428,15 @@ impl Cpu {
         if sys.exists(format!("{CPU}/smt/control")) {
             w.push(Write::new(format!("{CPU}/smt/control"), t.smt.map(|s| if s { "on" } else { "off" }.to_string())).global(true));
         }
+        let boost = t.boost.map(|b| if b { "1" } else { "0" }.to_string());
         if sys.exists(format!("{CPU}/cpufreq/boost")) {
-            w.push(Write::new(format!("{CPU}/cpufreq/boost"), t.boost.map(|b| if b { "1" } else { "0" }.to_string())));
+            w.push(Write::new(format!("{CPU}/cpufreq/boost"), boost.clone()));
         }
         for th in &self.threads {
             let p = self.policy_of(th.cpu);
+            // Each CPU has a boost switch of its own as well, and the one for
+            // all stays on when power-profiles-daemon turns these off.
+            w.push(Write::new(format!("{p}/boost"), boost.clone()).floats());
             w.push(Write::new(format!("{p}/scaling_governor"), t.governor.clone()));
             w.push(Write::new(format!("{p}/energy_performance_preference"), t.epp.clone()));
             let max = if th.tier == "dense" { t.max_mhz_dense.or(t.max_mhz) } else { t.max_mhz };
@@ -477,7 +481,7 @@ fn stock_json(p0: &str, stock: &dyn Fn(&str) -> Option<String>) -> Value {
     let mhz = |p: String| stock(&p).and_then(|s| s.parse::<u64>().ok()).map(|k| (k as f64 / 1000.0).round());
     json!({
         "pstate_mode": stock(&format!("{CPU}/amd_pstate/status")),
-        "boost": stock(&format!("{CPU}/cpufreq/boost")).map(|b| b == "1"),
+        "boost": stock(&format!("{p0}/boost")).or_else(|| stock(&format!("{CPU}/cpufreq/boost"))).map(|b| b == "1"),
         "governor": stock(&format!("{p0}/scaling_governor")),
         "epp": stock(&format!("{p0}/energy_performance_preference")),
         "smt": stock(&format!("{CPU}/smt/control")),
