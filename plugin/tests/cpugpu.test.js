@@ -187,6 +187,9 @@ test("the Apply bar says exactly what Apply leads to (a power limit holds until 
   const mine = (changes) => M.stageBarView(other, { profile: "mine", changes: changes }, labels, words).what
   assert.equal(mine({ "smu.fast_w": 100, "smu.co_cores.3": -15, "gpu.power_w": 170 }), "PPT fast 120 → 100 W · C3 −10 → −15 · Power (PL1) 160 → 170 W")
   assert.equal(mine({ "smu.slow_w": 90, "gpu.min_mhz": 900 }), "PPT slow 88 → 90 W · GPU min → 900 MHz")
+  assert.equal(M.stageBarView(other, { profile: "performance", changes: { "smu.slow_w": 90 } }, labels, words).what, "PPT slow 150 → 90 W", "the running one's: what is in force")
+  other.profiles.push({ name: "plain", tune: {} })
+  assert.equal(M.stageBarView(other, { profile: "plain", changes: { "gpu.power_w": 170 } }, labels, words).what, "Power (PL1) → 170 W")
 })
 
 test("the live chart's strips: CPU tiers against the max clock, Tctl, PPT; GPU clock, two temps, PL1", () => {
