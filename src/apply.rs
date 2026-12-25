@@ -14,8 +14,8 @@ pub struct Applier {
     file: PathBuf,
     pub originals: BTreeMap<String, String>,
     /// The knobs to put back: those that may hold a value of ours, written
-    /// since they were last at stock or known from a daemon before this one,
-    /// and those that refused to go back.
+    /// since they were last at stock or off it when this daemon started, and
+    /// those that refused to go back.
     ours: BTreeSet<String>,
 }
 
@@ -49,9 +49,10 @@ const BOOST: &str = "/sys/devices/system/cpu/cpufreq/boost";
 
 impl Applier {
     pub fn load(sys: &Sys, file: PathBuf) -> Applier {
-        let originals: BTreeMap<String, String> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let ours = originals.keys().cloned().collect();
-        Applier { sys: sys.clone(), file, originals, ours }
+        let originals = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut a = Applier { sys: sys.clone(), file, originals, ours: BTreeSet::new() };
+        a.ours = a.originals.iter().filter(|(p, stock)| a.read(p).as_ref() != Some(stock)).map(|(p, _)| p.clone()).collect();
+        a
     }
 
     pub fn read(&self, path: &str) -> Option<String> {

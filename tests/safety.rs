@@ -110,6 +110,13 @@ fn a_resume_leaves_what_another_program_set_alone() {
     assert_eq!(now(), "performance performance 4000000");
     apply(&mut c, "stock");
     assert_eq!(now(), "powersave balance_performance 5000000", "by hand, all of it");
+    // Nor by a daemon started since, which found all of it at stock.
+    c.shutdown();
+    let mut c = f.core();
+    menu();
+    c.sleep_for(3600.0);
+    c.tick();
+    assert_eq!(now(), "performance performance 5000000");
     // Refused then, it is tried again.
     let governor = f.root.join(&files[0][1..]);
     std::fs::remove_file(&governor).unwrap();
