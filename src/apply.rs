@@ -13,6 +13,9 @@ pub struct Applier {
     sys: Sys,
     file: PathBuf,
     pub originals: BTreeMap<String, String>,
+    /// The knobs that may hold a value of ours: written since they were last
+    /// put back, or known from a daemon before this one.
+    ours: BTreeSet<String>,
 }
 
 #[derive(Default, Debug)]
@@ -43,8 +46,9 @@ const MODE: &str = "/sys/devices/system/cpu/amd_pstate/status";
 
 impl Applier {
     pub fn load(sys: &Sys, file: PathBuf) -> Applier {
-        let originals = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Applier { sys: sys.clone(), file, originals }
+        let originals: BTreeMap<String, String> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let ours = originals.keys().cloned().collect();
+        Applier { sys: sys.clone(), file, originals, ours }
     }
 
     pub fn read(&self, path: &str) -> Option<String> {
@@ -92,6 +96,9 @@ impl Applier {
 
     /// The value `w` still has to write, if any.
     fn due(&self, w: &Write) -> Option<String> {
+        if w.floats && w.value.is_none() && !self.ours.contains(&w.path) {
+            return None;
+        }
         let want = w.value.clone().or_else(|| self.originals.get(&self.key(&w.path)).cloned())?;
         match std::fs::read_to_string(self.sys.p(&w.path)) {
             Ok(cur) => (normalize(&cur) != want).then_some(want),
@@ -139,6 +146,11 @@ impl Applier {
             for w in list {
                 match self.try_write(w) {
                     Ok(Some(v)) => {
+                        if w.value.is_some() {
+                            self.ours.insert(w.path.clone());
+                        } else {
+                            self.ours.remove(&w.path);
+                        }
                         // Another driver, or threads that came online.
                         if w.global {
                             self.snapshot(&paths);

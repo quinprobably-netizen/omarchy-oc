@@ -234,11 +234,14 @@ pub struct Write {
     pub global: bool,
     /// The other half of a min/max pair: if a write fails, retry after it.
     pub pair: Option<String>,
+    /// The firmware moves this knob by itself: it is put back only from a
+    /// value of ours.
+    pub floats: bool,
 }
 
 impl Write {
     pub fn new(path: String, value: Option<String>) -> Write {
-        Write { path, value, global: false, pair: None }
+        Write { path, value, global: false, pair: None, floats: false }
     }
     pub fn global(mut self, g: bool) -> Write {
         self.global = g;
@@ -246,6 +249,10 @@ impl Write {
     }
     pub fn pair(mut self, p: String) -> Write {
         self.pair = Some(p);
+        self
+    }
+    pub fn floats(mut self) -> Write {
+        self.floats = true;
         self
     }
 }

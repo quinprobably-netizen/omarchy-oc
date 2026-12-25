@@ -402,7 +402,7 @@ impl Gpu {
         let mut w = Vec::new();
         let minp = self.real(&self.freq.join("min_freq"));
         let maxp = self.real(&self.freq.join("max_freq"));
-        w.push(Write::new(minp.clone(), t.min_mhz.map(|v| v.to_string())).pair(maxp.clone()));
+        w.push(Write::new(minp.clone(), t.min_mhz.map(|v| v.to_string())).pair(maxp.clone()).floats());
         w.push(Write::new(maxp.clone(), t.max_mhz.map(|v| v.to_string())).pair(minp));
         if let Some(pl) = self.hwfile("pkg", "power", "_max").or_else(|| self.hwfile("card", "power", "_max")) {
             w.push(Write::new(self.real(&pl), t.power_w.map(|v| ((v * 1e6).round() as u64).to_string())));

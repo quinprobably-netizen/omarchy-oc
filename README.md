@@ -72,7 +72,7 @@ Everything set here is volatile: the SMU forgets it on reboot and on suspend (th
 
 ### GPU (`gpu.*`)
 
-Intel Arc on `xe`. Safe to edit live: `min_mhz` and `max_mhz` within the card's RPn–RP0 range, `power_window_ms` (PL1 averaging window), `power_profile` (`base` or `power_saving`). `power_w` is PL1, 30–300 W; it is safe at or below stock and risky above it.
+Intel Arc on `xe`. Safe to edit live: `min_mhz` and `max_mhz` within the card's RPn–RP0 range (the firmware moves the lowest clock by itself; a profile without `min_mhz` leaves that alone), `power_window_ms` (PL1 averaging window), `power_profile` (`base` or `power_saving`). `power_w` is PL1, 30–300 W; it is safe at or below stock and risky above it.
 
 Readings: actual and requested MHz, package and VRAM temperature, watts from the energy counter, millivolts, busy % from GT idle residency, fan RPM, throttle status and reasons. Identity: name, board vendor, GSC firmware, Resizable BAR, the real PCIe slot link. Per-process VRAM and engine use from DRM fdinfo (root sees every process), rescanned every 2 s.
 

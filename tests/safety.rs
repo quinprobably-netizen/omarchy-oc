@@ -28,6 +28,27 @@ fn safe_profile_applies_and_restores() {
     assert_eq!(r(&f.root, "/sys/devices/pci0000:00/0000:00:01.1/0000:03:00.0/tile0/gt0/freq0/min_freq"), "600");
 }
 
+/// xe's firmware lifts the GPU's clock floor by itself (600 to 750 MHz on an
+/// Arc A580). Writing the one the card started with pins it there.
+#[test]
+fn the_firmwares_own_gpu_floor_is_left_alone() {
+    let f = Fake::new("gpu-floor");
+    let mut c = f.core();
+    let floor = format!("{GPU_DEV}/tile0/gt0/freq0/min_freq");
+    w(&f.root, &floor, "700");
+    let rep = apply(&mut c, "performance")["report"]["changed"].to_string();
+    assert_eq!((r(&f.root, &floor).as_str(), rep.contains("min_freq")), ("700", false), "{rep}");
+    // One a profile has raised goes back, and is the firmware's again.
+    save(&mut c, "mine", json!({"gpu": {"min_mhz": 1500}}));
+    apply(&mut c, "mine");
+    assert_eq!(r(&f.root, &floor), "1500");
+    apply(&mut c, "stock");
+    assert_eq!(r(&f.root, &floor), "600");
+    w(&f.root, &floor, "650");
+    apply(&mut c, "performance");
+    assert_eq!(r(&f.root, &floor), "650");
+}
+
 #[test]
 fn risky_profile_needs_confirm_and_reverts() {
     let f = Fake::new("risky");
