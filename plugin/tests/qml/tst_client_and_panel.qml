@@ -35,6 +35,10 @@ Item {
       contentHeight: 700
       Parts.LimitSlider {
         id: slider
+        // What it reads of its page.
+        host: ({ root: { labelWidth: 96, typeBody: 13, scrollable: false }, strings: mon1.strings, focused: null,
+          fontFamily: "monospace", sans: "monospace", small: 12, noteSize: 11, figureColumn: 0, readoutWidth: 170 })
+        ro: ({ figure: "50", unit: "", tail: "", kind: "none", changed: false })
         y: 100
         width: 500
         from: 0
@@ -2860,7 +2864,7 @@ Item {
       s.cpu.knobs = { hw_min_mhz: 400, hw_max_mhz: 5000, nonlinear_mhz: 2400, min_mhz: 2400, max_mhz: 5000 }
       Oc.Client.socket.deliver(s)
       mon1.ipc.page("cpu")
-      var row = findItem(mon1.currentPage, function(i) { return i.showRange === true && i.stock === 5000 })
+      var row = findItem(mon1.currentPage, function(i) { return i.figureNeed !== undefined && i.stock === 5000 })
       waitForStill(row)
       Oc.Client.socket.clearWritten()
       mouseWheel(row, row.width / 2, row.height / 2, 0, -120, Qt.NoButton, Qt.ShiftModifier)

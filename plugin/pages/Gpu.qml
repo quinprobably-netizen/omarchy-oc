@@ -221,30 +221,21 @@ Page {
     }
     LimitSlider {
       id: powerSlider
-      readonly property var ro: Gpu.readout(page.powerShown, page.powerRow.stock, page.powerSet, page.powerStaged, "W", page.readoutWords, "")
+      host: page
+      ro: Gpu.readout(page.powerShown, page.powerRow.stock, page.powerSet, page.powerStaged, "W", page.readoutWords, "")
       visible: page.shown
       width: parent.width
-      hasCursor: page.focused === powerSlider
-      wheelScrolls: page.root.scrollable
-      wheelHint: page.strings.t("slider.wheel")
-      onWheelPassed: page.root.wheelPassed()
       label: page.strings.t("gpu.power")
-      labelWidth: page.root.labelWidth
-      readoutWidth: page.readoutWidth
-      figureWidth: page.figureColumn
       reserveTail: page.wasTail(page.powerRow.stock)
       value: page.powerShown
       stock: page.powerRow.stock
       from: page.powerRow.min
       to: page.powerRow.max
       unit: " W"
-      showRange: true
-      figure: ro.figure
-      unitText: ro.unit
+      failed: page.rowError("gpu.power_w") !== ""
       // The driver kept another PL1 than the profile's: "held at 150 W".
-      tail: page.rowError("gpu.power_w") !== "" ? page.failedWord : page.powerHeld !== "" ? page.powerHeld : ro.tail
-      tailKind: page.rowError("gpu.power_w") !== "" ? "fail" : page.powerHeld !== "" ? "heldOwn" : ro.kind
-      changed: ro.changed
+      tail: failed ? page.failedWord : page.powerHeld !== "" ? page.powerHeld : ro.tail
+      tailKind: failed ? "fail" : page.powerHeld !== "" ? "heldOwn" : ro.kind
       resetText: page.powerSet ? page.strings.t("cpu.readout.reset") : ""
       onReset: page.edit("gpu.power_w", null)
       // Above stock waits for Apply: accent from there during a drag.
@@ -255,25 +246,16 @@ Page {
       // PL1 adds nothing, in place of the Apply note.
       note: page.powerCap !== "" ? page.strings.t("gpu.power.capped").arg(page.powerCap)
         : Model.num(page.powerRow.stock) !== null ? page.strings.t("gpu.power.note").arg(Model.fmt(page.powerRow.stock, 0)) : ""
-      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      sansFamily: page.sans; labelSize: page.small; valueSize: page.root.typeBody; noteSize: page.noteSize
-      lineColor: page.root.lineColor; stockColor: page.dim
       onMoved: function(v) { page.edit("gpu.power_w", Math.round(v)) }
     }
     LimitSlider {
       id: maxSlider
-      readonly property var ro: Gpu.readout(page.shownMax, page.maxRow.stock, page.maxSet, false, "MHz", page.readoutWords,
+      host: page
+      ro: Gpu.readout(page.shownMax, page.maxRow.stock, page.maxSet, false, "MHz", page.readoutWords,
         Gpu.clockNote("max", page.shownMax, page.maxRow.stock, page.maxSet, page.noteTexts))
       visible: page.shown
       width: parent.width
-      hasCursor: page.focused === maxSlider
-      wheelScrolls: page.root.scrollable
-      wheelHint: page.strings.t("slider.wheel")
-      onWheelPassed: page.root.wheelPassed()
       label: page.strings.t("gpu.max_clock")
-      labelWidth: page.root.labelWidth
-      readoutWidth: page.readoutWidth
-      figureWidth: page.figureColumn
       reserveTail: page.wasTail(page.maxRow.stock)
       value: page.shownMax
       stock: page.maxRow.stock
@@ -281,33 +263,19 @@ Page {
       to: page.maxRow.max
       step: 50
       unit: " MHz"
-      showRange: true
-      figure: ro.figure
-      unitText: ro.unit
-      tail: page.rowError("gpu.max_mhz") !== "" ? page.failedWord : ro.tail
-      tailKind: page.rowError("gpu.max_mhz") !== "" ? "fail" : ro.kind
-      changed: ro.changed
+      failed: page.rowError("gpu.max_mhz") !== ""
       resetText: page.maxSet ? page.strings.t("cpu.readout.reset") : ""
       onReset: page.edit("gpu.max_mhz", null)
-      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      sansFamily: page.sans; labelSize: page.small; valueSize: page.root.typeBody; noteSize: page.noteSize
-      lineColor: page.root.lineColor; stockColor: page.dim
       onMoved: function(v) { page.edit("gpu.max_mhz", Gpu.clampClockEdit("max", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
     }
     LimitSlider {
       id: minSlider
-      readonly property var ro: Gpu.readout(page.shownMin, page.minRow.stock, page.minSet, false, "MHz", page.readoutWords,
+      host: page
+      ro: Gpu.readout(page.shownMin, page.minRow.stock, page.minSet, false, "MHz", page.readoutWords,
         Gpu.clockNote("min", page.shownMin, page.minRow.stock, page.minSet, page.noteTexts))
       visible: page.shown
       width: parent.width
-      hasCursor: page.focused === minSlider
-      wheelScrolls: page.root.scrollable
-      wheelHint: page.strings.t("slider.wheel")
-      onWheelPassed: page.root.wheelPassed()
       label: page.strings.t("gpu.min_clock")
-      labelWidth: page.root.labelWidth
-      readoutWidth: page.readoutWidth
-      figureWidth: page.figureColumn
       reserveTail: page.wasTail(page.minRow.stock)
       value: page.shownMin
       stock: page.minRow.stock
@@ -315,17 +283,9 @@ Page {
       to: page.minRow.max
       step: 50
       unit: " MHz"
-      showRange: true
-      figure: ro.figure
-      unitText: ro.unit
-      tail: page.rowError("gpu.min_mhz") !== "" ? page.failedWord : ro.tail
-      tailKind: page.rowError("gpu.min_mhz") !== "" ? "fail" : ro.kind
-      changed: ro.changed
+      failed: page.rowError("gpu.min_mhz") !== ""
       resetText: page.minSet ? page.strings.t("cpu.readout.reset") : ""
       onReset: page.edit("gpu.min_mhz", null)
-      foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-      sansFamily: page.sans; labelSize: page.small; valueSize: page.root.typeBody; noteSize: page.noteSize
-      lineColor: page.root.lineColor; stockColor: page.dim
       onMoved: function(v) { page.edit("gpu.min_mhz", Gpu.clampClockEdit("min", v, page.root.liveChanges, page.gpuTune, page.knobs, page.root.inflightChanges)) }
     }
 

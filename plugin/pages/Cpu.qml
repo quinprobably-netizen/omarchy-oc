@@ -597,22 +597,16 @@ Page {
         id: clock
         required property var modelData
         readonly property var view: page.clockViews[modelData.which]
-        readonly property var ro: Model.rowReadout(view, "MHz", page.readoutWords)
-        readonly property bool failed: page.rowError(view.key) !== ""
+        host: page
+        ro: Model.rowReadout(view, "MHz", page.readoutWords)
+        failed: page.rowError(view.key) !== ""
         // At the firmware's own ceiling, above AMD's rating.
         readonly property bool firmwareMax: ro.kind === "rest" && ro.tail === page.readoutWords.firmwareMax
         // Max Zen 4c only on a hybrid part whose dense cores have a
         // ceiling of their own.
         visible: modelData.which !== "max_dense" || (page.hasDense && view.max < page.clockViews.max.max)
         width: parent.width
-        hasCursor: page.focused === clock
-        wheelScrolls: page.root.scrollable
-        wheelHint: page.strings.t("slider.wheel")
-        onWheelPassed: page.root.wheelPassed()
         label: modelData.label
-        labelWidth: page.root.labelWidth
-        readoutWidth: page.readoutWidth
-        figureWidth: page.figureColumn
         reserveTail: Model.num(view.stock) !== null ? page.wasTail(page.readoutWords.stock, view.stock) : ""
         value: view.value
         stock: view.stock
@@ -620,21 +614,12 @@ Page {
         to: view.max
         step: 100
         unit: " MHz"
-        showRange: true
-        figure: ro.figure
-        unitText: ro.unit
-        tail: failed ? page.strings.t("cpu.limit.failed") : ro.tail
-        tailKind: failed ? "fail" : ro.kind
         tailTip: firmwareMax && !failed ? page.strings.t("cpu.readout.firmware_max_tip").arg(Model.fmt(view.spec, 0)) : ""
-        changed: ro.changed
         resetText: view.set ? page.strings.t("cpu.readout.reset") : ""
         onReset: page.edit(view.key, null)
         staged: view.staged
         stagedText: page.stagedHint
         enabled: page.knobs !== null && Model.num(page.knobs.hw_max_mhz) !== null
-        foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-        sansFamily: page.sans; labelSize: page.small; valueSize: page.root.typeBody; noteSize: page.noteSize
-        lineColor: page.root.lineColor; stockColor: page.dim
         onMoved: function(v) { page.edit(view.key, Model.clampCpuClock(modelData.which, v, page.clockViews)) }
       }
     }
@@ -679,18 +664,12 @@ Page {
         id: limit
         required property var modelData
         readonly property var view: page.limitViews[modelData.stem]
-        readonly property var ro: Model.rowReadout(view, modelData.unit, page.readoutWords)
-        readonly property bool failed: page.rowError(modelData.key) !== ""
+        host: page
+        ro: Model.rowReadout(view, modelData.unit, page.readoutWords)
+        failed: page.rowError(modelData.key) !== ""
         visible: !modelData.extra || page.limitShown(modelData.stem)
         width: parent.width
-        hasCursor: page.focused === limit
-        wheelScrolls: page.root.scrollable
-        wheelHint: page.strings.t("slider.wheel")
-        onWheelPassed: page.root.wheelPassed()
         label: modelData.label
-        labelWidth: page.root.labelWidth
-        readoutWidth: page.readoutWidth
-        figureWidth: page.figureColumn
         reserveTail: Model.num(view.stock) !== null
           ? page.wasTail(view.stockSpec ? page.readoutWords.spec : page.readoutWords.stock, view.stock) : ""
         value: view.value
@@ -698,14 +677,8 @@ Page {
         from: view.min
         to: view.max
         unit: modelData.unit
-        showRange: true
-        figure: ro.figure
-        unitText: ro.unit
-        tail: failed ? page.strings.t("cpu.limit.failed") : ro.tail
-        tailKind: failed ? "fail" : ro.kind
         tailTip: wayBack.tip !== "" ? wayBack.tip
           : view.stockSpec && Model.num(view.stock) !== null ? page.strings.t("cpu.readout.spec_tip").arg(Model.fmt(view.stock, 0) + modelData.unit) : ""
-        changed: ro.changed
         // A set limit has a way back to the firmware default: a cleared
         // key is never risky, so it goes live at once. Not for a limit the
         // daemon has no stock value to send back for (Model.limitReset):
@@ -721,9 +694,6 @@ Page {
         // Per limit: one with no stock to go back to holds until reboot.
         stagedText: Model.restorable(page.st, modelData.key) ? page.limitHint : page.strings.t("cpu.hint.staged_held")
         disabledReason: page.smuReason
-        foreground: page.fg; accent: page.accent; urgent: page.urgent; fontFamily: page.fontFamily
-        sansFamily: page.sans; labelSize: page.small; valueSize: page.root.typeBody; noteSize: page.noteSize
-        lineColor: page.root.lineColor; stockColor: page.dim
         onMoved: function(v) { page.edit(modelData.key, Math.round(v)) }
       }
     }
