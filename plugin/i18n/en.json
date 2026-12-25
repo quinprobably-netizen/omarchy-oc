@@ -232,7 +232,7 @@
   "fans.sensors.info": "Fan curves can follow omarchy-fand's sensors (CPU, GPU, VRAM, NVMe). The board's own sensors are shown for reference.",
   "fans.sensors.board": "Board",
   "auto.rules.none": "No rules yet",
-  "auto.rules.info": "A rule switches profiles while a program runs; the first match wins. With no match the profile you last applied or picked for boot runs. Add a rule picks from the programs running now.",
+  "auto.rules.info": "A rule switches profiles while a program runs; the first match wins. With no match the profile you last applied or picked for boot runs, or stock if that is an overclock the last start left out. Add a rule picks from the programs running now.",
   "auto.add": "Add a rule",
   "auto.add.cancel": "Cancel",
   "auto.add.profile": "Use profile",
