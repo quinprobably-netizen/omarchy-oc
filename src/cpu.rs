@@ -444,12 +444,7 @@ impl Cpu {
             w.push(Write::new(format!("{p}/scaling_max_freq"), max.map(|m| (m * 1000).to_string())).pair(format!("{p}/scaling_min_freq")));
         }
         // C-states: disable every state deeper than the named one.
-        let names: Vec<(String, String)> = sys
-            .list(format!("{CPU}/cpu0/cpuidle"))
-            .iter()
-            .filter_map(|p| Some((p.file_name()?.to_string_lossy().to_string(), read_trim(&p.join("name"))?)))
-            .filter(|(d, _)| d.starts_with("state"))
-            .collect();
+        let names = self.idle_states();
         let limit = t.idle_max.as_ref().and_then(|n| names.iter().position(|(_, name)| name.eq_ignore_ascii_case(n)));
         for th in &self.threads {
             for (i, (dir, _)) in names.iter().enumerate() {
@@ -459,6 +454,21 @@ impl Cpu {
             }
         }
         w
+    }
+
+    /// Each C-state's folder and name, the deepest last.
+    fn idle_states(&self) -> Vec<(String, String)> {
+        let dirs = self.sys.list(format!("{CPU}/cpu0/cpuidle"));
+        let named = dirs.iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().to_string(), read_trim(&p.join("name"))?)));
+        named.filter(|(d, _)| d.starts_with("state")).collect()
+    }
+
+    /// The error for an `idle_max` that names none of the C-states here. It
+    /// limits nothing, and the kernel, which never sees the name, cannot say so.
+    pub fn idle_error(&self, t: &CpuTune) -> Option<String> {
+        let names: Vec<String> = self.idle_states().into_iter().map(|(_, n)| n).collect();
+        let max = t.idle_max.as_ref().filter(|m| !names.is_empty() && !names.iter().any(|n| n.eq_ignore_ascii_case(m)))?;
+        Some(format!("cpuidle state: {max} is not one of {}", names.join(", ")))
     }
 
     /// Knob paths to snapshot before the first write.

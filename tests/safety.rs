@@ -2797,6 +2797,21 @@ fn every_switch_names_what_it_could_not_set() {
     says(&f.core(), "Applied \"mine\" at boot", "SMU settings skipped");
 }
 
+// The kernel refuses a wrong governor. A C-state goes by its number there,
+// so nobody refused a wrong name: it limited nothing, without a word.
+#[test]
+fn a_c_state_this_cpu_does_not_have_is_named() {
+    let f = Fake::new("c-state");
+    let mut c = f.core();
+    let off = || [0, 1].map(|cpu| [0, 1, 2].map(|i| r(&f.root, &format!("/sys/devices/system/cpu/cpu{cpu}/cpuidle/state{i}/disable"))).concat());
+    save(&mut c, "mine", json!({"cpu": {"idle_max": "c1"}}));
+    assert_eq!(apply(&mut c, "mine")["report"]["errors"], json!([]));
+    assert_eq!(off(), ["001"; 2], "all deeper than C1, on every thread");
+    let res = call(&mut c, json!({"cmd": "set", "profile": "mine", "key": "cpu.idle_max", "value": "C1E"})).unwrap();
+    assert_eq!(res["report"]["errors"], json!(["cpuidle state: C1E is not one of POLL, C1, C2"]));
+    assert_eq!(off(), ["000"; 2]);
+}
+
 // The SMU busy for a moment, or the GPU in the reset that tripped the
 // watchdog: what was not put back then stayed on, under "stock", until
 // something else was applied.
