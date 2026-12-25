@@ -750,10 +750,11 @@ impl Core {
         r
     }
 
-    /// `t`, the active profile's, once more. What it could not set, as
+    /// What runs, once more. What could not be set, as
     /// [`Core::with_errors`].
-    fn put_on(&mut self, t: &Tune) -> String {
-        let mut r = self.apply_tune(t);
+    fn put_on(&mut self) -> String {
+        let t = self.running.clone();
+        let mut r = self.apply_tune(&t);
         self.apply_fans(&t.fans, true, &mut r);
         self.last_report["report"] = report_json(&r);
         self.with_errors()
@@ -763,7 +764,7 @@ impl Core {
     fn try_again(&mut self) {
         let left = self.again - 1;
         let missing = self.with_errors();
-        let still = self.put_on(&self.running.clone());
+        let still = self.put_on();
         self.again = if still.is_empty() { 0 } else { left };
         eprintln!("omarchy-ocd: apply \"{}\" again{still}", self.active);
         if !missing.is_empty() {
@@ -1090,12 +1091,10 @@ impl Core {
             self.auto_switch();
         }
         if resumed {
-            if let Some(tn) = self.cfg.profile(&self.active.clone()) {
-                let errors = self.put_on(&tn);
-                // Else the news is that a change was taken back meanwhile.
-                if !ran_out || !errors.is_empty() {
-                    self.message = format!("Re-applied \"{}\" after resume{errors}", self.active);
-                }
+            let errors = self.put_on();
+            // Else the news is that a change was taken back meanwhile.
+            if !ran_out || !errors.is_empty() {
+                self.message = format!("Re-applied \"{}\" after resume{errors}", self.active);
             }
             self.restart_confirm_window();
         }
