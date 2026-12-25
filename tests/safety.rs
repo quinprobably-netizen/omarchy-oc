@@ -85,6 +85,42 @@ fn a_profile_with_boost_turns_every_cpus_own_on() {
     assert_eq!(then("stock"), "1 0 0 false");
 }
 
+// The switch for all reaches the CPUs that are online. A second thread that
+// was off as boost came back on returned without it, and stayed so.
+#[test]
+fn a_cpu_that_was_offline_gets_its_boost_back() {
+    let f = Fake::new("boost-offline");
+    let cpu = f.root.join("sys/devices/system/cpu");
+    let own = cpu.join("cpu1/cpufreq/boost");
+    let put = |v: Option<&str>| {
+        let _ = std::fs::remove_file(&own);
+        match v {
+            Some(v) => std::fs::write(&own, v).unwrap(),
+            // As the kernel does it: a write to the one for all is one to it.
+            None => std::os::unix::fs::symlink(cpu.join("cpufreq/boost"), &own).unwrap(),
+        }
+    };
+    let now = || std::fs::read_to_string(&own).unwrap();
+    put(None);
+    let mut c = f.core();
+    apply(&mut c, "eco");
+    assert_eq!(now(), "0");
+    let away = f.dir.join("offline");
+    std::fs::rename(cpu.join("cpu1/cpufreq"), &away).unwrap();
+    apply(&mut c, "stock");
+    std::fs::rename(&away, cpu.join("cpu1/cpufreq")).unwrap();
+    put(Some("0"));
+    apply(&mut c, "stock");
+    assert_eq!(now(), "1");
+    // What another program turned off since is left to it.
+    put(None);
+    apply(&mut c, "eco");
+    apply(&mut c, "performance");
+    put(Some("0"));
+    apply(&mut c, "stock");
+    assert_eq!(now(), "0");
+}
+
 /// A resume puts the profile on again, for what the SMU and the card forget.
 /// It also wrote the governor of the daemon's start over the one Omarchy's
 /// power menu had set since.

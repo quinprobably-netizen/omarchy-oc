@@ -158,6 +158,17 @@ impl Applier {
                         if w.value.is_some() {
                             self.ours.insert(w.path.clone());
                         }
+                        // Each CPU's own followed, but on the way back not an
+                        // offline one's: it returns with what it had.
+                        if w.path == BOOST {
+                            for own in paths.iter().filter(|p| p.ends_with("/cpufreq/boost")) {
+                                if self.originals.get(BOOST) != Some(&v) {
+                                    self.ours.insert(own.clone());
+                                } else if self.read(own).as_ref() == Some(&v) {
+                                    self.ours.remove(own);
+                                }
+                            }
+                        }
                         // Another driver, or threads that came online.
                         if w.global {
                             self.snapshot(&paths);
