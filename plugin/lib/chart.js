@@ -213,8 +213,8 @@ function agoText(seconds, nowText) {
 }
 
 // A band's header value for sample `i` (the hover readout), in the same
-// shape as its live value: the series' `unit` and `digits`, and its `idle`
-// word for a 0 when it has one (a GPU clock in rc6). "—" for a gap.
+// shape as its live value: the series' `unit`, and its `idle` word for a 0
+// when it has one (a GPU clock in rc6). "—" for a gap.
 //
 // A series with an `extra` line ({values, color, label}: a second, dimmer
 // line on the band's scale) reads both: the main figure without its unit,
@@ -226,20 +226,20 @@ function sampleText(s, i) {
   var x = extraAt(s, i)
   if (v === null) return x !== null ? "\u2014 \u00b7 " + x : "\u2014"
   var idle = v === 0 && s.idle
-  var main = idle ? String(s.idle) : v.toFixed(Number(s.digits) || 0)
+  var main = idle ? String(s.idle) : v.toFixed(0)
   if (x !== null) return main + " \u00b7 " + x
   return idle ? main : main + (s.unit || "")
 }
 
 // The `extra` line's part of a band's readout at sample `i`: "peak core
-// 5147 MHz" (its label, then the figure in the series' unit and digits);
+// 5147 MHz" (its label, then the figure in the series' unit);
 // null when the series has no extra or the extra no sample there.
 function extraAt(s, i) {
   var e = s && s.extra && typeof s.extra === "object" ? s.extra : null
   var vals = e && e.values ? e.values : []
   var v = i >= 0 && i < vals.length ? finite(vals[i]) : null
   if (v === null) return null
-  return (e.label ? String(e.label) + " " : "") + v.toFixed(Number(s.digits) || 0) + (s.unit || "")
+  return (e.label ? String(e.label) + " " : "") + v.toFixed(0) + (s.unit || "")
 }
 
 if (typeof module !== "undefined") {

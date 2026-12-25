@@ -312,27 +312,27 @@ function tripC(st) {
   return v !== null && v > 0 ? v : null
 }
 
-// Three stacked strips for components/Chart.qml: clock, temperature and
-// power, each on its own pinned scale. Each band's tag states the limit in
-// force now ("Clock · max 2400 MHz": the max clock set now, else rp0;
-// "Temp · trip 100 °C": the watchdog's trip; "Power · PL1 150 W"), and its
-// scale runs to CHART_RATIO × that limit, the dashed line at the limit
-// (the CPU chart's geometry, lib/chart.js). A band with no limit states
-// its scale top instead ("Power · 250 W"). The value is the live reading
-// only. xe reports act_mhz 0
+// The GPU's series for the Test page's trace (lib/test.js traceBands): the
+// clock and the temperature as bands for components/Chart.qml, each on its
+// own pinned scale, and the power's samples, which are only text there
+// (tracePower). Each band's tag states the limit in force now ("Clock · max
+// 2400 MHz": the max clock set now, else rp0; "Temp · trip 100 °C": the
+// watchdog's trip), and its scale runs to CHART_RATIO × that limit, the
+// dashed line at the limit (the CPU chart's geometry, lib/chart.js). The
+// value is the live reading only. xe reports act_mhz 0
 // while the GT sleeps in rc6, for a sample or two even under load:
 // `hold` (chart.js holdBlips, passed in so this file stays free of
 // imports) carries the previous clock over runs of at most BLIP_RUN
 // zeros, and the value reads `labels.idle` only once the current run is
 // longer than that. `colors` are the panel's roles: `clock` is the data
-// colour of all three lines (`temp` and `power` override it when given),
-// `tempHot` the temperature line's colour only while the GPU is hot;
-// `labels` the band names and the limit's name.
+// colour of both lines (`temp` overrides it when given), `tempHot` the
+// temperature line's colour only while the GPU is hot; `labels` the band
+// names and the limits' names.
 function chartSeries(st, colors, labels, hold) {
   var k = knobs(st)
   var c = colors || {}
   var l = labels || {}
-  var raw = series(st, "gpu_mhz"), temp = series(st, "gpu_temp"), w = series(st, "gpu_w")
+  var raw = series(st, "gpu_mhz"), temp = series(st, "gpu_temp")
   var mhz = typeof hold === "function" ? hold(raw, BLIP_RUN) : raw
   var lastMhz = last(mhz)
   var idle = lastMhz === 0
@@ -348,11 +348,7 @@ function chartSeries(st, colors, labels, hold) {
   var maxNow = k ? num(k.max_mhz) : null
   // The ceiling now: the max clock in force, else rp0.
   var clockLimit = maxNow !== null && maxNow > 0 ? maxNow : rp0 !== null ? rp0 : CLOCK_BOUNDS[1]
-  var pl1 = k ? num(k.power_w) : null
-  var hasPl1 = pl1 !== null && pl1 > 0
-  var powerTop = hasPl1 ? Math.round(pl1 * CHART_RATIO) : powerRow(st).max
   var hot = isHot(st, temp)
-  var tag = function(name, top) { return name + " · " + top }
   var trip = tripC(st)
   // The core voltage the clock runs at, live only (no history): "700 MHz
   // · 0.63 V".
@@ -364,20 +360,18 @@ function chartSeries(st, colors, labels, hold) {
   var vramWord = l.vram || "mem"
   var lastTemp = last(temp), lastVram = last(series(st, "gpu_vram_temp"))
   return [
-    // Like Temp and Power, the ceiling is a tagged line inside the band.
+    // Like Temp's, the ceiling is a tagged line inside the band.
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
       // Like values share one unit at the end: "2150 · req 2400 MHz · 0.63 V".
-      value: (idle ? (l.idle || "idle") : (reqText !== "" ? fmt(lastMhz, 0) : fmt(lastMhz, 0, " MHz")) + reqText) + mvText, min: 0, max: Math.round(clockLimit * CHART_RATIO), fill: true,
+      value: (idle ? (l.idle || "idle") : (reqText !== "" ? fmt(lastMhz, 0) : fmt(lastMhz, 0, " MHz")) + reqText) + mvText, min: 0, max: Math.round(clockLimit * CHART_RATIO),
       limit: (l.clockMax || "max") + " " + fmt(clockLimit, 0, " MHz"), limitAt: clockLimit,
-      unit: " MHz", digits: 0, idle: l.idle || "idle" },
+      unit: " MHz", idle: l.idle || "idle" },
     // The reference is the watchdog's real GPU trip, "trip 100 °C".
     { key: "temp", values: temp, color: hot ? (c.tempHot || c.temp || "#ff6b8b") : (c.temp || c.clock || "#b57bff"), label: l.temp || "Temp",
       value: lastVram !== null && lastTemp !== null ? fmt(lastTemp, 0, " °C") + " · " + vramWord + " " + fmt(lastVram, 0, " °C") : fmt(lastTemp, 0, " °C"),
-      min: 0, max: trip !== null ? Math.round(trip * CHART_RATIO) : TEMP_MAX_C, fill: true,
-      limit: trip !== null ? (l.trip || "trip") + " " + fmt(trip, 0, " °C") : "", limitAt: trip, hot: hot, unit: " °C", digits: 0 },
-    { key: "power", values: w, color: c.power || c.clock || "#b57bff", label: hasPl1 ? (l.power || "Power") : tag(l.power || "Power", fmt(powerTop, 0, " W")),
-      value: fmt(last(w), 0, " W"), min: 0, max: powerTop, fill: true,
-      limit: hasPl1 ? (l.limit || "PL1") + " " + fmt(pl1, 0, " W") : "", limitAt: hasPl1 ? pl1 : null, unit: " W", digits: 0 }
+      min: 0, max: trip !== null ? Math.round(trip * CHART_RATIO) : TEMP_MAX_C,
+      limit: trip !== null ? (l.trip || "trip") + " " + fmt(trip, 0, " °C") : "", limitAt: trip, hot: hot, unit: " °C" },
+    { key: "power", values: series(st, "gpu_w") }
   ]
 }
 

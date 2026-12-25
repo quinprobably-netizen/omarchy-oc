@@ -1130,11 +1130,11 @@ const cpuChartStatus = {
   },
 }
 
-test("cpuChartSeries: the GPU chart's three bands for the CPU, each against its named ceiling", () => {
-  const s = M.cpuChartSeries(cpuChartStatus, null, { clock: "c", temp: "t", tempHot: "h", power: "p" },
-    { clock: "Clock", temp: "Temp", power: "Power", max: "max", tctl: "Tctl limit", ppt: "PPT", spec: "%1 spec" })
+test("cpuChartSeries: the clock and the temperature, each against its named ceiling, and the power's samples", () => {
+  const s = M.cpuChartSeries(cpuChartStatus, null, { clock: "c", temp: "t", tempHot: "h" },
+    { clock: "Clock", temp: "Temp", max: "max", tctl: "Tctl limit" })
   assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
-  assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
+  assert.deepEqual(s.slice(0, 2).map(x => x.label), ["Clock", "Temp"])
   // Clock: the max clock in force now as the line, the scale 1.2 × it
   // (every band, as on the GPU chart: lib/chart.js LIMIT_RATIO).
   assert.equal(M.CPU_CHART_RATIO, require("../lib/chart.js").LIMIT_RATIO)
@@ -1148,14 +1148,9 @@ test("cpuChartSeries: the GPU chart's three bands for the CPU, each against its 
   assert.deepEqual([s[1].limit, s[1].limitAt, s[1].max], ["Tctl limit 95 °C", 95, 114])
   assert.equal(s[1].hot, false)
   assert.equal(s[1].color, "t")
-  // Power: the PPT spec when the PM table is unreadable.
-  assert.deepEqual([s[2].limit, s[2].limitAt, s[2].max], ["88 W spec", 88, 106])
-  assert.equal(s[2].value, "19 W", "no core_w reading: the package figure alone")
-  const withCores = JSON.parse(JSON.stringify(cpuChartStatus))
-  withCores.cpu.reading.core_w = 1.26
-  assert.equal(M.cpuChartSeries(withCores, null, {}, { cores: "cores" })[2].value, "19 W · cores 1.3 W", "the core share after the package draw")
-  assert.ok(s.every(x => x.fill === true && x.digits === 0))
-  assert.deepEqual(s.map(x => x.unit), [" MHz", " °C", " W"])
+  // The power is text on the Test page (T.tracePower): its samples alone.
+  assert.deepEqual(s[2], { key: "power", values: [19.6, 18.8, 19.1, 19.1] })
+  assert.deepEqual(s.slice(0, 2).map(x => x.unit), [" MHz", " °C"])
 })
 
 test("cpuChartSeries: the fastest core's clock is the Clock band's extra line", () => {
@@ -1202,23 +1197,19 @@ test("cpuChartRefs: limits in force win over stock and spec; hot within 5 °C of
   const tune = { smu: { tctl_c: 85, fast_w: 120 } }
   const r = M.cpuChartRefs(cpuChartStatus, tune)
   assert.deepEqual(r, { ceiling: 5273, tctl: 85, ppt: 120, pptSpec: false })
-  const s = M.cpuChartSeries(cpuChartStatus, tune, { temp: "t", tempHot: "h" }, {})
-  assert.equal(s[2].limit, "PPT 120 W")
-  // An unknown part: no Tctl line, the power band scales to its data.
+  assert.equal(M.cpuStrips(cpuChartStatus, tune, null, {})[2].limitAt, 120)
+  // An unknown part: no Tctl line, the power strip scales to its data.
   const plain = JSON.parse(JSON.stringify(cpuChartStatus))
   plain.cpu.model = "Some CPU"
-  const p = M.cpuChartSeries(plain, null, {}, { power: "Power" })
+  const p = M.cpuChartSeries(plain, null, {}, {})
   assert.equal(p[1].limit, "")
   assert.equal(p[1].limitAt, null)
-  assert.equal(p[2].limit, "")
-  assert.equal(p[2].max, 50)
-  assert.equal(p[2].label, "Power · 50 W")
+  const ps = M.cpuStrips(plain, null, null, {})[2]
+  assert.deepEqual([ps.lim, ps.limitAt, ps.max], [[], null, 50])
   // Firmware without a limit reads ~1000 W: no line either, or the trace
   // would lie flat at the bottom of a 1200 W scale.
   const free = JSON.parse(JSON.stringify(cpuChartStatus))
   free.smu = { applied: {}, limits: { fast_limit: 1000, fast_value: 19 }, stock: { fast_limit: 1000 }, needs_reboot: [] }
-  const f = M.cpuChartSeries(free, null, {}, { power: "Power" })[2]
-  assert.deepEqual([f.limit, f.limitAt, f.max, f.label], ["", null, 50, "Power · 50 W"])
   const strip = M.cpuStrips(free, null, null, {})[2]
   assert.deepEqual([strip.lim, strip.limitAt, strip.max], [[], null, 50])
   // Hot: 92 °C against a 95 °C limit.
@@ -1278,16 +1269,6 @@ test("limitView: the active profile's own value that only a reboot undoes is hel
   // Not applied yet (nothing in force), or a staged edit over it: not held.
   assert.equal(M.limitView(smuNo({}), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, null).heldOwn, false)
   assert.equal(M.limitView(smuNo({ applied: { fast_w: 120 } }), "fast", "smu.fast_w", { smu: { fast_w: 120 } }, { "smu.fast_w": 100 }).heldOwn, false)
-})
-
-test("cpuCoreWatts: core power for the chart", () => {
-  const r = { ...status6.cpu.reading, temp: 52.9, package_w: 20.2, core_w: 9.4 }
-  const st = { ...status6, cpu: { ...status6.cpu, reading: r } }
-  assert.equal(M.cpuCoreWatts(st), "9.4 W", "one decimal under 10 W")
-  assert.equal(M.cpuCoreWatts({ cpu: { reading: { core_w: 0.72 } } }), "0.7 W")
-  assert.equal(M.cpuCoreWatts({ cpu: { reading: { core_w: 24.6 } } }), "25 W")
-  assert.equal(M.cpuCoreWatts(status6), "", "no reading")
-  assert.equal(M.cpuCoreWatts(null), "")
 })
 
 test("fmtMhz: a core tile's clock in MHz like the rest of the CPU page", () => {

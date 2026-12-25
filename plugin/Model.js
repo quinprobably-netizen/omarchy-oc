@@ -748,9 +748,9 @@ function historySpan(st) {
 var CPU_MHZ_FALLBACK = 5000
 
 // ---- CPU chart (pages/Cpu.qml "Live", the Test page's trace) ----------------
-// The same three-band anatomy as the GPU chart (lib/gpu.js chartSeries):
-// clock, temperature, power, each on a pinned scale with its ceiling as a
-// dashed, labelled line.
+// The same anatomy as the GPU's (lib/gpu.js strips, chartSeries): clock,
+// temperature, power, each on a pinned scale with its ceiling as a dashed,
+// labelled line.
 
 // The lines the CPU bands are measured against:
 //   ceiling   the driver's top clock (cpuinfo_max_freq, "max 5273 MHz")
@@ -778,23 +778,20 @@ function cpuChartRefs(st, tune) {
 var CPU_CHART_RATIO = 1.2
 var CPU_TEMP_MAX_C = 100
 
-// The CPU chart's bands from status.history (cpu_mhz, cpu_temp, cpu_w):
-// [{key, values, color, label, value, min, max, fill, limit, limitAt, hot,
-// unit, digits}] for components/Chart.qml, each limit line inside its band
-// (the scale tops are 1.2 × the line, so its tag clears the header row).
-// `colors` {clock, tempHot; temp and power default to `clock`, one data
-// colour for the three readings}; `labels` {clock, temp, power, max:
-// "max", tctl: "Tctl limit", ppt: "PPT", spec: "%1 spec", cores:
-// "cores"}. The temperature turns `tempHot` within 5 °C of the Tctl
-// limit (the page header's rule).
-// Without a PPT figure the power band scales to its data and says its top
-// in the tag. The Power band's value is the package draw with the core
-// share after it ("21 W · cores 1.3 W", live only: cpuCoreWatts).
+// The CPU's series for the Test page's trace (lib/test.js traceBands), from
+// status.history: the clock and the temperature as bands for
+// components/Chart.qml, [{key, values, color, label, value, min, max,
+// limit, limitAt, hot, unit}], each limit line inside its band (the scale
+// tops are 1.2 × the line, so its tag clears the header row), and the
+// power's samples, which are only text there (tracePower). `colors`
+// {clock, tempHot; temp defaults to `clock`}; `labels` {clock, temp, max:
+// "max", tctl: "Tctl limit", peakCore: "peak"}. The temperature turns
+// `tempHot` within 5 °C of the Tctl limit (the page header's rule).
 function cpuChartSeries(st, tune, colors, labels) {
   var c = colors || {}
   var l = labels || {}
   var refs = cpuChartRefs(st, tune)
-  var mhz = series(st, "cpu_mhz"), temp = series(st, "cpu_temp"), w = series(st, "cpu_w")
+  var mhz = series(st, "cpu_mhz"), temp = series(st, "cpu_temp")
   var lastOf = function(vals) {
     for (var i = vals.length - 1; i >= 0; i--) if (isFinite(vals[i])) return vals[i]
     return null
@@ -802,39 +799,23 @@ function cpuChartSeries(st, tune, colors, labels) {
   var clockTop = refs.ceiling !== null ? refs.ceiling : CPU_MHZ_FALLBACK
   var lastT = lastOf(temp)
   var hot = lastT !== null && refs.tctl !== null && lastT >= refs.tctl - 5
-  var powerTop
-  if (refs.ppt !== null && refs.ppt > 0) powerTop = Math.round(refs.ppt * CPU_CHART_RATIO)
-  else {
-    var peak = 0
-    for (var j = 0; j < w.length; j++) if (isFinite(w[j]) && w[j] > peak) peak = w[j]
-    powerTop = Math.max(50, Math.ceil(peak * 1.25 / 10) * 10)
-  }
-  var pptText = refs.ppt === null ? "" : refs.pptSpec
-    ? String(l.spec || "%1 spec").replace("%1", fmt(refs.ppt, 0, " W"))
-    : (l.ppt || "PPT") + " " + fmt(refs.ppt, 0, " W")
   // The fastest core's clock (cpu_mhz_max) as the band's extra line under
   // the all-core average: "2954 MHz · peak 5147 MHz".
   var peakMhz = series(st, "cpu_mhz_max")
   var hasPeak = peakMhz.some(function(v) { return isFinite(v) })
   var lastPeak = lastOf(peakMhz)
   var peakWord = l.peakCore || "peak"
-  var coreW = cpuCoreWatts(st)
-  var lastW = lastOf(w)
-  var powerValue = fmt(lastW, 0, " W") + (coreW !== "" && lastW !== null ? " · " + (l.cores || "cores") + " " + coreW : "")
   return [
     { key: "clock", values: mhz, color: c.clock || "#b57bff", label: l.clock || "Clock",
       value: lastPeak !== null && lastOf(mhz) !== null ? fmt(lastOf(mhz), 0, " MHz") + " · " + peakWord + " " + fmt(lastPeak, 0, " MHz") : fmt(lastOf(mhz), 0, " MHz"),
-      min: 0, max: Math.round(clockTop * CPU_CHART_RATIO), fill: true,
+      min: 0, max: Math.round(clockTop * CPU_CHART_RATIO),
       extra: hasPeak ? { values: peakMhz, color: c.clock || "#b57bff", label: peakWord } : null,
-      limit: (l.max || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop, unit: " MHz", digits: 0 },
+      limit: (l.max || "max") + " " + fmt(clockTop, 0, " MHz"), limitAt: clockTop, unit: " MHz" },
     { key: "temp", values: temp, color: hot ? (c.tempHot || "#ff6b8b") : (c.temp || c.clock || "#b57bff"), label: l.temp || "Temp",
-      value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.round(refs.tctl * CPU_CHART_RATIO) : CPU_TEMP_MAX_C, fill: true,
+      value: fmt(lastT, 0, " °C"), min: 0, max: refs.tctl !== null ? Math.round(refs.tctl * CPU_CHART_RATIO) : CPU_TEMP_MAX_C,
       limit: refs.tctl !== null ? (l.tctl || "Tctl limit") + " " + fmt(refs.tctl, 0, " °C") : "",
-      limitAt: refs.tctl, hot: hot, unit: " °C", digits: 0 },
-    { key: "power", values: w, color: c.power || c.clock || "#b57bff",
-      label: pptText !== "" ? (l.power || "Power") : (l.power || "Power") + " · " + fmt(powerTop, 0, " W"),
-      value: powerValue, min: 0, max: powerTop, fill: true,
-      limit: pptText, limitAt: refs.ppt, unit: " W", digits: 0 }
+      limitAt: refs.tctl, hot: hot, unit: " °C" },
+    { key: "power", values: series(st, "cpu_w") }
   ]
 }
 
@@ -1090,16 +1071,6 @@ function cpuModel(st) {
   var c = st ? st.cpu : null
   if (!c) return ""
   return plain(c.model || "").replace(/^AMD\s+/, "").replace(/\s+w\/.*$/, "").replace(/\s+\d+-Core Processor$/, "").trim()
-}
-
-// The CPU's core power as the Live chart's Power band prints it after
-// the package figure ("cores 1.3 W"): one decimal under 10 W, since core
-// power idles below 1 W on this chip and must never read "cores 0 W".
-// "" without the reading.
-function cpuCoreWatts(st) {
-  var r = st && st.cpu ? st.cpu.reading : null
-  var w = r ? num(r.core_w) : null
-  return w === null ? "" : fmt(w, w < 10 ? 1 : 0, " W")
 }
 
 // The core voltage from the board's Super I/O (status.platform.reading.
@@ -2481,7 +2452,7 @@ if (typeof module !== "undefined") {
     addInflight: addInflight, clearInflight: clearInflight, settleInflight: settleInflight, tuneValue: tuneValue,
     unstage: unstage, retarget: retarget, followFork: followFork, profileGone: profileGone, stageTarget: stageTarget, applyRequest: applyRequest,
     glanceView: glanceView, glanceTemps: glanceTemps, dynoTrace: dynoTrace, dynoLimit: dynoLimit, glanceLevel: glanceLevel, glanceLevelOf: glanceLevelOf, headline: headline, barStrip: barStrip, LIMIT_BOUNDS: LIMIT_BOUNDS, limitRow: limitRow, shownLimit: shownLimit, stagedHas: stagedHas,
-    coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax, cpuCoreWatts: cpuCoreWatts,
+    coAll: coAll, coreTiles: coreTiles, tierLabel: tierLabel, idleMax: idleMax,
     smuDisabledReason: smuDisabledReason, fmtCo: fmtCo, CO_BIOS_MIN: CO_BIOS_MIN, coBeyondBios: coBeyondBios, coreTier: coreTier, EPP_OPTIONS: EPP_OPTIONS,
     ipcValue: ipcValue, smuStockNotice: smuStockNotice,
     fmtMhz: fmtMhz, cpuVcore: cpuVcore, cpuIdleView: cpuIdleView, cpuTestSummary: cpuTestSummary, fmtDuration: fmtDuration, cpuModel: cpuModel, CPU_SPECS: CPU_SPECS,

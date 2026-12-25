@@ -4,34 +4,31 @@ import "../lib/chart.js" as ChartLib
 import "../lib/qathode"
 
 // Stacked strips: one band per series, each on its own pinned scale, so
-// a clock in MHz, a temperature and a power draw stack in one box without
-// their heights pretending to be comparable. Each band starts with one
-// header row: its tag (the name, plus the scale top when no limit line
-// states a scale: "Clock · 2400 MHz", "Temp"; pinned, never elided: the
-// value gives way instead) on the left in dim text and
-// its live value on the right in fg (urgent while `hot`), both on one baseline,
-// so the three readouts line up. The plot fills the rest of the band. A
-// series with a real ceiling inside its scale (`limitAt`) gets a faint
-// dashed line there; its name ("max 2400 MHz", "PL1 150 W") is part of the
-// header tag ("Power · PL1 150 W"), nothing is drawn on the line, so the
-// plot is all trace. Thin separators divide the bands. Under
-// them one thin axis row reads `note` (the time window, "last 2 min") on
-// the left and `nowText` ("now") on the right: the direction of time.
+// a clock in MHz and a temperature stack in one box without their heights
+// pretending to be comparable. Each band starts with one header row: its
+// tag (the name and the limit's; pinned, never elided: the value gives way
+// instead) on the left in dim text and its live value on the right in fg
+// (urgent while `hot`), both on one baseline, so the readouts line up. The
+// plot fills the rest of the band. A series with a real ceiling inside its
+// scale (`limitAt`) gets a faint dashed line there; its name ("max 2400
+// MHz") is part of the header tag ("Clock · max 2400 MHz"), nothing is
+// drawn on the line, so the plot is all trace. Thin separators divide the
+// bands. Under them one thin axis row reads `note` (the time window, "last
+// 2 min") on the left and `nowText` ("now") on the right: the direction of
+// time.
 //
-//   series   [{values, color, label, value, min, max, fill, limit, limitAt, hot}]
+//   series   [{values, color, label, value, min, max, limit, limitAt, hot}]
 //            Lines are data marks, drawn neutral (markColor: fg at the
 //            `color`'s opacity); a `hot` series keeps its `color` (urgent).
 //            `min`/`max` pin the band's scale (a missing one comes from
-//            the data, lib/chart.js scaleOf). `fill` shades under the
-//            line. `limitAt` is a value on the scale to mark with a
-//            dashed line labelled `limit` ("PL1 150 W"); `limit` alone
-//            marks the top of the scale. Gaps (NaN) of at most `maxGap`
-//            samples are bridged; longer ones break the line, and a run
-//            shorter than `minRun` samples is drawn as dots and never
-//            filled. An optional `extra` {values, color, label} is a
-//            second, dimmer line in the same band on the same scale (a
-//            peak under an average, a memory temperature under the
-//            core's), never filled; the readout names it after the main
+//            the data, lib/chart.js scaleOf). `limitAt` is a value on
+//            the scale to mark with a dashed line labelled `limit` ("max
+//            2400 MHz"); `limit` alone marks the top of the scale. Gaps
+//            (NaN) of at most `maxGap` samples are bridged; longer ones
+//            break the line, and a run shorter than `minRun` samples is
+//            drawn as dots. An optional `extra` {values, color, label} is
+//            a second, dimmer line in the same band on the same scale (a
+//            peak under an average); the readout names it after the main
 //            figure ("2954 · peak 5147 MHz", lib/chart.js sampleText).
 //   note     the axis row's left end ("last 2 min"); the row shows while
 //            either end has text
@@ -43,7 +40,7 @@ import "../lib/qathode"
 // Reading a past sample: with the pointer over the plot (or the keyboard
 // cursor on the chart, ←/→ to move), a 1 px rule runs through every band
 // at that sample, each header value becomes that sample's value in the
-// same slot ("2280 MHz", the series' `unit`/`digits`/`idle`), and the axis
+// same slot ("2280 MHz", the series' `unit`/`idle`), and the axis
 // row's `nowText` becomes the offset ("−47 s"). Nothing moves: only text
 // changes. Leaving the plot, or the cursor leaving the chart, goes back to
 // the live values.
@@ -91,10 +88,9 @@ Rectangle {
   onHasCursorChanged: if (!hasCursor) keyIndex = -1
 
   // A series' line is a data mark: neutral, the foreground at the
-  // series colour's own opacity (a page's clock tint draws solid fg, its
-  // temperature at 0.8, its power at 0.68), so the bands still differ by
-  // weight. Only a series in trouble (`hot`: near its limit) keeps its
-  // colour, the urgent one; the accent stays for state.
+  // series colour's own opacity, so the bands can differ by weight. Only a
+  // series in trouble (`hot`: near its limit) keeps its colour, the urgent
+  // one; the accent stays for state.
   function markColor(s, c) {
     if (s && s.hot) return c
     return Qt.rgba(foreground.r, foreground.g, foreground.b, c && c.a !== undefined ? c.a : 1)
@@ -216,12 +212,11 @@ Rectangle {
 
         if (sc === null || n < 2) continue
         var xOf = function(i) { return x0 + i / (n - 1) * (x1 - x0) }
-        var floor = top + h - chart.padBottom
-        var lineWidth = s.fill ? 2 : 1.5
+        var lineWidth = 1.5
         var snap = function(y) { return Math.round(y) + 0.5 }
 
         // The `extra` line under the main one: same band, same scale, a
-        // thinner and dimmer stroke, never filled.
+        // thinner and dimmer stroke.
         var ex = s.extra && typeof s.extra === "object" ? s.extra : null
         if (ex && ex.values && ex.values.length > 1) {
           var ec = typeof ex.color === "string" && ex.color !== "" ? chart.markColor(s, Qt.color(ex.color)) : c
@@ -260,15 +255,6 @@ Rectangle {
               ctx.fill()
             }
             continue
-          }
-          if (s.fill) {
-            ctx.fillStyle = rgba(c, 0.12)
-            ctx.beginPath()
-            ctx.moveTo(xOf(seg.start), floor)
-            for (var k = seg.start; k <= seg.end; k++) ctx.lineTo(xOf(k), yOf(Number(bridged[k])))
-            ctx.lineTo(xOf(seg.end), floor)
-            ctx.closePath()
-            ctx.fill()
           }
           ctx.strokeStyle = rgba(c, 1)
           ctx.lineWidth = lineWidth

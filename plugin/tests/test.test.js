@@ -491,7 +491,7 @@ test("resultsTable: a line per risky profile, tested or not, the active one firs
 
 test("traceBands: a hot run's temperature turns urgent (tempHot flows from the chart series)", () => {
   const M = require("../Model.js")
-  const colors = { clock: "#data", temp: "#dim", tempHot: "#urgent", power: "#dim" }
+  const colors = { clock: "#data", temp: "#dim", tempHot: "#urgent" }
   const st = (temp) => ({ cpu: { model: "AMD Ryzen 5 8500G", reading: { temp }, knobs: { max_mhz: 5000 } },
     smu: { limits: { tctl_c: 95, fast_w: 88 } },
     history: { t: [1, 2, 3], series: { cpu_mhz: [4000, 4100, 4200], cpu_temp: [temp - 2, temp - 1, temp], cpu_ppt_w: [80, 82, 84] } } })
@@ -604,13 +604,11 @@ test("traceBands: two bands, temperature and clock, floored so throttling shows;
   assert.equal(T.TRACE_TEMP_FLOOR_C, 30)
   assert.equal(b[0].max, 100)
   assert.equal(b[0].color, "#hot", "the series' own colour: tempHot near the limit is never overridden")
-  // Lines only, and each tag states its floor.
-  assert.deepEqual(b.map(x => x.fill), [false, false], "no fill on the bands")
+  // Each tag states its floor.
   assert.equal(b[0].label, "from 30 °C", "no label of its own: the floor alone")
   assert.equal(b[1].label, "from 2600 MHz")
-  const named = T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 100, fill: true }, { key: "clock", label: "Clock · avg", min: 0, max: 5800, limitAt: 5273, fill: true }], null, "from %1")
+  const named = T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 100 }, { key: "clock", label: "Clock · avg", min: 0, max: 5800, limitAt: 5273 }], null, "from %1")
   assert.deepEqual(named.map(x => x.label), ["Temp from 30 °C", "Clock · avg from 2600 MHz"])
-  assert.deepEqual(named.map(x => x.fill), [false, false])
   const full = T.traceBands([{ key: "temp", label: "Temp", min: 0, max: 100, limit: "Tctl limit 95 °C", value: "71 °C" },
     { key: "clock", label: "Clock avg", min: 0, max: 5800, limitAt: 5273, limit: "max 5273 MHz", value: "2954 MHz · peak 5147 MHz", extra: { values: [] } }])
   assert.deepEqual(full.map(x => x.label + " | " + x.value), ["Temp from 30 | 71 °C", "Clock avg from 2600 | 2954 · peak 5147 MHz"], "a unit is said once")

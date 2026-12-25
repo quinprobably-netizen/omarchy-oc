@@ -191,37 +191,32 @@ test("chartSeries: the VRAM temperature is in the Temp band's value only, never 
   assert.equal(old[1].value, "55 °C")
 })
 
-test("chartSeries: three strips on pinned scales, a limit line names the scale, live values only, limits inside the bands", () => {
-  const labels = { clock: "Clock", temp: "Temp", power: "Power", idle: "idle", limit: "PL1" }
-  const colors = { clock: "#b57bff", temp: "#e8c26a", tempHot: "#ff0000", power: "#ff6b8b" }
+test("chartSeries: two bands on pinned scales, a limit line names the scale, live values only, limits inside the bands", () => {
+  const labels = { clock: "Clock", temp: "Temp", idle: "idle" }
+  const colors = { clock: "#b57bff", temp: "#e8c26a", tempHot: "#ff0000" }
   const s = G.chartSeries(status, colors, labels)
   assert.equal(s.length, 3)
   assert.deepEqual(s.map(x => x.key), ["clock", "temp", "power"])
   // Each tag names its band and states the limit in force now (Chart.qml
   // joins label and limit: "Clock · max 2400 MHz").
-  assert.deepEqual(s.map(x => x.label), ["Clock", "Temp", "Power"])
+  assert.deepEqual(s.slice(0, 2).map(x => x.label), ["Clock", "Temp"])
   // A null sample is a gap; every scale runs to 1.2 × its limit (the CPU
   // chart's ratio), the dashed line at the limit.
   assert.deepEqual(s[0].values, [600, 600, NaN, 2400])
   assert.equal(s[0].color, "#b57bff")
   assert.equal(s[0].value, "2400 MHz · 0.63 V", "the core voltage beside the clock")
-  assert.deepEqual([s[0].min, s[0].max, s[0].fill, s[0].limit, s[0].limitAt], [0, 2880, true, "max 2400 MHz", 2400])
+  assert.deepEqual([s[0].min, s[0].max, s[0].limit, s[0].limitAt], [0, 2880, "max 2400 MHz", 2400])
   // The temperature scale runs past the watchdog's trip, its limit line;
   // at 40 °C and not throttling the line is the neutral colour.
   assert.equal(s[1].value, "40 °C")
   assert.equal(s[1].color, "#e8c26a")
   assert.equal(s[1].hot, false)
-  assert.deepEqual([s[1].min, s[1].max, s[1].fill, s[1].limit, s[1].limitAt], [0, 120, true, "trip 100 °C", 100])
-  // Power: 0..the PL1 in force, the limit line at the PL1 and
-  // labelled with it, so it sits inside the band, not on its edge.
-  assert.equal(s[2].value, "120 W")
-  assert.equal(s[2].color, "#ff6b8b")
-  assert.deepEqual([s[2].min, s[2].max, s[2].fill, s[2].limit, s[2].limitAt], [0, 180, true, "PL1 150 W", 150])
+  assert.deepEqual([s[1].min, s[1].max, s[1].limit, s[1].limitAt], [0, 120, "trip 100 °C", 100])
+  // The power is text on the Test page (T.tracePower): its samples alone.
+  assert.deepEqual(s[2], { key: "power", values: [42, 42.1, 41.9, 120] })
   assert.equal(G.CHART_RATIO, C.LIMIT_RATIO, "one scale ratio on the CPU and GPU charts")
-  // All three lines share the fill treatment.
-  assert.ok(s.every(x => x.fill === true))
   // No value ever carries the scale top ("44 / 250 W" read as a 250 W limit).
-  for (const x of s) assert.ok(!x.value.includes("/"), x.value)
+  for (const x of s.slice(0, 2)) assert.ok(!x.value.includes("/"), x.value)
   // xe reports act_mhz 0 while the GT sleeps in rc6: without a hold it is
   // plotted as 0 (the floor), not a gap, and the value says "idle" while
   // the latest sample is one.
@@ -238,20 +233,21 @@ test("chartSeries: three strips on pinned scales, a limit line names the scale, 
   const capped = { gpu: { knobs: { rp0_mhz: 2400, max_mhz: 1800 } }, history: { series: { gpu_mhz: [1800] } } }
   const cs = G.chartSeries(capped, {})[0]
   assert.deepEqual([cs.max, cs.limit, cs.limitAt], [2160, "max 1800 MHz", 1800])
-  // A raised PL1 raises the power scale with it; an unknown PL1 falls
-  // back to the slider's top with no limit line.
-  const raised = { gpu: { stock_power_w: 150, knobs: { power_w: 200 } }, history: { series: { gpu_w: [10] } } }
-  const rs = G.chartSeries(raised, {})[2]
-  assert.deepEqual([rs.max, rs.limit, rs.limitAt, rs.label], [240, "PL1 200 W", 200, "Power"])
-  const nopl = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
-  const ns = G.chartSeries(nopl, {})[2]
-  // No limit line to name the scale: the tag states it.
-  assert.deepEqual([ns.max, ns.limit, ns.limitAt, ns.label], [300, "", null, "Power · 300 W"])
   const empty = G.chartSeries(null, {})
   assert.equal(empty.length, 3)
   assert.deepEqual(empty[0].values, [])
-  assert.deepEqual(empty.map(x => x.value), ["— MHz", "— °C", "— W"])
-  assert.deepEqual(empty.map(x => x.label), ["Clock", "Temp", "Power · 250 W"])
+  assert.deepEqual(empty.slice(0, 2).map(x => x.value), ["— MHz", "— °C"])
+  assert.deepEqual(empty.slice(0, 2).map(x => x.label), ["Clock", "Temp"])
+  assert.deepEqual(empty[2].values, [])
+})
+
+test("strips: a raised PL1 raises the power scale with it; without one the slider's top and no limit line", () => {
+  const raised = { gpu: { stock_power_w: 150, knobs: { power_w: 200 } }, history: { series: { gpu_w: [10] } } }
+  const rs = G.strips(raised, null, {})[2]
+  assert.deepEqual([rs.max, rs.limitAt, rs.lim], [240, 200, [["/", "w"], ["200", "n"], ["PL1", "w"]]])
+  const nopl = { gpu: { stock_power_w: 300, knobs: { rp0_mhz: 2000 } }, history: { series: { gpu_w: [10] } } }
+  const ns = G.strips(nopl, null, {})[2]
+  assert.deepEqual([ns.max, ns.limitAt, ns.lim], [300, null, []])
 })
 
 test("chartSeries with holdBlips: rc6 blips hold the clock, idle only once the run is longer than two", () => {
@@ -289,10 +285,9 @@ test("isHot / the temperature colour: urgent only when throttling or at 90 °C",
   assert.ok(G.isHot(null, [95, NaN]))
   // No tempHot given: the hot line falls back to the temp colour, then the default.
   assert.equal(G.chartSeries({ history: { series: { gpu_temp: [95] } } }, { temp: "#aaa" })[1].color, "#aaa")
-  // The page passes one data colour: the temperature (until hot) and the
-  // power lines share the clock's.
+  // One data colour: the temperature (until hot) shares the clock's.
   const one = G.chartSeries({ history: { series: { gpu_temp: [40] } } }, { clock: "#c", tempHot: "#f00" })
-  assert.deepEqual(one.map(x => x.color), ["#c", "#c", "#c"])
+  assert.deepEqual(one.slice(0, 2).map(x => x.color), ["#c", "#c"])
   assert.equal(G.chartSeries({ history: { series: { gpu_temp: [95] } } }, { clock: "#c", tempHot: "#f00" })[1].color, "#f00")
   assert.equal(G.TEMP_HOT_C, 90)
   assert.equal(G.TEMP_MAX_C, 100)
@@ -417,13 +412,12 @@ test("vramTotal: the card's total, else unknown", () => {
 })
 
 test("chartSeries: every band says how to print one of its samples (the hover readout)", () => {
-  const s = G.chartSeries(status, {}, { idle: "idle", hot: "hot" })
-  assert.deepEqual(s.map(x => [x.unit, x.digits]), [[" MHz", 0], [" °C", 0], [" W", 0]])
+  const s = G.chartSeries(status, {}, { idle: "idle" })
+  assert.deepEqual(s.slice(0, 2).map(x => x.unit), [" MHz", " °C"])
   assert.equal(s[0].idle, "idle")
   assert.equal(C.sampleText(s[0], 3), "2400 MHz")
   assert.equal(C.sampleText(s[0], 2), "—")
-  assert.equal(C.sampleText(s[2], 1), "42 W")
-  // The temperature line is named like "max 2400 MHz" and "PL1 150 W".
+  // The temperature line is named like "max 2400 MHz".
   assert.equal(s[1].limit, "trip 100 °C")
 })
 

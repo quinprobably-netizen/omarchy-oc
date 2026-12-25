@@ -184,19 +184,17 @@ Page {
   // The live trace: the GPU's series for a GPU run, else the CPU's, in the
   // panel's data roles; the per-core run's phases on the progress bar.
   readonly property bool traceIsGpu: shownKind === "gpu"
-  // The clock in the data tint; the temperature (and the power, which is
-  // only text) neutral until it runs hot, then urgent as on the CPU page
-  // (the series' `tempHot`, which T.traceBands keeps).
-  readonly property var traceColors: ({ clock: String(root.dataColor), temp: String(root.dim), tempHot: String(root.urgent), power: String(root.dim) })
+  // The clock in the data tint; the temperature neutral until it runs hot,
+  // then urgent as on the CPU page (the series' `tempHot`, which
+  // T.traceBands keeps).
+  readonly property var traceColors: ({ clock: String(root.dataColor), temp: String(root.dim), tempHot: String(root.urgent) })
   readonly property var traceSeries: !running ? [] : traceIsGpu
     ? Gpu.chartSeries(st, traceColors,
-        { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
-          idle: strings.t("gpu.idle"), limit: strings.t("gpu.chart.limit"), clockMax: strings.t("gpu.chart.max"),
-          hot: strings.t("gpu.chart.hot"), vram: strings.t("gpu.vram") }, ChartLib.holdBlips)
+        { clock: strings.t("gpu.chart.clock"), temp: strings.t("gpu.chart.temp"), idle: strings.t("gpu.idle"),
+          clockMax: strings.t("gpu.chart.max"), vram: strings.t("gpu.vram") }, ChartLib.holdBlips)
     : Model.cpuChartSeries(st, run ? run.tune : tune, traceColors,
-        { clock: strings.t("cpu.chart.clock"), temp: strings.t("gpu.chart.temp"), power: strings.t("gpu.chart.power"),
-          max: strings.t("gpu.chart.max"), tctl: strings.t("cpu.chart.tctl"), ppt: strings.t("cpu.chart.ppt"),
-          spec: strings.t("cpu.chart.spec"), peakCore: strings.t("cpu.chart.peak_core") })
+        { clock: strings.t("cpu.chart.clock"), temp: strings.t("gpu.chart.temp"), max: strings.t("gpu.chart.max"),
+          tctl: strings.t("cpu.chart.tctl"), peakCore: strings.t("cpu.chart.peak_core") })
   readonly property string tracePower: T.tracePower(traceSeries)
   readonly property var phases: T.phaseMarks(run ? run.kind : "", run ? run.seconds : null, coreList.map(function(c) { return c.core }),
     view.elapsed, view.running ? view.phase : "", run ? run.coreSeconds : null)
@@ -551,9 +549,9 @@ Page {
         // series, or the GPU page's for a GPU run), two bands
         // (T.traceBands): its temperature from 30 °C against the limit it
         // throttles at, and its clock from half the ceiling against that
-        // ceiling, so a throttle reads as a drop, not a flat line. Lines
-        // only, no fill; each band's tag says its floor ("Temp from
-        // 30 °C"). The power is in the headline.
+        // ceiling, so a throttle reads as a drop, not a flat line. Each
+        // band's tag says its floor ("Temp from 30 °C"). The power is in
+        // the headline.
         Chart {
           id: traceChart
           hasCursor: page.focused === traceChart

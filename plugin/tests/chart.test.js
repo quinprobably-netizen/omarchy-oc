@@ -180,23 +180,23 @@ test("secondsAgo / agoText: the hover offset on the axis row", () => {
 })
 
 test("sampleText: a past sample in the live value's shape", () => {
-  const s = { values: [0, 700.4, NaN, 2280], unit: " MHz", digits: 0, idle: "idle" }
+  const s = { values: [0, 700.4, NaN, 2280], unit: " MHz", idle: "idle" }
   assert.equal(C.sampleText(s, 0), "idle")
   assert.equal(C.sampleText(s, 1), "700 MHz")
   assert.equal(C.sampleText(s, 2), "—")
   assert.equal(C.sampleText(s, 9), "—")
-  assert.equal(C.sampleText({ values: [56.25], unit: " °C", digits: 1 }, 0), "56.3 °C")
+  assert.equal(C.sampleText({ values: [56.25], unit: " °C" }, 0), "56 °C")
 })
 
 test("sampleText: a band's extra line reads after the main figure", () => {
-  const s = { values: [2954, NaN, 3000], unit: " MHz", digits: 0, extra: { values: [5147, 5100, NaN], label: "peak core" } }
+  const s = { values: [2954, NaN, 3000], unit: " MHz", extra: { values: [5147, 5100, NaN], label: "peak core" } }
   assert.equal(C.sampleText(s, 0), "2954 · peak core 5147 MHz")
   assert.equal(C.sampleText(s, 1), "— · peak core 5100 MHz")
   assert.equal(C.sampleText(s, 2), "3000 MHz", "no extra sample: the plain figure")
   assert.equal(C.extraAt(s, 0), "peak core 5147 MHz")
   assert.equal(C.extraAt(s, 2), null)
   assert.equal(C.extraAt({ values: [1] }, 0), null)
-  const g = { values: [0, 56], unit: " °C", digits: 0, idle: "idle", extra: { values: [64, 66], label: "VRAM" } }
+  const g = { values: [0, 56], unit: " °C", idle: "idle", extra: { values: [64, 66], label: "VRAM" } }
   assert.equal(C.sampleText(g, 1), "56 · VRAM 66 °C")
   assert.equal(C.sampleText(g, 0), "idle · VRAM 64 °C")
 })
