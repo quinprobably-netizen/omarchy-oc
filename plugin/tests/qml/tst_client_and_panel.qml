@@ -3548,6 +3548,36 @@ Item {
       mon1.close()
     }
 
+    // The daemon tries again what the SMU was too busy to take back. The
+    // answer's "Not applied" stayed in red over a setting that was on.
+    function test_112_what_went_on_a_second_later_is_no_error() {
+      connectWithStatus("custom")
+      var status = function(profile, errors) {
+        Oc.Client.socket.deliver(Object.assign({}, Oc.Client.status, { active: profile,
+          last_report: { profile: profile, pending: false, report: { changed: [], errors: errors, notes: [] } } }))
+      }
+      var busy = ["co_all: busy", "fast: busy"]
+      Oc.Client.applyProfile("stock")
+      Oc.Client.socket.deliver({ id: sentMessages().pop().id, ok: true,
+        result: { profile: "stock", pending: false, report: { changed: [], errors: busy, notes: [] } } })
+      status("stock", busy)
+      compare(mon1.footerText, "Not applied: co_all: busy · fast: busy")
+      status("stock", ["fast: busy"])
+      compare(mon1.footerText, "Not applied: fast: busy")
+      // Another profile's apply says nothing about this one.
+      status("custom", [])
+      compare(mon1.footerText, "Not applied: fast: busy")
+      status("stock", ["fast: busy"])
+      status("stock", [])
+      compare(mon1.footerText, "")
+      // Nor does it touch what a request was refused for.
+      Oc.Client.request("revert", null, Oc.Client.requestDone)
+      Oc.Client.socket.deliver({ id: sentMessages().pop().id, ok: false, error: "nothing to revert" })
+      status("stock", [])
+      compare(mon1.footerText, "nothing to revert")
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

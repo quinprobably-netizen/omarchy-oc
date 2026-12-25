@@ -87,6 +87,9 @@ QtObject {
           client.inflightChanges = {}
           client.openings++
         }
+        // What the last apply could not take back the daemon tries again.
+        var was = client.status ? client.status.last_report : null, now = msg.last_report
+        if (client.error !== "" && was && now && now.profile === was.profile && client.error === Model.requestError(true, was)) client.error = Model.requestError(true, now)
         client.status = msg
         client.switched = null
         client.appliedChanges = {}
