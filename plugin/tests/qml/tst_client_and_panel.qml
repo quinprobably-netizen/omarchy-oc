@@ -3516,6 +3516,38 @@ Item {
       mon1.close()
     }
 
+    // What is changed while a profile is being opened goes into that one
+    // (test_31), and the foot says so.
+    function test_111_the_foot_names_the_profile_being_opened() {
+      connectOnEco(["custom", "mine"])
+      mon1.ipc.page("cpu")
+      var page = mon1.currentPage
+      var line = page.strings.t("cpu.clock.max") + " → 2200 MHz · saved to mine"
+      Oc.Client.applyProfile("mine")
+      page.edit("cpu.max_mhz", 2200)
+      compare(findText(page, /saved to/), line)
+      editReply(sentMessages()[0], "mine")
+      Oc.Client.flushLive()
+      var sent = sentMessages()[1]
+      compare([sent.profile, sent.changes["cpu.max_mhz"]], ["mine", 2200])
+      editReply(sent, "mine")
+      var s = Object.assign(forkStatus("mine", ["custom", "mine"]), { message: "Applied \"mine\"" })
+      s.profiles[2].tune = { cpu: { max_mhz: 2200 } }
+      Oc.Client.socket.deliver(s)
+      compare(findText(page, /saved to/), line)
+
+      // Off a built-in, into the copy the change before this one made.
+      Oc.Client.socket.deliver(forkStatus("eco", ["custom"]))
+      Oc.Client.socket.clearWritten()
+      for (var mhz of [2300, 2400]) {
+        page.edit("cpu.max_mhz", mhz)
+        compare(findText(page, /saved to/), line.replace("2200", mhz).replace("mine", "custom-2"))
+        Oc.Client.flushLive()
+        editReply(sentMessages().pop(), "custom-2")
+      }
+      mon1.close()
+    }
+
     function test_9_closing_returns_to_the_glance_and_profiles() {
       connectWithStatus("custom")
       mon1.ipc.page("gpu")

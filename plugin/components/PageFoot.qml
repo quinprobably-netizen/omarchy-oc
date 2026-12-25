@@ -37,10 +37,10 @@ Column {
   function edit(key, value, shown) {
     if (!Model.isRisky(key, value, root.stockGpuW)) {
       var unit = key.indexOf("_mhz") > 0 ? " MHz" : key === "gpu.power_w" ? " W" : ""
-      var target = CpuLib.editTarget(st, root.active, Model.profileLabel)
-      var echo = "Applied \"" + (host.profile && host.profile.builtin ? CpuLib.forkName(st) : root.active) + "\""
-      Live.setEdit(CpuLib.editEvent(labels[key] || key, shown !== undefined ? shown : value, unit, target,
-        { saved: strings.t("stage.event.saved"), stock: strings.t("stage.event.stock") }), st ? st.message : "", echo, key, value)
+      var now = root.statusNow(), into = now ? now.active : "", entry = Model.profileEntry(now, into)
+      if (entry && entry.builtin) into = CpuLib.forkName(st)
+      Live.setEdit(CpuLib.editEvent(labels[key] || key, shown !== undefined ? shown : value, unit, CpuLib.profileName(into, false, Model.profileLabel),
+        { saved: strings.t("stage.event.saved"), stock: strings.t("stage.event.stock") }), st ? st.message : "", "Applied \"" + into + "\"", key, value)
       lastEdit = Live.edit()
     }
     root.edit(key, value)
