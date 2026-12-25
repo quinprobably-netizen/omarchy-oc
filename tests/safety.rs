@@ -736,6 +736,14 @@ fn a_limit_is_on_record_before_the_smu_gets_it() {
     assert!(!at.is_empty() && at.iter().all(|on| *on == both), "{at:?}");
     let left = json!(c.status(1)["smu"]["applied"]);
     assert_eq!((&left["fast_w"], &left["slow_w"], &left["co_cores"]), (&Value::Null, &json!(60), &json!({"0": -5})));
+    // Of two offsets the deeper: with the milder one on record, `restore`
+    // put the clocks back over the other.
+    for (smu, deeper) in [(json!({"co_cores": {"0": 0, "1": -9}}), [-5, -9]), (json!({"co_all": -7}), [-7, -9]), (json!({"co_all": -2}), [-7, -7]), (json!({}), [-2, -2])] {
+        save(&mut c, "c", json!({"smu": smu}));
+        apply(&mut c, "c");
+        let at = std::mem::take(&mut *seen.lock().unwrap());
+        assert!(!at.is_empty() && at.iter().all(|on| [on.offset(0), on.offset(1)] == deeper), "{smu}: {at:?}");
+    }
 }
 
 #[test]

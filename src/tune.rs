@@ -98,14 +98,17 @@ impl SmuTune {
         self
     }
 
-    /// Everything set here or, where it is not, in `other`.
+    /// Everything set here or, where it is not, in `other`; of a core's two
+    /// offsets the deeper. On the way between them either may be on.
     pub fn or(&self, other: &SmuTune) -> SmuTune {
         let mut set = self.clone();
         for ((_, v), (_, o)) in set.limits_mut().into_iter().zip(other.limits()) {
             *v = v.or(o);
         }
-        set.co_all = self.co_all.or(other.co_all);
-        set.co_cores = other.co_cores.iter().chain(&self.co_cores).map(|(core, v)| (*core, *v)).collect();
+        let all = |t: &SmuTune| t.co_all.unwrap_or(0);
+        set.co_all = self.co_all.or(other.co_all).map(|_| all(self).min(all(other)));
+        let cores = self.co_cores.keys().chain(other.co_cores.keys());
+        set.co_cores = cores.map(|core| (*core, self.offset(*core).min(other.offset(*core)))).collect();
         set
     }
 }
