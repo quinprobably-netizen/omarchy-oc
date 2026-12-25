@@ -2969,6 +2969,19 @@ fn the_end_of_a_rule_does_not_bring_back_what_the_watchdog_left() {
     assert_eq!(c.active, "eco");
     program_ends(&f, &mut c);
     assert_eq!(c.active, "max");
+    // One picked as the watchdog's fallback since the trip is not held off.
+    let (f, mut c) = with_max_kept("trip-then-fallback", "mine");
+    call(&mut c, json!({"cmd": "watchdog", "seconds": 1})).unwrap();
+    let temp = format!("{GPU_DEV}/hwmon/hwmon2/temp2_input");
+    let cool = r(&f.root, &temp);
+    w(&f.root, &temp, "120000");
+    c.tick();
+    assert_eq!(c.active, "stock", "{}", c.status(1)["message"]);
+    w(&f.root, &temp, &cool);
+    call(&mut c, json!({"cmd": "watchdog", "fallback": "mine"})).unwrap();
+    on_a_rule(&f, &mut c, "eco");
+    program_ends(&f, &mut c);
+    assert_eq!((c.active.as_str(), &c.status(1)["message"]), ("mine", &json!("Auto: back to \"mine\"")));
 }
 
 /// What was on for a rule alone waits for the next match only.

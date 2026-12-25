@@ -1297,8 +1297,8 @@ impl Core {
     /// the watchdog went from it. Returns where it went.
     fn leave_rule(&mut self) -> String {
         let base = self.cfg.base.clone();
-        if self.tripped.contains(&base) {
-            let fb = self.fallback_profile();
+        let fb = self.fallback_profile();
+        if self.tripped.contains(&base) && fb != base {
             let _ = self.apply_profile(&fb, Origin::Rule);
             return format!("\"{fb}\" (\"{base}\" stays off until it is applied by hand)");
         }
