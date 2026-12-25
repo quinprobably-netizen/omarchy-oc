@@ -57,11 +57,11 @@ Item {
   readonly property string target: Model.stageTarget(root.status, root.staged)
   readonly property color fg: root.fg
   readonly property string fontFamily: root.fontFamily
-  // On a built-in the edit goes into a copy ("Custom"): the button says so.
-  readonly property string copy: Model.editNote(root.status) !== ""
-    ? CpuLib.editTarget(root.status, root.status.active, Model.profileLabel) : ""
-  readonly property string applyText: target !== "" ? root.strings.t("stage.apply.to").arg(target)
-    : copy !== "" ? root.strings.t("stage.apply.copy").arg(copy) : root.strings.t("stage.apply")
+  // A built-in's edits go into a copy ("Custom"): the button says so.
+  readonly property var madeOn: root.status ? Model.profileEntry(root.status, root.staged && root.staged.profile || root.status.active) : null
+  readonly property string copy: madeOn && madeOn.builtin ? CpuLib.editTarget(root.status, madeOn.name, Model.profileLabel) : ""
+  readonly property string applyText: copy !== "" ? root.strings.t("stage.apply.copy").arg(copy)
+    : target !== "" ? root.strings.t("stage.apply.to").arg(target) : root.strings.t("stage.apply")
   readonly property string applyTip: target !== "" ? applyText : copy !== "" ? root.strings.t("stage.apply.fork").arg(copy) : profile !== "" ? root.strings.t("stage.apply.to").arg(profile) : ""
 
   readonly property alias discardItem: slotDiscard

@@ -881,6 +881,14 @@ Item {
       compare(bar.applyTip, bar.applyText)
       Oc.Client.discardStaged()
 
+      // Staged on the built-in, and the owner's profile runs since: still
+      // into a copy.
+      Oc.Client.stageEdit("smu.fast_w", 90)
+      Oc.Client.socket.deliver(forkStatus("mine", ["mine"]))
+      compare(bar.applyText, "Apply to Custom")
+      compare(bar.applyTip, bar.applyText)
+      Oc.Client.discardStaged()
+
       // "custom" has edits already: the daemon makes "custom-2".
       Oc.Client.socket.deliver(forkStatus("eco", ["custom"]))
       Oc.Client.stageEdit("smu.fast_w", 90)
