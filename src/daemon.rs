@@ -99,6 +99,8 @@ struct Pending {
     /// The rule's profile, when a rule had put `previous` on: a revert goes
     /// back under that rule, so that it still ends with its program.
     previous_auto: Option<String>,
+    /// `Core::co_off` then.
+    previous_co_off: bool,
     /// On the boot-time clock.
     deadline: f64,
     /// The profile's limits that Revert cannot put back (`needs_reboot`
@@ -154,6 +156,9 @@ pub struct Core {
     /// part of it, or a daemon before this one sent it): send it again even
     /// if it has not changed.
     co_again: bool,
+    /// The running profile's Curve Optimizer stays off until the next apply:
+    /// the SMU refused it, so that a Keep did not keep the profile.
+    co_off: bool,
     /// The SMU fields the last apply's commands went through for.
     smu_done: Vec<String>,
     needs_reboot: Vec<String>,
@@ -291,6 +296,7 @@ impl Core {
             smu_stock,
             smu_applied,
             co_again: true,
+            co_off: false,
             smu_done: Vec::new(),
             needs_reboot: Vec::new(),
             again: 0,
@@ -705,23 +711,29 @@ impl Core {
         }
         writes.extend(self.platform.plan(&t.platform));
         let renewed = self.applier.renews_clocks(&writes);
+        let mut set = t.smu.clone();
+        let co_off = self.co_off && set.sets_co();
+        if co_off {
+            set.co_all = None;
+            set.co_cores.clear();
+        }
         let mut eased = Default::default();
         if let Some(smu) = &self.smu {
             // On record before it is sent: if the daemon is killed in the
             // middle, `restore` has to know what may be on.
-            let on = t.smu.or(&self.smu_applied);
+            let on = set.or(&self.smu_applied);
             if on != self.smu_applied {
                 self.write_smu_applied(&on);
             }
-            eased = crate::smu::ease(smu.as_ref(), &t.smu, &self.smu_applied, &self.cpu.cores(), renewed);
+            eased = crate::smu::ease(smu.as_ref(), &set, &self.smu_applied, &self.cpu.cores(), renewed);
         }
         let mut r = self.applier.execute(&writes);
         r.errors.extend(self.cpu.idle_error(&t.cpu));
         let mut left_on = 0;
         match &self.smu {
             Some(smu) => {
-                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again, eased);
-                self.co_again = rep.co_failed;
+                let rep = crate::smu::apply_on(smu.as_ref(), &set, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again, eased);
+                self.co_again = rep.co_failed || co_off;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);
                 // A field whose command went through no longer waits for a reboot.
@@ -754,6 +766,9 @@ impl Core {
         // of an overclock goes on that late.)
         let back = !self.risky(t) || r.errors.len() == left_on;
         self.again = if back && !r.errors.is_empty() { 3 } else { 0 };
+        if co_off {
+            r.errors.push("co_all: left off, the SMU had refused it".into());
+        }
         // For the status that tells of the switch, before the next tick.
         self.read_table();
         r
@@ -837,9 +852,9 @@ impl Core {
             self.read_table();
         }
         // The safe profile to go back to is the last one that was not pending.
-        let (previous, previous_base, previous_tune, previous_auto) = match &self.pending {
-            Some(p) => (p.previous.clone(), p.previous_base.clone(), p.previous_tune.clone(), p.previous_auto.clone()),
-            None => (self.active.clone(), self.cfg.base.clone(), self.running.clone(), self.auto_profile.clone()),
+        let (previous, previous_base, previous_tune, previous_auto, previous_co_off) = match &self.pending {
+            Some(p) => (p.previous.clone(), p.previous_base.clone(), p.previous_tune.clone(), p.previous_auto.clone(), p.previous_co_off),
+            None => (self.active.clone(), self.cfg.base.clone(), self.running.clone(), self.auto_profile.clone(), self.co_off),
         };
         if risky {
             let guarded = match &self.unsaved {
@@ -875,6 +890,7 @@ impl Core {
             let back = self.risky(&rest) || t.smu.limits().iter().any(|(n, v)| v.is_some() && !stays.contains(n));
             if back { Window::Keep } else { Window::Confirm }
         });
+        self.co_off &= origin == Origin::Revert;
         let mut r = self.apply_tune(&t);
         let same_fans = match origin {
             Origin::Resume => true,
@@ -907,7 +923,7 @@ impl Core {
             self.left_out.take_if(|n| n == name);
         }
         let deadline = boot + self.cfg.confirm_seconds as f64;
-        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, deadline, stays }));
+        self.set_pending(window.map(|window| Pending { window, profile: name.to_string(), previous, previous_tune, previous_base, previous_auto, previous_co_off, deadline, stays }));
         // First: the save takes the dirty marker away.
         self.write_running();
         self.save_cfg();
@@ -950,6 +966,7 @@ impl Core {
     fn confirm(&mut self, survived: bool) -> Result<Value, String> {
         let p = self.take_pending().ok_or("nothing to confirm")?;
         let kept = self.smu_on();
+        self.co_off = !kept && self.co_again;
         if kept && let Some(t) = self.cfg.profile(&p.profile) {
             let s = self.cfg.stability_mut(&p.profile, &t);
             s.confirmed = true;
@@ -983,6 +1000,7 @@ impl Core {
             // Automation was switched off meanwhile: that ends the rule.
             to = self.safe_or_stock(&self.cfg.base);
         }
+        self.co_off = p.previous_co_off;
         let r = self.apply_profile(&to, Origin::Revert);
         self.message = format!("Reverted to \"{to}\" ({why}){}", self.with_errors());
         let held = self.hold(&p.stays);

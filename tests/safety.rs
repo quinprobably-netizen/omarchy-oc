@@ -777,8 +777,10 @@ fn a_report_names_every_setting_that_is_not_on() {
     let res = call(&mut c, json!({"cmd": "edit", "profile": "p", "changes": {"cpu.epp": "power"}})).unwrap();
     assert_eq!(named(&res), ["fast", "co_all", "co[1]"], "an edit of something else");
     // A resume from suspend puts everything on again.
+    fake.state().always.clear();
+    apply(&mut c, "p");
     call(&mut c, json!({"cmd": "confirm"})).unwrap();
-    fake.state().always.remove(&cmd::CO_ALL);
+    fake.state().always = [(cmd::FAST_LIMIT, 0xFF), (cmd::CO_PER_CORE, 0xFF)].into();
     c.sleep_for(3600.0);
     c.tick();
     assert_eq!((c.active.as_str(), named(&c.status(1)["last_report"])), ("p", vec!["fast".into(), "co[1]".into()]), "after a resume");
@@ -2089,6 +2091,41 @@ fn a_keep_does_not_cover_what_the_smu_refused() {
     assert_eq!(apply(&mut c, "p")["report"]["errors"], json!([]));
     assert_eq!(call(&mut c, json!({"cmd": "confirm"})).unwrap()["kept"], json!(true));
     assert_eq!(profile_status(&c, "p")["confirmed"], json!(true));
+}
+
+/// Never tried and never kept, it went on all the same after a suspend, or
+/// with the way back from the next trial: when nobody kept a second try of
+/// the same profile, that is what the machine was left with.
+#[test]
+fn an_undervolt_the_smu_refused_stays_off_until_the_next_try() {
+    let (_f, mut c, fake) = core_8500g("stays-off");
+    save(&mut c, "p", json!({"smu": {"fast_w": 100, "co_all": -20}}));
+    save(&mut c, "other", json!({"smu": {"fast_w": 120, "co_all": -5}}));
+    fake.state().always.insert(cmd::CO_ALL, 0xFF);
+    apply(&mut c, "p");
+    call(&mut c, json!({"cmd": "confirm"})).unwrap();
+    fake.state().always.clear();
+    let off = |c: &mut Core, says: &str| {
+        assert_eq!(offsets_of(&fake, 0).last(), Some(&0), "{says}");
+        let st = c.status(1);
+        assert_eq!((&st["active"], &st["smu"]["applied"]["fast_w"], &st["smu"]["applied"]["co_all"]), (&json!("p"), &json!(100), &Value::Null), "{says}");
+        assert_eq!(st["message"], json!(format!("{says} with 1 error(s): co_all: left off, the SMU had refused it")));
+        call(c, json!({"cmd": "stress-begin", "kind": "cpu"})).unwrap_err();
+    };
+    c.sleep_for(3600.0);
+    c.tick();
+    off(&mut c, "Re-applied \"p\" after resume");
+    for trial in ["other", "p"] {
+        assert_eq!((&apply(&mut c, trial)["report"]["errors"], offsets_of(&fake, 0).last()), (&json!([]), Some(&if trial == "p" { -20 } else { -5 })));
+        call(&mut c, json!({"cmd": "revert"})).unwrap();
+        off(&mut c, "Reverted to \"p\" (by request)");
+    }
+    // Kept, it is what a revert goes back to.
+    apply(&mut c, "p");
+    assert_eq!(call(&mut c, json!({"cmd": "confirm"})).unwrap()["kept"], json!(true));
+    apply(&mut c, "other");
+    call(&mut c, json!({"cmd": "revert"})).unwrap();
+    assert_eq!((offsets_of(&fake, 0).last(), c.message.as_str()), (Some(&-20), "Reverted to \"p\" (by request)"));
 }
 
 /// Nor does a CPU test: it ran at the voltage from before, and the profile
