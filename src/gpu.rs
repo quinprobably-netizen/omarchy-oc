@@ -220,7 +220,8 @@ impl Gpu {
         self.hw(label, kind).map(|p| PathBuf::from(format!("{}{suffix}", p.display())))
     }
 
-    pub fn sample(&mut self, t: f64, scan_procs: bool) {
+    /// `fand_rpm` is the first fan's speed as omarchy-fand reads it.
+    pub fn sample(&mut self, t: f64, scan_procs: bool, fand_rpm: Option<u64>) {
         let freq = self.freq.clone();
         let f = |n: &str| read_num::<f64>(&freq.join(n));
         let (temp_pkg, temp_vram) = {
@@ -244,10 +245,12 @@ impl Gpu {
             }
         }
         self.last_idle = idle_ms.map(|i| (t, i));
+        // xe counts a fan's turns since the last read, whoever read it: two
+        // daemons reading it would leave each other 0 rpm at times.
         let fans: Vec<Value> = (1..=3)
             .filter_map(|i| {
-                let h = self.hwmon.as_ref()?;
-                let rpm = read_num::<u64>(&h.join(format!("fan{i}_input")))?;
+                let read = || read_num::<u64>(&self.hwmon.as_ref()?.join(format!("fan{i}_input")));
+                let rpm = fand_rpm.filter(|_| i == 1).or_else(read)?;
                 Some(json!({"fan": i, "rpm": rpm}))
             })
             .collect();
@@ -493,13 +496,13 @@ mod tests {
         std::fs::create_dir_all(&xe).unwrap();
         std::os::unix::fs::symlink(&dev, xe.join("0000:03:00.0")).unwrap();
         let mut g = Gpu::detect(&crate::util::Sys::new(&root)).remove(0);
-        g.sample(5000.0, true);
+        g.sample(5000.0, true, None);
         let p = root.join("proc/700");
         std::fs::create_dir_all(p.join("fd")).unwrap();
         std::fs::create_dir_all(p.join("fdinfo")).unwrap();
         std::os::unix::fs::symlink("/dev/dri/renderD128", p.join("fd/3")).unwrap();
         std::fs::write(p.join("fdinfo/3"), "drm-pdev: 0000:03:00.0\ndrm-client-id: 7\ndrm-total-vram0: 512 MiB\n").unwrap();
-        g.sample(1400.0, true);
+        g.sample(1400.0, true, None);
         assert_eq!(g.vram_used_mib, Some(512.0));
         let _ = std::fs::remove_dir_all(&root);
     }

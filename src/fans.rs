@@ -32,6 +32,11 @@ impl Fans {
         !self.status.is_null()
     }
 
+    /// The speed of the graphics card's own fan, if omarchy-fand reads it.
+    pub fn gpu_rpm(&self) -> Option<u64> {
+        self.status["fans"].as_array()?.iter().find(|f| f["kind"] == "gpu")?["rpm"].as_u64()
+    }
+
     /// Compact summary for our own status file.
     pub fn summary(&self) -> Value {
         if self.status.is_null() {

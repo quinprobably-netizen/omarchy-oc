@@ -1450,6 +1450,46 @@ fn what_omarchy_fand_left_behind_is_not_live() {
     assert_eq!(c.status(1)["fans"], json!({"available": false}));
 }
 
+/// Whether `file` is opened while `act` runs.
+fn opened(file: &std::path::Path, act: impl FnOnce()) -> bool {
+    use std::os::{fd::AsRawFd, fd::FromRawFd, unix::ffi::OsStrExt};
+    let path = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a new descriptor, held by this File alone.
+    let mut events = unsafe { std::fs::File::from_raw_fd(libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC)) };
+    assert!(unsafe { libc::inotify_add_watch(events.as_raw_fd(), path.as_ptr(), libc::IN_OPEN) } > 0);
+    act();
+    std::io::Read::read(&mut events, &mut [0; 512]).is_ok()
+}
+
+/// xe counts a fan's turns since the last read, by whichever program: of two
+/// readers a second, one gets 0 rpm when they come close together.
+#[test]
+fn omarchy_fands_gpu_fan_is_read_by_it_alone() {
+    let f = Fake::new("one-fan-reader");
+    let _fand = fake_fand(&f.root);
+    let fan1 = f.root.join(GPU_DEV.trim_start_matches('/')).join("hwmon/hwmon2/fan1_input");
+    let says = |rpm: Value| {
+        let cpu = json!({"id": "it8689/pwm1", "kind": "hwmon", "role": "cpu", "label": "CPU fan", "rpm": 1192});
+        let gpu = json!({"id": "xe/gpu", "kind": "gpu", "role": "gpu", "label": "GPU fan", "rpm": rpm});
+        w(&f.root, "/fans/status.json", &json!({"profile": "balanced", "mode": "curve", "fans": [cpu, gpu]}).to_string());
+    };
+    let shown = |c: &Core| c.status(0)["gpu"]["reading"]["fans"].clone();
+    std::fs::write(&fan1, "0").unwrap();
+    says(json!(1930));
+    let mut c = f.core();
+    let read = opened(&fan1, || c.tick());
+    assert_eq!((shown(&c), read), (json!([{"fan": 1, "rpm": 1930}]), false));
+
+    // It has no speed for this fan, or is gone: nobody else reads it.
+    std::fs::write(&fan1, "1200").unwrap();
+    says(Value::Null);
+    c.tick();
+    assert_eq!(shown(&c), json!([{"fan": 1, "rpm": 1200}]));
+    std::fs::remove_file(f.root.join("fans/status.json")).unwrap();
+    c.tick();
+    assert_eq!(shown(&c), json!([{"fan": 1, "rpm": 1200}]));
+}
+
 // ---- limits only a reboot can put back ----------------------------------------
 
 /// The 8500G's stock set as plugin/tests/restorable.test.js has it: STAPM

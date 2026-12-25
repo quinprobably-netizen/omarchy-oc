@@ -1044,12 +1044,12 @@ impl Core {
         let t = now();
         let (mono, boot) = crate::util::clocks();
         self.cpu.sample(t);
+        self.fans.sample();
         if let Some(g) = &mut self.gpu {
-            g.sample(t, true);
+            g.sample(t, true, self.fans.gpu_rpm());
         }
         self.mem.sample();
         self.platform.sample();
-        self.fans.sample();
         self.read_table();
         self.push_history(t);
         if let Some(st) = self.stress.as_mut().filter(|s| s.kind.starts_with("cpu"))
