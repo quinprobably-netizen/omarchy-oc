@@ -1648,8 +1648,6 @@ function cpuClockView(st, which, tune, liveChanges, inflight, stagedChanges) {
     stock: stock,
     // AMD's rated clock for the row (null for Min or an unknown part).
     spec: spec,
-    // The slider's tick: the rated clock where AMD states one, else stock.
-    tick: spec !== null ? spec : stock,
     min: Math.min(lo, hi),
     max: hi,
     set: (pend !== undefined ? pend : tuneV) !== null,

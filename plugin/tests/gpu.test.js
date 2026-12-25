@@ -57,13 +57,12 @@ test("fmtVram", () => {
   assert.equal(G.fmtVram(null), "—")
 })
 
-test("powerRow: stock tick, live use, averaging window, 30..1.3×stock (no 250 floor)", () => {
-  assert.deepEqual(G.powerRow(status), { value: 150, stock: 150, use: 41.9, min: 30, max: 195, window: 28000 })
+test("powerRow: stock tick, 30..1.3×stock (no 250 floor)", () => {
+  assert.deepEqual(G.powerRow(status), { value: 150, stock: 150, min: 30, max: 195 })
   const big = { gpu: { stock_power_w: 225, knobs: { power_w: 225 }, reading: { power_w: 10 } } }
   assert.equal(G.powerRow(big).max, 293)
-  assert.equal(G.powerRow(big).window, null)
   // No stock figure: nothing to scale from, so the old 250 W top.
-  assert.deepEqual(G.powerRow(null), { value: null, stock: null, use: null, min: 30, max: 250, window: null })
+  assert.deepEqual(G.powerRow(null), { value: null, stock: null, min: 30, max: 250 })
   assert.equal(G.powerRow({ gpu: { knobs: { power_w: 100 } } }).max, 250)
 })
 

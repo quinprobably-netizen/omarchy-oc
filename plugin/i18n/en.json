@@ -193,7 +193,6 @@
   "cpu.strip.failed": "test failed %1",
   "cpu.strip.kept": "kept, not tested",
   "cpu.strip.unkept": "not kept",
-  "cpu.strip.untested": "untested",
   "cpu.strip.percore_untested": "per-core untested",
   "cpu.co.per_core": "%1 per core",
   "cpu.test.title": "Per-core test",

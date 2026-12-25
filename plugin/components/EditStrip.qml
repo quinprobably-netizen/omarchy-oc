@@ -38,7 +38,7 @@ Item {
     verdicts: {
       keptTested: strings.t("cpu.strip.kept_tested"),
       tested: strings.t("cpu.strip.tested"), failed: strings.t("cpu.strip.failed"),
-      kept: strings.t("cpu.strip.kept"), unkept: strings.t("cpu.strip.unkept"), untested: strings.t("cpu.strip.untested"),
+      kept: strings.t("cpu.strip.kept"), unkept: strings.t("cpu.strip.unkept"),
       perCoreUntested: strings.t("cpu.strip.percore_untested")
     }
   }, Model.profileLabel, Model.perCoreUntested)

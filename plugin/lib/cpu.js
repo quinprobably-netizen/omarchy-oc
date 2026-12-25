@@ -93,7 +93,6 @@ function profileName(n, builtin, label) {
 //              failed      "test failed %1"
 //              kept        "kept, not tested"
 //              unkept      "not kept yet" (risky, never confirmed)
-//              untested    "not tested"
 //              perCoreUntested  "per-core untested": the profile sets
 //                          Curve Optimizer and no per-core run passed
 //                          (`untested`, Model.perCoreUntested, says so);

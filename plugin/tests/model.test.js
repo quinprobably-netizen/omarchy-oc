@@ -504,7 +504,7 @@ const clockSt = { ...status6, cpu: { ...status6.cpu, knobs: { ...status6.cpu.kno
 
 test("cpuClockView: the hardware range, the stock floor, and the value's sources", () => {
   const min = M.cpuClockView(clockSt, "min", null, {}, {}, null)
-  assert.deepEqual(min, { key: "cpu.min_mhz", which: "min", value: 2394, stock: 2394, spec: null, tick: 2394, min: 404, max: 5273, set: false, staged: false })
+  assert.deepEqual(min, { key: "cpu.min_mhz", which: "min", value: 2394, stock: 2394, spec: null, min: 404, max: 5273, set: false, staged: false })
   const max = M.cpuClockView(clockSt, "max", { cpu: { max_mhz: 4500 } }, {}, {}, null)
   assert.deepEqual([max.value, max.stock, max.set], [4500, 5273, true])
   // Unset, the dense max follows max_mhz, shown as far as the dense
@@ -535,12 +535,12 @@ test("cpuClockView: the hardware range, the stock floor, and the value's sources
 
 test("cpuClockView: amd-pstate's 5273 MHz against the 8500G's rated clocks", () => {
   const view = (which, tune, staged) => M.cpuClockView(clockSt, which, tune || null, {}, {}, staged || null)
-  // The spec rides on the max rows and moves the tick there.
+  // The spec rides on the max rows.
   assert.equal(M.cpuSpec(clockSt).fmax, 5000)
   assert.equal(M.cpuSpec(clockSt).fmax_dense, 3700)
-  assert.deepEqual([view("max").spec, view("max").tick, view("max").stock], [5000, 5000, 5273])
-  assert.deepEqual([view("max_dense").spec, view("max_dense").tick, view("max_dense").stock], [3700, 3700, 3700])
-  assert.deepEqual([view("min").spec, view("min").tick], [null, 2394])
+  assert.deepEqual([view("max").spec, view("max").stock], [5000, 5273])
+  assert.deepEqual([view("max_dense").spec, view("max_dense").stock], [3700, 3700])
+  assert.equal(view("min").spec, null)
   assert.deepEqual([view("max").value, view("max_dense").value, view("min").value], [5273, 3700, 2394], "untouched")
   const tune = { cpu: { max_mhz: 4500, min_mhz: 1000 } }
   assert.equal(view("max", tune).value, 4500)
@@ -548,10 +548,10 @@ test("cpuClockView: amd-pstate's 5273 MHz against the 8500G's rated clocks", () 
   assert.equal(view("max_dense", { cpu: { max_mhz: 3500 } }).value, 3500, "following a Max under it")
   assert.equal(view("max_dense", { cpu: { max_mhz_dense: 3200 } }).value, 3200, "set")
   assert.equal(view("min", tune).value, 1000)
-  // A part not in CPU_SPECS: no rating, the tick stays on the stock clock.
+  // A part not in CPU_SPECS: no rating.
   const other = { ...clockSt, cpu: { ...clockSt.cpu, model: "AMD Ryzen 7 7800X3D 8-Core Processor" } }
   const o = M.cpuClockView(other, "max", null, {}, {}, null)
-  assert.deepEqual([o.spec, o.tick], [null, 5273])
+  assert.deepEqual([o.spec, o.stock], [null, 5273])
   assert.equal(M.cpuClockView(null, "max", null, {}, {}, null).value, null, "nothing known at all")
 })
 

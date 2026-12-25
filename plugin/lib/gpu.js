@@ -100,21 +100,18 @@ function clientRows(st) {
 
 // ---- sliders --------------------------------------------------------------
 
-// PL1: the limit in force, stock as the tick, live draw as the use bar.
-// Range 30 W to 1.3 × stock (the card states no rated maximum, so the
-// slider stops a little past stock) and never past what the daemon takes,
-// or 250 W with no stock figure (0: the limit is switched off).
-// `window` is the averaging window in ms (xe's power1_max_interval).
+// PL1: the limit in force, stock as the tick. Range 30 W to 1.3 × stock
+// (the card states no rated maximum, so the slider stops a little past
+// stock) and never past what the daemon takes, or 250 W with no stock
+// figure (0: the limit is switched off).
 function powerRow(st) {
-  var g = gpu(st), k = knobs(st), r = reading(st)
+  var g = gpu(st), k = knobs(st)
   var stock = g ? num(g.stock_power_w) : null
   return {
     value: k ? num(k.power_w) : null,
     stock: stock,
-    use: r ? num(r.power_w) : null,
     min: POWER_MIN_W,
-    max: stock > 0 ? Math.min(POWER_BOUND_W, Math.round(stock * POWER_MAX_RATIO)) : POWER_MAX_W,
-    window: k ? num(k.power_window_ms) : null
+    max: stock > 0 ? Math.min(POWER_BOUND_W, Math.round(stock * POWER_MAX_RATIO)) : POWER_MAX_W
   }
 }
 

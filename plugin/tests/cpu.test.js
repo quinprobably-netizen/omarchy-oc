@@ -40,7 +40,7 @@ const status = {
 
 const words = {
   keptTested: "kept and tested %1", tested: "tested %1", failed: "test failed %1",
-  kept: "kept, not tested", unkept: "not kept yet", untested: "not tested"
+  kept: "kept, not tested", unkept: "not kept yet"
 }
 
 test("identity: the part and its cores in words", () => {
