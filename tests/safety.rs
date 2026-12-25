@@ -828,7 +828,7 @@ fn no_core_is_left_out_when_each_is_set_by_itself() {
     std::fs::rename(f.dir.join("topology"), &topology).unwrap();
     // One the SMU refuses is on record with what it had.
     save(&mut c, "up", json!({"smu": {"co_cores": {"0": 5}}}));
-    fake.state().always.insert(cmd::CO_PER_CORE, 0xFF);
+    fake.state().always = [(cmd::CO_PER_CORE, 0xFF), (cmd::CO_ALL, 0xFF)].into();
     apply(&mut c, "up");
     assert_eq!(c.status(1)["smu"]["applied"]["co_cores"], json!({"0": 5, "1": -20}));
 }
@@ -857,14 +857,16 @@ impl SmuIo for Watched {
         let before = log.last().map_or([0, 0], |s| s.after);
         let mut after = before;
         let v = ((arg0 << 12) as i32) >> 12;
+        let answer = self.smu.mp1_raw(id, arg0);
         match id {
+            _ if answer != 1 => {}
             cmd::CO_ALL => after = [v, v],
             cmd::CO_PER_CORE => after[(arg0 >> 20) as usize] = v,
             _ => {}
         }
         let cpu = ["cpufreq/boost", "amd_pstate/status", "smt/control"].map(|p| r(&self.root, &format!("/sys/devices/system/cpu/{p}")));
         log.push(Sent { id, cpu, before, after });
-        self.smu.mp1_raw(id, arg0)
+        answer
     }
 
     fn read_table(&self, sys: &omarchy_oc::util::Sys) -> Result<PmLimits, String> {
@@ -918,6 +920,40 @@ fn an_undervolt_goes_before_the_clocks_and_limits_it_went_with() {
     drop(c);
     omarchy_oc::daemon::restore_with(omarchy_oc::util::Sys::new(&f.root), f.paths(), |_| Ok(Box::new(watch.clone())));
     check(from, [0, 0]);
+}
+
+// With one core milder than the rest each is set by itself. Refused that,
+// they kept the deeper undervolt of the profile before, under the new clocks:
+// the command for all cores, which the SMU took, was never sent.
+#[test]
+fn a_core_refused_its_own_offset_does_not_keep_a_deeper_one() {
+    let (_f, mut c, watch) = undervolted("co-own-refused");
+    save(&mut c, "loud", json!({"smu": {"fast_w": 120, "co_all": -20, "co_cores": {"1": -5}}}));
+    save(&mut c, "sick", json!({"smu": {"fast_w": 120, "co_cores": {"0": 10}}}));
+    save(&mut c, "even", json!({"cpu": {"boost": false}, "smu": {"fast_w": 30, "co_all": -40}}));
+    for (from, next, left) in [("quiet", "loud", [-5, -5]), ("even", "sick", [0, 0]), ("quiet", "stock", [0, 0])] {
+        watch.smu.state().always.clear();
+        apply(&mut c, from);
+        let sent = watch.log().len();
+        watch.smu.state().always.insert(cmd::CO_PER_CORE, 0xFF);
+        apply(&mut c, next);
+        let log = watch.log().split_off(sent);
+        let new = log.iter().position(|s| s.cpu[0] == "1" || s.id == cmd::FAST_LIMIT).unwrap();
+        for on in log[new..].iter().flat_map(|s| [s.before, s.after]) {
+            assert_eq!(on, left, "on the way to {next}");
+        }
+        let st = c.status(1);
+        match next {
+            "loud" => assert_eq!(st["smu"]["applied"]["co_cores"], json!({"0": -5, "1": -5})),
+            "sick" => assert_eq!((&st["smu"]["needs_reboot"], &st["alert"]), (&json!([]), &Value::Null)),
+            _ => {}
+        }
+        // Milder than asked for: nothing to take back a second later.
+        if next != "stock" {
+            c.tick();
+            assert_eq!(watch.log().len(), sent + log.len(), "{next}");
+        }
+    }
 }
 
 // A new amd-pstate driver starts with boost on and without clock limits, and
@@ -2896,6 +2932,8 @@ fn a_refused_overclock_does_not_go_on_later() {
     }
     // Back to the deeper one, kept as it is.
     assert_eq!(sent(cmd::CO_ALL, json!({"smu.co_all": -5}), true, 5), 0);
+    // One core's own, refused after all of them went to a milder one.
+    assert_eq!(sent(cmd::CO_PER_CORE, json!({"smu.co_all": -5, "smu.co_cores.1": -8}), false, 5), 0);
 }
 
 #[test]

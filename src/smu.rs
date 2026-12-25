@@ -290,30 +290,42 @@ pub struct SmuReport {
     pub left_on: usize,
 }
 
+/// What [`ease`] did, for [`apply_on`].
+#[derive(Clone, Copy, Default)]
+pub struct Eased {
+    /// Every undervolt was taken off.
+    free: bool,
+    /// The SMU refused a core its own offset and took this one for them all.
+    all: Option<i32>,
+}
+
 /// The first step from `prev` to `t`: a core whose offset gets milder has it
 /// before the clocks and limits of `t` go on, which the old one may be too
 /// deep for. `free`: the clocks have no limit at all in between, so no
 /// undervolt stays on. [`apply_on`] sends them all and tells of a refusal;
 /// here the first one is the end, for a dead mailbox must not hold up the
-/// rest.
-pub fn ease(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, cores: &[u32], free: bool) {
-    let to = |core| if free { t.offset(core).max(0) } else { t.offset(core) };
-    let mut milder = cores.iter().filter(|c| to(**c) > prev.offset(**c));
-    let _ = milder.try_for_each(|c| mp1(dev, cmd::CO_PER_CORE, co_core_arg(*c, to(*c))));
+/// rest, but for one command that does for all: the mildest any core gets.
+pub fn ease(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, cores: &[u32], free: bool) -> Eased {
+    let to = |core: &u32| if free { t.offset(*core).max(0) } else { t.offset(*core) };
+    let mut milder = cores.iter().filter(|c| to(c) > prev.offset(**c));
+    let refused = milder.any(|c| mp1(dev, cmd::CO_PER_CORE, co_core_arg(*c, to(c))).is_err());
+    let mildest = cores.iter().map(to).chain(t.co_cores.values().copied()).max().unwrap_or(0).min(0);
+    let all = refused && mp1(dev, cmd::CO_ALL, co_arg(mildest)).is_ok();
+    Eased { free, all: all.then_some(mildest) }
 }
 
 /// Send every set field of `t`. For fields set before (in `prev`) but
 /// unset now, send the stock value from `stock` (or 0 for the Curve
 /// Optimizer).
 pub fn apply(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>) -> SmuReport {
-    apply_on(dev, t, prev, stock, &[], true, false)
+    apply_on(dev, t, prev, stock, &[], true, Eased::default())
 }
 
 /// [`apply`] on a CPU with these physical `cores` (empty: unknown). The
 /// Curve Optimizer is sent only when it differs from `prev`, when what
 /// `prev` says may never have gone on (`co_again`), or when [`ease`] took
-/// every undervolt off (`eased`).
-pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>, cores: &[u32], co_again: bool, eased: bool) -> SmuReport {
+/// every undervolt off.
+pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmLimits>, cores: &[u32], co_again: bool, eased: Eased) -> SmuReport {
     let mut rep = SmuReport::default();
     let st = |f: fn(&PmLimits) -> Option<f32>| stock.and_then(f);
     let lim = |rep: &mut SmuReport, name: &str, id: u32, want: Option<u32>, was: Option<u32>, stockv: Option<f32>, scale: f32| -> Option<u32> {
@@ -365,10 +377,12 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
     rep.applied.co_cores = t.co_cores.clone();
     let co_changed = t.co_all != prev.co_all || t.co_cores != prev.co_cores;
     let limit_errors = rep.errors.len();
-    if co_changed || ((co_again || eased) && t.sets_co()) {
+    if co_changed || ((co_again || eased.free) && t.sets_co()) {
         let all = t.co_all.unwrap_or(0);
         // An offset of 0 is stock, unless it may never have gone on.
         let held = |was: i32| was != 0 || co_again;
+        // What the last command for all cores left them with.
+        let mut now = eased.all.map_or(prev.co_all, |v| (v != 0).then_some(v));
         let one_by_one = !cores.is_empty() && t.co_cores.values().any(|v| all < *v);
         let mut cores = if one_by_one { cores.to_vec() } else { vec![] };
         if !one_by_one {
@@ -376,12 +390,13 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                 Ok(()) => {
                     rep.sent.push(format!("co_all={all}"));
                     rep.done.push("co_all".into());
+                    now = (all != 0).then_some(all);
                 }
                 Err(e) => {
                     rep.errors.push(format!("co_all: {e}"));
-                    rep.left_on += usize::from(all > prev.co_all.unwrap_or(0));
-                    rep.applied.co_all = t.co_all.or(prev.co_all);
-                    if t.co_all.is_none() && prev.co_all.is_some_and(held) {
+                    rep.left_on += usize::from(all > now.unwrap_or(0));
+                    rep.applied.co_all = t.co_all.or(now);
+                    if t.co_all.is_none() && now.is_some_and(held) {
                         rep.needs_reboot.push("co_all".into());
                     }
                 }
@@ -400,7 +415,7 @@ pub fn apply_on(dev: &dyn SmuIo, t: &SmuTune, prev: &SmuTune, stock: Option<&PmL
                 }
                 Err(e) => {
                     rep.errors.push(format!("{name}: {e}"));
-                    let was = prev.co_cores.get(&core).copied().or(prev.co_all);
+                    let was = prev.co_cores.get(&core).copied().or(now);
                     rep.left_on += usize::from(v > was.unwrap_or(0));
                     if let Some(x) = t.co_cores.get(&core).copied().or(was) {
                         rep.applied.co_cores.insert(core, x);

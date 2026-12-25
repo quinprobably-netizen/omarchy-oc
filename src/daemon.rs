@@ -705,6 +705,7 @@ impl Core {
         }
         writes.extend(self.platform.plan(&t.platform));
         let renewed = self.applier.renews_clocks(&writes);
+        let mut eased = Default::default();
         if let Some(smu) = &self.smu {
             // On record before it is sent: if the daemon is killed in the
             // middle, `restore` has to know what may be on.
@@ -712,14 +713,14 @@ impl Core {
             if on != self.smu_applied {
                 self.write_smu_applied(&on);
             }
-            crate::smu::ease(smu.as_ref(), &t.smu, &self.smu_applied, &self.cpu.cores(), renewed);
+            eased = crate::smu::ease(smu.as_ref(), &t.smu, &self.smu_applied, &self.cpu.cores(), renewed);
         }
         let mut r = self.applier.execute(&writes);
         r.errors.extend(self.cpu.idle_error(&t.cpu));
         let mut left_on = 0;
         match &self.smu {
             Some(smu) => {
-                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again, renewed);
+                let rep = crate::smu::apply_on(smu.as_ref(), &t.smu, &self.smu_applied, self.smu_stock.as_ref(), &self.cpu.cores(), self.co_again, eased);
                 self.co_again = rep.co_failed;
                 r.changed.extend(rep.sent.into_iter().map(|s| format!("smu {s}")));
                 r.errors.extend(rep.errors);
